@@ -50,56 +50,51 @@ rejects captured).
 
 ## Gaps inside "done" areas
 
-- **REQ-ONT-1 leak** — `src/semantic/CorrelationEntity.ts` and `ProvenanceEntity.ts` construct
-  `urn:leadography:` literals (`correlationAssertion`, `provenanceActivity`, `graph:inferred`,
-  `graph:dead-letter`, `provenance:merge:*`) not declared in `LeadographyIris`. Hoist them.
-- **REQ-ONT-6 not wired** — record-level deterministic IRI minting (`Hash.value(requiredFields)`
-  via `Skolemize.hash`/`iriFor` on `toQuads`) is absent; only activity IRIs hash (FNV-1a, spec
-  asks SHA-256). No call site mints `urn:leadography:<kind>:<hash>`.
-- **TBox not published** — `LeadographyTbox` object exists but nothing calls `.jsonLdObject()` /
-  loads it into the TBox named graph at startup.
+- **Scoring signals dormant** — `Kalman`/`PatternOfLife`/`Trend` are ported and correct but no
+  node calls them; `TrafficQuality` runs a simplified additive composite and `SegmentFoldGather`
+  passes `cadenceScore`/`conversionCoherence` as `null`. The [TRD](./TRD.md) composite
+  (`spikeScore` contamination, `cplDeviation` monetization) is not yet wired. (Remaining-work item 3.)
+- **Embedder stubbed in the runner** — `src/orchestration/Services.ts` wires `StubEmbedder`
+  (zero vectors), so `VectorSinkNode` and reification's vector arm are blind until
+  `TransformersEmbedder` is used in the browser worker. (Remaining-work item 4.)
 - **`additionalProperties: false`** absent on the 5 plain blocks (only `CampaignEntity` has it).
 
-## Remaining work (not started)
+## Remaining work — the path to the live demo
 
-- **Platform adapters ×12** (`src/adapters/<platform>/`) — per-vendor field-map (`vendorField →
-  canonical predicate IRI`), per-vendor json-schema for the coin-sort `detect-model`, and the
-  `Transform.create` decode/encode codec. (The `src/generators/platforms/` files are test-data
-  emitters, not adapters.)
-- **The §9 ingest DAG** — every node is unbuilt (`src/nodes/` is empty): `identify-format`,
-  `decompress-or-skip`, `route-format`, `parse-{csv|json|ndjson}`, `detect-model`,
-  `normalize-<model>`, `decode-edge-guard`, `project-quads`, `enrich-geo`, `enrich-localtime`,
-  `resolve-join-keys`, `reify-entities`, `validate-canonical`, `emit-data-graph`,
-  `emit-provenance-graph`, `vector-sink`, `segment-fold` — plus the scatter/gather wiring.
-- **Enrichment + time** — `src/enrichment/` nodes (geo bidirectional, local-time, currency) and
-  `src/time/` (Intl currency/number normalization). Prerequisites missing: geo **country→coord**
-  reverse direction and `src/geo/data/countryCentroids.json` (REQ-ENR-2/3).
-- **Scoring greenfield** — CPL, RPC, revenue-per-lead, approved-lead rate, valid-contact rate,
-  margin, contamination, and the traffic-quality composite; plus the shortslop `SourceEvaluator`
-  and bounded-history helper ports.
-- **Coinsort induction** — squashage `ShapeObservationAccumulator`, `SchemaInducer`, and the
-  Jaccard property-fingerprint (unknown-CSV path).
-- **Semantic wiring** — `embeddingText` renderer, `embedInputHash` incremental guard, hybrid
-  (cosine ⊕ keyword) search, and a real in-browser embedder adapter; `vector-sink` subscriber.
-Waves 1–4 (the items formerly listed here — adapters, the §9 DAG, enrichment + time, scoring,
-coinsort induction, semantic wiring, the LLM schema layer, and the orchestration root) are
-**built and merged**. What remains is Wave 5 and post-contest hardening:
+Waves 1–4 (adapters, the §9 DAG, enrichment + time, scoring, coinsort induction, semantic wiring,
+the LLM schema layer, and the orchestration root) are **built and merged**. The end-to-end ingest
+runs headless. What remains is **Wave 5 — make the demo real** (the contest is judged on a live,
+hosted demo) plus correctness fixes and post-contest hardening, in priority order:
 
-- **Front-end live wiring / Stream A Wave 5** (`src/app/`) — the shell, panels S1–S7, `LeadoMap`,
-  Zustand stores, and worker protocol are scaffolded against a mock streaming worker; replace it
-  with the real `src/orchestration/worker.ts` so the map populates from live ingest, and add the
-  rejected-rows + ask-your-data live surfaces.
-- **LLM runtime adapter** — the in-browser Gemini-Nano / WebGPU embedder+LLM is stubbed headless;
-  wire the real `dagonizer-adapter-gemini-nano` / `-web-llm` for the gated fallback at runtime.
-- **Graph production tier** — `TieredGraphStore.threeTier` (warm/cold).
-- **Retry nodes** — wrap the LLM nodes in the `BackoffWaitNode`/`RetryPolicyRegistry` loop (REQ-LLM-11).
-- **Tests for the ported modules** — geo, dimensions, drilldown, graph, ontology/entities still lack
-  behavioral runners (BUILD-PLAN §6); the pipeline + generators + scoring + nodes are covered.
+1. **Wire the real pipeline to the UI (Wave 5).** `src/app/` drives a mock `WorkerBridge`; replace
+   it with the real `src/orchestration/worker.ts` so a dropped/generated file streams through the
+   live DAG and the map + pocket list populate. Resolve pocket coordinates from the record
+   enrichment (the worker currently posts `lat:0,lng:0`).
+2. **Evidence pane from real data.** A `query` handler in the worker reads the folded
+   `GeoSegmentMetrics` bucket for a pocket and returns a deterministic evidence block (inputs,
+   sample size, confidence, threshold) → `PocketsPanel`/`EvidencePanel`.
+3. **Activate the deterministic scoring signals.** `Kalman`/`PatternOfLife`/`Trend` are implemented
+   but never called; wire `spikeScore` (contamination) and `cplDeviation` (monetization) into the
+   `TrafficQuality` composite so it matches the [TRD](./TRD.md) formula, fed from a bounded
+   per-bucket series in `SegmentFoldGather`.
+4. **Ask-your-data end-to-end.** Swap `StubEmbedder` for `TransformersEmbedder` in the browser
+   worker, pass `onQuery` to `AskPanel`, and add a worker handler that runs `HybridSearch` over the
+   populated vector index → map fly-to/highlight.
+5. **Drilldown wired.** Project a pocket's records through `HierarchicalGrouper`
+   (`campaign→creative→page→offer`) into `DrilldownPanel`.
+6. **Deploy to GitHub Pages.** `vite` `base`, `404.html`/`.nojekyll`, and a `.github/workflows`
+   build→Pages action → the required hosted URL.
+7. **LLM fallback + disambiguation nodes.** The `detect-model` and `reify` ambiguous/unknown ports
+   route to a real `ClassifyNode` (forced-tool) instead of dropping; wrap LLM nodes in the
+   `BackoffWaitNode`/`RetryPolicyRegistry` retry loop (REQ-LLM-11).
+8. **Confidence + data-gap warnings** (low sample size, missing-surface e.g. no postback file).
+9. **Post-contest:** `TieredGraphStore.threeTier`; in-browser Gemini-Nano/web-llm narration adapter;
+   behavioral test runners for the remaining ported modules (geo, dimensions, drilldown, graph,
+   ontology/entities).
 
 ## Obsolete — to retire
 
-- **`src/ingestion/`** — **retired.** The superseded 4-platform stub is deleted; the live ingest
-  path is `src/orchestration/` + `src/nodes/`. Emitted `.js`/`.d.ts` build output is now gitignored.
-- **`src/domain/`** — class wrappers (`Spend/Click/Lead/Postback/Campaign`) not in the [BUILD-PLAN](./BUILD-PLAN.md)
-  §7 folder structure; likely pre-rewrite, unused by the pipeline. Confirm intent before removing.
+- **`src/ingestion/` and `src/domain/`** — **retired.** Both superseded directories are deleted;
+  the live ingest path is `src/orchestration/` + `src/nodes/` + `src/entities/`. `tsc` is
+  `noEmit` (typecheck only) so no build output lands in `src/`; the app bundle is built to `dist/`.
 - **Stale config** — `eslint.config.mjs` ignores `demo-mock-data/**`, a directory that no longer exists.

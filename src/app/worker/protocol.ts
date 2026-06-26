@@ -78,10 +78,37 @@ export namespace Protocol {
   export type EvidencePayloadType = {
     'confidence': number;
     'inputs': Record<string, unknown>;
+    'lat': number;
+    'lng': number;
     'pocketId': string;
     'sampleSize': number;
     'thresholdCrossed': string;
     'tier': LeadTierType;
+  };
+
+  /** Drilldown payload: sample IRIs and counters for the selected pocket. */
+  export type DrilldownPayloadType = {
+    'counters': {
+      'approvedCount': number;
+      'clickCount': number;
+      'leadCount': number;
+      'postbackCount': number;
+      'rejectedCount': number;
+      'spend': number;
+      'totalCount': number;
+    };
+    'pocketId': string;
+    'sampleIris': string[];
+  };
+
+  /** A single hit from a semantic (dense + keyword) search. */
+  export type SemanticHitType = {
+    /** Embedding text stored with the vector item; absent when not stored. */
+    'embeddingText': string | undefined;
+    /** Vector store item id (record IRI). */
+    'id': string;
+    /** Fused RRF score from the dense + keyword arms. */
+    'score': number;
   };
 
   // ── Worker → UI messages ──────────────────────────────────────────────────
@@ -104,7 +131,14 @@ export namespace Protocol {
 
   export type QueryResultMsgType = {
     'kind': 'query:result';
-    'payload': EvidencePayloadType | null;
+    'payload': DrilldownPayloadType | EvidencePayloadType | null;
+    'queryId': string;
+  };
+
+  /** Ranked semantic-search results returned for an `ask` query. */
+  export type SemanticResultMsgType = {
+    'hits': SemanticHitType[];
+    'kind': 'semantic:result';
     'queryId': string;
   };
 
@@ -112,7 +146,8 @@ export namespace Protocol {
     | AggregateDeltaMsgType
     | IngestProgressMsgType
     | QueryResultMsgType
-    | RejectRowMsgType;
+    | RejectRowMsgType
+    | SemanticResultMsgType;
 
   // ── UI → Worker messages ────────────────────────────────────────────────
 
@@ -128,11 +163,25 @@ export namespace Protocol {
     'uploadId': string;
   };
 
+  /** Pocket-specific evidence or drilldown query. */
   export type QueryMsgType = {
     'kind': 'query';
     'pocketId': string;
     'queryId': string;
     'type': 'drilldown' | 'evidence' | 'provenance';
+  };
+
+  /**
+   * Semantic (ask-your-data) query — runs dense + keyword hybrid search
+   * over the populated vector index and returns ranked record IRIs.
+   */
+  export type SemanticQueryMsgType = {
+    'kind': 'semantic:query';
+    'queryId': string;
+    /** Natural-language question text. */
+    'queryText': string;
+    /** Number of results to return. Defaults to 10 when absent. */
+    'topK'?: number;
   };
 
   export type RetuneMsgType = {
@@ -141,6 +190,11 @@ export namespace Protocol {
     'weights': DimensionWeightsType;
   };
 
-  export type UiToWorkerMsgType = QueryMsgType | RemapMsgType | RetuneMsgType | UploadMsgType;
+  export type UiToWorkerMsgType =
+    | QueryMsgType
+    | RemapMsgType
+    | RetuneMsgType
+    | SemanticQueryMsgType
+    | UploadMsgType;
 
 }

@@ -7,11 +7,12 @@
  *   raw counts → dimension scores (Metrics) → weighted composite (TrafficQuality) → tier band.
  *
  * Dimension mapping:
- *   approvedLeadRate    ← Metrics.approvedLeadRate({approved, total})
- *   contaminationRate   ← Metrics.contaminationScore({duplicate, rejected, total})
- *   validContactRate    ← Metrics.validContactRate({total, valid})
- *   cadenceScore        ← caller-supplied behavioral signal (PatternOfLife / Trend)
- *   conversionCoherence ← caller-supplied coherence signal (Disagreement analysis)
+ *   approvedLeadRate        ← Metrics.approvedLeadRate({approved, total})
+ *   contaminationScore      ← Metrics.contaminationScore({duplicate, rejected, total})
+ *                             merged with caller-supplied spikeContamination (Kalman boost)
+ *   validContactRate        ← Metrics.validContactRate({total, valid})
+ *   authenticityScore       ← caller-supplied behavioral signal (PatternOfLife / Trend)
+ *   cplDeviation            ← caller-supplied CPL z-score deviation (PatternOfLife baseline)
  *
  * The computed unsubscribeRate is included in the returned dimensions for
  * downstream DAG consumers (segment-fold) but does not currently enter the
@@ -31,21 +32,26 @@ export namespace SourceEvaluator {
     /** Count of approved (converted) leads. */
     'approved': number
     /**
-     * Behavioral cadence regularity score in [0, 1], or null if unavailable.
+     * Behavioral authenticity/cadence score in [0, 1], or null if unavailable.
      * Derived externally from PatternOfLife or Trend analysis.
-     * Weight in composite: 0.10.
+     * Weight in composite: wCadence.
      */
-    'cadenceScore': number | null
+    'authenticityScore': number | null
     /**
-     * Cross-source conversion agreement score in [0, 1], or null if unavailable.
-     * Derived externally from Disagreement analysis.
-     * Weight in composite: 0.10.
+     * CPL z-score deviation from baseline, or null if unavailable.
+     * Derived externally from PatternOfLife baseline analysis.
+     * Weight in composite: wMonetization (via monetization term).
      */
-    'conversionCoherence': number | null
+    'cplDeviation': number | null
     /** Count of duplicate records in the batch. */
     'duplicates': number
     /** Count of rejected records (validation failures, bad data). */
     'rejected': number
+    /**
+     * Kalman-derived spike contamination boost in [0, 0.5], or null if unavailable.
+     * Added to the batch contamination rate to produce effectiveContaminationScore.
+     */
+    'spikeContamination': number | null
     /** Total records in the evaluation batch. */
     'total': number
     /** Count of unsubscribe events in the batch. */
@@ -58,12 +64,12 @@ export namespace SourceEvaluator {
   export type EvaluateDimensionsType = {
     /** Approved lead rate [0, 1] or null when total = 0. */
     'approvedLeadRate': number | null
-    /** Caller-supplied cadence regularity score or null. */
-    'cadenceScore': number | null
-    /** Contamination rate [0, 1] or null when total = 0. */
-    'contaminationRate': number | null
-    /** Caller-supplied cross-source coherence score or null. */
-    'conversionCoherence': number | null
+    /** Caller-supplied authenticity/cadence score or null. */
+    'authenticityScore': number | null
+    /** Effective contamination score [0, 1] or null when total = 0 and no spike. */
+    'contaminationScore': number | null
+    /** Caller-supplied CPL z-score deviation or null. */
+    'cplDeviation': number | null
     /** Unsubscribe rate [0, 1] or null when total = 0. */
     'unsubscribeRate': number | null
     /** Valid contact rate [0, 1] or null when total = 0. */
@@ -87,8 +93,9 @@ export namespace SourceEvaluator {
   /**
    * Evaluate a traffic source from raw lead-quality counts.
    *
-   * Computes five dimension scores, feeds them into TrafficQuality.composite,
-   * and returns the composite score, tier, and all intermediate dimensions.
+   * Computes dimension scores, merges spikeContamination with batch contamination,
+   * feeds them into TrafficQuality.composite, and returns the composite score,
+   * tier, and all intermediate dimensions.
    *
    * @param opts - raw counts and optional behavioral signals
    * @returns composite score, four-tier classification, and dimension breakdown
@@ -96,10 +103,11 @@ export namespace SourceEvaluator {
   export function evaluate(opts: EvaluateOptionsType): EvaluateResultType {
     const {
       approved,
-      cadenceScore,
-      conversionCoherence,
+      authenticityScore,
+      cplDeviation,
       duplicates,
       rejected,
+      spikeContamination,
       total,
       unsubscribed,
       valid
@@ -126,19 +134,28 @@ export namespace SourceEvaluator {
       'valid': valid
     });
 
+    // Merge Kalman spike boost with batch contamination.
+    // Non-null when either signal is present; clamped to [0, 1].
+    const spike = spikeContamination ?? 0;
+    const base = computedContaminationRate ?? 0;
+    const effectiveContaminationScore: number | null =
+      computedContaminationRate !== null || spikeContamination !== null
+        ? Math.min(1, base + spike)
+        : null;
+
     const result = TrafficQuality.composite({
       'approvedLeadRate': computedApprovedLeadRate,
-      'cadenceScore': cadenceScore,
-      'contaminationRate': computedContaminationRate,
-      'conversionCoherence': conversionCoherence,
+      'authenticityScore': authenticityScore,
+      'contaminationScore': effectiveContaminationScore,
+      'cplDeviation': cplDeviation,
       'validContactRate': computedValidContactRate
     });
 
     const dimensions: EvaluateDimensionsType = {
       'approvedLeadRate': computedApprovedLeadRate,
-      'cadenceScore': cadenceScore,
-      'contaminationRate': computedContaminationRate,
-      'conversionCoherence': conversionCoherence,
+      'authenticityScore': authenticityScore,
+      'contaminationScore': effectiveContaminationScore,
+      'cplDeviation': cplDeviation,
       'unsubscribeRate': computedUnsubscribeRate,
       'validContactRate': computedValidContactRate
     };

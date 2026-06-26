@@ -13,11 +13,9 @@
     "resolveJsonModule": true,
     "jsx": "react-jsx",
 
-    // Emit
-    "sourceMap": true,
-    "declaration": false,
-    "declarationMap": false,
-    "noEmitOnError": true,
+    // Emit — typecheck only; the app bundle is produced by Vite into dist/.
+    // No tsc output ever lands in the source tree.
+    "noEmit": true,
 
     // Strictness — maximal
     "strict": true,

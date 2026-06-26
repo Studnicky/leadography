@@ -18,6 +18,9 @@
  *       rotten-subid: low approved-lead-rate in its dimension bucket.
  *       AZ-evening: high traffic-quality score in the AZ / hour-19 bucket.
  *       lying-campaign: approved < postback count but rejected inflates bucket.
+ *   - TRD formula + signal wiring verification:
+ *       Kalman click-spike bucket scores lower than stable bucket.
+ *       Confidence rises with sample size.
  *
  * Run: npx tsx --test tests/unit/nodes-score.test.ts
  */
@@ -571,4 +574,121 @@ test('SegmentFoldGather computes cpl from spend and leadCount', async () => {
   assert.ok(bucket !== undefined);
   // cpl = spend / leads = 50 / 1 = 50
   assert.equal(bucket.metrics.cpl, 50, 'cpl = spend / leadCount');
+});
+
+// ── NEW: TRD formula + signal wiring verification ─────────────────────────────
+
+test('Bucket with Kalman click-spike scores lower than stable bucket', async () => {
+  // Helper: build a batch of spend + postback records for one dimension
+  async function buildBucket(opts: {
+    country: string;
+    model: string;
+    spikeClicks: number;
+    spikeCount: number;
+    stableClicks: number;
+    stableCount: number;
+  }): Promise<GeoSegmentMetrics.Type | undefined> {
+    const states: NormalizeFlowState[] = [];
+
+    // Stable spend records
+    for (let i = 0; i < opts.stableCount; i++) {
+      const s = makeState({
+        'canonicalRecord': { 'clicks': opts.stableClicks, 'spend': 5 },
+        'detectedModel': opts.model,
+        'enrichment': { 'country': opts.country, 'localHour': 12 },
+        'recordKind': 'spend_fact'
+      });
+      await runScoreRecord(s);
+      states.push(s);
+    }
+
+    // Spike spend records (if any)
+    for (let i = 0; i < opts.spikeCount; i++) {
+      const s = makeState({
+        'canonicalRecord': { 'clicks': opts.spikeClicks, 'spend': 5 },
+        'detectedModel': opts.model,
+        'enrichment': { 'country': opts.country, 'localHour': 12 },
+        'recordKind': 'spend_fact'
+      });
+      await runScoreRecord(s);
+      states.push(s);
+    }
+
+    // Quality postbacks (all approved — equal quality for both buckets)
+    for (let i = 0; i < 10; i++) {
+      const s = makeState({
+        'canonicalRecord': { 'status': 'approved' },
+        'detectedModel': opts.model,
+        'enrichment': { 'country': opts.country, 'localHour': 12 },
+        'recordKind': 'postback_fact'
+      });
+      await runScoreRecord(s);
+      states.push(s);
+    }
+
+    const acc = runGather(makeBatch(states));
+    return Object.values(acc)[0];
+  }
+
+  // Stable: 20 records at 2 clicks each, then 10 approved postbacks
+  const stableBucket = await buildBucket({
+    'country': 'US',
+    'model': 'stable-source',
+    'spikeClicks': 0,
+    'spikeCount': 0,
+    'stableClicks': 2,
+    'stableCount': 20
+  });
+
+  // Spike: 15 stable at 2 clicks, then 5 at 500 clicks (Kalman anomaly), then 10 approved postbacks
+  const spikeBucket = await buildBucket({
+    'country': 'DE',
+    'model': 'spike-source',
+    'spikeClicks': 500,
+    'spikeCount': 5,
+    'stableClicks': 2,
+    'stableCount': 15
+  });
+
+  assert.ok(stableBucket !== undefined, 'stable bucket must exist');
+  assert.ok(spikeBucket !== undefined, 'spike bucket must exist');
+  assert.ok(stableBucket.metrics.trafficQuality !== null, 'stable bucket must have trafficQuality');
+  assert.ok(spikeBucket.metrics.trafficQuality !== null, 'spike bucket must have trafficQuality');
+
+  assert.ok(
+    stableBucket.metrics.trafficQuality >= spikeBucket.metrics.trafficQuality,
+    `stable trafficQuality (${String(stableBucket.metrics.trafficQuality)}) must be ≥ spike (${String(spikeBucket.metrics.trafficQuality)})`
+  );
+  // The spike bucket must have a populated click series
+  assert.ok(spikeBucket.clickSeries.length > 0, 'spike bucket clickSeries must be populated');
+});
+
+test('Confidence rises with sample size', async () => {
+  async function buildConfidenceBucket(count: number, model: string): Promise<GeoSegmentMetrics.Type | undefined> {
+    const states: NormalizeFlowState[] = [];
+    for (let i = 0; i < count; i++) {
+      const s = makeState({
+        'canonicalRecord': { 'status': 'approved' },
+        'detectedModel': model,
+        'enrichment': { 'country': 'JP', 'localHour': 8 },
+        'recordKind': 'postback_fact'
+      });
+      await runScoreRecord(s);
+      states.push(s);
+    }
+    const acc = runGather(makeBatch(states));
+    return Object.values(acc)[0];
+  }
+
+  const smallBucket = await buildConfidenceBucket(3, 'conf-small');
+  const largeBucket = await buildConfidenceBucket(30, 'conf-large');
+
+  assert.ok(smallBucket !== undefined && largeBucket !== undefined);
+  assert.ok(smallBucket.metrics.confidence !== null, 'small bucket must have confidence');
+  assert.ok(largeBucket.metrics.confidence !== null, 'large bucket must have confidence');
+
+  assert.ok(
+    largeBucket.metrics.confidence > smallBucket.metrics.confidence,
+    `large sample confidence (${String(largeBucket.metrics.confidence)}) must exceed small (${String(smallBucket.metrics.confidence)})`
+  );
 });

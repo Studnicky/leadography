@@ -25,6 +25,8 @@ A node passes review only when **all** hold (in addition to its node-specific ac
 4. **Behaviorally tested** — a `tests/unit/<module>.test.ts` runner over the module's **public** API passes (`npx tsx --test …`), per [BUILD-PLAN](./BUILD-PLAN.md) §6 (happy / edge / error; no internal tests).
 5. **Sprout, not break** — the tree still compiles; superseded code is retired only by the node that owns the swap, after the replacement is green.
 
+**Waves 1–4 are built and merged to `main`** — the tree type-checks and 335 tests pass; only Wave 5 remains.
+
 ## DAG
 
 ```mermaid
@@ -35,44 +37,60 @@ graph TD
     GR[graph: TieredGraphStore.oneTier]
     SEMC[semantic core: vec/provenance/correlation]
     GEN[generators]
+    ADP[W1-A adapters x12]
+    ENR[W1-B enrich substrate: geo-reverse/centroids/time]
+    IND[W1-C coinsort induction]
+    SCO[W1-D scoring metrics + SourceEvaluator]
+    ONT[W1-E ontology-finish: IRI consts/mint/TBox publish]
+    INF[W1-F build infra: vite/tsconfig.app/pages/scripts]
+    LLM[W1-G llm layer: DecisionNode/6 schemas/retry]
+    FE[W1-H frontend shell: app/stores/LeadoMap/panels]
+    SEMW[W2-A semantic wiring: hoist/embeddingText/hybrid/embedder]
+    DC[W2-B dag-contracts: state + service-bag]
+    NDET[W3-1 nodes: detection]
+    NNORM[W3-2 nodes: detect-model/normalize/decode/project]
+    NENR[W3-3 nodes: enrich-geo/localtime/join-keys]
+    NEMIT[W3-4 nodes: reify/validate/emit-data/emit-prov/vector-sink]
+    NSCORE[W3-5 nodes: score-record + segment-fold]
+    ORCH[W4-A orchestration: compose/register/worker/runner]
+    RETIRE[W4-B retire src/ingestion stub]
   end
 
-  FND --> ADP[W1-A adapters x12]
+  FND --> ADP
   PORT --> ADP
-  PORT --> ENR[W1-B enrich substrate: geo-reverse/centroids/time]
-  PORT --> IND[W1-C coinsort induction]
-  PORT --> SCO[W1-D scoring metrics + SourceEvaluator]
-  FND --> ONT[W1-E ontology-finish: IRI consts/mint/TBox publish]
+  PORT --> ENR
+  PORT --> IND
+  PORT --> SCO
+  FND --> ONT
   GR --> ONT
-  INF[W1-F build infra: vite/tsconfig.app/pages/scripts]
-  FND --> LLM[W1-G llm layer: DecisionNode/6 schemas/retry]
-  INF --> FE[W1-H frontend shell: app/stores/LeadoMap/panels]
+  FND --> LLM
+  INF --> FE
 
-  ONT --> SEMW[W2-A semantic wiring: hoist/embeddingText/hybrid/embedder]
+  ONT --> SEMW
   SEMC --> SEMW
-  ADP --> DC[W2-B dag-contracts: state + service-bag]
+  ADP --> DC
   ENR --> DC
   SCO --> DC
   ONT --> DC
 
-  DC --> NDET[W3-1 nodes: detection]
-  DC --> NNORM[W3-2 nodes: detect-model/normalize/decode/project]
+  DC --> NDET
+  DC --> NNORM
   ADP --> NNORM
-  DC --> NENR[W3-3 nodes: enrich-geo/localtime/join-keys]
+  DC --> NENR
   ENR --> NENR
-  DC --> NEMIT[W3-4 nodes: reify/validate/emit-data/emit-prov/vector-sink]
+  DC --> NEMIT
   ONT --> NEMIT
   SEMW --> NEMIT
-  DC --> NSCORE[W3-5 nodes: score-record + segment-fold]
+  DC --> NSCORE
   SCO --> NSCORE
 
-  NDET --> ORCH[W4-A orchestration: compose/register/worker/runner]
+  NDET --> ORCH
   NNORM --> ORCH
   NENR --> ORCH
   NEMIT --> ORCH
   NSCORE --> ORCH
   LLM --> ORCH
-  ORCH --> RETIRE[W4-B retire src/ingestion stub]
+  ORCH --> RETIRE
   ORCH --> FEI[W5 frontend integration + e2e]
   FE --> FEI
 ```
@@ -114,7 +132,7 @@ Every node is a Dagonizer node binding to the W2-B contracts. Reject-on-any-stag
 | Node | Owns | Depends | Goal | Acceptance |
 | --- | --- | --- | --- | --- |
 | **W4-A orchestration** | `src/orchestration/**` | all W3, W1-G | Composition root: a Dagonizer instance, node/DAG registration, the `ingest-upload` scatter→gather topology + `normalize-<model>` sub-DAGs + the score pass, the LLM fallback branches wired into detection/mapping/enum/geo/reify, the Web-Worker entry + runner, `IndexedDbCheckpointStore`. | One uploaded generator file runs end-to-end (upload → quads → enriched → scored → folded) in a worker; rejects are captured and inspectable; deterministic re-run. |
-| **W4-B retire-stub** | delete `src/ingestion/**` + its emitted `.js`/`.d.ts`; the `src/domain/` + `src/schemas/*.js` build output (confirm `src/domain` intent first) | W4-A | Remove the superseded stub once W4-A is the live path. | Tree compiles and all tests pass with `src/ingestion/` gone; no import dangles. |
+| **W4-B retire-stub** | `src/ingestion/` deleted | W4-A | Superseded stub retired; live path is `src/orchestration/` + `src/nodes/`. | **Done.** Tree compiles; 335 tests pass; no import dangles. |
 
 ## Wave 5 — front-end integration + e2e
 

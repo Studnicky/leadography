@@ -250,15 +250,18 @@ Phase status is tracked in [STATUS](./STATUS.md).
    strict entities/primitives + the pure liftables (shortslop math, noocodec drilldown, quadrascope
    internals, cartographer `geo/`). *Open:* squashage induction not ported; deterministic record
    IRIs (REQ-ONT-6) not wired; TBox not yet published.
-3. **Pipeline spine** — **not started**: the §9 ingest DAG nodes, vendor field-maps + decode codecs
-   (`src/adapters/`), and `segment-fold`. `src/nodes/` is empty; only the obsolete `src/ingestion/` stub exists.
-4. **Scoring** — **not started**: greenfield metrics + traffic-quality composite. The ported stimulus
-   internals (`src/scoring/internal/`) are in place; `SourceEvaluator` is not.
+3. **Pipeline spine** — **done**: 12 vendor adapters in `src/adapters/`, the 26 §9 nodes across
+   `src/nodes/{detection,normalize,enrich,graphio,score}/`, streaming scatter/gather/fold in
+   `src/orchestration/`; `src/ingestion/` deleted.
+4. **Scoring** — **done** (gap noted): `src/scoring/` has Metrics / SourceEvaluator / TrafficQuality;
+   the Kalman / cplDeviation signals are being wired into the composite.
 5. **Graph + semantic** — **partial**: `TieredGraphStore.oneTier` + N3/Comunica, provenance and
    correlation quad builders, and the in-memory vector index are **built**; `embeddingText`, hybrid
    search, the `vector-sink` subscriber, and `threeTier` remain.
-6. **LLM layer** — **not started**: the `DecisionNode` subclasses + the six schemas + reify + retry (`src/llm/`).
-7. **Front-end** — **not started**: Vite SPA, worker wiring, `LeadoMap`, panels, ask-your-data (`src/app/`).
+6. **LLM layer** — **done** (runtime gap): `src/llm/` has ClassifyNode + Decode + Route + the six schemas;
+   in-browser adapter stubbed headless.
+7. **Front-end** — **partial**: shell + S1–S7 panels + LeadoMap + stores + worker protocol scaffolded;
+   live wiring to `src/orchestration/worker.ts` is Wave 5.
 8. **Demo** — **done**: schema-driven chaotic generators (12 platforms) + `Generators` API; the
    browser download + sample loader are part of the front-end demo-data panel (Stream A).
 
@@ -305,7 +308,7 @@ src/
   graph/           # ported N3 store (bot-graph parts) + named graphs + provenance + IRI minting
   semantic/        # embeddingText + vector index (ported vec store) + hybrid search + reify
   llm/             # DecisionNode subclasses + the six output schemas
-  enrichment/      # geo / localtime / currency enrichment nodes' domain logic
+  nodes/enrich/    # enrichment nodes: geo-reverse / localtime / join-keys (lives under src/nodes/)
   — dags —
   dags/            # DAG definitions
     nodes/         # node implementations (identify-format, detect-model, decode, enrich-*, reify, emit-*, vector-sink)

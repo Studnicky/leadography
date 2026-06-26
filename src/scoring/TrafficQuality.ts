@@ -1,20 +1,29 @@
 /**
  * @module TrafficQuality
  *
- * Traffic-quality composite scoring — weighted average over five dimension
- * signals, classified into a four-tier band via scoreBandTier.
+ * Traffic-quality composite scoring — TRD formula over four named signals,
+ * classified into a four-tier band via scoreBandTier.
  *
- * Dimension weights (sum to 1.0):
+ * Formula:
  *
- *   validContactRate    0.30   — contact cleanliness (primary quality gate)
- *   approvedLeadRate    0.30   — downstream conversion quality (primary)
- *   contaminationRate   0.20   — batch cleanliness (inverted: 1 − rate)
- *   cadenceScore        0.10   — behavioral regularity signal
- *   conversionCoherence 0.10   — cross-source agreement signal
+ *   pocketScore = wValidity·(validContactRate × approvedLeadRate)
+ *               + wMonetization·(1 − |cplDeviation|)
+ *               + wCadence·authenticityScore
+ *               − wContamination·contaminationScore
  *
- * Null dimension values are dropped; surviving dimensions are renormalized so
- * their weights always sum to 1.0. When all dimensions are null the score is 0
- * and the tier is 'poison'.
+ * Named weights (overrideable via options.weights; module defaults sum > 1.0
+ * because contamination is subtracted, not a positive additive term):
+ *
+ *   wValidity      0.45   — product of valid-contact-rate × approved-lead-rate
+ *   wMonetization  0.30   — 1 − |cplDeviation|, clamped to [0, 1]
+ *   wCadence       0.25   — behavioral authenticity/cadence score
+ *   wContamination 0.20   — subtracted contamination penalty
+ *
+ * Null positive-term values are dropped; surviving positive weights are
+ * renormalized so they always sum to 1.0 before the contamination penalty is
+ * applied. When all positive dimensions are null the base score is 0.
+ * The penalty is applied after renormalization and the final score is clamped
+ * to [0, 1] via Math.max(0, ...).
  *
  * Default tier thresholds (overrideable via options.thresholds):
  *
@@ -53,40 +62,51 @@ export namespace TrafficQuality {
     'watchFloor': number
   };
 
+  /**
+   * Named composite weights for the TRD formula.
+   * Omit to use module defaults.
+   */
+  export type WeightsType = {
+    /** Weight for the cadence/authenticity signal. Default: 0.25. */
+    'wCadence': number;
+    /** Weight for the contamination penalty (subtracted). Default: 0.20. */
+    'wContamination': number;
+    /** Weight for the monetization signal (1 − |cplDeviation|). Default: 0.30. */
+    'wMonetization': number;
+    /** Weight for the validity product (validContactRate × approvedLeadRate). Default: 0.45. */
+    'wValidity': number;
+  };
+
   /** Options for {@link TrafficQuality.composite}. */
   export type CompositeOptionsType = {
-    /**
-     * Approved lead rate in [0, 1]. Higher = better.
-     * Weight: 0.30. Pass null to exclude from composite.
-     */
     'approvedLeadRate': number | null
     /**
-     * Behavioral cadence regularity score in [0, 1]. Higher = better.
-     * Weight: 0.10. Pass null to exclude from composite.
+     * Behavioral authenticity/cadence score in [0, 1]. Higher = better.
+     * Weight: wCadence. Pass null to exclude from composite.
+     * (Formerly cadenceScore.)
      */
-    'cadenceScore': number | null
+    'authenticityScore': number | null
     /**
-     * Raw contamination rate in [0, 1]. Inverted internally (1 − rate) so
-     * a cleaner source contributes a higher signal.
-     * Weight: 0.20. Pass null to exclude from composite.
+     * Contamination score in [0, 1]. Subtracted as a penalty:
+     *   − wContamination · contaminationScore
+     * Pass null to apply no contamination penalty.
+     * (Formerly contaminationRate, which was internally inverted.)
      */
-    'contaminationRate': number | null
+    'contaminationScore': number | null
     /**
-     * Cross-source conversion agreement in [0, 1]. Higher = better.
-     * Weight: 0.10. Pass null to exclude from composite.
+     * CPL z-score deviation from baseline. Monetization term = 1 − |cplDeviation|,
+     * clamped to [0, 1]. Pass null to exclude monetization from composite.
+     * (Formerly conversionCoherence.)
      */
-    'conversionCoherence': number | null
-    /**
-     * Tier classification threshold overrides.
-     * Omit to use the module defaults (poisonFloor=0.20, watchFloor=0.50,
-     * scaleFloor=0.80).
-     */
+    'cplDeviation': number | null
+    /** Tier classification threshold overrides. */
     'thresholds'?: ThresholdsType
-    /**
-     * Valid contact rate in [0, 1]. Higher = better.
-     * Weight: 0.30. Pass null to exclude from composite.
-     */
     'validContactRate': number | null
+    /**
+     * Named composite weights. Omit to use module defaults
+     * (wValidity=0.45, wMonetization=0.30, wCadence=0.25, wContamination=0.20).
+     */
+    'weights'?: WeightsType
   };
 
   /** Result of {@link TrafficQuality.composite}. */
@@ -98,55 +118,68 @@ export namespace TrafficQuality {
   };
 
   /**
-   * Compute the traffic-quality composite score and four-tier classification.
+   * Compute the traffic-quality composite score and four-tier classification
+   * using the TRD formula.
    *
-   * Null dimension values are excluded and the surviving weights are
-   * renormalized to sum to 1.0. When all dimensions are null the score is 0
-   * and the tier is 'poison'.
+   * Null positive-term values are excluded; surviving weights are renormalized
+   * to sum to 1.0. The contamination penalty is subtracted after renormalization
+   * and the result is clamped to [0, 1]. When all positive dimensions are null
+   * the score is 0 and the tier is 'poison'.
    *
-   * @param opts - dimension signals and optional threshold overrides
+   * @param opts - dimension signals, optional threshold and weight overrides
    * @returns composite score in [0, 1] and four-tier classification
    */
   export function composite(opts: CompositeOptionsType): CompositeResultType {
-    const {
-      approvedLeadRate,
-      cadenceScore,
-      contaminationRate,
-      conversionCoherence,
-      validContactRate
-    } = opts;
-
+    const { approvedLeadRate, authenticityScore, contaminationScore, cplDeviation, validContactRate } = opts;
     const thresholds = opts.thresholds ?? DEFAULT_THRESHOLDS;
+    const weights = opts.weights ?? DEFAULT_WEIGHTS;
 
-    // Invert contamination rate: lower contamination → higher quality signal.
-    const cleanlinessSignal: number | null =
-      contaminationRate !== null ? 1 - contaminationRate : null;
+    // Validity term: product of both rate signals (null when either is null)
+    const validityTerm: number | null =
+      validContactRate !== null && approvedLeadRate !== null
+        ? validContactRate * approvedLeadRate
+        : null;
 
-    // Ordered by dimension name (alphabetical); weights sum to 1.0.
-    const dimensions: readonly DimensionEntryType[] = [
-      [approvedLeadRate, 0.30],
-      [cadenceScore, 0.10],
-      [cleanlinessSignal, 0.20],
-      [conversionCoherence, 0.10],
-      [validContactRate, 0.30]
+    // Monetization term: 1 − |cplDeviation|, clamped to [0, 1]
+    const monetizationTerm: number | null =
+      cplDeviation !== null
+        ? Math.max(0, 1 - Math.abs(cplDeviation))
+        : null;
+
+    // Positive entries (alphabetical by label)
+    const positiveEntries: readonly DimensionEntryType[] = [
+      [authenticityScore, weights.wCadence],
+      [monetizationTerm, weights.wMonetization],
+      [validityTerm, weights.wValidity]
     ];
 
     let weightedSum = 0;
     let totalWeight = 0;
 
-    for (const [signal, weight] of dimensions) {
+    for (const [signal, weight] of positiveEntries) {
       if (signal !== null) {
         weightedSum += signal * weight;
         totalWeight += weight;
       }
     }
 
-    const score = totalWeight > 0 ? weightedSum / totalWeight : 0;
+    const baseScore = totalWeight > 0 ? weightedSum / totalWeight : 0;
+
+    // Contamination penalty — subtracted (never inverted, never a positive contributor)
+    const penalty = contaminationScore !== null ? weights.wContamination * contaminationScore : 0;
+
+    const score = Math.max(0, baseScore - penalty);
     const tier = scoreBandTier(score, thresholds);
 
-    return {
-      'score': score,
-      'tier': tier
-    };
+    return { 'score': score, 'tier': tier };
   }
 }
+
+// ── File-local default weights (after namespace so WeightsType is in scope) ──
+
+const DEFAULT_WEIGHTS: TrafficQuality.WeightsType = {
+  'wCadence': 0.25,
+  'wContamination': 0.20,
+  'wMonetization': 0.30,
+  'wValidity': 0.45
+};

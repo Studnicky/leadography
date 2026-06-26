@@ -15,8 +15,8 @@ Live build status for the whole project lives in [STATUS](./STATUS.md). For this
 - Tooling (§1) is **applied and verified**; the tree type-checks clean.
 - The foundation (§5 ontology, §6 schemas) and the mock generators (§3) are **built**.
 - The §7–§10 pipeline — vendor adapters, the §9 DAG nodes, enrichment, and dual-graph
-  emission — is **not yet built**. The only code touching the runner is the obsolete
-  `src/ingestion/*` stub, which does not meet this spec and is retired once the §9 nodes land.
+  emission — is **built and merged**. The live path is `src/orchestration/` + `src/nodes/`;
+  `src/ingestion/` is deleted; 335 tests pass including the e2e ingest regression.
 
 ---
 
@@ -35,10 +35,6 @@ Strict beyond `strict: true`: `noUncheckedIndexedAccess`, `exactOptionalProperty
 `skipLibCheck` stays `true` (documented exception: ~30 linked workspace packages whose
 `.d.ts` we do not own).
 
-> Baseline: this surfaces **48 errors** in the current stub (unused imports; `TS4111`
-> index-signature access in the `State` classes). Those are stub defects the rewrite
-> resolves, not tooling problems.
-
 ### 1.2 ESLint — `eslint.config.mjs`
 
 Uses the **full** `@studnicky/eslint-config` substrate ruleset via `createEslintConfig`
@@ -47,10 +43,6 @@ Uses the **full** `@studnicky/eslint-config` substrate ruleset via `createEslint
 `interfaceMustBeContract`, plus the v8 performance rules — and the test/config/example
 overrides). The flat-repo adaptation strips the `packages/*/` glob prefix; no rule is
 downgraded or disabled. Emitted `.js`/`.d.ts`/`.map` are ignored.
-
-> Baseline: **399 problems** (357 auto-fixable) in the current stub. Note the blanket
-> `/* eslint-disable */` in `demo.ts` suppresses the whole file — exactly the
-> `noSuppressionComments` violation the rewrite must remove.
 
 ### 1.3 json-tology — `JsonTology.create(...)` settings
 
@@ -146,7 +138,7 @@ Modelled on the **noocodec-bot ontology** (`Iris.ts` + `x-jt-predicate` + `equiv
   graph. Generate the publishable artifact via `jt.toTbox().jsonLdObject()`.
 - **[REQ-ONT-3] Table-driven vendor mapping (SIGIL pattern).** Per vendor, a
   `Map<vendorFieldName, canonicalPredicateIRI>` (e.g.
-  `src/ingestion/vendorMaps/google-ads.fieldMap.ts`). Model detection is **structural**:
+  `src/adapters/google/google.ts`). Model detection is **structural**:
   noocodec's `@noocodec/schema-json` `SchemaValidator.classify` coin-sorts an incoming
   record against the per-vendor json-schemas (§9, stage 5) — no separate signature table.
   Vendor codes/labels appear only in the field-map tables — never in emitted quads.
@@ -432,19 +424,14 @@ identify-format          (magic bytes / ext / MIME -> csv | json | ndjson | gz |
 
 ## 11. Next steps
 
-Done: `LeadographyIris.ts` + the canonical ontology and entities ([REQ-SCHEMA-*],
-composition / enums / explicit nulls / named primitives, no `UnbrandedType` / `as any`);
-the mock generators to [REQ-GEN-*] (chaotic, downloadable, configurable-count, not DAG-fed);
-the tree compiles clean. Remaining, in dependency order:
+Waves 1–4 are built and merged; 335 tests pass; the tree type-checks clean. See
+[STATUS](./STATUS.md) for the authoritative register. The outstanding work (Wave 5):
 
-1. Per-vendor coin-sort json-schemas + field-map tables + decode codecs (`src/adapters/<platform>/`,
-   REQ-ONT-3 / REQ-NORM-*), starting with 2–3 platforms.
-2. Wire deterministic record IRIs (REQ-ONT-6, `Hash` over `required` via `Skolemize.hash`/`iriFor`)
-   and publish/load the TBox; hoist the stray `urn:leadography:` literals in `src/semantic/` into
-   `LeadographyIris` (REQ-ONT-1).
-3. The centroid table (`countryCentroids.json`) + bidirectional geo enrichment with provenance
-   (REQ-ENR-2/3); the `src/time/` Intl currency/number module.
-4. Implement the §9 DAG as Dagonizer nodes (`src/nodes/`) + the scatter/gather wiring + the
-   `segment-fold`, then retire the freestanding `src/ingestion/*` stub.
-5. The greenfield scoring metrics (§4 scoring) and the LLM-assisted layer (§8a, `src/llm/`).
-6. Semantic wiring (§8b): `embeddingText`, incremental embed, hybrid search, `vector-sink`.
+- Replace the mock `WorkerBridge` with the real `src/orchestration/worker.ts`; wire live
+  evidence and ask-your-data through the worker protocol.
+- Activate Kalman / cplDeviation signals in the scoring composite.
+- Real in-browser LLM / embedder adapter (replace the headless stub).
+- `BackoffWaitNode` / `RetryPolicyRegistry` retry loops around LLM nodes.
+- Deploy to GitHub Pages.
+- `TieredGraphStore.threeTier` persistence path.
+- Remaining module test runners.
