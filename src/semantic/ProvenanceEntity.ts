@@ -25,7 +25,6 @@ import { IriPrimitive, LabelPrimitive } from '../schemas/primitives.js';
 // ---------------------------------------------------------------------------
 
 const PROV_NS = 'http://www.w3.org/ns/prov#';
-const PROVENANCE_ACTIVITY_BASE = 'urn:leadography:provenance:activity';
 
 // ---------------------------------------------------------------------------
 // Module-private dispatch map for XSD datatype IRIs (replaces switch)
@@ -56,7 +55,7 @@ export namespace ProvenanceEntity {
   // =========================================================================
 
   export const Schema = {
-    '$id': 'urn:leadography:entity:provenanceActivity',
+    '$id': LeadographyIris.provenanceActivityClass,
     'additionalProperties': false,
     'description': 'A PROV-O Activity recording an engine state-changing event.',
     'equivalentTo': `${PROV_NS}Activity`,
@@ -64,7 +63,7 @@ export namespace ProvenanceEntity {
       'activityType': {
         '$ref': LabelPrimitive.$id,
         'description': 'Kind of activity.',
-        'equivalentTo': 'urn:leadography:entity:provenanceActivity/properties/activityType'
+        'equivalentTo': `${LeadographyIris.provenanceActivityClass}/properties/activityType`
       },
       'generatedAtTime': {
         'description': 'Activity timestamp (ISO 8601 date-time).',
@@ -125,7 +124,7 @@ export namespace ProvenanceEntity {
     private constructor() { /* static-only */ }
     static from(activityType: string, ...seedParts: readonly string[]): string {
       const seed = [activityType, ...seedParts].join('|');
-      return `${PROVENANCE_ACTIVITY_BASE}:${Hash.value(seed)}`;
+      return `${LeadographyIris.provenanceActivityBase}:${Hash.value(seed)}`;
     }
   }
 

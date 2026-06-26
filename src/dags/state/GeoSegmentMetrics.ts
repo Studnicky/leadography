@@ -1,0 +1,123 @@
+/**
+ * GeoSegmentMetrics — bounded O(1) fold accumulator for the hot-path map
+ * aggregates.
+ *
+ * The `segment-fold` gather node folds each scored canonical record into a
+ * `GeoSegmentMetrics.Type` bucket keyed by a `DimensionKeyType`
+ * (geo × daypart × platform × device × page × offer). These aggregates drive
+ * the map, counters, and pockets list directly via the reactive store
+ * (GRAPH-STORE.md §1) — no SPARQL is issued per frame.
+ *
+ * `sampleIris` carries back-references to the canonical record IRIs so a
+ * selected pocket can expand into a bounded graph query for its evidence
+ * (GIU-2, GRAPH-STORE.md §5 READ-2).
+ *
+ * The `FoldAccumulatorType` alias names the bounded, mutable in-memory map
+ * updated in O(1) per row by the gather node. The key is a stable canonical
+ * serialization of `DimensionKeyType` (alphabetized JSON).
+ *
+ * Compatible with the FE `Protocol.GeoSegmentMetricsType` — field names and
+ * nullability are aligned so the worker→UI message protocol can transfer
+ * values without transformation.
+ *
+ * @module
+ */
+
+export namespace GeoSegmentMetrics {
+
+  /**
+   * Dimension key that uniquely identifies a geo × daypart × platform ×
+   * device × page × offer bucket.
+   *
+   * All nullable dimensions are null when not available from the source row;
+   * the fold groups them under the null bucket rather than a catch-all string.
+   */
+  export type DimensionKeyType = {
+    /** ISO 3166-1 alpha-2 country code (e.g. 'US'). */
+    'country': string;
+    /** Local hour-of-day bin [0–23]. Derived via enrich-localtime. */
+    'daypart': number;
+    /** Device category: 'desktop' | 'mobile' | 'tablet' | null. */
+    'device': string | null;
+    /** Coarse geohash-4 bucket key for the H3/heatmap layer. */
+    'geohash': string;
+    /** Offer identifier (e.g. 'offer_01_auto'). */
+    'offerId': string | null;
+    /** Canonical landing page URL key; null when absent. */
+    'page': string | null;
+    /** Source platform adapter id (e.g. 'meta', 'everflow'). */
+    'platform': string;
+    /** ISO 3166-2 region/state code (e.g. 'AZ'). */
+    'region': string | null;
+  };
+
+  /**
+   * Additive raw count accumulators. Updated in O(1) per row; never negative.
+   */
+  export type CountersType = {
+    /** Count of downstream-approved canonical records (postback approved). */
+    'approvedCount': number;
+    /** Count of click_fact records. */
+    'clickCount': number;
+    /** Count of lead_fact records. */
+    'leadCount': number;
+    /** Count of postback_fact records. */
+    'postbackCount': number;
+    /** Count of rejected / disqualified records. */
+    'rejectedCount': number;
+    /** Cumulative ad spend in the bucket's native currency (USD assumed). */
+    'spend': number;
+    /** Total records folded into this bucket (all record kinds). */
+    'totalCount': number;
+  };
+
+  /**
+   * Derived quality metrics computed from `CountersType` after fold, or null
+   * when the denominator is zero. Matches the scoring Metrics module outputs.
+   */
+  export type MetricsType = {
+    /** Approved leads ÷ total leads; null when leadCount = 0. */
+    'approvedLeadRate': number | null;
+    /** Cost per lead (spend ÷ leadCount); null when leadCount = 0. */
+    'cpl': number | null;
+    /** Estimated margin (revenue − payout); null when unavailable. */
+    'margin': number | null;
+    /** Revenue per lead; null when leadCount = 0. */
+    'revenuePerLead': number | null;
+    /** Four-tier traffic-quality band; null until first evaluation. */
+    'tier': 'poison' | 'scale' | 'uncertain' | 'watchlist' | null;
+    /** Weighted composite traffic-quality score [0–1]; null until first evaluation. */
+    'trafficQuality': number | null;
+  };
+
+  /**
+   * One materialized bucket for a dimension combination. Written by the
+   * `segment-fold` gather node; read by the reactive store and the UI
+   * pocket/evidence surfaces.
+   */
+  export type Type = {
+    /** Additive count accumulators. */
+    'counters': CountersType;
+    /** The dimension combination that uniquely identifies this bucket. */
+    'dimensionKey': DimensionKeyType;
+    /** Derived metrics (computed after counters are updated). */
+    'metrics': MetricsType;
+    /**
+     * Canonical record IRIs sampled into this bucket for graph drilldown
+     * (GIU-2). Capped at a bounded maximum (e.g. 20) to keep O(1) memory.
+     */
+    'sampleIris': string[];
+    /** Epoch milliseconds of the most recent fold update for this bucket. */
+    'updatedAt': number;
+  };
+
+  /**
+   * The live in-memory fold accumulator: a plain object keyed by the
+   * canonical serialization of `DimensionKeyType` (alphabetized JSON).
+   *
+   * Updated in O(1) per row by the `segment-fold` gather node. Ephemeral and
+   * rebuildable; never persisted to the graph store.
+   */
+  export type FoldAccumulatorType = Record<string, Type>;
+
+}
