@@ -46,8 +46,7 @@
 - **[RT-5] Build targets.** Two tsconfigs: the portable pipeline/domain (current strict
   config) and the browser app (`lib: ["dom","dom.iterable","esnext"]`, `jsx: react-jsx`
   already set). No `node:fs` in any browser-reachable module — uploads read from
-  `File`/`Blob` streams. *(Inferred — [FIU-4]; fixes the current `ParseCsvNode` `fs`
-  dependency.)*
+  `File`/`Blob` streams. *(Inferred — [FIU-4].)*
 
 ## 2. App shell & layout
 
@@ -204,8 +203,7 @@ of the above in pocket-local time. Keep one source of truth (`viewStore` selecti
 - **[FIU-3]** LLM narration runs in-browser only (Chrome built-in AI → WebGPU web-llm →
   none); the product degrades to deterministic evidence with no LLM and never calls a
   server.
-- **[FIU-4]** Browser build target + DOM lib + no `node:fs` in the upload path (the
-  current `ParseCsvNode` violates this).
+- **[FIU-4]** Browser build target + DOM lib + no `node:fs` in the upload path.
 - **[FIU-5]** Inferred-centroid geo must not render as precise pins; provided vs derived
   vs inferred geo are visually distinct.
 - **[FIU-6]** Time controls operate in pocket-local time (the "2 a.m." requirement is a

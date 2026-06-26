@@ -87,10 +87,11 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const qualityEval = isQualityKind
       ? this.#scoring.evaluate({
         'approved': deltas.approvedDelta,
-        'cadenceScore': null,
-        'conversionCoherence': null,
+        'authenticityScore': null,
+        'cplDeviation': null,
         'duplicates': 0,
         'rejected': deltas.rejectedDelta,
+        'spikeContamination': null,
         'total': 1,
         'unsubscribed': 0,
         'valid': deltas.approvedDelta

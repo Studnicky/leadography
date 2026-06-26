@@ -78,6 +78,8 @@ export namespace GeoSegmentMetrics {
   export type MetricsType = {
     /** Approved leads ÷ total leads; null when leadCount = 0. */
     'approvedLeadRate': number | null;
+    /** Confidence in [0, 1] derived from sample size and metric completeness. */
+    'confidence': number | null;
     /** Cost per lead (spend ÷ leadCount); null when leadCount = 0. */
     'cpl': number | null;
     /** Estimated margin (revenue − payout); null when unavailable. */
@@ -96,8 +98,12 @@ export namespace GeoSegmentMetrics {
    * pocket/evidence surfaces.
    */
   export type Type = {
+    /** Bounded rolling click-delta series for Kalman spike detection (capped at SERIES_CAP). */
+    'clickSeries': number[];
     /** Additive count accumulators. */
     'counters': CountersType;
+    /** Bounded rolling CPL observations for PatternOfLife CPL deviation (capped at SERIES_CAP). */
+    'cplSeries': number[];
     /** The dimension combination that uniquely identifies this bucket. */
     'dimensionKey': DimensionKeyType;
     /** Derived metrics (computed after counters are updated). */

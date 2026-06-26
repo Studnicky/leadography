@@ -1,18 +1,25 @@
 /**
  * AskPanel (S7) — "Ask your data" semantic search panel.
  *
+ * Receives raw SemanticHitType[] from the worker (via App) and maps them
+ * to display-ready results using the live aggregateStore pockets for geo
+ * references. Transitions out of 'searching' when the parent signals that
+ * the reply for the pending queryId has arrived (completedQueryId match).
+ *
  * @module
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { useAggregateStore } from '../stores/aggregateStore.js';
 import { useViewStore } from '../stores/viewStore.js';
 
 type AskPanelPropsType = {
+  'completedQueryId'?: string;
+  'hits'?: readonly Protocol.SemanticHitType[];
   'onQuery'?: (query: string, queryId: string) => void;
-  'results'?: readonly AskResultType[];
 };
 
 type AskResultType = {
@@ -29,14 +36,46 @@ type AskStateType =
   | { 'status': 'ready' }
   | { 'status': 'searching' };
 
-export function AskPanel({ onQuery, results = [] }: AskPanelPropsType): React.JSX.Element {
+export function AskPanel({ completedQueryId, hits = [], onQuery }: AskPanelPropsType): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [state, setState] = useState<AskStateType>({ 'status': 'idle' });
-  const inputRef = useRef<HTMLInputElement>(null);
-  const setSelectedPocket = useViewStore((s) => { const result = s.setSelectedPocket;
-    return result; });
-  const setViewport = useViewStore((s) => { const result = s.setViewport;
-    return result; });
+  const [pendingQueryId, setPendingQueryId] = useState<string | undefined>(undefined);
+
+  const pockets = useAggregateStore((s) => { const result = s.pockets; return result; });
+  const setSelectedPocket = useViewStore((s) => { const result = s.setSelectedPocket; return result; });
+  const setViewport = useViewStore((s) => { const result = s.setViewport; return result; });
+
+  // Map raw hits → display items using live pocket data for geo back-references.
+  const results: readonly AskResultType[] = hits.map((hit) => {
+    let pocketRef: Protocol.GeoSegmentMetricsType | null = null;
+    for (const pocket of pockets.values()) {
+      if (pocket.sampleIris.includes(hit.id)) {
+        pocketRef = pocket;
+        break;
+      }
+    }
+    const text = hit.embeddingText ?? hit.id;
+    return {
+      'excerpt': text,
+      'pocketRef': pocketRef,
+      'relevance': hit.score,
+      'resultId': hit.id,
+      'title': text.length > 60 ? `${text.slice(0, 60)}…` : text
+    };
+  });
+
+  // Transition out of 'searching' when the real semantic reply arrives.
+  // The parent sets completedQueryId to the queryId of the finished search;
+  // matching against pendingQueryId avoids false transitions.
+  useEffect(() => {
+    if (
+      completedQueryId !== undefined &&
+      completedQueryId === pendingQueryId
+    ) {
+      setState({ 'status': 'ready' });
+      setPendingQueryId(undefined);
+    }
+  }, [completedQueryId, pendingQueryId]);
 
   const handleSubmit = useCallback(
     (e: React.FormEvent<HTMLFormElement>) => {
@@ -45,10 +84,10 @@ export function AskPanel({ onQuery, results = [] }: AskPanelPropsType): React.JS
       if (q.length === 0) {
         return;
       }
-      setState({ 'status': 'searching' });
       const queryId = `ask-${String(Date.now())}`;
+      setPendingQueryId(queryId);
+      setState({ 'status': 'searching' });
       onQuery?.(q, queryId);
-      setTimeout(() => { setState({ 'status': 'ready' }); }, 300);
     },
     [query, onQuery]
   );
@@ -63,9 +102,6 @@ export function AskPanel({ onQuery, results = [] }: AskPanelPropsType): React.JS
     [setSelectedPocket, setViewport]
   );
 
-  // Suppress unused ref warning — ref is used to focus the input
-  void inputRef;
-
   return (
     <section
       aria-label='Ask your data'
@@ -77,7 +113,6 @@ export function AskPanel({ onQuery, results = [] }: AskPanelPropsType): React.JS
 
       <form style={{ 'display': 'flex', 'gap': '6px' }} onSubmit={handleSubmit}>
         <input
-          ref={inputRef}
           aria-label='Semantic query'
           disabled={state.status === 'searching'}
           placeholder='e.g. "Where are poison leads in mobile traffic?"'

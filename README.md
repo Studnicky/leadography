@@ -4,6 +4,19 @@ Leadography turns a media buyer's scattered ad, postback, and CRM exports into a
 
 The first target is the It's Today Media build contest. The build is intentionally contest-useful and owner-useful: CSV-first, evidence-heavy, and reusable outside a single client.
 
+## Run / deploy
+
+```bash
+npm install       # install deps
+npm run dev       # local dev server (http://localhost:5173)
+npm run build     # production build → dist/
+npm run preview   # preview the dist/ build locally
+```
+
+**GitHub Pages** — push to `main`; the `.github/workflows/pages.yml` action runs `npm ci && npm run build`, uploads `dist/` as a Pages artifact, and deploys via `actions/deploy-pages`. Enable Pages in the repo settings (`Source: GitHub Actions`) before the first push.
+
+The build uses `base: './'` (relative) so asset paths work whether the site is served at the root or under a project-pages subpath like `/leadography/`. `public/404.html` provides the SPA deep-link fallback for client-side routing; `public/.nojekyll` prevents Jekyll from filtering hashed asset directories.
+
 ## Docs
 
 - `docs/CHALLENGE.md` — the It's Today Media build challenge, recorded: scope, deadline, judging, and how Leadography answers it

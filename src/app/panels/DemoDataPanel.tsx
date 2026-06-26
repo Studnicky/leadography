@@ -10,7 +10,7 @@
  * @module
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import type { GeneratedExport } from '../../generators/types/GeneratedExport.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
@@ -34,8 +34,6 @@ export function DemoDataPanel({ onFilesReady }: DemoDataPanelPropsType): React.J
   const [rowCount, setRowCount] = useState(500);
   const [generateAll, setGenerateAll] = useState(false);
   const [state, setState] = useState<GenerateStateType>({ 'status': 'idle' });
-  const downloadRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
-
   const handleGenerate = useCallback(async () => {
     setState({ 'status': 'generating' });
     try {
@@ -62,12 +60,15 @@ export function DemoDataPanel({ onFilesReady }: DemoDataPanelPropsType): React.J
   const handleDownload = useCallback((exp: GeneratedExport.Type) => {
     const blob = new Blob([exp.bytes as Uint8Array<ArrayBuffer>], { 'type': exp.mimeType });
     const url = URL.createObjectURL(blob);
-    const existing = downloadRefs.current.get(exp.filename);
-    const a = existing ?? document.createElement('a');
+    const a = document.createElement('a');
     a.href = url;
     a.download = exp.filename;
+    document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
+    document.body.removeChild(a);
+    // Safe to revoke immediately — the browser holds the URL reference
+    // internally for the queued download.
+    URL.revokeObjectURL(url);
   }, []);
 
   return (
@@ -175,11 +176,6 @@ export function DemoDataPanel({ onFilesReady }: DemoDataPanelPropsType): React.J
                 <span>{exp.filename}</span>
                 <span style={{ 'color': '#555' }}>{exp.rowCount.toLocaleString()} rows</span>
                 <a
-                  ref={(el) => {
-                    if (el !== null) {
-                      downloadRefs.current.set(exp.filename, el);
-                    }
-                  }}
                   aria-label={`Download ${exp.filename}`}
                   role='button'
                   style={{ 'color': '#00c864', 'cursor': 'pointer', 'fontSize': '11px' }}

@@ -3,14 +3,19 @@
  *
  * Assembles the concrete `DagServices.Interface` from all infrastructure
  * implementations (graph store, IRI minter, vector store, embedder, adapters,
- * scoring, geo, time, LLM utilities). Headless-safe: no browser-only APIs.
+ * scoring, geo, time, LLM utilities). Headless-safe: no browser-only APIs in
+ * `build()`. The browser worker entry must call `forBrowser()` so the real
+ * `TransformersEmbedder` is wired for vector indexing and semantic search.
  *
  * @module
  */
 
+import type { EmbedderInterface } from '@studnicky/dagonizer/adapter';
+
 import type { DagServices } from '../dags/services/DagServices.js';
 
 import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
+import { SchemaValidator } from '../coinsort/validators/SchemaValidator.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { GeohashTzMap } from '../geo/GeohashTzMap.js';
 import { IriMint } from '../graph/IriMint.js';
@@ -19,13 +24,40 @@ import { Decode } from '../llm/Decode.js';
 import { Route } from '../llm/Route.js';
 import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
+import { TransformersEmbedder } from '../semantic/TransformersEmbedder.js';
 import { LocalTime } from '../time/LocalTime.js';
 import { NumberLocale } from '../time/NumberLocale.js';
 import { StubEmbedder } from './StubEmbedder.js';
 
+// ── Module-private validator instance (shared across build calls) ────────────
+
+/** Detection schemas with injected $id for unambiguous SchemaValidator LRU keys. */
+const DETECTION_SCHEMAS = Object.fromEntries(
+  AdapterRegistry.all().map((a) => {
+    const schema = { ...a.detectionSchema, '$id': `urn:leadography:detection:${a.id}` };
+    return [a.id, schema] as const;
+  })
+);
+
+/** Shared SchemaValidator instance for `coinsort.classify`. */
+const COINSORT_VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
+
 export class Services {
-  static build(): DagServices.Interface {
+
+  /**
+   * Build a complete `DagServices.Interface`.
+   *
+   * Headless-safe: no browser-only APIs. Use `forBrowser()` from the Web
+   * Worker entry point to wire `TransformersEmbedder` for real embedding.
+   */
+  /**
+   * Optional embedder override for `build()`. Defaults to `StubEmbedder`
+   * (zero-vectors, headless-safe) when omitted. Pass `TransformersEmbedder.create()`
+   * or call `forBrowser()` for real in-browser embedding.
+   */
+  static build(opts?: { 'embedder'?: EmbedderInterface }): DagServices.Interface {
     const geoMap = new GeohashTzMap();
+    const embedder: EmbedderInterface = opts?.embedder ?? new StubEmbedder();
 
     const geo: DagServices.GeoServiceInterface = {
       'centroid': function(countryCode: string) {
@@ -64,8 +96,9 @@ export class Services {
     return {
       'adapters': AdapterRegistry,
       'coinsort': {
-        'classify': function(_row: Record<string, unknown>) {
-          return { 'allValid': false, 'fail': {}, 'failCount': 0, 'pass': {}, 'passCount': 0 };
+        'classify': function(row: Record<string, unknown>) {
+          const result = COINSORT_VALIDATOR.classify(row, DETECTION_SCHEMAS);
+          return result;
         }
       },
       'config': {
@@ -74,7 +107,7 @@ export class Services {
         'llmConfidenceThreshold': 0.7,
         'vectorCollection': 'leadography-records'
       },
-      'embedder': new StubEmbedder(),
+      'embedder': embedder,
       'geo': geo,
       'graphStore': TieredGraphStore.oneTier(),
       'iriMint': IriMint,
@@ -83,5 +116,18 @@ export class Services {
       'time': time,
       'vecStore': new InMemoryVecStore()
     };
+  }
+
+  /**
+   * Build a `DagServices.Interface` for the browser Web Worker.
+   *
+   * Identical to `build()` but wires `TransformersEmbedder` (transformers.js /
+   * ONNX WASM, ~384-dim, no SharedArrayBuffer) so `VectorSinkNode` and
+   * reification produce real semantic vectors and `HybridSearch` can answer
+   * queries over the populated index.
+   */
+  static forBrowser(): DagServices.Interface {
+    const result = Services.build({ 'embedder': TransformersEmbedder.create() });
+    return result;
   }
 }

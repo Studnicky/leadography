@@ -18,6 +18,8 @@ import { DAGBuilder, Dagonizer, GatherStrategies } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 
+import { ModelDetectClassifyNode } from '../llm/ModelDetectClassifyNode.js';
+import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { DecompressOrSkipNode } from '../nodes/detection/DecompressOrSkipNode.js';
 import { IdentifyFormatNode } from '../nodes/detection/IdentifyFormatNode.js';
 import { IngestUploadState } from '../nodes/detection/IngestUploadState.js';
@@ -101,25 +103,31 @@ export class IngestDag {
   }
 
   static #buildNormalizeRecord(services: DagServices.Interface): DAGType {
+    const llmThreshold = services.config.llmConfidenceThreshold;
     const dag = new DAGBuilder('normalize-record', '1.0.0')
       .entrypoint('seed-row')
       .node('seed-row', new SeedRowNode(), {
         'done': 'detect-model'
       })
       .node('detect-model', new DetectModelNode(services.adapters), {
-        'fallback': 'skip-terminal',
+        'fallback': 'model-detect-classify',
         'hit': 'decode-edge-guard'
+      })
+      .node('model-detect-classify', new ModelDetectClassifyNode(new NoopLlmClient(), llmThreshold), {
+        'fallback': 'reject-terminal',
+        'hit': 'decode-edge-guard',
+        'reject': 'reject-terminal'
       })
       .node('decode-edge-guard', new DecodeEdgeGuardNode(services.adapters), {
         'ok': 'project-quads',
-        'rejected': 'skip-terminal'
+        'rejected': 'reject-terminal'
       })
       .node('project-quads', new ProjectQuadsNode(services.iriMint), {
         'projected': 'run-enrich',
-        'rejected': 'skip-terminal'
+        'rejected': 'reject-terminal'
       })
       .embeddedDAG('run-enrich', 'enrich-chain', {
-        'error': 'skip-terminal',
+        'error': 'reject-terminal',
         'success': 'run-graphio'
       }, {
         'inputs': {
@@ -161,7 +169,7 @@ export class IngestDag {
         'skip': 'done'
       })
       .terminal('done')
-      .terminal('skip-terminal')
+      .terminal('reject-terminal')
       .build();
     return dag;
   }
@@ -238,6 +246,7 @@ export class IngestDag {
     // ── Normalize nodes ────────────────────────────────────────────────────────
     engine.registerNode(new SeedRowNode());
     engine.registerNode(new DetectModelNode(services.adapters));
+    engine.registerNode(new ModelDetectClassifyNode(new NoopLlmClient(), services.config.llmConfidenceThreshold));
     engine.registerNode(new DecodeEdgeGuardNode(services.adapters));
     engine.registerNode(new ProjectQuadsNode(services.iriMint));
 

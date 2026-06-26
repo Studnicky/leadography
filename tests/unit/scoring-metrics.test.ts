@@ -117,17 +117,17 @@ test('Metrics.contaminationScore is 0 when no duplicates or rejects', () => {
 test('TrafficQuality.composite scores a clean source higher than a poisoned source', () => {
   const clean = TrafficQuality.composite({
     'approvedLeadRate': 0.92,
-    'cadenceScore': 0.80,
-    'contaminationRate': 0.02,
-    'conversionCoherence': 0.85,
+    'authenticityScore': 0.80,
+    'contaminationScore': 0.02,
+    'cplDeviation': 0.1,
     'validContactRate': 0.95
   });
 
   const poisoned = TrafficQuality.composite({
     'approvedLeadRate': 0.08,
-    'cadenceScore': 0.15,
-    'contaminationRate': 0.75,
-    'conversionCoherence': 0.20,
+    'authenticityScore': 0.15,
+    'contaminationScore': 0.75,
+    'cplDeviation': 2.5,
     'validContactRate': 0.12
   });
 
@@ -137,9 +137,9 @@ test('TrafficQuality.composite scores a clean source higher than a poisoned sour
 test('TrafficQuality.composite tier for a poisoned source is poison', () => {
   const result = TrafficQuality.composite({
     'approvedLeadRate': 0.08,
-    'cadenceScore': 0.15,
-    'contaminationRate': 0.75,
-    'conversionCoherence': 0.20,
+    'authenticityScore': 0.15,
+    'contaminationScore': 0.75,
+    'cplDeviation': 2.5,
     'validContactRate': 0.12
   });
 
@@ -149,9 +149,9 @@ test('TrafficQuality.composite tier for a poisoned source is poison', () => {
 test('TrafficQuality.composite tier for a clean source is scale', () => {
   const result = TrafficQuality.composite({
     'approvedLeadRate': 0.92,
-    'cadenceScore': 0.80,
-    'contaminationRate': 0.02,
-    'conversionCoherence': 0.85,
+    'authenticityScore': 0.80,
+    'contaminationScore': 0.02,
+    'cplDeviation': 0.1,
     'validContactRate': 0.95
   });
 
@@ -161,9 +161,9 @@ test('TrafficQuality.composite tier for a clean source is scale', () => {
 test('TrafficQuality.composite score is in [0, 1] for all-null dimensions', () => {
   const result = TrafficQuality.composite({
     'approvedLeadRate': null,
-    'cadenceScore': null,
-    'contaminationRate': null,
-    'conversionCoherence': null,
+    'authenticityScore': null,
+    'contaminationScore': null,
+    'cplDeviation': null,
     'validContactRate': null
   });
 
@@ -174,38 +174,78 @@ test('TrafficQuality.composite score is in [0, 1] for all-null dimensions', () =
 test('TrafficQuality.composite renormalizes when some dimensions are null', () => {
   const withNulls = TrafficQuality.composite({
     'approvedLeadRate': 1,
-    'cadenceScore': null,
-    'contaminationRate': null,
-    'conversionCoherence': null,
+    'authenticityScore': null,
+    'contaminationScore': null,
+    'cplDeviation': null,
     'validContactRate': 1
   });
 
-  // Only approvedLeadRate (0.30) and validContactRate (0.30) contribute;
-  // both signals are 1.0 so renormalized score = 1.0.
+  // validityTerm (1×1=1) contributes with weight wValidity=0.45; renormalized score = 1.0.
   assert.strictEqual(withNulls.score, 1);
 });
 
-test('TrafficQuality.composite inverts contamination rate correctly', () => {
-  // All-zero contamination (cleanest possible) should produce a high score.
-  const clean = TrafficQuality.composite({
-    'approvedLeadRate': null,
-    'cadenceScore': null,
-    'contaminationRate': 0,
-    'conversionCoherence': null,
-    'validContactRate': null
+test('TrafficQuality.composite contamination penalty reduces score', () => {
+  // Base: validity signals present, zero contamination
+  const noContamination = TrafficQuality.composite({
+    'approvedLeadRate': 0.80,
+    'authenticityScore': null,
+    'contaminationScore': 0,
+    'cplDeviation': null,
+    'validContactRate': 0.90
   });
 
-  // All-one contamination (fully contaminated) should produce a low score.
-  const dirty = TrafficQuality.composite({
-    'approvedLeadRate': null,
-    'cadenceScore': null,
-    'contaminationRate': 1,
-    'conversionCoherence': null,
-    'validContactRate': null
+  // Same validity signals, heavy contamination penalty
+  const withContamination = TrafficQuality.composite({
+    'approvedLeadRate': 0.80,
+    'authenticityScore': null,
+    'contaminationScore': 0.80,
+    'cplDeviation': null,
+    'validContactRate': 0.90
   });
 
-  assert.ok(clean.score > dirty.score, 'zero contamination should score higher than full contamination');
-  assert.strictEqual(dirty.score, 0);
+  assert.ok(
+    noContamination.score > withContamination.score,
+    `no contamination (${String(noContamination.score)}) must exceed high contamination (${String(withContamination.score)})`
+  );
+});
+
+// ── NEW: TRD formula verification ────────────────────────────────────────────
+
+test('TrafficQuality.composite uses product validity term (validContactRate × approvedLeadRate)', () => {
+  // Product: 0.5 × 0.5 = 0.25; additive average would be (0.5 + 0.5) / 2 = 0.5.
+  // The result must reflect the product, not the additive average.
+  const result = TrafficQuality.composite({
+    'approvedLeadRate': 0.5,
+    'authenticityScore': null,
+    'contaminationScore': null,
+    'cplDeviation': null,
+    'validContactRate': 0.5
+  });
+  // Only validityTerm (0.25) contributes; renormalized → score = 0.25.
+  assert.strictEqual(result.score, 0.25, 'validity product 0.5×0.5=0.25, not additive 0.5');
+  assert.ok(result.score < 0.5, 'product must be below additive average');
+});
+
+test('TrafficQuality.composite high cplDeviation lowers monetization score', () => {
+  const lowDev = TrafficQuality.composite({
+    'approvedLeadRate': null,
+    'authenticityScore': null,
+    'contaminationScore': null,
+    'cplDeviation': 0.1,
+    'validContactRate': null
+  });
+  const highDev = TrafficQuality.composite({
+    'approvedLeadRate': null,
+    'authenticityScore': null,
+    'contaminationScore': null,
+    'cplDeviation': 2.0,
+    'validContactRate': null
+  });
+  assert.ok(
+    lowDev.score > highDev.score,
+    `low cplDeviation (${String(lowDev.score)}) must score higher than high cplDeviation (${String(highDev.score)})`
+  );
+  assert.strictEqual(highDev.score, 0, 'cplDeviation ≥ 1 drives monetization term to 0');
 });
 
 // ── SourceEvaluator.evaluate ──────────────────────────────────────────────────
@@ -213,10 +253,11 @@ test('TrafficQuality.composite inverts contamination rate correctly', () => {
 test('SourceEvaluator.evaluate clean source composite exceeds poisoned source', () => {
   const clean = SourceEvaluator.evaluate({
     'approved': 920,
-    'cadenceScore': 0.80,
-    'conversionCoherence': 0.85,
+    'authenticityScore': 0.80,
+    'cplDeviation': 0.1,
     'duplicates': 10,
     'rejected': 10,
+    'spikeContamination': null,
     'total': 1000,
     'unsubscribed': 15,
     'valid': 950
@@ -224,10 +265,11 @@ test('SourceEvaluator.evaluate clean source composite exceeds poisoned source', 
 
   const poisoned = SourceEvaluator.evaluate({
     'approved': 80,
-    'cadenceScore': 0.15,
-    'conversionCoherence': 0.20,
+    'authenticityScore': 0.15,
+    'cplDeviation': 2.5,
     'duplicates': 350,
     'rejected': 400,
+    'spikeContamination': null,
     'total': 1000,
     'unsubscribed': 200,
     'valid': 120
@@ -242,10 +284,11 @@ test('SourceEvaluator.evaluate clean source composite exceeds poisoned source', 
 test('SourceEvaluator.evaluate poisoned source tier is poison', () => {
   const result = SourceEvaluator.evaluate({
     'approved': 80,
-    'cadenceScore': 0.15,
-    'conversionCoherence': 0.20,
+    'authenticityScore': 0.15,
+    'cplDeviation': 2.5,
     'duplicates': 350,
     'rejected': 400,
+    'spikeContamination': null,
     'total': 1000,
     'unsubscribed': 200,
     'valid': 120
@@ -257,10 +300,11 @@ test('SourceEvaluator.evaluate poisoned source tier is poison', () => {
 test('SourceEvaluator.evaluate exposes intermediate dimension scores', () => {
   const result = SourceEvaluator.evaluate({
     'approved': 750,
-    'cadenceScore': null,
-    'conversionCoherence': null,
+    'authenticityScore': null,
+    'cplDeviation': null,
     'duplicates': 0,
     'rejected': 0,
+    'spikeContamination': null,
     'total': 1000,
     'unsubscribed': 10,
     'valid': 900
@@ -268,25 +312,26 @@ test('SourceEvaluator.evaluate exposes intermediate dimension scores', () => {
 
   assert.strictEqual(result.dimensions.approvedLeadRate, 0.75);
   assert.strictEqual(result.dimensions.validContactRate, 0.9);
-  assert.strictEqual(result.dimensions.contaminationRate, 0);
-  assert.strictEqual(result.dimensions.cadenceScore, null);
-  assert.strictEqual(result.dimensions.conversionCoherence, null);
+  assert.strictEqual(result.dimensions.contaminationScore, 0);
+  assert.strictEqual(result.dimensions.authenticityScore, null);
+  assert.strictEqual(result.dimensions.cplDeviation, null);
 });
 
 test('SourceEvaluator.evaluate returns null dimensions when total is 0', () => {
   const result = SourceEvaluator.evaluate({
     'approved': 0,
-    'cadenceScore': null,
-    'conversionCoherence': null,
+    'authenticityScore': null,
+    'cplDeviation': null,
     'duplicates': 0,
     'rejected': 0,
+    'spikeContamination': null,
     'total': 0,
     'unsubscribed': 0,
     'valid': 0
   });
 
   assert.strictEqual(result.dimensions.approvedLeadRate, null);
-  assert.strictEqual(result.dimensions.contaminationRate, null);
+  assert.strictEqual(result.dimensions.contaminationScore, null);
   assert.strictEqual(result.dimensions.unsubscribeRate, null);
   assert.strictEqual(result.dimensions.validContactRate, null);
   assert.strictEqual(result.composite, 0);
