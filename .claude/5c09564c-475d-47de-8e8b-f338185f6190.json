@@ -1,7 +1,7 @@
 {
-  "contextPercentage": 40,
-  "updatedAt": "2026-06-26T18:39:59.111Z",
-  "lastBranch": "main",
+  "contextPercentage": 41,
+  "updatedAt": "2026-06-26T19:13:17.093Z",
+  "lastBranch": "wave-2",
   "selectedLinearKey": null,
   "promptSummary": "❯ /goal Iterate throught the dag following our dispatch-rev…",
   "taskClassification": "review",
@@ -108,6 +108,14 @@
     "/Users/studs/Workspace/leadography/src/adapters/hubspot/hubspot.ts",
     "/Users/studs/Workspace/leadography/src/adapters/highlevel/highlevel.ts",
     "/Users/studs/Workspace/leadography/src/adapters/mailchimp/mailchimp.ts",
-    "/Users/studs/Workspace/leadography/src/adapters/types/AdapterModule.ts"
-  ]
+    "/Users/studs/Workspace/leadography/src/adapters/types/AdapterModule.ts",
+    "/Users/studs/Workspace/leadography/src/semantic/CorrelationEntity.ts",
+    "/Users/studs/Workspace/leadography/src/semantic/ProvenanceEntity.ts",
+    "/Users/studs/Workspace/leadography/src/dags/state/RowState.ts",
+    "/Users/studs/Workspace/leadography/src/semantic/index.ts",
+    "/Users/studs/Workspace/leadography/src/adapters/AdapterRegistry.ts",
+    "/Users/studs/Workspace/leadography/src/semantic/EmbeddingText.ts",
+    "/Users/studs/Workspace/leadography/src/semantic/HybridSearch.ts"
+  ],
+  "githubState": null
 }

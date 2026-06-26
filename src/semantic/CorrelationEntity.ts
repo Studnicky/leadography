@@ -45,14 +45,14 @@ const CONFIDENCE_ANNOTATIONS = {
 const SameAsEdge = Compose.annotatedEdge({
   'annotations': CONFIDENCE_ANNOTATIONS,
   'predicate': `${OWL_NS}sameAs`,
-  'targetRef': 'urn:leadography:entity:correlationAssertion'
+  'targetRef': LeadographyIris.correlationAssertionClass
 });
 
 /** skos:exactMatch annotated edge — carries full Admiralty dual-axis confidence. */
 const ExactMatchEdge = Compose.annotatedEdge({
   'annotations': CONFIDENCE_ANNOTATIONS,
   'predicate': `${SKOS_NS}exactMatch`,
-  'targetRef': 'urn:leadography:entity:correlationAssertion'
+  'targetRef': LeadographyIris.correlationAssertionClass
 });
 
 // ---------------------------------------------------------------------------
@@ -66,7 +66,7 @@ export namespace CorrelationEntity {
   // =========================================================================
 
   export const Schema = {
-    '$id': 'urn:leadography:entity:correlationAssertion',
+    '$id': LeadographyIris.correlationAssertionClass,
     'additionalProperties': false,
     'description': 'A confidence-scored, reversible correlation assertion linking two entity IRIs via owl:sameAs or skos:exactMatch.',
     'equivalentTo': `${OWL_NS}Axiom`,
@@ -105,10 +105,10 @@ export namespace CorrelationEntity {
   export const CORRELATION_GRAPH = LeadographyIris.identityGraph;
 
   /** Named graph for entailed / reasoner-derived triples. */
-  export const INFERRED_GRAPH = 'urn:leadography:graph:inferred';
+  export const INFERRED_GRAPH = LeadographyIris.inferredGraph;
 
   /** Named graph for validation failures and dead-letter items. */
-  export const DEADLETTER_GRAPH = 'urn:leadography:graph:dead-letter';
+  export const DEADLETTER_GRAPH = LeadographyIris.deadLetterGraph;
 
   // =========================================================================
   // Supporting types
@@ -160,7 +160,7 @@ export namespace CorrelationEntity {
 
   export function activityIri(subjectIri: string, targetIri: string): string {
     const encoded = encodeURIComponent(`${subjectIri}~${targetIri}`);
-    return `urn:leadography:provenance:merge:${encoded}`;
+    return `${LeadographyIris.provenanceMergeBase}${encoded}`;
   }
 
   // =========================================================================
