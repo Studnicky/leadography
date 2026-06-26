@@ -15,3 +15,6 @@ src/ingestion/**/*.js
 src/ingestion/**/*.d.ts
 src/schemas/*.js
 src/schemas/primitives.d.ts
+
+# Agent worktrees / local session state
+.claude/
