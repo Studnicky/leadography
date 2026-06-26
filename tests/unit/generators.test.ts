@@ -1,0 +1,424 @@
+/**
+ * generators.test.ts — behavioral regression tests over the public Generators API.
+ * Tests cover happy/edge/error paths, determinism, format validity,
+ * chaos observability, gzip, and the three planted findings in the demo bundle.
+ *
+ * Run: npx tsx --test tests/unit/generators.test.ts
+ */
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import Papa from 'papaparse';
+
+import { Options } from '../../src/generators/internal/Options.js';
+import { Scenario } from '../../src/generators/scenario/Scenario.js';
+import { Generators } from '../../src/generators/index.js';
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+const EXPECTED_IDS = [
+  'cake',
+  'everflow',
+  'google',
+  'highlevel',
+  'hubspot',
+  'klaviyo',
+  'mailchimp',
+  'meta',
+  'redtrack',
+  'taboola',
+  'tiktok',
+  'tune'
+];
+
+const FORMAT_EXT = {
+  'csv': 'csv',
+  'json': 'json',
+  'ndjson': 'ndjson'
+};
+
+// ── Basic API surface ─────────────────────────────────────────────────────────
+
+test('listPlatforms returns exactly 12 entries', () => {
+  const platforms = Generators.listPlatforms();
+  assert.equal(platforms.length, 12);
+});
+
+test('listPlatforms ids match all 12 expected platform ids', () => {
+  const platforms = Generators.listPlatforms();
+  const ids = platforms.map((p) => {
+    return p.id;
+  }).sort();
+  assert.deepEqual(ids, EXPECTED_IDS);
+});
+
+test('listPlatforms entries each have baseFilename, format, id, label, recordKinds', () => {
+  const platforms = Generators.listPlatforms();
+  for (let i = 0; i < platforms.length; i += 1) {
+    const p = platforms[i];
+    assert.ok(p !== undefined, `entry ${String(i)} exists`);
+    assert.ok(typeof p.baseFilename === 'string' && p.baseFilename.length > 0, `${p.id} has baseFilename`);
+    assert.ok(p.format === 'csv' || p.format === 'json' || p.format === 'ndjson', `${p.id} has valid format`);
+    assert.ok(typeof p.label === 'string' && p.label.length > 0, `${p.id} has label`);
+    assert.ok(Array.isArray(p.recordKinds) && p.recordKinds.length > 0, `${p.id} has recordKinds`);
+  }
+});
+
+// ── generateExport: all 12 platforms ─────────────────────────────────────────
+
+test('generateExport succeeds for all 12 platforms', async () => {
+  for (let i = 0; i < EXPECTED_IDS.length; i += 1) {
+    const id = EXPECTED_IDS[i];
+    assert.ok(id !== undefined, `id ${String(i)} defined`);
+    const result = await Generators.generateExport({
+      'options': { 'count': 20, 'platform': id, 'seed': 42 }
+    });
+    assert.ok(result.bytes.length > 0, `${id}: bytes non-empty`);
+    assert.equal(result.platform, id);
+    assert.ok(result.rowCount >= 0, `${id}: rowCount >= 0`);
+  }
+});
+
+test('generateExport filename extension matches format', async () => {
+  const platforms = Generators.listPlatforms();
+  for (let i = 0; i < platforms.length; i += 1) {
+    const p = platforms[i];
+    assert.ok(p !== undefined);
+    const result = await Generators.generateExport({
+      'options': { 'count': 5, 'platform': p.id, 'seed': 1 }
+    });
+    const expectedExt = FORMAT_EXT[p.format];
+    assert.ok(
+      result.filename.endsWith(`.${expectedExt}`),
+      `${p.id}: filename ${result.filename} ends with .${expectedExt}`
+    );
+  }
+});
+
+// ── Determinism ───────────────────────────────────────────────────────────────
+
+test('generateExport is deterministic: same options produce byte-identical output', async () => {
+  const opts = { 'chaos': 0.3, 'count': 50, 'platform': 'everflow', 'seed': 999 };
+  const a = await Generators.generateExport({ 'options': opts });
+  const b = await Generators.generateExport({ 'options': opts });
+  assert.ok(
+    Buffer.from(a.bytes).equals(Buffer.from(b.bytes)),
+    'bytes are byte-identical across two calls with same seed'
+  );
+});
+
+test('generateExport different seeds produce different bytes', async () => {
+  const a = await Generators.generateExport({ 'options': { 'count': 30, 'platform': 'meta', 'seed': 1 } });
+  const b = await Generators.generateExport({ 'options': { 'count': 30, 'platform': 'meta', 'seed': 2 } });
+  assert.ok(
+    !Buffer.from(a.bytes).equals(Buffer.from(b.bytes)),
+    'different seeds produce different bytes'
+  );
+});
+
+// ── Configurable count ────────────────────────────────────────────────────────
+
+test('larger count yields more rows for Everflow', async () => {
+  const small = await Generators.generateExport({ 'options': { 'count': 20, 'platform': 'everflow', 'seed': 77 } });
+  const large = await Generators.generateExport({ 'options': { 'count': 200, 'platform': 'everflow', 'seed': 77 } });
+  assert.ok(large.rowCount > small.rowCount, `large (${String(large.rowCount)}) > small (${String(small.rowCount)})`);
+});
+
+// ── Format validity ───────────────────────────────────────────────────────────
+
+test('Meta CSV export parses with papaparse and has expected vendor columns', async () => {
+  const result = await Generators.generateExport({ 'options': { 'count': 30, 'platform': 'meta', 'seed': 42 } });
+  assert.ok(result.text !== null, 'text is not null');
+  const parsed = Papa.parse(result.text, { 'header': true });
+  assert.ok(parsed.data.length > 0, 'has parsed rows');
+  const firstRow = parsed.data[0];
+  assert.ok(firstRow !== null && typeof firstRow === 'object', 'first row is an object');
+  const row = firstRow as Record<string, unknown>;
+  assert.ok('Campaign name' in row, 'has Campaign name column');
+  assert.ok('Results' in row, 'has Results column');
+  assert.ok('Amount spent (USD)' in row, 'has Amount spent column');
+});
+
+test('Everflow CSV export parses with papaparse and has expected vendor columns', async () => {
+  const result = await Generators.generateExport({ 'options': { 'count': 30, 'platform': 'everflow', 'seed': 42 } });
+  assert.ok(result.text !== null);
+  const parsed = Papa.parse(result.text, { 'header': true });
+  assert.ok(parsed.data.length > 0);
+  const firstRow = parsed.data[0];
+  assert.ok(firstRow !== null && typeof firstRow === 'object');
+  const row = firstRow as Record<string, unknown>;
+  assert.ok('Status' in row, 'has Status column');
+  assert.ok('Sub3' in row, 'has Sub3 column');
+  assert.ok('Payout' in row, 'has Payout column');
+});
+
+test('Taboola JSON export has results array envelope', async () => {
+  const result = await Generators.generateExport({ 'options': { 'count': 20, 'platform': 'taboola', 'seed': 42 } });
+  assert.ok(result.text !== null, 'text present');
+  const parsed: unknown = JSON.parse(result.text);
+  assert.ok(parsed !== null && typeof parsed === 'object', 'parsed is object');
+  const obj = parsed as Record<string, unknown>;
+  assert.ok('results' in obj, 'has results key');
+  assert.ok(Array.isArray(obj['results']), 'results is array');
+  assert.ok((obj['results'] as unknown[]).length > 0, 'results has entries');
+});
+
+test('TUNE JSON export has nested response.data.data envelope with Stat objects', async () => {
+  const result = await Generators.generateExport({ 'options': { 'count': 20, 'platform': 'tune', 'seed': 42 } });
+  assert.ok(result.text !== null, 'text present');
+  const parsed: unknown = JSON.parse(result.text);
+  assert.ok(parsed !== null && typeof parsed === 'object');
+  const root = parsed as Record<string, unknown>;
+  assert.ok('response' in root, 'has response');
+  const resp = root['response'] as Record<string, unknown>;
+  assert.ok('data' in resp, 'response has data');
+  const data = resp['data'] as Record<string, unknown>;
+  assert.ok('data' in data, 'data has data array');
+  assert.ok(Array.isArray(data['data']), 'data.data is array');
+  const rows = data['data'] as unknown[];
+  assert.ok(rows.length > 0, 'has rows');
+  const firstRow = rows[0] as Record<string, unknown>;
+  assert.ok('Stat' in firstRow, 'first row has Stat key');
+  const stat = firstRow['Stat'] as Record<string, unknown>;
+  assert.ok('conversion_status' in stat || 'datetime' in stat, 'Stat has expected keys');
+});
+
+test('RedTrack NDJSON export: every non-empty line parses as JSON', async () => {
+  const result = await Generators.generateExport({ 'options': { 'count': 20, 'platform': 'redtrack', 'seed': 42 } });
+  assert.ok(result.text !== null, 'text present');
+  const lines = result.text.split('\n').filter((line) => {
+    return line.trim().length > 0;
+  });
+  assert.ok(lines.length > 0, 'has lines');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    assert.ok(line !== undefined, `line ${String(i)} defined`);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      assert.fail(`line ${String(i)} is not valid JSON: ${line.slice(0, 80)}`);
+    }
+    assert.ok(parsed !== null && typeof parsed === 'object', `line ${String(i)} is an object`);
+  }
+});
+
+// ── Chaos observability ───────────────────────────────────────────────────────
+
+test('CSV export at chaos=0.25 has at least one empty or missing cell', async () => {
+  const result = await Generators.generateExport({
+    'options': { 'chaos': 0.25, 'count': 150, 'platform': 'hubspot', 'seed': 1337 }
+  });
+  assert.ok(result.text !== null, 'text present');
+  const parsed = Papa.parse<Record<string, string>>(result.text, { 'header': true });
+  const fields = parsed.meta.fields ?? [];
+  let foundEmpty = false;
+  for (let ri = 0; ri < parsed.data.length; ri += 1) {
+    const row = parsed.data[ri];
+    if (row === undefined) {
+      continue;
+    }
+    for (let fi = 0; fi < fields.length; fi += 1) {
+      const field = fields[fi];
+      if (field !== undefined && (row[field] === '' || row[field] === undefined)) {
+        foundEmpty = true;
+        break;
+      }
+    }
+    if (foundEmpty) {
+      break;
+    }
+  }
+  assert.ok(foundEmpty, 'at least one empty/missing cell found — chaos is observable');
+});
+
+// ── Gzip ─────────────────────────────────────────────────────────────────────
+
+test('gzip=true produces gzip magic bytes, gzipped=true, text=null', async () => {
+  const result = await Generators.generateExport({
+    'options': { 'count': 10, 'gzip': true, 'platform': 'meta', 'seed': 42 }
+  });
+  assert.equal(result.gzipped, true);
+  assert.equal(result.text, null);
+  assert.ok(result.bytes.length > 0, 'bytes non-empty');
+  assert.equal(result.bytes[0], 0x1f, 'first byte is 0x1f (gzip magic)');
+  assert.equal(result.bytes[1], 0x8b, 'second byte is 0x8b (gzip magic)');
+  assert.ok(result.filename.endsWith('.gz'), 'filename has .gz suffix');
+});
+
+test('gzip=false produces text (not null) and no .gz suffix', async () => {
+  const result = await Generators.generateExport({
+    'options': { 'count': 10, 'gzip': false, 'platform': 'meta', 'seed': 42 }
+  });
+  assert.equal(result.gzipped, false);
+  assert.ok(result.text !== null, 'text is present');
+  assert.ok(!result.filename.endsWith('.gz'), 'filename has no .gz suffix');
+});
+
+// ── generateBundle ────────────────────────────────────────────────────────────
+
+test('generateBundle returns 12 exports by default', async () => {
+  const bundle = await Generators.generateBundle({});
+  assert.equal(bundle.length, 12, '12 exports in bundle');
+});
+
+test('generateBundle respects platforms subset', async () => {
+  const bundle = await Generators.generateBundle({
+    'options': { 'count': 5 },
+    'platforms': ['meta', 'everflow']
+  });
+  assert.equal(bundle.length, 2);
+  const ids = bundle.map((e) => {
+    return e.platform;
+  }).sort();
+  assert.deepEqual(ids, ['everflow', 'meta']);
+});
+
+test('generateBundle is deterministic across calls', async () => {
+  const a = await Generators.generateBundle({ 'options': { 'count': 50, 'seed': 1337 } });
+  const b = await Generators.generateBundle({ 'options': { 'count': 50, 'seed': 1337 } });
+  assert.equal(a.length, b.length, 'same length');
+  for (let i = 0; i < a.length; i += 1) {
+    const ea = a[i];
+    const eb = b[i];
+    assert.ok(ea !== undefined && eb !== undefined);
+    assert.ok(
+      Buffer.from(ea.bytes).equals(Buffer.from(eb.bytes)),
+      `${ea.platform} bytes are identical`
+    );
+  }
+});
+
+// ── Planted findings ──────────────────────────────────────────────────────────
+// Bundle at seed=1337, count=500 (generateBundle defaults) surfaces all 3 findings.
+
+test('Finding 1 — rotten publisher: Everflow rows with rottenPublisherSubid are < 10% Approved', async () => {
+  // Recreate the scenario with the same options the bundle uses by default.
+  const resolved = Options.resolve({ 'options': { 'count': 500 } });
+  const scenario = Scenario.create({ 'options': resolved });
+  const { rottenPublisherSubid } = scenario;
+
+  const bundle = await Generators.generateBundle({});
+  const evExport = bundle.find((e) => {
+    return e.platform === 'everflow';
+  });
+  assert.ok(evExport !== undefined, 'Everflow export in bundle');
+  assert.ok(evExport.text !== null, 'Everflow text present');
+
+  const parsed = Papa.parse<Record<string, string>>(evExport.text, { 'header': true });
+  const rottenRows = parsed.data.filter((row) => {
+    return row['Sub3'] === rottenPublisherSubid;
+  });
+  assert.ok(rottenRows.length > 0, `rotten rows found (subid=${rottenPublisherSubid})`);
+
+  const approvedCount = rottenRows.filter((row) => {
+    return row['Status'] === 'Approved';
+  }).length;
+  const approvedRatio = approvedCount / rottenRows.length;
+  assert.ok(
+    approvedRatio < 0.1,
+    `rotten publisher Approved ratio is ${approvedRatio.toFixed(3)} — expected < 0.10`
+  );
+});
+
+test('Finding 2 — geo×daypart: HubSpot AZ avg Deal Value > non-AZ avg Deal Value', async () => {
+  const bundle = await Generators.generateBundle({});
+  const hsExport = bundle.find((e) => {
+    return e.platform === 'hubspot';
+  });
+  assert.ok(hsExport !== undefined, 'HubSpot export in bundle');
+  assert.ok(hsExport.text !== null, 'HubSpot text present');
+
+  const parsed = Papa.parse<Record<string, string>>(hsExport.text, { 'header': true });
+  const azRows = parsed.data.filter((row) => {
+    return row['State/Region'] === 'AZ';
+  });
+  const nonAzRows = parsed.data.filter((row) => {
+    return row['State/Region'] !== 'AZ' && row['State/Region'] !== undefined && row['State/Region'] !== '';
+  });
+  assert.ok(azRows.length > 0, 'AZ rows present');
+  assert.ok(nonAzRows.length > 0, 'non-AZ rows present');
+
+  const avgDeal = (rows: Record<string, string>[]): number => {
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (row === undefined) {
+        continue;
+      }
+      const val = parseFloat(row['Deal Value'] ?? '');
+      if (!isNaN(val)) {
+        sum += val;
+        count += 1;
+      }
+    }
+    return count > 0 ? sum / count : 0;
+  };
+
+  const azAvg = avgDeal(azRows);
+  const nonAzAvg = avgDeal(nonAzRows);
+  assert.ok(
+    azAvg > nonAzAvg,
+    `AZ avg deal ${azAvg.toFixed(2)} > non-AZ avg deal ${nonAzAvg.toFixed(2)}`
+  );
+});
+
+test('Finding 3 — lying campaign: Meta lying campaign Results ≥ 3× a genuine campaign', async () => {
+  const resolved = Options.resolve({ 'options': { 'count': 500 } });
+  const scenario = Scenario.create({ 'options': resolved });
+  const { lyingCampaignId } = scenario;
+
+  const bundle = await Generators.generateBundle({});
+  const metaExport = bundle.find((e) => {
+    return e.platform === 'meta';
+  });
+  assert.ok(metaExport !== undefined, 'Meta export in bundle');
+  assert.ok(metaExport.text !== null, 'Meta text present');
+
+  const parsed = Papa.parse<Record<string, string>>(metaExport.text, { 'header': true });
+
+  // Sum Results per campaign id.
+  const resultsByCampaign: Map<string, number> = new Map();
+  for (let i = 0; i < parsed.data.length; i += 1) {
+    const row = parsed.data[i];
+    if (row === undefined) {
+      continue;
+    }
+    const campId = row['Campaign ID'] ?? '';
+    if (campId === '') {
+      continue;
+    }
+    const rawResults = parseFloat(row['Results'] ?? '');
+    const results = isNaN(rawResults) ? 0 : rawResults;
+    const prior = resultsByCampaign.get(campId) ?? 0;
+    resultsByCampaign.set(campId, prior + results);
+  }
+
+  const lyingTotal = resultsByCampaign.get(lyingCampaignId) ?? 0;
+  assert.ok(lyingTotal > 0, `lying campaign Results sum is ${String(lyingTotal)} > 0`);
+
+  // Find a genuine Meta campaign (not the lying one) to compare.
+  const metaCampaigns = scenario.campaignsForPlatform('meta');
+  let genuineTotal = 0;
+  for (let i = 0; i < metaCampaigns.length; i += 1) {
+    const c = metaCampaigns[i];
+    if (c === undefined || c.campaignId === lyingCampaignId) {
+      continue;
+    }
+    const total = resultsByCampaign.get(c.campaignId) ?? 0;
+    if (total > genuineTotal) {
+      genuineTotal = total;
+    }
+  }
+
+  assert.ok(
+    genuineTotal > 0,
+    `found a genuine campaign with Results sum ${String(genuineTotal)} > 0`
+  );
+  assert.ok(
+    lyingTotal >= genuineTotal * 3,
+    `lying (${String(lyingTotal)}) ≥ 3× best genuine (${String(genuineTotal)})`
+  );
+});

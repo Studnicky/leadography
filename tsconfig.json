@@ -1,0 +1,47 @@
+{
+  "compilerOptions": {
+    // Modules / resolution
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "esnext",
+    "lib": ["esnext"],
+    "types": ["node"],
+    "moduleDetection": "force",
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedSideEffectImports": true,
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+
+    // Emit
+    "sourceMap": true,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmitOnError": true,
+
+    // Strictness — maximal
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "strictBuiltinIteratorReturn": true,
+    "useUnknownInCatchVariables": true,
+    "forceConsistentCasingInFileNames": true,
+    "noErrorTruncation": true,
+
+    // skipLibCheck stays on deliberately: this repo links ~30 workspace
+    // `@studnicky/*` / `@noocodec/*` packages (TS 6 beta) whose emitted .d.ts we
+    // do not own. Checking their declarations surfaces dependency-level errors
+    // outside our control without improving our own type safety.
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/app"]
+}

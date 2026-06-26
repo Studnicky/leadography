@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# Emitted source-maps (always build output)
+src/**/*.js.map
+src/**/*.d.ts.map
+
+# Emitted JS/d.ts committed alongside source in the obsolete stub dirs
+# (hand-written ambient .d.ts elsewhere — geo/tz-lookup, coinsort/ajv-formats — stay tracked)
+src/domain/*.js
+src/domain/*.d.ts
+src/ingestion/**/*.js
+src/ingestion/**/*.d.ts
+src/schemas/*.js
+src/schemas/primitives.d.ts

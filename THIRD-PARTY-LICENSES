@@ -1,0 +1,37 @@
+THIRD-PARTY LICENSES
+====================
+
+This file lists the major third-party runtime dependencies bundled into or
+distributed with Leadography, along with their SPDX license identifiers.
+Full license texts are available in each package's directory under node_modules.
+
+Package                   | Version (approx) | License
+--------------------------|------------------|--------
+react                     | ^18              | MIT
+react-dom                 | ^18              | MIT
+zustand                   | ^5               | MIT
+deck.gl                   | ^9               | MIT
+@deck.gl/core             | ^9               | MIT
+@deck.gl/layers           | ^9               | MIT
+@deck.gl/geo-layers       | ^9               | MIT
+@deck.gl/aggregation-layers | ^9             | MIT
+@deck.gl/mapbox           | ^9               | MIT
+maplibre-gl               | ^5               | BSD-3-Clause
+pmtiles                   | ^4               | BSD-3-Clause
+@protomaps/basemaps       | ^5               | BSD-3-Clause
+n3                        | ^2               | MIT
+@comunica/query-sparql-rdfjs | ^5            | MIT
+papaparse                 | ^5               | MIT
+minisearch                | ^7               | MIT
+json-schema-faker         | ^0.5             | MIT
+@faker-js/faker           | ^10              | MIT
+ajv                       | ^8               | MIT
+ajv-formats               | ^3               | MIT
+csv-parse                 | ^7               | MIT
+
+WORLDMONITOR REFERENCE NOTE
+----------------------------
+The Worldmonitor dataset (worldmonitor.com) is used as a reference only for
+geographic and media-market boundary data during development. No code, binary,
+or compiled artifact from Worldmonitor has been copied into this repository.
+Consumers of this software do not receive any Worldmonitor-derived content.

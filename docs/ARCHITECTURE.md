@@ -1,0 +1,230 @@
+# Leadography — Architecture
+
+This document shows how the pieces fit together: the end-to-end flow, the concrete
+modules behind each stage, and the boundary between what ships for the contest and
+what the architecture leaves open for later. It is the synthesis of
+[PRD.md](./PRD.md) (what), [TRD.md](./TRD.md) (reuse audit), and
+[INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md) (ingest model). Every named module
+has been read in the workspace; this is the assembly, not a wish list.
+
+## 1. Stance & flow
+
+Leadography is a thin, map-first intelligence app that turns a messy bundle of
+operator exports into a scored, evidence-backed map of where traffic is genuinely
+profitable — a **weather map of traffic truth** the operator reads at a glance and
+**queries in plain language**. It is assembled from audited substrate rather than
+built from scratch, and it runs entirely in the browser.
+
+Core flow:
+
+```
+Ingest → Normalize → Join → Enrich (geo + local time) → Aggregate → Score → Explain → Visualize
+```
+
+Principles that govern the whole system:
+
+- **Deterministic truth, narrated second.** Scores are computed by deterministic
+  math and are the system of record. An LLM only phrases finished evidence; it
+  never originates a finding.
+- **Stream, don't block.** Dropped files ingest concurrently; map tiles, stat
+  rails, and flagged pockets update as rows are accepted, via bounded parent-side
+  folds — not only after full import.
+- **Provenance everywhere.** Every canonical row retains its source file, row
+  number, and raw fields, so every flagged pocket can be traced back to evidence.
+- **Substrate first.** Prefer `@studnicky/*` primitives, then lift higher-order
+  geo/math from domain apps. Do not import full application shells.
+
+```mermaid
+flowchart LR
+  U[Drag-drop CSV/JSON] --> ING[Dagonizer ingest DAG]
+  ING -->|json-tology coerce+validate| CAN[Canonical records]
+  CAN --> GEO[Geo+TZ enrich]
+  CAN --> JOIN[Join keys -> TieredGraphStore edges]
+  GEO --> AGG[Fold into geo x daypart x source pockets]
+  JOIN --> AGG
+  AGG --> SCORE[Deterministic scoring]
+  SCORE --> EV[Evidence blocks]
+  EV --> LLM[LLM summary - operator language]
+  EV --> MAP[deck.gl map + panels]
+  LLM --> MAP
+```
+
+## 2. Operational substrate
+
+The execution spine outside the DAG layer uses `@studnicky/*` substrate
+(already dependencies): `@studnicky/errors` and `@studnicky/timing` for typed
+errors and high-resolution metrics; `@studnicky/context`
+(`AsyncLocalStorage`-backed) to preserve trace IDs across async graph boundaries;
+`@studnicky/concurrency` and `@studnicky/resilience` (semaphore, circuit breaker,
+token bucket) for bounded, protected execution; `@studnicky/json` and
+`@studnicky/types` for codec and schema-validation primitives;
+`@studnicky/sample-buffer` for bounded rolling-window metrics.
+
+## 3. Orchestration & resilient ingestion — Dagonizer
+
+The import path is a Dagonizer scatter-gather pipeline modeled on the
+**Cartographer** example (`Dagonizer/examples/the-cartographer`), which proves the
+exact topology.
+
+- **Top-level** (`dag.ts`): `seedRows (pre) → scatter('process-row', sources,
+  { gather: 'segment-fold', concurrency, reservoir }) → scoreSegments → done`. The
+  scatter source is `AsyncIterable | Array`, so dropped files and future connector
+  pulls share one execution model.
+- **Per-source ingest** (`IngestSourceDAG`): `selectSource → decompress? →
+  routeFormat → parse{Csv|Json|Ndjson} → normalize-fields → coerceTypes →
+  validateRecord`. Dirty rows are captured, not dropped silently — a rejected row
+  becomes an inspectable artifact the operator can remap without losing the
+  session.
+- **Gather** (`InsightsFoldGather` pattern): an incremental, O(1)-memory fold of
+  per-record results into bounded parent accumulators (`GeoSegmentMetrics`,
+  source×daypart accumulators, a capped sample ring). This is what makes the map
+  update live and keeps memory flat regardless of upload size.
+- **Flow nodes** (`@studnicky/dagonizer-patterns-flow`): `PredicateGateNode`
+  (scale-vs-poison routing), `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode`
+  (aggregation).
+- **Checkpointing**: `IndexedDbCheckpointStore`
+  (`@studnicky/dagonizer-store-indexeddb`) as the browser-durable default, with
+  resume after abort; `MemoryCheckpointStore` for the demo. `EventStreamSource`'s
+  resumable producer covers large streamed CSVs.
+
+## 4. Schema, validation & coercion — json-tology
+
+Incoming records are bound to canonical domain schemas before scoring. Leadography
+wraps each `@studnicky/json-tology` schema in a `namespace` for a single import
+surface (`src/entities/SpendEntity.ts`, etc.).
+
+- `JsonTology.create({ baseIri, schemas })` registers the schema set.
+- One `Transform.create(Schema, { decode, encode })` per source format coerces raw
+  wire shapes into canonical fields without mutating the schema.
+- `jt.instantiate(Schema.$id, rawRow)` runs decode → validate → strip in one call;
+  this is the **ingestion firewall** that keeps dirty CSV data out of the scoring
+  graph.
+- **Unknown CSVs**: `squashage` `ShapeObservationAccumulator.fold` +
+  `SchemaInducer.materialize` (both pure, dependency-free) induce a candidate
+  JSON-Schema from headers + sample rows, surfaced in the left-rail mapping panel
+  for the operator to confirm. Platform fingerprinting ports the Jaccard
+  column-key approach from `PropertyFingerprintClassifierNode` as a plain function
+  (overlap of a CSV's headers against per-platform key fingerprints).
+
+The greenfield ad record kinds (`spend_fact`, `click_fact`, `lead_fact`,
+`postback_fact`, `quality_fact`) — realized as the `SpendEntity` … `QualityEntity`
+schemas — do not exist as a set anywhere in the workspace and are authored natively
+in Leadography (`src/entities`, `src/domain`); the field lists are in
+[INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
+
+## 5. Feature extraction — geo & dimensions
+
+- **Geo + timezone** uses the **browser-safe** decoder lifted from
+  `Dagonizer/examples/the-cartographer/geo/` — `GeohashTzMap.lookup(lat, lon)` →
+  `{ timezone, country, waterBody, locale }` (O(1)), with `CoordTimezone.resolve`
+  as fallback and `LocaleTimezone` / `CountryLocale` / `CallingCode` for
+  non-coordinate signals. The Cartographer's weighted multi-signal fusion
+  (`scoreSignals → scatter(resolve-one-signal) → geo-weighted-fusion`) is copied
+  and trimmed to Leadography's modalities (coords, IP, country, phone, locale).
+  This module supersedes the server-only `@noocodec/bot-geo-tz` because Leadography
+  runs in the browser.
+- **Local time** derives the pocket's local hour-of-day and day-of-week from the
+  resolved IANA zone via `Intl.DateTimeFormat`.
+- **Spatial/temporal bucketing** lifts the pure internals from
+  `quadrascope/packages/dimensions` — `Geohash.encode(lat, lon, precision)` for
+  coarse regional heat keys and `H3.encode(lat, lon, resolution)` for hexagonal
+  pocket keys (which feed deck.gl's `H3HexagonLayer` directly), plus the
+  ISO→`YYYY-MM-DD` and hour-bin patterns for the time axis.
+
+## 6. Join, identity & storage — TieredGraphStore
+
+Joining spend → click → lead → postback across files is an identity problem.
+Leadography resolves the strongest available key (`transaction_id`, `click_id`,
+`gclid`, `subid`, `lead_id`; second-tier `fbclid` / `ttclid` / `offer_id` /
+landing-page; fallback campaign×geo×local-time-bucket) and records the edges in
+`TieredGraphStore` (`@noocodec/bot-graph`, already a dependency).
+
+- **`oneTier()`** — in-process N3, browser/dev/demo. The MVP default.
+- **`threeTier()`** — N3 hot + Oxigraph warm + Fuseki cold, for production. Same
+  `GraphStoreAdapterInterface`, so the swap is configuration, not a rewrite.
+- Named graphs partition by upload/platform; reification quads carry the join
+  edges; `sparqlSelect` / `sparqlConstruct` serve join and aggregation queries;
+  `serializeHotToNQuads` hydrates a browser session.
+
+The graph is the substrate for cross-upload joins and provenance. For the MVP, the
+deterministic score path reads folded aggregates directly; SPARQL is used where a
+relationship query is genuinely clearer than an in-memory fold.
+
+## 7. Deterministic intelligence & correlation
+
+This is the core engine. Before any LLM is invoked, normalized records are scored
+with ported `shortslop` stimulus math (`packages/graph/src/stimulus/`), which is
+pure and liftable.
+
+- **Anomaly & trend** — `PatternOfLife` (rolling mean/std, z-score
+  `isAnomalous`) for CPL-deviation and unsubscribe/complaint anomalies;
+  `Kalman` (`spikeScore > 2`) for adaptive daypart burst detection;
+  `Trend` (`bucketize`, `velocity`, `acceleration`) for rolling pocket
+  windows.
+- **Reliability composite** — `SourceEvaluator`'s four-dimension weighted score,
+  Admiralty bucket mapping, and cold-start guard, **remapped** from source
+  reliability to traffic quality: lead-validity, monetization-consistency,
+  contamination/burst, cadence-realism (full mapping and formula in
+  [TRD.md](./TRD.md) §"Scoring design").
+- **Banding** — `scoreBandTier`, extended from 3 bands to Leadography's 4 tiers
+  (scale / watchlist / uncertain / poison).
+- **Greenfield media metrics** — CPL, RPC, revenue-per-lead, delayed-value ratio,
+  estimated margin do not exist in the workspace; they are authored natively as
+  calculation nodes that feed the dimensions above.
+- **Drilldown grouping** — Drilldown `DataAnalyzer` + `HierarchicalGrouper` +
+  `matcherHandlers` (pure, dependency-free) group pockets by
+  campaign → creative → page → offer for the bottom panel, with O(1)
+  expand/collapse via `buildPathIndex`.
+
+Every score emits a deterministic **evidence block**: the inputs, the sample size,
+the confidence, and the threshold it crossed.
+
+## 8. Presentation & LLM explanation
+
+- **Strict interpolation.** Evidence blocks are locked into a fixed template before
+  reaching the model. A single Dagonizer LLM adapter
+  (`dagonizer-adapter-anthropic`, or `gemini-nano` / `web-llm` for in-browser)
+  rephrases the deterministic findings in operator language. The model is never
+  the system of record for a score; with no evidence, it has nothing to say.
+- **Map UI.** The terminus is a WebGL map. `worldmonitor` is a **visual/interaction
+  reference only** — it is AGPL-3.0, so no code is ported (and its `DeckGLMap.ts` is too
+  domain-coupled to import besides); Leadography reproduces the look with a fresh
+  `LeadoMap` on the permissive stack: `maplibre-gl` base canvas + `MapboxOverlay`
+  bridging `deck.gl` layers — `HeatmapLayer` (score gradient), `H3HexagonLayer` (pocket
+  hexagons by score), `ScatterplotLayer` (records), `TripsLayer` (click→lead motion) —
+  with a PMTiles basemap wired from `@protomaps/basemaps` + `pmtiles` directly.
+- **Operator shell.** Map-first canvas framed by dense, readable panels: left
+  (upload / schema map / filters), right (flagged pockets / evidence /
+  recommendations), bottom (drilldown table). Progressive disclosure on zoom;
+  visible status for live / cached / low-confidence states; compact counters
+  (mapped leads, profitable regions, poison regions, unknown regions).
+
+## 9. MVP core vs extensibility boundary
+
+The architecture is deliberately layered so the contest build ships while leaving
+clean seams for the roadmap — the "extensible architecture" the contest rewards.
+
+**Ships for the contest (core):** Dagonizer ingest DAG · `@studnicky/json-tology`
+canonical records · browser-safe geo/timezone enrich · key-based join · `oneTier` graph ·
+ported deterministic scoring · evidence blocks · in-browser LLM (forced-tool
+classification + explanation) · real-time in-browser embedding + semantic "ask-your-data"
+search · deck.gl map + panels · sample-dataset loader.
+
+**Left open by the architecture (roadmap):**
+
+- `threeTier` graph (Oxigraph + Fuseki) with full RDF reification and lineage —
+  same adapter interface, so it is a config swap.
+- Persistent / at-scale vector store (`sqlite-vec` / vec0) and cross-account semantic
+  corpora — the in-browser in-memory semantic index ships in the **core** (see
+  [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md) §8b); this
+  roadmap item is only the scale/persistence path.
+- Direct platform & postback connectors — `ripperoni`'s HTTP/DAG stack is the
+  closest fit, and connector pulls reuse the same scatter source contract as file
+  uploads.
+- Anomaly alerting and Slack/Discord delivery.
+- Resumable large-import DAG runs with HITL gates.
+- Narrative/persona contextualization (`sybil`) for richer explanation — strictly
+  downstream of, and gated by, the deterministic evidence.
+
+These are additive against the canonical model and the DAG/adapter seams; none
+requires reworking the core.
