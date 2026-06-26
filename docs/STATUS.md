@@ -9,15 +9,21 @@
 
 ## Build order — phase status ([BUILD-PLAN](./BUILD-PLAN.md) §5)
 
+Orchestration DAG waves 1–4 ([PARALLEL-WORK](./PARALLEL-WORK.md)) are complete and merged
+to `main`. The whole tree type-checks (node + browser) and 335 behavioral tests pass,
+including the end-to-end ingest regression (generate bundle → stream through the DAG →
+quads in the data graph + bounded `GeoSegmentMetrics` fold + planted findings recovered +
+rejects captured).
+
 | Phase | Status | Note |
 | --- | --- | --- |
 | 1. Tooling | **done** | strict tsconfig (maximal), full `@studnicky/eslint-config`, deps installed |
-| 2. Foundation | **done** (3 gaps) | IRI authority, primitives, blocks, entities, strict registry, TBox object — see gaps below |
-| 3. Pipeline spine (§9 DAG) | **not started** | no DAG nodes; only the obsolete `src/ingestion/` stub |
-| 4. Scoring (greenfield metrics) | **not started** | ported stimulus internals exist; CPL/RPC/margin/composite do not |
-| 5. Graph + semantic | **partial** | store + provenance + correlation + vector index done; embedding/hybrid/vector-sink wiring + `threeTier` missing |
-| 6. LLM layer | **not started** | no `DecisionNode` subclasses, output schemas, retry, or adapter wiring |
-| 7. Front-end (SPA) | **not started** | `src/app/` absent; FE deps installed |
+| 2. Foundation | **done** | IRI authority + deterministic record IRI mint + TBox publish; primitives, blocks, entities, strict registry. (Minor: `additionalProperties:false` on the 5 blocks.) |
+| 3. Pipeline spine (§9 DAG) | **done** | 12 vendor adapters + the 26 §9 DAG nodes + the streaming scatter/gather/fold orchestration; obsolete `src/ingestion/` stub retired |
+| 4. Scoring (greenfield metrics) | **done** | CPL/RPC/margin/contamination + traffic-quality composite + `SourceEvaluator`, folded bounded into `GeoSegmentMetrics` |
+| 5. Graph + semantic | **done** (one prod gap) | store + provenance + correlation + vector index + embeddingText + hybrid + vector-sink wired; `threeTier` warm/cold tier remains |
+| 6. LLM layer | **done** (runtime gap) | the six forced-tool schemas + decode/route + `ClassifyNode` (extends `DecisionNode`); fallback out-ports wired; in-browser WebGPU/Gemini-Nano adapter is stubbed headless |
+| 7. Front-end (SPA) | **partial** | shell, panels S1–S7, `LeadoMap`, Zustand stores, worker protocol scaffolded; live-pipeline wiring is Wave 5 |
 | 8. Demo (generators) | **done** | 12 schema-driven generators + public API + tests; static mock data retired |
 
 ## Done
@@ -75,30 +81,25 @@
   Jaccard property-fingerprint (unknown-CSV path).
 - **Semantic wiring** — `embeddingText` renderer, `embedInputHash` incremental guard, hybrid
   (cosine ⊕ keyword) search, and a real in-browser embedder adapter; `vector-sink` subscriber.
-- **LLM layer** (`src/llm/`) — `DecisionNode` subclasses, the 6 forced-tool output schemas
-  (ModelDetection, ColumnMappingProposal, EnumMapping, PlaceResolution, EntitySameAs,
-  FieldExtraction), retry nodes (`BackoffWaitNode`/`RetryPolicyRegistry`), gemini-nano / web-llm wiring.
-- **Orchestration** (`src/orchestration/`) — composition root, Dagonizer instance + node/DAG
-  registration, Web-Worker entry, runner.
-- **Graph production tier** — `TieredGraphStore.threeTier` (warm/cold) and the record-level IRI minter.
-- **Front-end / Stream A** (`src/app/`) — app shell, panels S1–S7 (upload, schema-map, filters,
-  tuning, demo-data, rejected-rows, pockets, evidence, drilldown, ask-your-data), `LeadoMap`
-  (deck.gl + maplibre + PMTiles), Zustand stores, Web-Worker entry + worker↔UI protocol.
-- **Build / infra** — `vite.config.ts`, `tsconfig.app.json` (`lib: dom`), `index.html`,
-  `404.html`, `.nojekyll`, `THIRD-PARTY-LICENSES`/`NOTICES`, and `package.json` `dev`/`build`/`test`
-  scripts (the `test` script is still the failing stub).
-- **Tests** — behavioral runners exist only for the generators; geo, dimensions, scoring, coinsort,
-  drilldown, graph, semantic, ontology/entities have none (BUILD-PLAN §6 expects them post-completion).
+Waves 1–4 (the items formerly listed here — adapters, the §9 DAG, enrichment + time, scoring,
+coinsort induction, semantic wiring, the LLM schema layer, and the orchestration root) are
+**built and merged**. What remains is Wave 5 and post-contest hardening:
+
+- **Front-end live wiring / Stream A Wave 5** (`src/app/`) — the shell, panels S1–S7, `LeadoMap`,
+  Zustand stores, and worker protocol are scaffolded against a mock streaming worker; replace it
+  with the real `src/orchestration/worker.ts` so the map populates from live ingest, and add the
+  rejected-rows + ask-your-data live surfaces.
+- **LLM runtime adapter** — the in-browser Gemini-Nano / WebGPU embedder+LLM is stubbed headless;
+  wire the real `dagonizer-adapter-gemini-nano` / `-web-llm` for the gated fallback at runtime.
+- **Graph production tier** — `TieredGraphStore.threeTier` (warm/cold).
+- **Retry nodes** — wrap the LLM nodes in the `BackoffWaitNode`/`RetryPolicyRegistry` loop (REQ-LLM-11).
+- **Tests for the ported modules** — geo, dimensions, drilldown, graph, ontology/entities still lack
+  behavioral runners (BUILD-PLAN §6); the pipeline + generators + scoring + nodes are covered.
 
 ## Obsolete — to retire
 
-- **`src/ingestion/`** — the superseded prototype (`IngestionPipeline` 2-node DAG, `ParseCsvNode`
-  using `node:fs`, `NormalizeRowNode` 4-platform if-chain, `IngestGraphNode` minting IRIs from
-  `Date.now()`), shipped with committed `.js`/`.d.ts`. Retire when the §9 nodes land; it is the only
-  code still touching the runner, so it cannot be deleted before its replacement exists.
-- **Committed build output in `src/`** — emitted `.js`/`.d.ts`/`.map` under `src/schemas/` and
-  `src/domain/`. Belongs in a `dist/`, not the source tree.
+- **`src/ingestion/`** — **retired.** The superseded 4-platform stub is deleted; the live ingest
+  path is `src/orchestration/` + `src/nodes/`. Emitted `.js`/`.d.ts` build output is now gitignored.
 - **`src/domain/`** — class wrappers (`Spend/Click/Lead/Postback/Campaign`) not in the [BUILD-PLAN](./BUILD-PLAN.md)
-  §7 folder structure; likely pre-rewrite. Confirm intent before removing.
-- **Empty placeholder dirs** — `src/nodes/`, `src/services/` (created, no files).
+  §7 folder structure; likely pre-rewrite, unused by the pipeline. Confirm intent before removing.
 - **Stale config** — `eslint.config.mjs` ignores `demo-mock-data/**`, a directory that no longer exists.

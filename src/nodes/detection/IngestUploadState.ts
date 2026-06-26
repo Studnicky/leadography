@@ -19,6 +19,7 @@
 
 import { NodeStateBase } from '@studnicky/dagonizer';
 
+import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 
@@ -34,6 +35,12 @@ export class IngestUploadState extends NodeStateBase {
    * Set before DAG execution begins; never mutated by nodes.
    */
   payload: SourcePayload.Type | null = null;
+  /**
+   * Bounded geo-segment fold accumulator written by the `segment-fold` gather
+   * strategy after the `scatter-rows` scatter completes. Keyed by canonical
+   * JSON serialization of `GeoSegmentMetrics.DimensionKeyType`.
+   */
+  geoSegments: GeoSegmentMetrics.FoldAccumulatorType = {};
   /**
    * Flat parsed rows accumulated by `ParseCsvNode`, `ParseJsonNode`, and
    * `ParseNdjsonNode`. Each row is a vendor-shaped `Record<string, string>`
@@ -58,6 +65,7 @@ export class IngestUploadState extends NodeStateBase {
   override clone(): this {
     const cloned = super.clone();
     cloned.detectedFormat = this.detectedFormat;
+    cloned.geoSegments = { ...this.geoSegments };
     cloned.parsedRows = [...this.parsedRows];
     cloned.payload = this.payload;
     cloned.rejects = [...this.rejects];
