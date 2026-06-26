@@ -1,7 +1,7 @@
 {
-  "contextPercentage": 41,
-  "updatedAt": "2026-06-26T19:13:17.093Z",
-  "lastBranch": "wave-2",
+  "contextPercentage": 43,
+  "updatedAt": "2026-06-26T20:12:04.484Z",
+  "lastBranch": "wave-3",
   "selectedLinearKey": null,
   "promptSummary": "❯ /goal Iterate throught the dag following our dispatch-rev…",
   "taskClassification": "review",
@@ -115,7 +115,24 @@
     "/Users/studs/Workspace/leadography/src/semantic/index.ts",
     "/Users/studs/Workspace/leadography/src/adapters/AdapterRegistry.ts",
     "/Users/studs/Workspace/leadography/src/semantic/EmbeddingText.ts",
-    "/Users/studs/Workspace/leadography/src/semantic/HybridSearch.ts"
+    "/Users/studs/Workspace/leadography/src/semantic/HybridSearch.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/normalize/NormalizeFlowState.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/enrich/EnrichGeoNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/enrich/EnrichLocalTimeNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/enrich/ResolveJoinKeysNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/enrich/CurrencyNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/normalize/ProjectQuadsNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/detection/IdentifyFormatNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/detection/DecompressOrSkipNode.ts",
+    "/Users/studs/Workspace/leadography/tests/unit/nodes-detection.test.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/detection/RouteFormatNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/detection/ParseJsonNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/detection/ParseCsvNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/detection/ParseNdjsonNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/score/ScoreRecordNode.ts",
+    "/Users/studs/Workspace/leadography/src/nodes/score/SegmentFoldGather.ts",
+    "/Users/studs/Workspace/leadography/tests/unit/nodes-score.test.ts",
+    "/Users/studs/Workspace/leadography/tests/unit/nodes-enrich.test.ts"
   ],
   "githubState": null
 }
