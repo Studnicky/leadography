@@ -57,11 +57,13 @@ export const GeoPointBlock = {
   'properties': {
     'latitude': {
       'anyOf': [{ '$ref': LatitudePrimitive.$id }, { 'type': 'null' }],
+      'description': 'WGS-84 decimal latitude of the event or lead location — negative for south. Null until geo enrichment resolves coordinates.',
       'equivalentTo': LeadographyIris.geoLat,
       'x-jt-predicate': LeadographyIris.latitudePred
     },
     'longitude': {
       'anyOf': [{ '$ref': LongitudePrimitive.$id }, { 'type': 'null' }],
+      'description': 'WGS-84 decimal longitude of the event or lead location — negative for west. Null until geo enrichment resolves coordinates.',
       'equivalentTo': LeadographyIris.geoLong,
       'x-jt-predicate': LeadographyIris.longitudePred
     }
@@ -80,26 +82,31 @@ export const GeoBlock = {
   'properties': {
     'city': {
       'anyOf': [{ '$ref': CityPrimitive.$id }, { 'type': 'null' }],
+      'description': 'City resolved from the ad platform report, IP header, or CRM record. Null when unavailable or below confidence threshold.',
       'equivalentTo': LeadographyIris.schemaAddressLocality,
       'x-jt-predicate': LeadographyIris.cityPred
     },
     'country': {
       'anyOf': [{ '$ref': CountryPrimitive.$id }, { 'type': 'null' }],
+      'description': 'ISO 3166-1 alpha-2 country code for the event or lead. Determines regulatory context and bid-geography reporting.',
       'equivalentTo': LeadographyIris.schemaAddressCountry,
       'x-jt-predicate': LeadographyIris.countryPred
     },
     'postalCode': {
       'anyOf': [{ '$ref': PostalCodePrimitive.$id }, { 'type': 'null' }],
+      'description': 'Postal or ZIP code for the event or lead location. Useful for hyper-local campaign analysis and delivery targeting.',
       'equivalentTo': LeadographyIris.schemaPostalCode,
       'x-jt-predicate': LeadographyIris.postalCodePred
     },
     'region': {
       'anyOf': [{ '$ref': RegionPrimitive.$id }, { 'type': 'null' }],
+      'description': 'State, province, or region name. The primary sub-national geo dimension for campaign performance slicing.',
       'equivalentTo': LeadographyIris.schemaAddressRegion,
       'x-jt-predicate': LeadographyIris.regionPred
     },
     'timezone': {
       'anyOf': [{ '$ref': TimezonePrimitive.$id }, { 'type': 'null' }],
+      'description': "IANA timezone identifier for the location (e.g. 'America/New_York'). Required to derive local hour and weekday.",
       'x-jt-predicate': LeadographyIris.timezonePred
     }
   },
@@ -118,18 +125,22 @@ export const TemporalBlock = {
   'properties': {
     'localHour': {
       'anyOf': [{ '$ref': LocalHourPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Hour of day (0–23) in the location\'s local timezone — the primary day-parting dimension for bid scheduling.',
       'x-jt-predicate': LeadographyIris.localHourPred
     },
     'localWeekday': {
       'anyOf': [{ '$ref': WeekdayPrimitive.$id }, { 'type': 'null' }],
+      'description': "Day of week in the location's local timezone (e.g. 'Monday'). Paired with localHour for day-parting analysis.",
       'x-jt-predicate': LeadographyIris.localWeekdayPred
     },
     'occurredAt': {
       '$ref': TimestampPrimitive.$id,
+      'description': 'Primary timestamp of the event as reported by the source platform. The anchor for all temporal joins and trend reporting.',
       'x-jt-predicate': LeadographyIris.occurredAtPred
     },
     'occurredAtUtc': {
       'anyOf': [{ '$ref': UtcTimestampPrimitive.$id }, { 'type': 'null' }],
+      'description': 'occurredAt normalised to UTC using the IANA timezone. Null until timezone is resolved. Required for cross-timezone aggregation.',
       'x-jt-predicate': LeadographyIris.occurredAtUtcPred
     }
   },
@@ -148,22 +159,27 @@ export const SourceBlock = {
   'properties': {
     'platform': {
       'anyOf': [{ '$ref': PlatformPrimitive.$id }, { 'type': 'null' }],
+      'description': "Ad platform that originated this record (e.g. 'facebook', 'google', 'tiktok'). The top-level segmentation dimension for cross-platform reporting.",
       'x-jt-predicate': LeadographyIris.platformPred
     },
     'recordType': {
       '$ref': RecordTypePrimitive.$id,
+      'description': "Discriminator identifying the canonical record type ('spend_fact', 'click_fact', 'lead_fact', etc.). Drives pipeline routing and UI labelling.",
       'x-jt-predicate': LeadographyIris.recordTypePred
     },
     'sourceFileId': {
       'anyOf': [{ '$ref': SourceFileIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Identifier of the ingest file or import batch that contained this row. Enables row-level lineage tracing back to the raw source.',
       'x-jt-predicate': LeadographyIris.sourceFileIdPred
     },
     'sourceRowNumber': {
       'anyOf': [{ '$ref': SourceRowNumberPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Row index within the source file. Combined with sourceFileId, uniquely locates the raw row for audit and re-ingestion.',
       'x-jt-predicate': LeadographyIris.sourceRowNumberPred
     },
     'sourceSystem': {
       'anyOf': [{ '$ref': SourceSystemPrimitive.$id }, { 'type': 'null' }],
+      'description': "Upstream system or integration that delivered this record (e.g. 'meta_ads_api', 'csv_upload'). Useful for diagnosing data freshness issues.",
       'x-jt-predicate': LeadographyIris.sourceSystemPred
     }
   },
@@ -184,42 +200,52 @@ export const IdentityBlock = {
   'properties': {
     'campaignId': {
       'anyOf': [{ '$ref': CampaignIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Platform-assigned campaign identifier. The primary join key between spend facts and campaign dimension records.',
       'x-jt-predicate': LeadographyIris.campaignIdPred
     },
     'clickId': {
       'anyOf': [{ '$ref': ClickIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Platform-native click identifier. Enables deduplication of click events across multiple downstream postbacks.',
       'x-jt-predicate': LeadographyIris.clickIdPred
     },
     'fbclid': {
       'anyOf': [{ '$ref': FbclidPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Facebook Click Identifier appended to landing-page URLs. Used to match Facebook ad clicks to downstream conversions and postbacks.',
       'x-jt-predicate': LeadographyIris.fbclidPred
     },
     'gclid': {
       'anyOf': [{ '$ref': GclidPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Google Click Identifier appended to landing-page URLs. Used to match Google Ads clicks to downstream conversions and postbacks.',
       'x-jt-predicate': LeadographyIris.gclidPred
     },
     'leadId': {
       'anyOf': [{ '$ref': LeadIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'CRM or lead-management system identifier for this contact. The primary cross-platform join key for lead-to-postback attribution.',
       'x-jt-predicate': LeadographyIris.leadIdPred
     },
     'msclkid': {
       'anyOf': [{ '$ref': MsclkidPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Microsoft (Bing) Click Identifier. Used to match Microsoft Ads clicks to downstream conversions and postbacks.',
       'x-jt-predicate': LeadographyIris.msclkidPred
     },
     'offerId': {
       'anyOf': [{ '$ref': OfferIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Offer or product identifier from the affiliate network or internal catalogue. Groups postbacks by the offer being promoted.',
       'x-jt-predicate': LeadographyIris.offerIdPred
     },
     'subid': {
       'anyOf': [{ '$ref': SubidPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Affiliate sub-identifier passed through the tracking URL. Enables publisher-level attribution within an affiliate program.',
       'x-jt-predicate': LeadographyIris.subidPred
     },
     'transactionId': {
       'anyOf': [{ '$ref': TransactionIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Network-assigned unique transaction identifier for a conversion event. The primary deduplication key across postback and spend data.',
       'x-jt-predicate': LeadographyIris.transactionIdPred
     },
     'ttclid': {
       'anyOf': [{ '$ref': TtclidPrimitive.$id }, { 'type': 'null' }],
+      'description': 'TikTok Click Identifier. Used to match TikTok ad clicks to downstream conversions and postbacks.',
       'x-jt-predicate': LeadographyIris.ttclidPred
     }
   },

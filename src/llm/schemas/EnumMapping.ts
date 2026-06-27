@@ -16,6 +16,15 @@ export namespace EnumMapping {
   export const Schema = {
     '$id': 'urn:leadography:llm:enum-mapping',
     'additionalProperties': { 'anyOf': [{ 'type': 'string' }, { 'type': 'null' }] },
+    'description': 'Fired when raw enum values from a source column cannot be deterministically mapped to canonical members. Each key is a distinct raw value from the source; return the canonical member string it should map to, or null if you cannot resolve a mapping for that value. Return an empty object if you cannot propose any mappings at all.',
+    'examples': [
+      {
+        'Approved': 'approved',
+        'Declined': 'rejected',
+        'In Review': null
+      },
+      {}
+    ],
     'type': 'object'
   } as const;
 

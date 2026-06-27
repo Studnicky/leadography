@@ -217,3 +217,182 @@ test('Decode.fromEnum returns ok:false for a non-string value', () => {
   const result = Decode.fromEnum(['approved', 'rejected', 'pending'] as const, 42);
   assert.strictEqual(result.ok, false);
 });
+
+// ── Schema annotation assertions ──────────────────────────────────────────────
+// For each of the six schemas: description present, per-property descriptions
+// present, examples array has ≥1 entry, every example validates.
+
+// ── ModelDetection annotations ────────────────────────────────────────────────
+
+test('ModelDetection.Schema has a non-empty description', () => {
+  assert.ok(
+    typeof ModelDetection.Schema.description === 'string' &&
+    ModelDetection.Schema.description.length > 0
+  );
+});
+
+test('ModelDetection.Schema every property has a non-empty description', () => {
+  for (const prop of Object.values(ModelDetection.Schema.properties)) {
+    assert.ok(
+      'description' in prop &&
+      typeof (prop as { 'description': string })['description'] === 'string' &&
+      (prop as { 'description': string })['description'].length > 0,
+      `property missing non-empty description: ${JSON.stringify(prop)}`
+    );
+  }
+});
+
+test('ModelDetection.Schema has at least one example', () => {
+  assert.ok(ModelDetection.Schema.examples.length >= 1);
+});
+
+test('ModelDetection.Schema every example validates', () => {
+  for (const example of ModelDetection.Schema.examples) {
+    const result = Decode.fromToolCall(ModelDetection.Schema, example);
+    assert.strictEqual(result.ok, true, `example failed: ${JSON.stringify(example)}`);
+  }
+});
+
+// ── ColumnMappingProposal annotations ────────────────────────────────────────
+
+test('ColumnMappingProposal.Schema has a non-empty description', () => {
+  assert.ok(
+    typeof ColumnMappingProposal.Schema.description === 'string' &&
+    ColumnMappingProposal.Schema.description.length > 0
+  );
+});
+
+test('ColumnMappingProposal.Schema every items property has a non-empty description', () => {
+  for (const prop of Object.values(ColumnMappingProposal.Schema.items.properties)) {
+    assert.ok(
+      'description' in prop &&
+      typeof (prop as { 'description': string })['description'] === 'string' &&
+      (prop as { 'description': string })['description'].length > 0,
+      `items property missing non-empty description: ${JSON.stringify(prop)}`
+    );
+  }
+});
+
+test('ColumnMappingProposal.Schema has at least one example', () => {
+  assert.ok(ColumnMappingProposal.Schema.examples.length >= 1);
+});
+
+test('ColumnMappingProposal.Schema every example validates', () => {
+  for (const example of ColumnMappingProposal.Schema.examples) {
+    const result = Decode.fromToolCall(ColumnMappingProposal.Schema, example);
+    assert.strictEqual(result.ok, true, `example failed: ${JSON.stringify(example)}`);
+  }
+});
+
+// ── EnumMapping annotations ───────────────────────────────────────────────────
+
+test('EnumMapping.Schema has a non-empty description', () => {
+  assert.ok(
+    typeof EnumMapping.Schema.description === 'string' &&
+    EnumMapping.Schema.description.length > 0
+  );
+});
+
+test('EnumMapping.Schema has at least one example', () => {
+  assert.ok(EnumMapping.Schema.examples.length >= 1);
+});
+
+test('EnumMapping.Schema every example validates', () => {
+  for (const example of EnumMapping.Schema.examples) {
+    const result = Decode.fromToolCall(EnumMapping.Schema, example);
+    assert.strictEqual(result.ok, true, `example failed: ${JSON.stringify(example)}`);
+  }
+});
+
+// ── PlaceResolution annotations ───────────────────────────────────────────────
+
+test('PlaceResolution.Schema has a non-empty description', () => {
+  assert.ok(
+    typeof PlaceResolution.Schema.description === 'string' &&
+    PlaceResolution.Schema.description.length > 0
+  );
+});
+
+test('PlaceResolution.Schema every property has a non-empty description', () => {
+  for (const prop of Object.values(PlaceResolution.Schema.properties)) {
+    assert.ok(
+      'description' in prop &&
+      typeof (prop as { 'description': string })['description'] === 'string' &&
+      (prop as { 'description': string })['description'].length > 0,
+      `property missing non-empty description: ${JSON.stringify(prop)}`
+    );
+  }
+});
+
+test('PlaceResolution.Schema has at least one example', () => {
+  assert.ok(PlaceResolution.Schema.examples.length >= 1);
+});
+
+test('PlaceResolution.Schema every example validates', () => {
+  for (const example of PlaceResolution.Schema.examples) {
+    const result = Decode.fromToolCall(PlaceResolution.Schema, example);
+    assert.strictEqual(result.ok, true, `example failed: ${JSON.stringify(example)}`);
+  }
+});
+
+// ── EntitySameAs annotations ──────────────────────────────────────────────────
+
+test('EntitySameAs.Schema has a non-empty description', () => {
+  assert.ok(
+    typeof EntitySameAs.Schema.description === 'string' &&
+    EntitySameAs.Schema.description.length > 0
+  );
+});
+
+test('EntitySameAs.Schema every property has a non-empty description', () => {
+  for (const prop of Object.values(EntitySameAs.Schema.properties)) {
+    assert.ok(
+      'description' in prop &&
+      typeof (prop as { 'description': string })['description'] === 'string' &&
+      (prop as { 'description': string })['description'].length > 0,
+      `property missing non-empty description: ${JSON.stringify(prop)}`
+    );
+  }
+});
+
+test('EntitySameAs.Schema has at least one example', () => {
+  assert.ok(EntitySameAs.Schema.examples.length >= 1);
+});
+
+test('EntitySameAs.Schema every example validates', () => {
+  for (const example of EntitySameAs.Schema.examples) {
+    const result = Decode.fromToolCall(EntitySameAs.Schema, example);
+    assert.strictEqual(result.ok, true, `example failed: ${JSON.stringify(example)}`);
+  }
+});
+
+// ── FieldExtraction annotations ───────────────────────────────────────────────
+
+test('FieldExtraction.Schema has a non-empty description', () => {
+  assert.ok(
+    typeof FieldExtraction.Schema.description === 'string' &&
+    FieldExtraction.Schema.description.length > 0
+  );
+});
+
+test('FieldExtraction.Schema every property has a non-empty description', () => {
+  for (const prop of Object.values(FieldExtraction.Schema.properties)) {
+    assert.ok(
+      'description' in prop &&
+      typeof (prop as { 'description': string })['description'] === 'string' &&
+      (prop as { 'description': string })['description'].length > 0,
+      `property missing non-empty description: ${JSON.stringify(prop)}`
+    );
+  }
+});
+
+test('FieldExtraction.Schema has at least one example', () => {
+  assert.ok(FieldExtraction.Schema.examples.length >= 1);
+});
+
+test('FieldExtraction.Schema every example validates', () => {
+  for (const example of FieldExtraction.Schema.examples) {
+    const result = Decode.fromToolCall(FieldExtraction.Schema, example);
+    assert.strictEqual(result.ok, true, `example failed: ${JSON.stringify(example)}`);
+  }
+});

@@ -38,42 +38,52 @@ const PostbackSpecific = {
   'properties': {
     'affiliateId': {
       'anyOf': [{ '$ref': AffiliateIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Identifier of the affiliate or traffic partner who drove the conversion. Required for affiliate payout reconciliation.',
       'x-jt-predicate': LeadographyIris.affiliateIdPred
     },
     'approvedAt': {
       'anyOf': [{ '$ref': TimestampPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Timestamp when the conversion was approved by the advertiser or network. Marks the event as billable.',
       'x-jt-predicate': LeadographyIris.approvedAtPred
     },
     'conversionId': {
       'anyOf': [{ '$ref': ConversionIdPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Network-assigned unique identifier for this conversion event. The primary deduplication key for postback records.',
       'x-jt-predicate': LeadographyIris.conversionIdPred
     },
     'currency': {
       'anyOf': [{ '$ref': CurrencyPrimitive.$id }, { 'type': 'null' }],
+      'description': 'ISO 4217 currency code for the payout and revenue values in this postback. Required before cross-currency aggregation.',
       'x-jt-predicate': LeadographyIris.currencyPred
     },
     'eventName': {
       'anyOf': [{ '$ref': EventNamePrimitive.$id }, { 'type': 'null' }],
+      'description': "Name of the conversion event type (e.g. 'sale', 'lead', 'install'). Determines payout tier and reporting category.",
       'x-jt-predicate': LeadographyIris.eventNamePred
     },
     'margin': {
       'anyOf': [{ '$ref': MarginPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Difference between revenue and payout for this conversion — the profit on this transaction for the operator.',
       'x-jt-predicate': LeadographyIris.marginPred
     },
     'payout': {
       '$ref': PayoutPrimitive.$id,
+      'description': 'Amount paid out to the affiliate or publisher for this conversion in the postback currency. The cost side of the affiliate P&L.',
       'x-jt-predicate': LeadographyIris.payoutPred
     },
     'rejectedAt': {
       'anyOf': [{ '$ref': TimestampPrimitive.$id }, { 'type': 'null' }],
+      'description': 'Timestamp when the conversion was rejected or reversed. Null for approved conversions. Triggers a payout clawback.',
       'x-jt-predicate': LeadographyIris.rejectedAtPred
     },
     'revenue': {
       'anyOf': [{ '$ref': RevenuePrimitive.$id }, { 'type': 'null' }],
+      'description': 'Revenue attributed to this conversion — what the advertiser paid. Subtract payout to compute margin.',
       'x-jt-predicate': LeadographyIris.revenuePred
     },
     'status': {
       'anyOf': [{ '$ref': StatusPrimitive.$id }, { 'type': 'null' }],
+      'description': "Current status of the postback conversion (e.g. 'approved', 'pending', 'rejected'). Drives billing and reporting inclusion.",
       'x-jt-predicate': LeadographyIris.statusPred
     }
   },
@@ -85,7 +95,8 @@ export namespace PostbackEntity {
 
   export const Schema = {
     '$id': LeadographyIris.PostbackClass,
-    'allOf': [SourceBlock, TemporalBlock, GeoBlock, GeoPointBlock, IdentityBlock, PostbackSpecific]
+    'allOf': [SourceBlock, TemporalBlock, GeoBlock, GeoPointBlock, IdentityBlock, PostbackSpecific],
+    'description': 'A postback_fact — a server-to-server conversion notification from an affiliate network or ad platform, carrying payout, revenue, and conversion outcome.'
   } as const;
 
   export type Type = FromSchema<typeof Schema>;
