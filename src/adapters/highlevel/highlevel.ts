@@ -73,7 +73,7 @@ export namespace Highlevel {
       const stageKey = row['Pipeline Stage'] ?? '';
       return {
         'ok': true,
-        'recordKind': 'lead_fact',
+        'recordType': 'lead_fact',
         'value': {
           'campaignId': null,
           'city': field.str(row['City']),
@@ -100,7 +100,7 @@ export namespace Highlevel {
           'platform': 'highlevel',
           'postalCode': field.str(row['Postal Code']),
           'qualityStatus': null,
-          'recordKind': 'lead_fact',
+          'recordType': 'lead_fact',
           'region': field.str(row['State']),
           'saleValue': field.num(row['Lead Value']),
           'sourceFileId': null,
@@ -161,7 +161,7 @@ export namespace Highlevel {
     ]),
 
     'id': 'highlevel',
-    'recordKinds': ['lead_fact', 'quality_fact']
+    'recordTypes': ['lead_fact', 'quality_fact']
   };
 
 }

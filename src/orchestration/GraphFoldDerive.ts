@@ -25,7 +25,7 @@ import { LeadographyIris } from '../ontology/LeadographyIris.js';
 
 /** Predicate IRI short-hand references to keep SPARQL template readable. */
 const G = `<${LeadographyIris.dataGraph}>`;
-const rk = `<${LeadographyIris.recordKindPred}>`;
+const rk = `<${LeadographyIris.recordTypePred}>`;
 const plat = `<${LeadographyIris.platformPred}>`;
 const ctry = `<${LeadographyIris.countryPred}>`;
 const dev = `<${LeadographyIris.devicePred}>`;
@@ -43,10 +43,10 @@ const SAMPLE_IRI_CAP = 20;
 const MIN_CONFIDENCE_SAMPLE = 30;
 
 const DERIVE_QUERY = `
-SELECT ?record ?recordKind ?platform ?country ?device ?offerId ?status ?spend ?clicks ?localHour ?lat ?lng ?region ?page
+SELECT ?record ?recordType ?platform ?country ?device ?offerId ?status ?spend ?clicks ?localHour ?lat ?lng ?region ?page
 WHERE {
   GRAPH ${G} {
-    ?record ${rk} ?recordKind .
+    ?record ${rk} ?recordType .
     OPTIONAL { ?record ${plat} ?platform }
     OPTIONAL { ?record ${ctry} ?country }
     OPTIONAL { ?record ${dev} ?device }
@@ -241,8 +241,8 @@ export namespace GraphFoldDerive {
     for (const binding of result.data) {
       const bm = binding.bindings as BindingMap;
 
-      const recordKind = bStr(bm, 'recordKind');
-      if (recordKind === null) {
+      const recordType = bStr(bm, 'recordType');
+      if (recordType === null) {
         continue;
       }
 
@@ -295,11 +295,11 @@ export namespace GraphFoldDerive {
       // Counter deltas (mirrors ScoreRecordNode.computeDeltas)
       const isApproved = status === 'approved';
       const isRejected = status === 'rejected';
-      const isClickFact = recordKind === 'click_fact';
-      const isLeadFact = recordKind === 'lead_fact';
-      const isPostbackFact = recordKind === 'postback_fact';
-      const isQualityFact = recordKind === 'quality_fact';
-      const isSpendFact = recordKind === 'spend_fact';
+      const isClickFact = recordType === 'click_fact';
+      const isLeadFact = recordType === 'lead_fact';
+      const isPostbackFact = recordType === 'postback_fact';
+      const isQualityFact = recordType === 'quality_fact';
+      const isSpendFact = recordType === 'spend_fact';
 
       bucket.counters.totalCount += 1;
       if (isClickFact) {

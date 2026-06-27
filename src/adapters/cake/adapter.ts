@@ -129,7 +129,7 @@ export namespace Adapter {
       }
       return {
         'ok': true,
-        'recordKind': 'postback_fact',
+        'recordType': 'postback_fact',
         'value': {
           'affiliateId': orNull(row['Affiliate ID']),
           'approvedAt': null,
@@ -157,7 +157,7 @@ export namespace Adapter {
           'payout': payout,
           'platform': 'cake',
           'postalCode': null,
-          'recordKind': 'postback_fact',
+          'recordType': 'postback_fact',
           'region': null,
           'rejectedAt': null,
           'revenue': Amount.parse(row['Price Received']),
@@ -192,7 +192,7 @@ export namespace Adapter {
     },
     'fieldMap': FIELD_MAP,
     'id': 'cake',
-    'recordKinds': ['postback_fact']
+    'recordTypes': ['postback_fact']
   };
 
 }

@@ -32,7 +32,7 @@ export namespace ScoreContribution {
    * Per-record contribution written to state metadata by `ScoreRecordNode`.
    * Carries additive counter deltas and the dimension key identifying the
    * target `GeoSegmentMetrics` bucket. Per-record quality signals are included
-   * when the record kind yields quality metrics; null otherwise.
+   * when the record type yields quality metrics; null otherwise.
    */
   export type Type = {
     /** Count of approved postback / quality events (0 or 1 per record). */
@@ -43,9 +43,9 @@ export namespace ScoreContribution {
     'dimensionKey': GeoSegmentMetrics.DimensionKeyType;
     /** Count of lead_fact records (0 or 1). */
     'leadDelta': number;
-    /** Weighted composite quality score [0–1]; null for non-quality record kinds. */
+    /** Weighted composite quality score [0–1]; null for non-quality record types. */
     'perRecordComposite': number | null;
-    /** Four-tier quality band; null for non-quality record kinds. */
+    /** Four-tier quality band; null for non-quality record types. */
     'perRecordTier': 'poison' | 'scale' | 'uncertain' | 'watchlist' | null;
     /** Count of postback_fact records (0 or 1). */
     'postbackDelta': number;

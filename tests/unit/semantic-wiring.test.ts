@@ -33,7 +33,7 @@ const LEAD_RECORD: EmbeddingText.CanonicalRecordType = {
   'localHour': 20,
   'payout': 50,
   'platform': 'meta',
-  'recordKind': 'lead_fact',
+  'recordType': 'lead_fact',
   'region': 'AZ',
   'status': 'approved'
 };
@@ -43,7 +43,7 @@ const SPEND_RECORD: EmbeddingText.CanonicalRecordType = {
   'device': 'desktop',
   'localHour': 9,
   'platform': 'google',
-  'recordKind': 'spend_fact',
+  'recordType': 'spend_fact',
   'region': 'NY',
   'spend': 123.45
 };
@@ -74,7 +74,7 @@ test('EmbeddingText: render is deterministic — same record produces same strin
   assert.equal(r1, r2);
 });
 
-test('EmbeddingText: render includes platform and record kind', () => {
+test('EmbeddingText: render includes platform and record type', () => {
   const text = EmbeddingText.render({ 'record': LEAD_RECORD });
   assert.ok(text.includes('Meta'), `expected "Meta" in "${text}"`);
   assert.ok(text.includes('lead'), `expected "lead" in "${text}"`);
@@ -97,7 +97,7 @@ test('EmbeddingText: render includes device, status, monetary, and local hour', 
 test('EmbeddingText: inferred city/region marked as inferred', () => {
   const withoutInferred = EmbeddingText.render({ 'record': LEAD_RECORD });
   const withInferred = EmbeddingText.render({
-    'provenanceKinds': { 'city': 'inferred' },
+    'provenanceTypes': { 'city': 'inferred' },
     'record': LEAD_RECORD
   });
   assert.ok(!withoutInferred.includes('(inferred)'), 'provided fields should not be marked inferred');
@@ -106,7 +106,7 @@ test('EmbeddingText: inferred city/region marked as inferred', () => {
 
 test('EmbeddingText: inferred device marked as inferred', () => {
   const text = EmbeddingText.render({
-    'provenanceKinds': { 'device': 'inferred' },
+    'provenanceTypes': { 'device': 'inferred' },
     'record': LEAD_RECORD
   });
   assert.ok(text.includes('mobile (inferred)'), `expected "mobile (inferred)" in "${text}"`);
@@ -122,7 +122,7 @@ test('EmbeddingText: record without city falls back to country', () => {
   const record: EmbeddingText.CanonicalRecordType = {
     'country': 'US',
     'platform': 'meta',
-    'recordKind': 'lead_fact'
+    'recordType': 'lead_fact'
   };
   const text = EmbeddingText.render({ 'record': record });
   assert.ok(text.includes('US'), `expected "US" in "${text}"`);

@@ -29,50 +29,50 @@ type AppBusTopicMapType = { 'event': AppEventType };
 
 class WorkerMsgToEvent {
   static map(msg: Protocol.WorkerToUiMsgType): AppEventType | null {
-    if (msg.kind === 'ingest:progress') {
+    if (msg.type === 'ingest:progress') {
       return { 'progress': msg.progress, 'type': 'INGEST_PROGRESS' };
     }
-    if (msg.kind === 'aggregate:delta') {
+    if (msg.type === 'aggregate:delta') {
       return { 'pockets': msg.pockets, 'type': 'AGGREGATE_DELTA' };
     }
-    if (msg.kind === 'reject:row') {
+    if (msg.type === 'reject:row') {
       return { 'row': msg.row, 'type': 'REJECT_ROW' };
     }
-    if (msg.kind === 'query:result') {
+    if (msg.type === 'query:result') {
       const payload = msg.payload;
       if (payload !== null && 'confidence' in payload) {
         return { 'payload': payload, 'queryId': msg.queryId, 'type': 'EVIDENCE_RESULT' };
       }
       return { 'payload': payload, 'queryId': msg.queryId, 'type': 'DRILLDOWN_RESULT' };
     }
-    if (msg.kind === 'semantic:result') {
+    if (msg.type === 'semantic:result') {
       return { 'hits': msg.hits, 'queryId': msg.queryId, 'type': 'SEMANTIC_RESULT' };
     }
-    if (msg.kind === 'insight:result') {
+    if (msg.type === 'insight:result') {
       return { 'columns': msg.columns, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
     }
-    if (msg.kind === 'insight:catalog') {
+    if (msg.type === 'insight:catalog') {
       return { 'presets': msg.presets, 'queryId': msg.queryId, 'type': 'INSIGHT_CATALOG' };
     }
-    if (msg.kind === 'cleared') {
+    if (msg.type === 'cleared') {
       return { 'type': 'CLEARED' };
     }
-    if (msg.kind === 'load:progress') {
+    if (msg.type === 'load:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'LOAD_PROGRESS' };
     }
-    if (msg.kind === 'load:complete') {
+    if (msg.type === 'load:complete') {
       return { 'recordCount': msg.recordCount, 'sampleCount': msg.sampleCount, 'type': 'LOAD_COMPLETE' };
     }
-    if (msg.kind === 'reify:progress') {
+    if (msg.type === 'reify:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'REIFY_PROGRESS' };
     }
-    if (msg.kind === 'reify:complete') {
+    if (msg.type === 'reify:complete') {
       return { 'entityCount': msg.entityCount, 'quadCount': msg.quadCount, 'type': 'REIFY_COMPLETE' };
     }
-    if (msg.kind === 'embed:progress') {
+    if (msg.type === 'embed:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'EMBED_PROGRESS' };
     }
-    if (msg.kind === 'embed:complete') {
+    if (msg.type === 'embed:complete') {
       return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
     }
     return null;
@@ -115,6 +115,10 @@ export class AppRuntime {
 
     // Bridge worker → bus
     this._worker.onMessage((msg) => {
+      if (msg.type === 'log') {
+        globalThis.console.log('[worker]', msg.level, msg.line);
+        return;
+      }
       const event = WorkerMsgToEvent.map(msg);
       if (event !== null) {
         void this._bus.publish('event', event);
@@ -122,7 +126,7 @@ export class AppRuntime {
     });
 
     // Request the insight catalog on startup (direct worker send, not an FSM event)
-    this._worker.send({ 'kind': 'insight:list', 'queryId': `catalog-${Date.now()}` });
+    this._worker.send({ 'queryId': `catalog-${Date.now()}`, 'type': 'insight:list' });
   }
 
   stop(): void {
@@ -155,7 +159,7 @@ export class AppRuntime {
           });
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
-          this._worker.send({ 'file': file, 'kind': 'upload', 'uploadId': uploadId });
+          this._worker.send({ 'file': file, 'type': 'upload', 'uploadId': uploadId });
         }
       },
       'sendWorker': (effect) => {

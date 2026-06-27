@@ -23,7 +23,7 @@ import type { GeneratorOptions } from './types/GeneratorOptions.js';
 import type { PlatformId } from './types/PlatformId.js';
 import type { RawCell } from './types/RawCell.js';
 import type { RawRow } from './types/RawRow.js';
-import type { RecordKind } from './types/RecordKind.js';
+import type { RecordType } from './types/RecordType.js';
 
 import { Bytes } from './formats/Bytes.js';
 import { Csv } from './formats/Csv.js';
@@ -130,7 +130,7 @@ export namespace Generators {
     readonly 'format': FileFormat.Type;
     readonly 'id': PlatformId.Type;
     readonly 'label': string;
-    readonly 'recordKinds': readonly RecordKind.Type[];
+    readonly 'recordTypes': readonly RecordType.Type[];
   }[] => {
     const platforms = Registry.all.map((gen) => {
       return {
@@ -138,7 +138,7 @@ export namespace Generators {
         'format': gen.format,
         'id': gen.id,
         'label': gen.label,
-        'recordKinds': gen.recordKinds
+        'recordTypes': gen.recordTypes
       };
     });
     return platforms;

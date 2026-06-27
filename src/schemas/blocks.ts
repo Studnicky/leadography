@@ -32,7 +32,7 @@ import {
   OfferIdPrimitive,
   PlatformPrimitive,
   PostalCodePrimitive,
-  RecordKindPrimitive,
+  RecordTypePrimitive,
   RegionPrimitive,
   SourceFileIdPrimitive,
   SourceRowNumberPrimitive,
@@ -109,7 +109,7 @@ export const GeoBlock = {
 
 // ── TemporalBlock ────────────────────────────────────────────────────────────
 // occurredAt is required and non-null (the primary event timestamp every record
-// kind carries). UTC normalisation and local-time derivations are nullable
+// type carries). UTC normalisation and local-time derivations are nullable
 // since they require timezone resolution.
 
 export const TemporalBlock = {
@@ -139,20 +139,20 @@ export const TemporalBlock = {
 } as const;
 
 // ── SourceBlock ──────────────────────────────────────────────────────────────
-// Source / provenance retention (REQ-SCHEMA-6 P5). recordKind is required
+// Source / provenance retention (REQ-SCHEMA-6 P5). recordType is required
 // for discriminated routing throughout the pipeline.
 
 export const SourceBlock = {
   '$id': LeadographyIris.SourceBlockClass,
-  'description': 'Source lineage and provenance fields that every canonical record carries. recordKind is required and drives pipeline routing.',
+  'description': 'Source lineage and provenance fields that every canonical record carries. recordType is required and drives pipeline routing.',
   'properties': {
     'platform': {
       'anyOf': [{ '$ref': PlatformPrimitive.$id }, { 'type': 'null' }],
       'x-jt-predicate': LeadographyIris.platformPred
     },
-    'recordKind': {
-      '$ref': RecordKindPrimitive.$id,
-      'x-jt-predicate': LeadographyIris.recordKindPred
+    'recordType': {
+      '$ref': RecordTypePrimitive.$id,
+      'x-jt-predicate': LeadographyIris.recordTypePred
     },
     'sourceFileId': {
       'anyOf': [{ '$ref': SourceFileIdPrimitive.$id }, { 'type': 'null' }],
@@ -167,14 +167,14 @@ export const SourceBlock = {
       'x-jt-predicate': LeadographyIris.sourceSystemPred
     }
   },
-  'required': ['recordKind'],
+  'required': ['recordType'],
   'title': 'Source Block',
   'type': 'object'
 } as const;
 
 // ── IdentityBlock ────────────────────────────────────────────────────────────
 // First-class join keys (REQ-ONT-5, INGESTION-RESEARCH "Join keys"). All are
-// nullable — presence depends on the platform and record kind. Preserving all
+// nullable — presence depends on the platform and record type. Preserving all
 // available keys enables cross-platform joins even when only a subset is
 // populated.
 

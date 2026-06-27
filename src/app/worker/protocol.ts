@@ -37,7 +37,7 @@ export namespace Protocol {
   export type LeadTierType = 'poison' | 'scale' | 'uncertain' | 'watchlist';
 
   /** How a geo coordinate was produced. */
-  export type GeoKindType = 'derived' | 'inferred' | 'provided';
+  export type GeoType = 'derived' | 'inferred' | 'provided';
 
   /**
    * GeoSegmentMetrics — the O(1) fold accumulator for a geo × daypart ×
@@ -48,7 +48,7 @@ export namespace Protocol {
     'count': number;
     'daypart': null | string;
     'device': null | string;
-    'geoKind': GeoKindType;
+    'geoType': GeoType;
     'h3Cell': string;
     'lat': number;
     'lng': number;
@@ -167,8 +167,8 @@ export namespace Protocol {
   // ── Worker → UI messages ──────────────────────────────────────────────────
 
   export type IngestProgressMsgType = {
-    'kind': 'ingest:progress';
     'progress': IngestProgressType;
+    'type': 'ingest:progress';
   };
 
   /**
@@ -177,11 +177,11 @@ export namespace Protocol {
    * Wave 3 may upgrade to streaming tick).
    */
   export type LoadProgressMsgType = {
-    'kind': 'load:progress';
     /** Number of rows processed (accepted + rejected) in this upload. */
     'processed': number;
     /** Total rows in the source file, when known; absent when unavailable. */
     'total'?: number;
+    'type': 'load:progress';
   };
 
   /**
@@ -190,73 +190,73 @@ export namespace Protocol {
    * the deferred reify/embed stage may begin (Wave 2).
    */
   export type LoadCompleteMsgType = {
-    'kind': 'load:complete';
     /** Total records accepted into the fold accumulator. */
     'recordCount': number;
     /** Number of entries in the capped sample ring after this upload. */
     'sampleCount': number;
+    'type': 'load:complete';
   };
 
   export type EmbedCompleteMsgType = {
-    'kind': 'embed:complete';
+    'type': 'embed:complete';
     'vectorCount': number;
   };
 
   export type EmbedProgressMsgType = {
-    'kind': 'embed:progress';
     'processed': number;
     'total': number;
+    'type': 'embed:progress';
   };
 
   export type ReifyCompleteMsgType = {
     'entityCount': number;
-    'kind': 'reify:complete';
     'quadCount': number;
+    'type': 'reify:complete';
   };
 
   export type ReifyProgressMsgType = {
-    'kind': 'reify:progress';
     'processed': number;
     'total': number;
+    'type': 'reify:progress';
   };
 
   /** Batched pocket deltas — ~10–20 Hz; store patches in-place. */
   export type AggregateDeltaMsgType = {
-    'kind': 'aggregate:delta';
     'pockets': GeoSegmentMetricsType[];
+    'type': 'aggregate:delta';
   };
 
   export type RejectRowMsgType = {
-    'kind': 'reject:row';
     'row': RejectedRowType;
+    'type': 'reject:row';
   };
 
   export type QueryResultMsgType = {
-    'kind': 'query:result';
     'payload': DrilldownPayloadType | EvidencePayloadType | null;
     'queryId': string;
+    'type': 'query:result';
   };
 
   /** Ranked semantic-search results returned for an `ask` query. */
   export type SemanticResultMsgType = {
     'hits': SemanticHitType[];
-    'kind': 'semantic:result';
     'queryId': string;
+    'type': 'semantic:result';
   };
 
   /** Result of a named insight preset query (columns + typed rows). */
   export type InsightResultMsgType = {
     'columns': string[];
-    'kind': 'insight:result';
     'queryId': string;
     'rows': InsightRowType[];
+    'type': 'insight:result';
   };
 
   /** Preset catalog — summary metadata for all built-in insight presets. */
   export type InsightCatalogMsgType = {
-    'kind': 'insight:catalog';
     'presets': PresetSummaryType[];
     'queryId': string;
+    'type': 'insight:catalog';
   };
 
   /**
@@ -264,7 +264,7 @@ export namespace Protocol {
    * pocket/fold state when it receives this.
    */
   export type ClearedMsgType = {
-    'kind': 'cleared';
+    'type': 'cleared';
   };
 
   /**
@@ -274,9 +274,16 @@ export namespace Protocol {
    * phase is ready and execution continues into the work step.
    */
   export type PreparePhaseMsgType = {
-    'kind': 'prepare:phase';
     'phase': 'embed' | 'load' | 'reify';
     'status': 'done' | 'start';
+    'type': 'prepare:phase';
+  };
+
+  /** Worker log record forwarded to the main thread for unified observability. */
+  export type WorkerLogMsgType = {
+    'level': string;
+    'line': string;
+    'type': 'log';
   };
 
   export type WorkerToUiMsgType =
@@ -294,19 +301,20 @@ export namespace Protocol {
     | ReifyCompleteMsgType
     | ReifyProgressMsgType
     | RejectRowMsgType
-    | SemanticResultMsgType;
+    | SemanticResultMsgType
+    | WorkerLogMsgType;
 
   // ── UI → Worker messages ────────────────────────────────────────────────
 
   export type UploadMsgType = {
     'file': File;
-    'kind': 'upload';
+    'type': 'upload';
     'uploadId': string;
   };
 
   export type RemapMsgType = {
-    'kind': 'remap';
     'mapping': Record<string, string>;
+    'type': 'remap';
     'uploadId': string;
   };
 
@@ -319,14 +327,14 @@ export namespace Protocol {
    */
   export type QueryMsgType = {
     /**
-     * Property-priority order for the HierarchicalGrouper when type is
+     * Property-priority order for the HierarchicalGrouper when queryVariant is
      * 'drilldown'. Absent → default order.
      */
     'groupBy'?: string[];
-    'kind': 'query';
     'pocketId': string;
     'queryId': string;
-    'type': 'drilldown' | 'evidence' | 'provenance';
+    'queryVariant': 'drilldown' | 'evidence' | 'provenance';
+    'type': 'query';
   };
 
   /**
@@ -334,28 +342,28 @@ export namespace Protocol {
    * over the populated vector index and returns ranked record IRIs.
    */
   export type SemanticQueryMsgType = {
-    'kind': 'semantic:query';
     'queryId': string;
     /** Natural-language question text. */
     'queryText': string;
     /** Number of results to return. Defaults to 10 when absent. */
     'topK'?: number;
+    'type': 'semantic:query';
   };
 
   export type RetuneMsgType = {
-    'kind': 'retune';
     'thresholds': TierThresholdsType;
+    'type': 'retune';
     'weights': DimensionWeightsType;
   };
 
   /** Run a named insight preset against the data graph and return rows. */
   export type InsightQueryMsgType = {
-    'kind': 'insight:query';
     /** Optional param overrides merged with preset defaults. */
     'params'?: Record<string, number | string>;
     /** Preset `id` from the catalog (e.g. `'rotten-publishers'`). */
     'preset': string;
     'queryId': string;
+    'type': 'insight:query';
   };
 
   /**
@@ -363,8 +371,8 @@ export namespace Protocol {
    * The worker responds with an `insight:catalog` message.
    */
   export type InsightListMsgType = {
-    'kind': 'insight:list';
     'queryId': string;
+    'type': 'insight:list';
   };
 
   /**
@@ -373,7 +381,7 @@ export namespace Protocol {
    * empty `aggregate:delta`.
    */
   export type ClearMsgType = {
-    'kind': 'clear';
+    'type': 'clear';
   };
 
   /**
@@ -384,7 +392,7 @@ export namespace Protocol {
   export type SetCapMsgType = {
     /** New eviction cap (minimum 1). */
     'cap': number;
-    'kind': 'set-cap';
+    'type': 'set-cap';
   };
 
   export type UiToWorkerMsgType =

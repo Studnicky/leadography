@@ -67,7 +67,7 @@ export namespace GeoSegmentMetrics {
     'rejectedCount': number;
     /** Cumulative ad spend in the bucket's native currency (USD assumed). */
     'spend': number;
-    /** Total records folded into this bucket (all record kinds). */
+    /** Total records folded into this bucket (all record types). */
     'totalCount': number;
   };
 

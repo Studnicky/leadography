@@ -23,11 +23,11 @@ export namespace Chaos {
     if (!input.rng.bool({ 'probability': input.probability })) {
       return input.value;
     }
-    const kind = input.rng.int({ 'max': 2, 'min': 0 });
-    if (kind === 0) {
+    const variant = input.rng.int({ 'max': 2, 'min': 0 });
+    if (variant === 0) {
       return null;
     }
-    if (kind === 1) {
+    if (variant === 1) {
       return undefined;
     }
     return '';

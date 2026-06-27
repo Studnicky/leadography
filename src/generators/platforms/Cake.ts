@@ -206,7 +206,7 @@ export namespace Cake {
     'id': 'cake',
     'label': 'CAKE',
     'mimeType': 'text/csv',
-    'recordKinds': ['postback_fact'],
+    'recordTypes': ['postback_fact'],
     'rows': emitRows
   };
 }

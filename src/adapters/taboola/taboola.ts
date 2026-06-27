@@ -1,5 +1,5 @@
 /**
- * Taboola Backstage adapter — spend_fact record kind.
+ * Taboola Backstage adapter — spend_fact record type.
  *
  * Structural detection schema uses snake_case columns unique to Taboola
  * campaign-summary JSON exports ('campaign', 'cpa_conversions', 'spent').
@@ -92,7 +92,7 @@ export namespace Taboola {
       }
       return {
         'ok': true,
-        'recordKind': 'spend_fact',
+        'recordType': 'spend_fact',
         'value': {
           'accountId': null,
           'adId': null,
@@ -124,7 +124,7 @@ export namespace Taboola {
           'platform': 'taboola',
           'postalCode': null,
           'publisher': strFrom({ 'raw': row['site_name'] }),
-          'recordKind': 'spend_fact',
+          'recordType': 'spend_fact',
           'region': null,
           'reportedConversions': numFrom({ 'raw': row['cpa_conversions'] }),
           'sourceFileId': null,
@@ -162,7 +162,7 @@ export namespace Taboola {
     },
     'fieldMap': FIELD_MAP,
     'id': 'taboola',
-    'recordKinds': ['spend_fact']
+    'recordTypes': ['spend_fact']
   };
 
 }

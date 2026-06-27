@@ -210,7 +210,7 @@ export namespace Redtrack {
     'id': 'redtrack',
     'label': 'RedTrack',
     'mimeType': 'application/x-ndjson',
-    'recordKinds': ['click_fact', 'postback_fact'],
+    'recordTypes': ['click_fact', 'postback_fact'],
     'rows': emitRows
   };
 }

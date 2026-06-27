@@ -56,7 +56,7 @@ const ELEVATION_SCALE = 50;
 
 type HeatPointType = { 'position': [number, number]; 'weight': number };
 type HexDatumType = Protocol.GeoSegmentMetricsType;
-type PointDatumType = Protocol.GeoSegmentMetricsType & { 'geoKind': 'provided' };
+type PointDatumType = Protocol.GeoSegmentMetricsType & { 'geoType': 'provided' };
 
 // ── Layer factory (module-private) ────────────────────────────────────────────
 
@@ -111,7 +111,7 @@ class LeadoLayerFactory {
   }
 
   static scatter(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const provided = pockets.filter((p): p is PointDatumType => {return p.geoKind === 'provided';});
+    const provided = pockets.filter((p): p is PointDatumType => {return p.geoType === 'provided';});
     const props: ScatterplotLayerProps<PointDatumType> = {
       'data': provided,
       'getFillColor': (d: PointDatumType) => { const result = TIER_COLORS[d.tier]; return result; },

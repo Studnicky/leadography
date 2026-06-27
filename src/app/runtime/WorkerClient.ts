@@ -23,6 +23,14 @@ export class WorkerClient {
         h(event.data);
       }
     };
+    // Surface otherwise-silent worker module-load / runtime failures to the page
+    // console, so a worker that never boots is observable rather than a mystery hang.
+    this._worker.onerror = (event: ErrorEvent) => {
+      globalThis.console.error('[worker:onerror]', event.message, event.filename, event.lineno, event.error);
+    };
+    this._worker.onmessageerror = (event: MessageEvent) => {
+      globalThis.console.error('[worker:onmessageerror]', event.data);
+    };
   }
 
   send(msg: Protocol.UiToWorkerMsgType): void {

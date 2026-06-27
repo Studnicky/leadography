@@ -255,7 +255,7 @@ export namespace Mailchimp {
     'id': 'mailchimp',
     'label': 'Mailchimp',
     'mimeType': 'text/csv',
-    'recordKinds': ['quality_fact'],
+    'recordTypes': ['quality_fact'],
     'rows': (input) => {
       const result = emitRows(input);
       return result;

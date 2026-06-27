@@ -1,5 +1,5 @@
 /**
- * ModelDetection schema — LLM-structured output for record-kind and vendor detection.
+ * ModelDetection schema — LLM-structured output for record-type and vendor detection.
  *
  * All properties are nullable (REQ-LLM-4): the model may decline any field by
  * returning null. The empty/all-null object is a valid decline.
@@ -21,7 +21,7 @@ export namespace ModelDetection {
           { 'type': 'null' }
         ]
       },
-      'recordKind': {
+      'recordType': {
         'anyOf': [
           { 'enum': ['spend_fact', 'click_fact', 'lead_fact', 'postback_fact', 'quality_fact'], 'type': 'string' },
           { 'type': 'null' }
@@ -41,7 +41,7 @@ export namespace ModelDetection {
         ]
       }
     },
-    'required': ['confidence', 'recordKind', 'vendorModel'],
+    'required': ['confidence', 'recordType', 'vendorModel'],
     'type': 'object'
   } as const;
 

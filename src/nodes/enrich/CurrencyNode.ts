@@ -33,7 +33,7 @@ import { CurrencyCode } from '../../time/CurrencyCode.js';
 
 type Output = 'normalized' | 'skipped';
 
-// ── Money field names across canonical entity kinds ───────────────────────────
+// ── Money field names across canonical entity types ───────────────────────────
 
 const MONEY_FIELDS = ['payout', 'revenue', 'spend'] as const;
 
@@ -95,7 +95,7 @@ export class CurrencyNode extends ScalarNode<RowEnrichState, Output> {
 
       enrichment.provenance[`amount.${field}`] = {
         'agent': 'currency-normalize',
-        'kind': 'derived'
+        'provenanceType': 'derived'
       };
 
       // Detect ISO-4217 currency code from the raw string symbol
@@ -103,7 +103,7 @@ export class CurrencyNode extends ScalarNode<RowEnrichState, Output> {
       if (code !== null) {
         enrichment.provenance[`currencyCode.${field}`] = {
           'agent': 'currency-normalize',
-          'kind': 'derived'
+          'provenanceType': 'derived'
         };
         // Store the detected code under a currency field if not already set
         canonicalRecord['currency'] ??= code;

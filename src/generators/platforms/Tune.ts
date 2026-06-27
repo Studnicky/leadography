@@ -167,7 +167,7 @@ export namespace Tune {
     'id': 'tune',
     'label': 'TUNE (HasOffers)',
     'mimeType': 'application/json',
-    'recordKinds': ['postback_fact'],
+    'recordTypes': ['postback_fact'],
     'rows': emitRows
   };
 }

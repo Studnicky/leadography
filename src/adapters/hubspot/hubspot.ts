@@ -80,7 +80,7 @@ export namespace Hubspot {
       const leadQualityKey = (row['Lead Quality'] ?? '').toLowerCase();
       return {
         'ok': true,
-        'recordKind': 'lead_fact',
+        'recordType': 'lead_fact',
         'value': {
           'campaignId': null,
           'city': field.str(row['City']),
@@ -107,7 +107,7 @@ export namespace Hubspot {
           'platform': 'hubspot',
           'postalCode': field.str(row['Postal Code']),
           'qualityStatus': LEAD_QUALITY_STATUS[leadQualityKey] ?? null,
-          'recordKind': 'lead_fact',
+          'recordType': 'lead_fact',
           'region': field.str(row['State/Region']),
           'saleValue': field.num(row['Deal Value']),
           'sourceFileId': null,
@@ -175,7 +175,7 @@ export namespace Hubspot {
     ]),
 
     'id': 'hubspot',
-    'recordKinds': ['lead_fact', 'quality_fact']
+    'recordTypes': ['lead_fact', 'quality_fact']
   };
 
 }

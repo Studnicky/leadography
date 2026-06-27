@@ -53,7 +53,7 @@ test('listPlatforms ids match all 12 expected platform ids', () => {
   assert.deepEqual(ids, EXPECTED_IDS);
 });
 
-test('listPlatforms entries each have baseFilename, format, id, label, recordKinds', () => {
+test('listPlatforms entries each have baseFilename, format, id, label, recordTypes', () => {
   const platforms = Generators.listPlatforms();
   for (let i = 0; i < platforms.length; i += 1) {
     const p = platforms[i];
@@ -61,7 +61,7 @@ test('listPlatforms entries each have baseFilename, format, id, label, recordKin
     assert.ok(typeof p.baseFilename === 'string' && p.baseFilename.length > 0, `${p.id} has baseFilename`);
     assert.ok(p.format === 'csv' || p.format === 'json' || p.format === 'ndjson', `${p.id} has valid format`);
     assert.ok(typeof p.label === 'string' && p.label.length > 0, `${p.id} has label`);
-    assert.ok(Array.isArray(p.recordKinds) && p.recordKinds.length > 0, `${p.id} has recordKinds`);
+    assert.ok(Array.isArray(p.recordTypes) && p.recordTypes.length > 0, `${p.id} has recordTypes`);
   }
 });
 

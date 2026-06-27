@@ -183,7 +183,7 @@ export namespace Tiktok {
     'id': 'tiktok',
     'label': 'TikTok Ads',
     'mimeType': 'text/csv',
-    'recordKinds': ['spend_fact'],
+    'recordTypes': ['spend_fact'],
     'rows': (input) => {
       const iter = emitRows(input);
       return iter;

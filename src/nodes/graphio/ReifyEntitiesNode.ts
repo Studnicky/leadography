@@ -72,7 +72,7 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
   }
 
   #buildEmbRecord(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
-    const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
+    const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
     return {
       'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
       'city': typeof rec['city'] === 'string' ? rec['city'] : null,
@@ -82,7 +82,7 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
       'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
       'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
       'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
-      'recordKind': recordKind,
+      'recordType': recordType,
       'region': typeof rec['region'] === 'string' ? rec['region'] : null,
       'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
       'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
@@ -110,12 +110,12 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
     }
 
     // PRIMARY: deterministic IRI
-    const recordKind = typeof canonicalRecord['recordKind'] === 'string'
-      ? canonicalRecord['recordKind']
+    const recordType = typeof canonicalRecord['recordType'] === 'string'
+      ? canonicalRecord['recordType']
       : (detectedModel ?? 'unknown');
 
     state.recordIri = this.#services.iriMint.forRecord({
-      'kind': recordKind,
+      'recordType': recordType,
       'requiredFields': canonicalRecord
     });
 

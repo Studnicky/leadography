@@ -23,7 +23,7 @@ type EntitySchema = Record<string, unknown> & { '$id': string };
 
 // ── Module-private schema dispatch ────────────────────────────────────────────
 
-const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
   ['campaign_fact', CampaignEntity.Schema],
   ['click_fact', ClickEntity.Schema],
   ['lead_fact', LeadEntity.Schema],
@@ -60,9 +60,9 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
   return keys;
 }
 
-const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
-    return [kind, collectRequiredKeys(schema)] as const;
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
 
@@ -150,16 +150,16 @@ export namespace ReifyStage {
       const generatedAtIso = new Date().toISOString();
 
       for (const rec of batch) {
-        const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
-        const schema = SCHEMA_BY_KIND.get(recordKind);
+        const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
+        const schema = SCHEMA_BY_TYPE.get(recordType);
         if (schema === undefined) {
           totalSkipped++;
           continue;
         }
 
-        const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
+        const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+        const recordIri = services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
 
         const iriFor = ({ depth, value }: { 'depth': number; 'path': string; 'value': unknown }): string | undefined => {
           if (depth !== 0) { return undefined; }
@@ -169,7 +169,7 @@ export namespace ReifyStage {
           for (const key of requiredKeys) {
             rf[key] = recVal[key];
           }
-          return services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': rf });
+          return services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': rf });
         };
 
         const quads = tryToQuads(schema, rec, {
@@ -193,7 +193,7 @@ export namespace ReifyStage {
 
         const provQuads = ProvenanceEntity.activityQuads({
           'activityType': 'record-emit',
-          'agent': recordKind,
+          'agent': recordType,
           'generatedAtIso': generatedAtIso,
           'subjectIri': recordIri
         });

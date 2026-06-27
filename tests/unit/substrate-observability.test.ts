@@ -46,7 +46,7 @@ test('LoggingInterpreter logs fsm transitions via MemoryTransport', async () => 
     'count': 1,
     'daypart': null,
     'device': null,
-    'geoKind': 'derived',
+    'geoType': 'derived',
     'h3Cell': '8a2a',
     'lat': 39.5,
     'lng': -98.3,

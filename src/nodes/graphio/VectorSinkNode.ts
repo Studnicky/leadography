@@ -44,7 +44,7 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
   }
 
   #buildEmbRecord(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
-    const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
+    const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
     return {
       'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
       'city': typeof rec['city'] === 'string' ? rec['city'] : null,
@@ -54,7 +54,7 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
       'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
       'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
       'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
-      'recordKind': recordKind,
+      'recordType': recordType,
       'region': typeof rec['region'] === 'string' ? rec['region'] : null,
       'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
       'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
@@ -62,18 +62,18 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
     };
   }
 
-  #buildProvenanceKinds(
+  #buildProvenanceTypes(
     enrichment: GraphioRowState['enrichment']
-  ): Readonly<Record<string, EmbeddingText.ProvenanceKindType>> | undefined {
+  ): Readonly<Record<string, EmbeddingText.ProvenanceType>> | undefined {
     if (enrichment === null) { return undefined; }
-    const result: Record<string, EmbeddingText.ProvenanceKindType> = {};
+    const result: Record<string, EmbeddingText.ProvenanceType> = {};
     const entries = Object.entries(enrichment.provenance);
     const len = entries.length;
     for (let i = 0; i < len; i++) {
       const entry = entries[i];
       if (entry === undefined) { continue; }
       const [key, val] = entry;
-      result[key] = val.kind;
+      result[key] = val.provenanceType;
     }
     return result;
   }
@@ -88,9 +88,9 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
     }
 
     const embRecord = this.#buildEmbRecord(canonicalRecord);
-    const provenanceKinds = this.#buildProvenanceKinds(enrichment);
-    const renderArgs: EmbeddingText.RenderArgsType = provenanceKinds !== undefined
-      ? { 'provenanceKinds': provenanceKinds, 'record': embRecord }
+    const provenanceTypes = this.#buildProvenanceTypes(enrichment);
+    const renderArgs: EmbeddingText.RenderArgsType = provenanceTypes !== undefined
+      ? { 'provenanceTypes': provenanceTypes, 'record': embRecord }
       : { 'record': embRecord };
     const embeddingText = EmbeddingText.render(renderArgs);
     const hash = EmbedInputHash.of({ 'embeddingText': embeddingText });

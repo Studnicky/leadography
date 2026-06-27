@@ -122,7 +122,7 @@ export namespace Adapter {
       const row = input.row;
       const rawType = row['type'];
       const isClick = rawType === 'click';
-      const recordKind = isClick ? 'click_fact' : 'postback_fact';
+      const recordType = isClick ? 'click_fact' : 'postback_fact';
       const occurredAt = Timestamp.parse(row['datetime']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'RedTrack: datetime is missing or unparseable' };
@@ -133,7 +133,7 @@ export namespace Adapter {
       }
       return {
         'ok': true,
-        'recordKind': recordKind,
+        'recordType': recordType,
         'value': {
           'affiliateId': null,
           'approvedAt': null,
@@ -161,7 +161,7 @@ export namespace Adapter {
           'payout': payout,
           'platform': 'redtrack',
           'postalCode': null,
-          'recordKind': recordKind,
+          'recordType': recordType,
           'region': null,
           'rejectedAt': null,
           'revenue': isClick ? null : Amount.parse(row['revenue']),
@@ -179,11 +179,11 @@ export namespace Adapter {
     'detectionSchema': DETECTION_SCHEMA,
     'encode': (input) => {
       const r = input.record;
-      const rawRecordKind = r['recordKind'];
-      const recordKindStr = typeof rawRecordKind === 'string' ? rawRecordKind : '';
+      const rawRecordType = r['recordType'];
+      const recordTypeStr = typeof rawRecordType === 'string' ? rawRecordType : '';
       const rawStatus = r['status'];
       const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
-      const isClickKind = recordKindStr === 'click_fact';
+      const isClickFact = recordTypeStr === 'click_fact';
       return {
         'campaign_id': String(r['campaignId'] ?? ''),
         'clickid': String(r['clickId'] ?? ''),
@@ -192,16 +192,16 @@ export namespace Adapter {
         'device': String(r['device'] ?? ''),
         'ip': String(r['ip'] ?? ''),
         'offer_id': String(r['offerId'] ?? ''),
-        'payout': isClickKind ? '' : String(r['payout'] ?? ''),
+        'payout': isClickFact ? '' : String(r['payout'] ?? ''),
         'revenue': String(r['revenue'] ?? ''),
         'source': String(r['subid'] ?? ''),
-        'status': isClickKind ? '' : (STATUS_ENCODE.get(statusStr) ?? statusStr),
-        'type': isClickKind ? 'click' : 'conversion'
+        'status': isClickFact ? '' : (STATUS_ENCODE.get(statusStr) ?? statusStr),
+        'type': isClickFact ? 'click' : 'conversion'
       };
     },
     'fieldMap': FIELD_MAP,
     'id': 'redtrack',
-    'recordKinds': ['click_fact', 'postback_fact']
+    'recordTypes': ['click_fact', 'postback_fact']
   };
 
 }

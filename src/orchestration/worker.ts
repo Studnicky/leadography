@@ -30,7 +30,7 @@
  * @module
  */
 
-import { ConsoleTransport, Logger } from '@studnicky/logger';
+import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
 import MiniSearch from 'minisearch';
 
 import type { Protocol } from '../app/worker/protocol.js';
@@ -51,13 +51,6 @@ import { runIngest } from './runIngest.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
 
-// ── Module-level shared logger ────────────────────────────────────────────────
-
-const logger = Logger.create({
-  'level': 'debug',
-  'transports': [ConsoleTransport.create({ 'level': 'debug' })]
-});
-
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
 type WorkerContextType = {
@@ -66,6 +59,25 @@ type WorkerContextType = {
 };
 
 const workerContext = globalThis as unknown as WorkerContextType;
+
+// ── Module-level shared logger ────────────────────────────────────────────────
+// Two transports: the worker-context console (visible in DevTools worker scope)
+// AND a FunctionTransport that forwards every record to the main thread as a
+// `log` message, so the page console (and tooling) sees the worker timeline.
+
+const logger = Logger.create({
+  'level': 'debug',
+  'transports': [
+    ConsoleTransport.create({ 'level': 'debug' }),
+    FunctionTransport.create((record) => {
+      workerContext.postMessage({ 'level': String(record.level), 'line': safeStringify(record), 'type': 'log' });
+    })
+  ]
+});
+
+// Boot breadcrumb: fires at worker module-load time. If this never reaches the
+// main thread, the worker module itself failed to load/execute.
+logger.info(Log.entry({ 'component': 'worker', 'message': 'worker module loaded' }));
 
 // ── Geohash-4 decoder ────────────────────────────────────────────────────────
 
@@ -187,7 +199,7 @@ function bucketToPocket(
     'count': bucket.counters.totalCount,
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
     'device': bucket.dimensionKey.device,
-    'geoKind': 'inferred',
+    'geoType': 'inferred',
     'h3Cell': bucket.dimensionKey.geohash,
     'lat': coord.lat,
     'lng': coord.lng,
@@ -271,7 +283,7 @@ function postAggregateDelta(ctx: WorkerContextType): void {
   for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
     pockets.push(bucketToPocket(pocketId, bucket));
   }
-  ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': pockets } satisfies Protocol.AggregateDeltaMsgType);
+  ctx.postMessage({ 'pockets': pockets, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
 }
 
 // ── DrilldownGroupNode serialization ─────────────────────────────────────────
@@ -334,11 +346,11 @@ class Upload {
     // No TieredGraphStore, no Comunica, no embedder on the load path.
     const loadWasPrepared = container.loadPrepared;
     if (!loadWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'load', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'load', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
     await container.prepareLoad();
     if (!loadWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'load', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'load', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
 
     const services = container.services();
@@ -397,8 +409,8 @@ class Upload {
 
     // Post load:progress — single snapshot for Wave 1.
     ctx.postMessage({
-      'kind': 'load:progress',
-      'processed': recordCount
+      'processed': recordCount,
+      'type': 'load:progress'
     } satisfies Protocol.LoadProgressMsgType);
 
     // Post the full aggregate (ensures UI is reconciled after fold merge).
@@ -407,21 +419,21 @@ class Upload {
     // Post load:complete — signals the UI that the load stage is done and
     // the sample ring is stable for the deferred reify/embed stage (Wave 2).
     ctx.postMessage({
-      'kind': 'load:complete',
       'recordCount': recordCount,
-      'sampleCount': activeSampleRecords.length
+      'sampleCount': activeSampleRecords.length,
+      'type': 'load:complete'
     } satisfies Protocol.LoadCompleteMsgType);
 
     // Post individual reject rows.
     for (const reject of rejects) {
       ctx.postMessage({
-        'kind': 'reject:row',
         'row': {
           'raw': reject.rawRow ?? {},
           'reason': reject.reason,
           'rowIndex': reject.rowIndex ?? 0,
           'uploadId': msg.uploadId
-        }
+        },
+        'type': 'reject:row'
       } satisfies Protocol.RejectRowMsgType);
     }
 
@@ -429,11 +441,11 @@ class Upload {
     // First time this runs (after load completes), Comunica is initialised.
     const reifyWasPrepared = container.reifyPrepared;
     if (!reifyWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'reify', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'reify', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
     await container.prepareReify();
     if (!reifyWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'reify', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'reify', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
 
     // Deferred REIFY stage: project quads + provenance writes for the capped sample.
@@ -447,7 +459,7 @@ class Upload {
       'batchSize': stageConfig.batchSize,
       'logger': logger,
       'onProgress': ({ processed, total }) => {
-        ctx.postMessage({ 'kind': 'reify:progress', 'processed': processed, 'total': total } satisfies Protocol.ReifyProgressMsgType);
+        ctx.postMessage({ 'processed': processed, 'total': total, 'type': 'reify:progress' } satisfies Protocol.ReifyProgressMsgType);
       },
       'records': activeSampleRecords,
       'services': reifyServices
@@ -460,19 +472,19 @@ class Upload {
     }));
     ctx.postMessage({
       'entityCount': reifyResult.entityCount,
-      'kind': 'reify:complete',
-      'quadCount': reifyResult.quadCount
+      'quadCount': reifyResult.quadCount,
+      'type': 'reify:complete'
     } satisfies Protocol.ReifyCompleteMsgType);
 
     // ── prepare:embed — dynamically imports InMemoryVecStore + embedder. ──
     // In browser mode this loads ONNX WASM and calls embedder.connect().
     const embedWasPrepared = container.embedPrepared;
     if (!embedWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'embed', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'embed', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
     await container.prepareEmbed();
     if (!embedWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'embed', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'embed', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
 
     // Deferred EMBED stage: batch embed + vector upsert for the capped sample.
@@ -486,7 +498,7 @@ class Upload {
       'batchSize': stageConfig.batchSize,
       'logger': logger,
       'onProgress': ({ processed, total }) => {
-        ctx.postMessage({ 'kind': 'embed:progress', 'processed': processed, 'total': total } satisfies Protocol.EmbedProgressMsgType);
+        ctx.postMessage({ 'processed': processed, 'total': total, 'type': 'embed:progress' } satisfies Protocol.EmbedProgressMsgType);
       },
       'records': activeSampleRecords,
       'services': embedServices
@@ -497,7 +509,7 @@ class Upload {
       'message': `embed-stage after vectors=${embedResult.vectorCount}`,
       'operation': 'embed-after'
     }));
-    ctx.postMessage({ 'kind': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
+    ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
     // Rebuild keyword index from the embed pass (more efficient than re-querying vecStore).
     if (embedResult.keywordDocs.length > 0) {
@@ -515,14 +527,14 @@ class Query {
     const bucket = activeMetrics[msg.pocketId];
     if (bucket === undefined) {
       ctx.postMessage({
-        'kind': 'query:result',
         'payload': null,
-        'queryId': msg.queryId
+        'queryId': msg.queryId,
+        'type': 'query:result'
       } satisfies Protocol.QueryResultMsgType);
       return;
     }
 
-    if (msg.type === 'evidence' || msg.type === 'provenance') {
+    if (msg.queryVariant === 'evidence' || msg.queryVariant === 'provenance') {
       const coord = PocketCoord.resolve(
         bucket.dimensionKey.country,
         bucket.dimensionKey.geohash
@@ -560,9 +572,9 @@ class Query {
         'tier': tier
       };
       ctx.postMessage({
-        'kind': 'query:result',
         'payload': evidence,
-        'queryId': msg.queryId
+        'queryId': msg.queryId,
+        'type': 'query:result'
       } satisfies Protocol.QueryResultMsgType);
       return;
     }
@@ -576,9 +588,9 @@ class Query {
       'sampleIris': [...bucket.sampleIris]
     };
     ctx.postMessage({
-      'kind': 'query:result',
       'payload': drilldown,
-      'queryId': msg.queryId
+      'queryId': msg.queryId,
+      'type': 'query:result'
     } satisfies Protocol.QueryResultMsgType);
   }
 
@@ -599,13 +611,13 @@ class Query {
     const valuesClause = iriTerms.join('\n    ');
 
     const sparql = `
-SELECT ?record ?recordKind ?platform ?country ?device ?offerId ?status ?spend ?localHour ?region ?campaignId ?lat ?lng
+SELECT ?record ?recordType ?platform ?country ?device ?offerId ?status ?spend ?localHour ?region ?campaignId ?lat ?lng
 WHERE {
   VALUES ?record {
     ${valuesClause}
   }
   GRAPH <${LeadographyIris.dataGraph}> {
-    OPTIONAL { ?record <${LeadographyIris.recordKindPred}> ?recordKind }
+    OPTIONAL { ?record <${LeadographyIris.recordTypePred}> ?recordType }
     OPTIONAL { ?record <${LeadographyIris.platformPred}> ?platform }
     OPTIONAL { ?record <${LeadographyIris.countryPred}> ?country }
     OPTIONAL { ?record <${LeadographyIris.devicePred}> ?device }
@@ -674,8 +686,8 @@ class SemanticQuery {
     if (services === null) {
       ctx.postMessage({
         'hits': [],
-        'kind': 'semantic:result',
-        'queryId': msg.queryId
+        'queryId': msg.queryId,
+        'type': 'semantic:result'
       } satisfies Protocol.SemanticResultMsgType);
       return;
     }
@@ -704,8 +716,8 @@ class SemanticQuery {
 
     ctx.postMessage({
       'hits': semanticHits,
-      'kind': 'semantic:result',
-      'queryId': msg.queryId
+      'queryId': msg.queryId,
+      'type': 'semantic:result'
     } satisfies Protocol.SemanticResultMsgType);
   }
 }
@@ -716,9 +728,9 @@ class InsightQuery {
     if (services === null) {
       ctx.postMessage({
         'columns': [],
-        'kind': 'insight:result',
         'queryId': msg.queryId,
-        'rows': []
+        'rows': [],
+        'type': 'insight:result'
       } satisfies Protocol.InsightResultMsgType);
       return;
     }
@@ -742,9 +754,9 @@ class InsightQuery {
 
     ctx.postMessage({
       'columns': columns,
-      'kind': 'insight:result',
       'queryId': msg.queryId,
-      'rows': rows
+      'rows': rows,
+      'type': 'insight:result'
     } satisfies Protocol.InsightResultMsgType);
   }
 }
@@ -770,9 +782,9 @@ class InsightList {
       };
     });
     ctx.postMessage({
-      'kind': 'insight:catalog',
       'presets': summaries,
-      'queryId': msg.queryId
+      'queryId': msg.queryId,
+      'type': 'insight:catalog'
     } satisfies Protocol.InsightCatalogMsgType);
   }
 }
@@ -797,8 +809,8 @@ class Clear {
       'idField': 'id',
       'storeFields': ['id', 'text']
     });
-    ctx.postMessage({ 'kind': 'cleared' } satisfies Protocol.ClearedMsgType);
-    ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': [] } satisfies Protocol.AggregateDeltaMsgType);
+    ctx.postMessage({ 'type': 'cleared' } satisfies Protocol.ClearedMsgType);
+    ctx.postMessage({ 'pockets': [], 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
   }
 }
 
@@ -851,7 +863,7 @@ class Retune {
         'count': bucket.counters.totalCount,
         'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
         'device': bucket.dimensionKey.device,
-        'geoKind': 'inferred',
+        'geoType': 'inferred',
         'h3Cell': bucket.dimensionKey.geohash,
         'lat': coord.lat,
         'lng': coord.lng,
@@ -866,7 +878,7 @@ class Retune {
     }
 
     if (updated.length > 0) {
-      ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': updated } satisfies Protocol.AggregateDeltaMsgType);
+      ctx.postMessage({ 'pockets': updated, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
     }
   }
 }
@@ -888,44 +900,44 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
 
   logger.debug(Log.entry({
     'component': 'worker',
-    'context': { 'kind': msg.kind },
-    'message': `message received kind=${msg.kind}`,
+    'context': { 'type': msg.type },
+    'message': `message received type=${msg.type}`,
     'operation': 'dispatch'
   }));
 
-  if (msg.kind === 'upload') {
+  if (msg.type === 'upload') {
     void Upload.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'query') {
+  if (msg.type === 'query') {
     void Query.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'semantic:query') {
+  if (msg.type === 'semantic:query') {
     void SemanticQuery.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'insight:query') {
+  if (msg.type === 'insight:query') {
     void InsightQuery.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'insight:list') {
+  if (msg.type === 'insight:list') {
     InsightList.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'clear') {
+  if (msg.type === 'clear') {
     void Clear.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'set-cap') {
+  if (msg.type === 'set-cap') {
     void SetCap.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'retune') {
+  if (msg.type === 'retune') {
     Retune.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'remap') {
+  if (msg.type === 'remap') {
     Remap.handle(msg, workerContext);
     return;
   }

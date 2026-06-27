@@ -100,16 +100,16 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
     const provenance: Record<string, RowState.FieldProvenanceType> = {};
 
     if (srcLat !== null) {
-      provenance['lat'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['lat'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
     if (srcLng !== null) {
-      provenance['lng'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['lng'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
     if (srcCountry !== null) {
-      provenance['country'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['country'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
     if (srcTimezone !== null) {
-      provenance['timezone'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['timezone'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
 
     // ── Forward path: coords → derive timezone + country ───────────────────
@@ -119,7 +119,7 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
         const derived = this.geo.timezoneFromCoords(srcLat, srcLng);
         if (derived !== null) {
           timezone = derived;
-          provenance['timezone'] = { 'agent': 'enrich-geo:timezoneFromCoords', 'kind': 'derived' };
+          provenance['timezone'] = { 'agent': 'enrich-geo:timezoneFromCoords', 'provenanceType': 'derived' };
         }
       }
 
@@ -129,7 +129,7 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
         const derivedCountry = resolved.country !== '' ? resolved.country : null;
         if (derivedCountry !== null) {
           country = derivedCountry;
-          provenance['country'] = { 'agent': 'enrich-geo:CoordTimezone', 'kind': 'derived' };
+          provenance['country'] = { 'agent': 'enrich-geo:CoordTimezone', 'provenanceType': 'derived' };
         }
       }
     }
@@ -140,8 +140,8 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
       if (centroid !== null) {
         lat = centroid.lat;
         lng = centroid.lng;
-        provenance['lat'] = { 'agent': 'enrich-geo:centroid', 'kind': 'inferred' };
-        provenance['lng'] = { 'agent': 'enrich-geo:centroid', 'kind': 'inferred' };
+        provenance['lat'] = { 'agent': 'enrich-geo:centroid', 'provenanceType': 'inferred' };
+        provenance['lng'] = { 'agent': 'enrich-geo:centroid', 'provenanceType': 'inferred' };
       }
     }
 

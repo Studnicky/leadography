@@ -209,7 +209,7 @@ export namespace Google {
     'id': 'google',
     'label': 'Google Ads',
     'mimeType': 'text/csv',
-    'recordKinds': ['spend_fact'],
+    'recordTypes': ['spend_fact'],
     'rows': (input) => {
       const iter = emitRows(input);
       return iter;

@@ -271,7 +271,7 @@ export namespace Hubspot {
     'id': 'hubspot',
     'label': 'HubSpot',
     'mimeType': 'text/csv',
-    'recordKinds': ['lead_fact', 'quality_fact'],
+    'recordTypes': ['lead_fact', 'quality_fact'],
     'rows': (input) => {
       const result = emitRows(input);
       return result;

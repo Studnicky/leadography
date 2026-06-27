@@ -1,5 +1,5 @@
 /**
- * TikTok Ads Manager adapter — spend_fact record kind.
+ * TikTok Ads Manager adapter — spend_fact record type.
  *
  * Structural detection schema uses columns unique to TikTok Ads custom report
  * exports ('CTR (%)', 'Cost per conversion', 'CPM'). Field map follows the
@@ -89,7 +89,7 @@ export namespace Tiktok {
       }
       return {
         'ok': true,
-        'recordKind': 'spend_fact',
+        'recordType': 'spend_fact',
         'value': {
           'accountId': null,
           'adId': strFrom({ 'raw': row['Ad ID'] }),
@@ -121,7 +121,7 @@ export namespace Tiktok {
           'platform': 'tiktok',
           'postalCode': null,
           'publisher': null,
-          'recordKind': 'spend_fact',
+          'recordType': 'spend_fact',
           'region': null,
           'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
           'sourceFileId': null,
@@ -160,7 +160,7 @@ export namespace Tiktok {
     },
     'fieldMap': FIELD_MAP,
     'id': 'tiktok',
-    'recordKinds': ['spend_fact']
+    'recordTypes': ['spend_fact']
   };
 
 }

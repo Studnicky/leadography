@@ -120,15 +120,15 @@ export namespace DagServices {
    */
   export interface IriMintInterface {
     /**
-     * Mint a deterministic activity IRI from a kind and ordered seed parts.
-     * @returns `urn:leadography:<kind>:<fnv1a-32-hex>`
+     * Mint a deterministic activity IRI from an activityType and ordered seed parts.
+     * @returns `urn:leadography:<activityType>:<fnv1a-32-hex>`
      */
-    forActivity(args: { 'kind': string; 'seedParts': string[] }): string;
+    forActivity(args: { 'activityType': string; 'seedParts': string[] }): string;
     /**
-     * Mint a deterministic record IRI from a kind and the required-fields object.
-     * @returns `urn:leadography:<kind>:<fnv1a-32-hex>`
+     * Mint a deterministic record IRI from a recordType and the required-fields object.
+     * @returns `urn:leadography:<recordType>:<fnv1a-32-hex>`
      */
-    forRecord(args: { 'kind': string; 'requiredFields': Record<string, unknown> }): string;
+    forRecord(args: { 'recordType': string; 'requiredFields': Record<string, unknown> }): string;
   }
 
   /**

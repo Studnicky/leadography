@@ -21,7 +21,7 @@ type EntitySchema = Record<string, unknown> & { '$id': string };
 
 // ── Module-private schema dispatch ────────────────────────────────────────────
 
-const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
   ['campaign_fact', CampaignEntity.Schema],
   ['click_fact', ClickEntity.Schema],
   ['lead_fact', LeadEntity.Schema],
@@ -58,9 +58,9 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
   return keys;
 }
 
-const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
-    return [kind, collectRequiredKeys(schema)] as const;
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
 
@@ -79,7 +79,7 @@ class RequiredFields {
 
 class EmbRecord {
   static build(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
-    const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
+    const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
     return {
       'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
       'city': typeof rec['city'] === 'string' ? rec['city'] : null,
@@ -89,7 +89,7 @@ class EmbRecord {
       'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
       'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
       'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
-      'recordKind': recordKind,
+      'recordType': recordType,
       'region': typeof rec['region'] === 'string' ? rec['region'] : null,
       'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
       'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
@@ -147,15 +147,15 @@ export namespace EmbedStage {
       const batchIris: string[] = [];
 
       for (const rec of batch) {
-        const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
-        const schema = SCHEMA_BY_KIND.get(recordKind);
+        const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
+        const schema = SCHEMA_BY_TYPE.get(recordType);
         if (schema === undefined) {
           continue;
         }
 
-        const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
+        const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+        const recordIri = services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
 
         const embRecord = EmbRecord.build(rec);
         const embeddingText = EmbeddingText.render({ 'record': embRecord });
