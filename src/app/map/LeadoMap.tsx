@@ -8,6 +8,8 @@
  *   - Layers are rebuilt from aggregateStore on every delta; the overlay is updated
  *     via setProps (no remount).
  *   - PMTiles protocol is registered once at module load via addProtocol.
+ *   - 2D/3D toggle: in 3D, H3HexagonLayer is extruded with elevation = pocket.count
+ *     × elevationScale; the map tilts to 45° pitch. Tier colour applies in both modes.
  *   - No AGPL worldmonitor code — visual direction reproduced on open primitives.
  *
  * @module
@@ -25,7 +27,7 @@ import { MapboxOverlay } from '@deck.gl/mapbox';
 import { DARK, layers } from '@protomaps/basemaps';
 import maplibregl, { addProtocol } from 'maplibre-gl';
 import * as pmtiles from 'pmtiles';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
@@ -69,6 +71,10 @@ const TIER_COLORS: Record<Protocol.LeadTierType, RgbaColorType> = {
   'watchlist': [255, 200, 0, 200]
 };
 
+// Elevation scale: each record contributes 50m of height; 200 records → 10km.
+// Kept visually legible at zoom 3–8.
+const ELEVATION_SCALE = 50;
+
 // ── Layer data shapes ─────────────────────────────────────────────────────────
 
 type HeatPointType = { 'position': [number, number]; 'weight': number };
@@ -99,7 +105,21 @@ class LeadoLayerFactory {
     });
   }
 
-  static hex(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
+  static hex(pockets: Protocol.GeoSegmentMetricsType[], extruded: boolean): Layer {
+    if (extruded) {
+      return new H3HexagonLayer<HexDatumType>({
+        'coverage': 0.9,
+        'data': pockets,
+        'elevationScale': ELEVATION_SCALE,
+        'extruded': true,
+        'getElevation': (d: HexDatumType) => { const r = d.count; return r; },
+        'getFillColor': (d: HexDatumType) => { const r = TIER_COLORS[d.tier]; return r; },
+        'getHexagon': (d: HexDatumType) => { const r = d.h3Cell; return r; },
+        'id': 'pocket-hex',
+        'opacity': 0.7,
+        'pickable': true
+      });
+    }
     const props: H3HexagonLayerProps<HexDatumType> = {
       'coverage': 0.9,
       'data': pockets,
@@ -132,6 +152,23 @@ class LeadoLayerFactory {
   }
 }
 
+// ── Toggle button style constants ─────────────────────────────────────────────
+
+const TOGGLE_STYLE: React.CSSProperties = {
+  'background': 'rgba(17, 17, 17, 0.85)',
+  'border': '1px solid #444',
+  'borderRadius': '4px',
+  'color': '#ccc',
+  'cursor': 'pointer',
+  'fontSize': '11px',
+  'fontWeight': 600,
+  'padding': '5px 10px',
+  'position': 'absolute',
+  'right': '8px',
+  'top': '8px',
+  'zIndex': 10
+};
+
 // ── LeadoMap ──────────────────────────────────────────────────────────────────
 
 type LeadoMapPropsType = {
@@ -142,6 +179,7 @@ export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Elemen
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
+  const [is3D, setIs3D] = useState(false);
 
   const { pockets } = useAggregateStore();
   const { viewport } = useViewStore();
@@ -184,6 +222,7 @@ export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Elemen
     };
   }, []);
 
+  // Rebuild layers when pockets or 3D mode changes.
   useEffect(() => {
     const overlay = overlayRef.current;
     if (overlay === null) {
@@ -193,11 +232,20 @@ export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Elemen
     overlay.setProps({
       'layers': [
         LeadoLayerFactory.heatmap(pocketArray),
-        LeadoLayerFactory.hex(pocketArray),
+        LeadoLayerFactory.hex(pocketArray, is3D),
         LeadoLayerFactory.scatter(pocketArray)
       ]
     });
-  }, [pockets]);
+  }, [pockets, is3D]);
+
+  // Tilt the map when entering/leaving 3D mode.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map === null) {
+      return;
+    }
+    map.easeTo({ 'pitch': is3D ? 45 : 0 });
+  }, [is3D]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -208,9 +256,18 @@ export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Elemen
   }, [viewport]);
 
   return (
-    <div
-      ref={containerRef}
-      style={{ 'height': '100%', 'position': 'relative', 'width': '100%' }}
-    />
+    <div style={{ 'height': '100%', 'position': 'relative', 'width': '100%' }}>
+      <div
+        ref={containerRef}
+        style={{ 'height': '100%', 'position': 'absolute', 'width': '100%' }}
+      />
+      <button
+        style={TOGGLE_STYLE}
+        type='button'
+        onClick={() => { setIs3D((prev) => { return !prev; }); }}
+      >
+        {is3D ? '2D' : '3D'}
+      </button>
+    </div>
   );
 }

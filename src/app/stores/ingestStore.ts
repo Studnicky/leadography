@@ -19,10 +19,14 @@ type IngestStateType = {
   'beginUpload': (uploadId: string) => void;
 
   'completeUpload': (uploadId: string) => void;
+  'recordCap': number;
   'reset': () => void;
+  'setRecordCap': (cap: number) => void;
   'updateProgress': (progress: Protocol.IngestProgressType) => void;
   'uploads': Map<string, UploadStatusType>;
 };
+
+const DEFAULT_RECORD_CAP = 10_000;
 
 export const useIngestStore = create<IngestStateType>()((set) => {return {
   'activeUploadId': null,
@@ -54,8 +58,14 @@ export const useIngestStore = create<IngestStateType>()((set) => {return {
     });
   },
 
+  'recordCap': DEFAULT_RECORD_CAP,
+
   'reset': () => {
-    set({ 'activeUploadId': null, 'uploads': new Map() });
+    set({ 'activeUploadId': null, 'recordCap': DEFAULT_RECORD_CAP, 'uploads': new Map() });
+  },
+
+  'setRecordCap': (cap) => {
+    set({ 'recordCap': cap });
   },
 
   'updateProgress': (progress) => {
