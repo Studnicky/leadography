@@ -144,6 +144,13 @@ export namespace Generators {
     return platforms;
   };
 
+  /** MIME type lookup keyed by file format. */
+  const FORMAT_MIME_TYPES: Record<FileFormat.Type, string> = {
+    'csv': 'text/csv',
+    'json': 'application/json',
+    'ndjson': 'application/x-ndjson'
+  };
+
   /**
    * Generates a single platform export and returns the serialized bytes plus metadata.
    *
@@ -156,13 +163,17 @@ export namespace Generators {
    *   6. Encode to bytes; gzip if requested (gzipped bytes start with 0x1f 0x8b).
    */
   export const generateExport = async (input: {
-    readonly 'options': GeneratorOptions.Type & { readonly 'platform': PlatformId.Type };
+    readonly 'options': GeneratorOptions.Type & {
+      readonly 'format'?: FileFormat.Type;
+      readonly 'platform': PlatformId.Type;
+    };
   }): Promise<GeneratedExport.Type> => {
     const { options } = input;
     const platform = options.platform;
     const resolved = Options.resolve({ 'options': options });
     const scenario = Scenario.create({ 'options': resolved });
     const generator = Registry.byId({ 'id': platform });
+    const effectiveFormat = options.format ?? generator.format;
 
     // Drain the async iterator, collecting CSV headers in vendor column order.
     const rows: RawRow.Type[] = [];
@@ -181,8 +192,8 @@ export namespace Generators {
       }
     }
 
-    const text = Rows.serialize({ 'format': generator.format, 'headers': headers, 'id': platform, 'rows': rows });
-    const ext = generator.format;
+    const text = Rows.serialize({ 'format': effectiveFormat, 'headers': headers, 'id': platform, 'rows': rows });
+    const ext = effectiveFormat;
     const gzipped = resolved.gzip;
     let bytes: Uint8Array;
     let finalText: string | null;
@@ -198,13 +209,13 @@ export namespace Generators {
       finalText = text;
     }
 
-    const mimeType = gzipped ? 'application/gzip' : generator.mimeType;
+    const mimeType = gzipped ? 'application/gzip' : FORMAT_MIME_TYPES[effectiveFormat];
     const groundTruth = generator.groundTruth?.({ 'options': resolved, 'scenario': scenario }) ?? null;
 
     return {
       'bytes': bytes,
       'filename': filename,
-      'format': generator.format,
+      'format': effectiveFormat,
       'groundTruth': groundTruth,
       'gzipped': gzipped,
       'mimeType': mimeType,
@@ -212,6 +223,172 @@ export namespace Generators {
       'rowCount': rows.length,
       'text': finalText
     };
+  };
+
+  /**
+   * Distributes totalCount across selections proportionally by weightPct.
+   * Rounding remainders are absorbed by the first selection.
+   * Returns an empty array when selections is empty.
+   */
+  export const plan = (input: {
+    readonly 'selections': readonly {
+      readonly 'format': FileFormat.Type;
+      readonly 'platform': PlatformId.Type;
+      readonly 'weightPct': number;
+    }[];
+    readonly 'totalCount': number;
+  }): readonly {
+    readonly 'count': number;
+    readonly 'format': FileFormat.Type;
+    readonly 'platform': PlatformId.Type;
+  }[] => {
+    const { selections, totalCount } = input;
+    if (selections.length === 0) {
+      return [];
+    }
+    const totalWeight = selections.reduce((s, sel) => {
+      return s + sel.weightPct;
+    }, 0);
+    const counts: number[] = selections.map((sel) => {
+      const raw = totalCount * sel.weightPct / totalWeight;
+      return Math.round(raw);
+    });
+    const assignedTotal = counts.reduce((s, c) => {
+      return s + c;
+    }, 0);
+    counts[0] = (counts[0] ?? 0) + (totalCount - assignedTotal);
+    return selections.map((sel, i) => {
+      return {
+        'count': counts[i] ?? 0,
+        'format': sel.format,
+        'platform': sel.platform
+      };
+    });
+  };
+
+  /**
+   * Returns filename and mimeType for a given format/gzip/platform combination
+   * without generating any data.
+   */
+  export const fileInfo = (input: {
+    readonly 'format': FileFormat.Type;
+    readonly 'gzip': boolean;
+    readonly 'platform': PlatformId.Type;
+  }): { readonly 'filename': string; readonly 'mimeType': string } => {
+    const generator = Registry.byId({ 'id': input.platform });
+    const ext = input.format;
+    const filename = input.gzip
+      ? `${generator.baseFilename}.${ext}.gz`
+      : `${generator.baseFilename}.${ext}`;
+    const mimeType = input.gzip ? 'application/gzip' : FORMAT_MIME_TYPES[input.format];
+    return { 'filename': filename, 'mimeType': mimeType };
+  };
+
+  /**
+   * Returns a ReadableStream<Uint8Array> that emits the serialized rows
+   * incrementally. Supports CSV, NDJSON, and JSON (with platform envelopes for
+   * Taboola and Tune). Gzip compresses the stream when gzip=true.
+   */
+  export const stream = (input: {
+    readonly 'options': {
+      readonly 'chaos'?: number;
+      readonly 'count': number;
+      readonly 'format': FileFormat.Type;
+      readonly 'gzip': boolean;
+      readonly 'platform': PlatformId.Type;
+      readonly 'seed'?: number;
+    };
+  }): ReadableStream<Uint8Array> => {
+    const { options } = input;
+    const resolved = Options.resolve({ 'options': options });
+    const scenario = Scenario.create({ 'options': resolved });
+    const generator = Registry.byId({ 'id': options.platform });
+    const format = options.format;
+    const platform = options.platform;
+    const enc = new TextEncoder();
+
+    const rawStream = new ReadableStream<Uint8Array>({
+      'start': async (controller) => {
+        try {
+          if (format === 'csv') {
+            const headers: string[] = [];
+            const seenHeaders = new Set<string>();
+            let firstRow = true;
+            for await (const row of generator.rows({ 'options': resolved, 'scenario': scenario })) {
+              const keys = Object.keys(row);
+              for (let ki = 0; ki < keys.length; ki += 1) {
+                const key = keys[ki];
+                if (key !== undefined && !seenHeaders.has(key)) {
+                  seenHeaders.add(key);
+                  headers.push(key);
+                }
+              }
+              if (firstRow) {
+                controller.enqueue(enc.encode(`${Csv.headerLine({ 'headers': headers })}\r\n`));
+                controller.enqueue(enc.encode(`${Csv.rowLine({ 'headers': headers, 'row': row })}\r\n`));
+                firstRow = false;
+              } else {
+                controller.enqueue(enc.encode(`${Csv.rowLine({ 'headers': headers, 'row': row })}\r\n`));
+              }
+            }
+            controller.close();
+          } else if (format === 'ndjson') {
+            for await (const row of generator.rows({ 'options': resolved, 'scenario': scenario })) {
+              controller.enqueue(enc.encode(`${JSON.stringify(row)}\n`));
+            }
+            controller.close();
+          // JSON format — three sub-cases by platform
+          } else if (platform === 'taboola') {
+            controller.enqueue(enc.encode('{"results":['));
+            let first = true;
+            for await (const row of generator.rows({ 'options': resolved, 'scenario': scenario })) {
+              controller.enqueue(enc.encode((first ? '' : ',') + JSON.stringify(row)));
+              first = false;
+            }
+            controller.enqueue(enc.encode(']}'));
+            controller.close();
+          } else if (platform === 'tune') {
+            controller.enqueue(enc.encode('{"response":{"data":{"count":0,"data":['));
+            let first = true;
+            for await (const row of generator.rows({ 'options': resolved, 'scenario': scenario })) {
+              const stat: Record<string, RawCell.Type> = {};
+              const keys = Object.keys(row);
+              for (let ki = 0; ki < keys.length; ki += 1) {
+                const key = keys[ki];
+                if (key?.startsWith('Stat.') === true) {
+                  stat[key.slice(5)] = row[key];
+                }
+              }
+              const statRow = { 'Stat': stat };
+              controller.enqueue(enc.encode((first ? '' : ',') + JSON.stringify(statRow)));
+              first = false;
+            }
+            controller.enqueue(enc.encode(']},"httpStatus":200,"status":1}}'));
+            controller.close();
+          } else {
+            controller.enqueue(enc.encode('['));
+            let first = true;
+            for await (const row of generator.rows({ 'options': resolved, 'scenario': scenario })) {
+              controller.enqueue(enc.encode((first ? '' : ',') + JSON.stringify(row)));
+              first = false;
+            }
+            controller.enqueue(enc.encode(']'));
+            controller.close();
+          }
+        } catch (err: unknown) {
+          controller.error(err);
+        }
+      }
+    });
+
+    if (options.gzip) {
+      const cs = new CompressionStream('gzip');
+      rawStream.pipeTo(cs.writable as WritableStream<Uint8Array>).catch((_err: unknown) => {
+        // error propagates through cs.readable
+      });
+      return cs.readable;
+    }
+    return rawStream;
   };
 
   /**
