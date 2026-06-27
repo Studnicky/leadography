@@ -56,6 +56,24 @@ class WorkerMsgToEvent {
     if (msg.kind === 'cleared') {
       return { 'type': 'CLEARED' };
     }
+    if (msg.kind === 'load:progress') {
+      return { 'processed': msg.processed, 'total': msg.total, 'type': 'LOAD_PROGRESS' };
+    }
+    if (msg.kind === 'load:complete') {
+      return { 'recordCount': msg.recordCount, 'sampleCount': msg.sampleCount, 'type': 'LOAD_COMPLETE' };
+    }
+    if (msg.kind === 'reify:progress') {
+      return { 'processed': msg.processed, 'total': msg.total, 'type': 'REIFY_PROGRESS' };
+    }
+    if (msg.kind === 'reify:complete') {
+      return { 'entityCount': msg.entityCount, 'quadCount': msg.quadCount, 'type': 'REIFY_COMPLETE' };
+    }
+    if (msg.kind === 'embed:progress') {
+      return { 'processed': msg.processed, 'total': msg.total, 'type': 'EMBED_PROGRESS' };
+    }
+    if (msg.kind === 'embed:complete') {
+      return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
+    }
     return null;
   }
 }

@@ -26,6 +26,15 @@ type GenSelectionType = {
   'weightPct': number;
 };
 
+export type StageProgressType = { 'processed': number; 'total': number | undefined } | null;
+
+export type StageContextType = {
+  'embedProgress': StageProgressType;
+  'loadProgress': StageProgressType;
+  'phase': 'embedding' | 'idle' | 'loading' | 'ready' | 'reifying';
+  'reifyProgress': StageProgressType;
+};
+
 export type AppStateType = {
   // Semantic ask
   'askHits': Protocol.SemanticHitType[];
@@ -63,6 +72,8 @@ export type AppStateType = {
   'selectedPocketId': string | null;
   // Generator config (DemoDataPanel state)
   'selections': GenSelectionType[];
+
+  'stage': StageContextType;
 
   // Operator tuning
   'thresholds': Protocol.TierThresholdsType;

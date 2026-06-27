@@ -43,4 +43,11 @@ export type AppEventType =
   | { 'hits': Protocol.SemanticHitType[]; 'queryId': string; 'type': 'SEMANTIC_RESULT'; }
   | { 'columns': string[]; 'queryId': string; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
   | { 'presets': Protocol.PresetSummaryType[]; 'queryId': string; 'type': 'INSIGHT_CATALOG'; }
-  | { 'type': 'CLEARED' };
+  | { 'type': 'CLEARED' }
+  // ── Stage events ────────────────────────────────────────────────────────────
+  | { 'processed': number; 'total': number | undefined; 'type': 'LOAD_PROGRESS'; }
+  | { 'recordCount': number; 'sampleCount': number; 'type': 'LOAD_COMPLETE'; }
+  | { 'processed': number; 'total': number; 'type': 'REIFY_PROGRESS'; }
+  | { 'entityCount': number; 'quadCount': number; 'type': 'REIFY_COMPLETE'; }
+  | { 'processed': number; 'total': number; 'type': 'EMBED_PROGRESS'; }
+  | { 'type': 'EMBED_COMPLETE'; 'vectorCount': number; };

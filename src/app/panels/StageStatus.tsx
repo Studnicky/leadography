@@ -1,0 +1,101 @@
+/**
+ * StageStatus — per-stage textual loader/spinner for the ingest pipeline.
+ *
+ * Renders the current stage phase and progress counts. The map is usable as
+ * soon as load:complete arrives (aggregate:delta drives it); reify and embed
+ * continue in the background and are shown here while in progress.
+ *
+ * No CSS beyond inline functional sizing. No callback props.
+ *
+ * @module
+ */
+
+import type React from 'react';
+
+import type { StageContextType, StageProgressType } from '../machine/AppState.js';
+
+import { useAppState } from '../react/useAppState.js';
+
+// ── Progress ──────────────────────────────────────────────────────────────────
+
+class Progress {
+  static format(progress: StageProgressType): string {
+    if (progress === null) {
+      return '';
+    }
+    const processed = progress.processed.toLocaleString();
+    if (progress.total !== undefined && progress.total > 0) {
+      return `${processed} / ${progress.total.toLocaleString()}`;
+    }
+    return processed;
+  }
+}
+
+// ── PhaseRow ──────────────────────────────────────────────────────────────────
+
+type PhaseRowPropsType = {
+  'label': string;
+  'phase': StageContextType['phase'];
+  'progress': StageProgressType;
+  'unit': string;
+  'visibleIn': StageContextType['phase'][];
+};
+
+function PhaseRow({ label, phase, progress, unit, visibleIn }: PhaseRowPropsType): React.JSX.Element | null {
+  if (!visibleIn.includes(phase)) {
+    return null;
+  }
+  const counts = Progress.format(progress);
+  return (
+    <p>
+      <strong>{label}</strong>{counts !== '' ? ` — ${counts} ${unit}` : '…'}
+    </p>
+  );
+}
+
+// ── StageStatus ───────────────────────────────────────────────────────────────
+
+export function StageStatus(): React.JSX.Element | null {
+  const state = useAppState();
+  const { embedProgress, loadProgress, phase, reifyProgress } = state.stage;
+
+  if (phase === 'idle') {
+    return null;
+  }
+
+  return (
+    <section aria-label="Pipeline status">
+      <h4>Pipeline</h4>
+
+      <PhaseRow
+        label="Loading"
+        phase={phase}
+        progress={loadProgress}
+        unit="rows"
+        visibleIn={['loading']}
+      />
+
+      {(phase === 'reifying' || phase === 'embedding' || phase === 'ready') && (
+        <p>Map ready — {state.recordCount.toLocaleString()} records</p>
+      )}
+
+      <PhaseRow
+        label="Reifying"
+        phase={phase}
+        progress={reifyProgress}
+        unit="batches"
+        visibleIn={['reifying', 'embedding']}
+      />
+
+      <PhaseRow
+        label="Embedding"
+        phase={phase}
+        progress={embedProgress}
+        unit="vectors"
+        visibleIn={['embedding']}
+      />
+
+      {phase === 'ready' && <p>Index ready — ask and insights enabled</p>}
+    </section>
+  );
+}
