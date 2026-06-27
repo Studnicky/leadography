@@ -1,20 +1,3 @@
-/**
- * LeadoMap — deck.gl (HeatmapLayer / H3HexagonLayer / ScatterplotLayer) over
- * maplibre-gl with a PMTiles / OpenFreeMap basemap.
- *
- * Architecture:
- *   - Map is created imperatively in useEffect; React owns only the container div.
- *   - MapboxOverlay (@deck.gl/mapbox) bridges deck.gl into maplibre's WebGL context.
- *   - Layers are rebuilt from aggregateStore on every delta; the overlay is updated
- *     via setProps (no remount).
- *   - PMTiles protocol is registered once at module load via addProtocol.
- *   - 2D/3D toggle: in 3D, H3HexagonLayer is extruded with elevation = pocket.count
- *     × elevationScale; the map tilts to 45° pitch. Tier colour applies in both modes.
- *   - No AGPL worldmonitor code — visual direction reproduced on open primitives.
- *
- * @module
- */
-
 import type { Layer } from '@deck.gl/core';
 import type { H3HexagonLayerProps } from '@deck.gl/geo-layers';
 import type { ScatterplotLayerProps } from '@deck.gl/layers';
@@ -27,32 +10,28 @@ import { MapboxOverlay } from '@deck.gl/mapbox';
 import { DARK, layers } from '@protomaps/basemaps';
 import maplibregl, { addProtocol } from 'maplibre-gl';
 import * as pmtiles from 'pmtiles';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
-import { useAggregateStore } from '../stores/aggregateStore.js';
-import { useViewStore } from '../stores/viewStore.js';
+import { useAppState } from '../react/useAppState.js';
+import { useDispatch } from '../react/useDispatch.js';
 
-// ── PMTiles protocol registration (once at module load) ───────────────────────
+// ── PMTiles registration ──────────────────────────────────────────────────────
 
 const pmtilesInstance = new pmtiles.Protocol();
-// tilev4 return type diverges from maplibre AddProtocolAction under
-// exactOptionalPropertyTypes; cast via unknown avoids an arrow shim.
 addProtocol('pmtiles', pmtilesInstance.tilev4 as unknown as AddProtocolAction);
 
 // ── Basemap style ─────────────────────────────────────────────────────────────
 
 const PMTILES_URL = 'pmtiles://https://tiles.openfreemap.org/planet';
 
-// protomaps source key as literal — computed property keys break V8 hidden classes.
 const BASEMAP_STYLE: maplibregl.StyleSpecification = {
   'glyphs': 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
   'layers': layers('protomaps', DARK),
   'sources': {
     'protomaps': {
-      'attribution':
-        '© <a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://openstreetmap.org" target="_blank">OpenStreetMap</a>',
+      'attribution': '© OpenFreeMap © OpenStreetMap',
       'type': 'vector',
       'url': PMTILES_URL
     }
@@ -71,8 +50,6 @@ const TIER_COLORS: Record<Protocol.LeadTierType, RgbaColorType> = {
   'watchlist': [255, 200, 0, 200]
 };
 
-// Elevation scale: each record contributes 50m of height; 200 records → 10km.
-// Kept visually legible at zoom 3–8.
 const ELEVATION_SCALE = 50;
 
 // ── Layer data shapes ─────────────────────────────────────────────────────────
@@ -81,14 +58,14 @@ type HeatPointType = { 'position': [number, number]; 'weight': number };
 type HexDatumType = Protocol.GeoSegmentMetricsType;
 type PointDatumType = Protocol.GeoSegmentMetricsType & { 'geoKind': 'provided' };
 
-// ── Layer factory ─────────────────────────────────────────────────────────────
+// ── Layer factory (module-private) ────────────────────────────────────────────
 
 class LeadoLayerFactory {
   static heatmap(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const data: HeatPointType[] = pockets.map((p) => {
-      return { 'position': [p.lng, p.lat], 'weight': p.score };
-    });
-
+    const data: HeatPointType[] = pockets.map((p) => {return {
+      'position': [p.lng, p.lat],
+      'weight': p.score
+    };});
     return new HeatmapLayer({
       'colorRange': [
         [0, 0, 255, 180],
@@ -98,8 +75,8 @@ class LeadoLayerFactory {
         [220, 50, 50, 200]
       ],
       'data': data,
-      'getPosition': (d: HeatPointType) => { const r = d.position; return r; },
-      'getWeight': (d: HeatPointType) => { const r = d.weight; return r; },
+      'getPosition': (d: HeatPointType) => { const result = d.position; return result; },
+      'getWeight': (d: HeatPointType) => { const result = d.weight; return result; },
       'id': 'score-heatmap',
       'radiusPixels': 60
     });
@@ -112,9 +89,9 @@ class LeadoLayerFactory {
         'data': pockets,
         'elevationScale': ELEVATION_SCALE,
         'extruded': true,
-        'getElevation': (d: HexDatumType) => { const r = d.count; return r; },
-        'getFillColor': (d: HexDatumType) => { const r = TIER_COLORS[d.tier]; return r; },
-        'getHexagon': (d: HexDatumType) => { const r = d.h3Cell; return r; },
+        'getElevation': (d: HexDatumType) => { const result = d.count; return result; },
+        'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
+        'getHexagon': (d: HexDatumType) => { const result = d.h3Cell; return result; },
         'id': 'pocket-hex',
         'opacity': 0.7,
         'pickable': true
@@ -124,8 +101,8 @@ class LeadoLayerFactory {
       'coverage': 0.9,
       'data': pockets,
       'extruded': false,
-      'getFillColor': (d: HexDatumType) => { const r = TIER_COLORS[d.tier]; return r; },
-      'getHexagon': (d: HexDatumType) => { const r = d.h3Cell; return r; },
+      'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
+      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell; return result; },
       'id': 'pocket-hex',
       'opacity': 0.7,
       'pickable': true
@@ -134,14 +111,11 @@ class LeadoLayerFactory {
   }
 
   static scatter(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const provided = pockets.filter((p): p is PointDatumType => {
-      return p.geoKind === 'provided';
-    });
-
+    const provided = pockets.filter((p): p is PointDatumType => {return p.geoKind === 'provided';});
     const props: ScatterplotLayerProps<PointDatumType> = {
       'data': provided,
-      'getFillColor': (d: PointDatumType) => { const r = TIER_COLORS[d.tier]; return r; },
-      'getPosition': (d: PointDatumType) => { return [d.lng, d.lat, 0]; },
+      'getFillColor': (d: PointDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
+      'getPosition': (d: PointDatumType) => {return [d.lng, d.lat, 0];},
       'getRadius': 500,
       'id': 'provided-points',
       'opacity': 0.8,
@@ -152,65 +126,41 @@ class LeadoLayerFactory {
   }
 }
 
-// ── Toggle button style constants ─────────────────────────────────────────────
-
-const TOGGLE_STYLE: React.CSSProperties = {
-  'background': 'rgba(17, 17, 17, 0.85)',
-  'border': '1px solid #444',
-  'borderRadius': '4px',
-  'color': '#ccc',
-  'cursor': 'pointer',
-  'fontSize': '11px',
-  'fontWeight': 600,
-  'padding': '5px 10px',
-  'position': 'absolute',
-  'right': '8px',
-  'top': '8px',
-  'zIndex': 10
-};
-
 // ── LeadoMap ──────────────────────────────────────────────────────────────────
 
-type LeadoMapPropsType = {
-  'onPocketClick'?: (pocketId: string) => void;
-};
-
-export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Element {
+export function LeadoMap(): React.JSX.Element {
+  const state = useAppState();
+  const dispatch = useDispatch();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
-  const [is3D, setIs3D] = useState(false);
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
 
-  const { pockets } = useAggregateStore();
-  const { viewport } = useViewStore();
+  const is3D = state.mapMode === '3d';
 
+  // Map init — runs once on mount
   useEffect(() => {
-    if (containerRef.current === null) {
-      return undefined;
-    }
-
+    if (containerRef.current === null) {return undefined;}
     const map = new maplibregl.Map({
-      'center': viewport.center,
+      'center': [-98.35, 39.5],
       'container': containerRef.current,
-      'pitch': viewport.pitch,
+      'pitch': 0,
       'style': BASEMAP_STYLE,
-      'zoom': viewport.zoom
+      'zoom': 3
     });
-
     const overlay = new MapboxOverlay({ 'interleaved': false, 'layers': [] });
-
     map.addControl(overlay);
     mapRef.current = map;
     overlayRef.current = overlay;
 
     map.on('click', (e) => {
       const features = map.queryRenderedFeatures(e.point);
-      if (features.length > 0 && onPocketClick !== undefined) {
-        const feature = features[0];
-        const rawId: unknown = feature?.properties?.['pocketId'];
-        if (typeof rawId === 'string') {
-          onPocketClick(rawId);
-        }
+      const feature = features[0];
+      const rawId: unknown = feature?.properties?.['pocketId'];
+      if (typeof rawId === 'string') {
+        dispatchRef.current({ 'pocketId': rawId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
+        dispatchRef.current({ 'groupBy': undefined, 'pocketId': rawId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
       }
     });
 
@@ -222,13 +172,11 @@ export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Elemen
     };
   }, []);
 
-  // Rebuild layers when pockets or 3D mode changes.
+  // Rebuild layers when pockets or 3D mode changes
   useEffect(() => {
     const overlay = overlayRef.current;
-    if (overlay === null) {
-      return;
-    }
-    const pocketArray = Array.from(pockets.values());
+    if (overlay === null) {return;}
+    const pocketArray = Array.from(state.pockets.values());
     overlay.setProps({
       'layers': [
         LeadoLayerFactory.heatmap(pocketArray),
@@ -236,35 +184,21 @@ export function LeadoMap({ onPocketClick }: LeadoMapPropsType): React.JSX.Elemen
         LeadoLayerFactory.scatter(pocketArray)
       ]
     });
-  }, [pockets, is3D]);
+  }, [state.pockets, is3D]);
 
-  // Tilt the map when entering/leaving 3D mode.
+  // Tilt on 3D mode change
   useEffect(() => {
     const map = mapRef.current;
-    if (map === null) {
-      return;
-    }
+    if (map === null) {return;}
     map.easeTo({ 'pitch': is3D ? 45 : 0 });
   }, [is3D]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (map === null) {
-      return;
-    }
-    map.flyTo({ 'center': viewport.center, 'zoom': viewport.zoom });
-  }, [viewport]);
-
   return (
     <div style={{ 'height': '100%', 'position': 'relative', 'width': '100%' }}>
-      <div
-        ref={containerRef}
-        style={{ 'height': '100%', 'position': 'absolute', 'width': '100%' }}
-      />
+      <div ref={containerRef} style={{ 'height': '100%', 'position': 'absolute', 'width': '100%' }} />
       <button
-        style={TOGGLE_STYLE}
         type='button'
-        onClick={() => { setIs3D((prev) => { return !prev; }); }}
+        onClick={() => { const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' }); return result; }}
       >
         {is3D ? '2D' : '3D'}
       </button>

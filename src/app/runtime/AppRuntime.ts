@@ -1,0 +1,148 @@
+/**
+ * AppRuntime — integration hub.
+ *
+ * Wires:
+ *   EventBus → EffectInterpreter  (bus events → machine)
+ *   WorkerClient → EventBus       (worker messages → bus events)
+ *   EffectInterpreter handlers    → WorkerClient + Generators + StreamDownload
+ *
+ * @module
+ */
+
+import type { EffectHandlerMapType } from '@studnicky/fsm';
+
+import { EventBus } from '@studnicky/event-bus';
+import { EffectInterpreter } from '@studnicky/fsm';
+
+import type { AppEffectType } from '../machine/AppEffect.js';
+import type { AppEventType } from '../machine/AppEvent.js';
+import type { AppStateType } from '../machine/AppState.js';
+import type { Protocol } from '../worker/protocol.js';
+
+import { Generators } from '../../generators/index.js';
+import { StreamDownload } from '../io/StreamDownload.js';
+import { AppMachine } from '../machine/AppMachine.js';
+import { WorkerClient } from './WorkerClient.js';
+
+type AppBusTopicMapType = { 'event': AppEventType };
+
+class WorkerMsgToEvent {
+  static map(msg: Protocol.WorkerToUiMsgType): AppEventType | null {
+    if (msg.kind === 'ingest:progress') {
+      return { 'progress': msg.progress, 'type': 'INGEST_PROGRESS' };
+    }
+    if (msg.kind === 'aggregate:delta') {
+      return { 'pockets': msg.pockets, 'type': 'AGGREGATE_DELTA' };
+    }
+    if (msg.kind === 'reject:row') {
+      return { 'row': msg.row, 'type': 'REJECT_ROW' };
+    }
+    if (msg.kind === 'query:result') {
+      const payload = msg.payload;
+      if (payload !== null && 'confidence' in payload) {
+        return { 'payload': payload, 'queryId': msg.queryId, 'type': 'EVIDENCE_RESULT' };
+      }
+      return { 'payload': payload, 'queryId': msg.queryId, 'type': 'DRILLDOWN_RESULT' };
+    }
+    if (msg.kind === 'semantic:result') {
+      return { 'hits': msg.hits, 'queryId': msg.queryId, 'type': 'SEMANTIC_RESULT' };
+    }
+    if (msg.kind === 'insight:result') {
+      return { 'columns': msg.columns, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
+    }
+    if (msg.kind === 'insight:catalog') {
+      return { 'presets': msg.presets, 'queryId': msg.queryId, 'type': 'INSIGHT_CATALOG' };
+    }
+    if (msg.kind === 'cleared') {
+      return { 'type': 'CLEARED' };
+    }
+    return null;
+  }
+}
+
+export class AppRuntime {
+
+  private readonly _bus: EventBus<AppBusTopicMapType>;
+  private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
+  private readonly _worker: WorkerClient;
+
+  constructor() {
+    this._bus = EventBus.create<AppBusTopicMapType>();
+    this._worker = new WorkerClient();
+    const machine = new AppMachine();
+    this._interpreter = EffectInterpreter.builder<AppStateType, AppEventType, AppEffectType>()
+      .withMachine(machine)
+      .withHandlers(this._makeHandlers())
+      .build();
+  }
+
+  start(): void {
+    this._interpreter.start();
+
+    // Bridge bus → machine
+    this._bus.subscribe('event', (event) => {
+      void this._interpreter.send(event);
+    });
+
+    // Bridge worker → bus
+    this._worker.onMessage((msg) => {
+      const event = WorkerMsgToEvent.map(msg);
+      if (event !== null) {
+        void this._bus.publish('event', event);
+      }
+    });
+
+    // Request the insight catalog on startup (direct worker send, not an FSM event)
+    this._worker.send({ 'kind': 'insight:list', 'queryId': `catalog-${Date.now()}` });
+  }
+
+  stop(): void {
+    this._interpreter.stop();
+    this._worker.terminate();
+  }
+
+  dispatch(event: AppEventType): Promise<void> {
+    const result = this._bus.publish('event', event);
+    return result;
+  }
+
+  subscribe(listener: (state: AppStateType) => void): () => void {
+    const result = this._interpreter.subscribe(listener);
+    return result;
+  }
+
+  getState(): AppStateType {
+    const result = this._interpreter.getState();
+    return result;
+  }
+
+  private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
+    return {
+      'generateAndIngest': async (effect) => {
+        const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
+        for (const item of plan) {
+          const exp = await Generators.generateExport({
+            'options': { 'count': item.count, 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform, 'seed': 1337 }
+          });
+          const uploadId = `demo-${Date.now()}-${item.platform}`;
+          const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
+          this._worker.send({ 'file': file, 'kind': 'upload', 'uploadId': uploadId });
+        }
+      },
+      'sendWorker': (effect) => {
+        this._worker.send(effect.message);
+      },
+      'streamDownload': async (effect) => {
+        const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
+        for (const item of plan) {
+          const stream = Generators.stream({
+            'options': { 'count': item.count, 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform }
+          });
+          const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform });
+          await StreamDownload.save({ 'filename': filename, 'stream': stream });
+        }
+      }
+    };
+  }
+
+}

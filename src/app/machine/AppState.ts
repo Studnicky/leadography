@@ -1,0 +1,73 @@
+/**
+ * AppState — the single immutable state shape for the Leadography FSM.
+ *
+ * @module
+ */
+
+import type { FileFormat } from '../../generators/types/FileFormat.js';
+import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { Protocol } from '../worker/protocol.js';
+
+type EvidenceLoadStateType =
+  | { 'status': 'idle' }
+  | { 'queryId': string; 'status': 'loading'; }
+  | { 'evidence': Protocol.EvidencePayloadType; 'status': 'loaded'; }
+  | { 'message': string; 'status': 'error'; };
+
+type InsightResultType = {
+  'columns': string[];
+  'preset': string;
+  'rows': Protocol.InsightRowType[];
+};
+
+type GenSelectionType = {
+  'format': FileFormat.Type;
+  'platform': PlatformId.Type;
+  'weightPct': number;
+};
+
+export type AppStateType = {
+  // Semantic ask
+  'askHits': Protocol.SemanticHitType[];
+
+  'cap': number;
+  'count': number;
+  'drilldownPocketId': string | null;
+  // Drilldown
+  'drilldownTree': Protocol.DrilldownGroupNodeType | null;
+
+  // Evidence (cold path)
+  'evidence': EvidenceLoadStateType;
+
+  'groupBy': string[];
+  'gzip': boolean;
+  // Ingest progress: keyed by uploadId
+  'ingestProgress': Map<string, Protocol.IngestProgressType>;
+
+  // Insights
+  'insightCatalog': Protocol.PresetSummaryType[];
+  'insightPendingPreset': string | null;
+  'insightResult': InsightResultType | null;
+
+  // Map mode
+  'mapMode': '2d' | '3d';
+
+  // Aggregate data
+  'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
+
+  'recordCount': number;
+
+  // Rejects
+  'rejects': Protocol.RejectedRowType[];
+
+  'selectedPocketId': string | null;
+  // Generator config (DemoDataPanel state)
+  'selections': GenSelectionType[];
+
+  // Operator tuning
+  'thresholds': Protocol.TierThresholdsType;
+
+  'variant': 'empty' | 'ingesting' | 'ready';
+
+  'weights': Protocol.DimensionWeightsType;
+};
