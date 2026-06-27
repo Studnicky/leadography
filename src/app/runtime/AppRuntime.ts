@@ -2,17 +2,16 @@
  * AppRuntime — integration hub.
  *
  * Wires:
- *   EventBus → EffectInterpreter  (bus events → machine)
- *   WorkerClient → EventBus       (worker messages → bus events)
- *   EffectInterpreter handlers    → WorkerClient + Generators + StreamDownload
+ *   LoggingEventBus → LoggingInterpreter  (bus events → machine)
+ *   WorkerClient → LoggingEventBus        (worker messages → bus events)
+ *   LoggingInterpreter handlers           → WorkerClient + Generators + StreamDownload
  *
  * @module
  */
 
-import type { EffectHandlerMapType } from '@studnicky/fsm';
+import type { EffectHandlerMapType, EffectInterpreter } from '@studnicky/fsm';
 
-import { EventBus } from '@studnicky/event-bus';
-import { EffectInterpreter } from '@studnicky/fsm';
+import { ConsoleTransport, Logger } from '@studnicky/logger';
 
 import type { AppEffectType } from '../machine/AppEffect.js';
 import type { AppEventType } from '../machine/AppEvent.js';
@@ -22,6 +21,8 @@ import type { Protocol } from '../worker/protocol.js';
 import { Generators } from '../../generators/index.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
+import { LoggingEventBus } from './LoggingEventBus.js';
+import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
@@ -80,17 +81,18 @@ class WorkerMsgToEvent {
 
 export class AppRuntime {
 
-  private readonly _bus: EventBus<AppBusTopicMapType>;
+  private readonly _bus: LoggingEventBus<AppBusTopicMapType>;
   private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
   private readonly _worker: WorkerClient;
   private _started: boolean;
 
   constructor() {
     this._started = false;
-    this._bus = EventBus.create<AppBusTopicMapType>();
+    const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
+    this._bus = new LoggingEventBus<AppBusTopicMapType>(logger);
     this._worker = new WorkerClient();
     const machine = new AppMachine();
-    this._interpreter = EffectInterpreter.builder<AppStateType, AppEventType, AppEffectType>()
+    this._interpreter = LoggingInterpreter.loggingBuilder<AppStateType, AppEventType, AppEffectType>(logger)
       .withMachine(machine)
       .withHandlers(this._makeHandlers())
       .build();

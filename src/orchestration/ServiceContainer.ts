@@ -279,7 +279,7 @@ export class ServiceContainer {
       'status': 'in_progress'
     }));
     const { 'TieredGraphStore': TGS } = await import('../graph/TieredGraphStore.js');
-    this.#graphStore = TGS.oneTier();
+    this.#graphStore = this.#logger !== null ? TGS.oneTier(this.#logger) : TGS.oneTier();
     this.#reifyPrepared = true;
     this.#logger?.info(Log.entry({
       'component': 'service-container',

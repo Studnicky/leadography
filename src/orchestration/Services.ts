@@ -11,6 +11,7 @@
  */
 
 import type { EmbedderInterface } from '@studnicky/dagonizer/adapter';
+import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 
@@ -55,7 +56,7 @@ export class Services {
    * (zero-vectors, headless-safe) when omitted. Pass `TransformersEmbedder.create()`
    * or call `forBrowser()` for real in-browser embedding.
    */
-  static build(opts?: { 'embedder'?: EmbedderInterface }): DagServices.Interface {
+  static build(opts?: { 'embedder'?: EmbedderInterface; 'logger'?: Logger }): DagServices.Interface {
     const geoMap = new GeohashTzMap();
     const embedder: EmbedderInterface = opts?.embedder ?? new StubEmbedder();
 
@@ -109,7 +110,7 @@ export class Services {
       },
       'embedder': embedder,
       'geo': geo,
-      'graphStore': TieredGraphStore.oneTier(),
+      'graphStore': opts?.logger !== undefined ? TieredGraphStore.oneTier(opts.logger) : TieredGraphStore.oneTier(),
       'iriMint': IriMint,
       'llm': llm,
       'scoring': { 'evaluate': SourceEvaluator.evaluate },
