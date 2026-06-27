@@ -1,5 +1,5 @@
 /**
- * Google Ads adapter — spend_fact record kind.
+ * Google Ads adapter — spend_fact record type.
  *
  * Structural detection schema uses columns unique to Google Ads UI CSV exports
  * ('Impr.', 'Avg. CPC', 'Conv. value'). Field map follows the SIGIL pattern
@@ -98,7 +98,7 @@ export namespace Google {
       }
       return {
         'ok': true,
-        'recordKind': 'spend_fact',
+        'recordType': 'spend_fact',
         'value': {
           'accountId': null,
           'adId': null,
@@ -130,7 +130,7 @@ export namespace Google {
           'platform': 'google',
           'postalCode': null,
           'publisher': null,
-          'recordKind': 'spend_fact',
+          'recordType': 'spend_fact',
           'region': null,
           'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
           'sourceFileId': null,
@@ -170,7 +170,7 @@ export namespace Google {
     },
     'fieldMap': FIELD_MAP,
     'id': 'google',
-    'recordKinds': ['spend_fact']
+    'recordTypes': ['spend_fact']
   };
 
 }

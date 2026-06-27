@@ -172,7 +172,7 @@ class TestVectorSinkNode extends VectorSinkNode {
 const CANONICAL_RECORD: Record<string, unknown> = {
   'device': 'mobile',
   'platform': 'meta',
-  'recordKind': 'lead_fact',
+  'recordType': 'lead_fact',
   'spend': 42.0
 };
 

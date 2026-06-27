@@ -25,6 +25,7 @@
  */
 
 import type { EmbedderInterface } from '@studnicky/dagonizer/adapter';
+import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
@@ -40,6 +41,7 @@ import { Route } from '../llm/Route.js';
 import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { LocalTime } from '../time/LocalTime.js';
 import { NumberLocale } from '../time/NumberLocale.js';
+import { Log } from './Log.js';
 import { StubEmbedder } from './StubEmbedder.js';
 
 // ── Module-level constants (light — pure JS, no I/O, no heavy construction) ──
@@ -141,6 +143,7 @@ class VecStoreGuard {
 export class ServiceContainer {
 
   readonly #forBrowser: boolean;
+  readonly #logger: Logger | null;
 
   // ── Phase flags ──────────────────────────────────────────────────────────
 
@@ -165,8 +168,9 @@ export class ServiceContainer {
   #embedder: EmbedderInterface | null = null;
   #vecStore: VectorStoreInterface | null = null;
 
-  constructor(options?: { 'forBrowser'?: boolean }) {
+  constructor(options?: { 'forBrowser'?: boolean; 'logger'?: Logger }) {
     this.#forBrowser = options?.forBrowser === true;
+    this.#logger = options?.logger ?? null;
   }
 
   // ── Phase-readiness accessors ─────────────────────────────────────────────
@@ -194,6 +198,13 @@ export class ServiceContainer {
     if (this.#loadPrepared) {
       return Promise.resolve();
     }
+
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-load start',
+      'operation': 'prepare-load',
+      'status': 'in_progress'
+    }));
 
     const geoMap = new GeohashTzMap();
 
@@ -241,6 +252,11 @@ export class ServiceContainer {
     };
 
     this.#loadPrepared = true;
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-load done',
+      'operation': 'prepare-load'
+    }));
     return Promise.resolve();
   }
 
@@ -256,9 +272,20 @@ export class ServiceContainer {
     if (!this.#loadPrepared) {
       throw new Error('ServiceContainer: call prepareLoad() before prepareReify()');
     }
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-reify start',
+      'operation': 'prepare-reify',
+      'status': 'in_progress'
+    }));
     const { 'TieredGraphStore': TGS } = await import('../graph/TieredGraphStore.js');
-    this.#graphStore = TGS.oneTier();
+    this.#graphStore = this.#logger !== null ? TGS.oneTier(this.#logger) : TGS.oneTier();
     this.#reifyPrepared = true;
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-reify done',
+      'operation': 'prepare-reify'
+    }));
   }
 
   /**
@@ -275,10 +302,23 @@ export class ServiceContainer {
       throw new Error('ServiceContainer: call prepareLoad() before prepareEmbed()');
     }
 
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-embed start',
+      'operation': 'prepare-embed',
+      'status': 'in_progress'
+    }));
+
     const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
     const vecStore = new InMemoryVecStore();
     await vecStore.connect();
     this.#vecStore = vecStore;
+
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-embed vec-store connected',
+      'operation': 'prepare-embed'
+    }));
 
     if (this.#forBrowser) {
       const { TransformersEmbedder } = await import('../semantic/TransformersEmbedder.js');
@@ -292,6 +332,11 @@ export class ServiceContainer {
     }
 
     this.#embedPrepared = true;
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-embed done',
+      'operation': 'prepare-embed'
+    }));
   }
 
   // ── Lifecycle — dispose ──────────────────────────────────────────────────
@@ -302,11 +347,21 @@ export class ServiceContainer {
    * for explicit teardown when the graph is no longer needed.
    */
   async disposeReify(): Promise<void> {
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-reify start',
+      'operation': 'dispose-reify'
+    }));
     if (this.#graphStore !== null) {
       await this.#graphStore.disconnect();
       this.#graphStore = null;
     }
     this.#reifyPrepared = false;
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-reify done',
+      'operation': 'dispose-reify'
+    }));
   }
 
   /**
@@ -315,6 +370,11 @@ export class ServiceContainer {
    * it is available for explicit teardown when vectors are no longer needed.
    */
   async disposeEmbed(): Promise<void> {
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-embed start',
+      'operation': 'dispose-embed'
+    }));
     if (this.#embedder !== null) {
       await this.#embedder.disconnect();
       this.#embedder = null;
@@ -324,6 +384,11 @@ export class ServiceContainer {
       this.#vecStore = null;
     }
     this.#embedPrepared = false;
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-embed done',
+      'operation': 'dispose-embed'
+    }));
   }
 
   /**
@@ -331,6 +396,11 @@ export class ServiceContainer {
    * The worker calls this on `clear` to free graph + vector memory.
    */
   async disposeAll(): Promise<void> {
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-all start',
+      'operation': 'dispose-all'
+    }));
     await this.disposeEmbed();
     await this.disposeReify();
     this.#coinsort = null;
@@ -339,6 +409,11 @@ export class ServiceContainer {
     this.#scoring = null;
     this.#time = null;
     this.#loadPrepared = false;
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-all done',
+      'operation': 'dispose-all'
+    }));
   }
 
   // ── Services accessor ─────────────────────────────────────────────────────

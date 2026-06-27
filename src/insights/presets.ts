@@ -1,8 +1,8 @@
 /**
  * presets — the 8 built-in insight-query presets.
  *
- * Each preset targets a single record kind (tractable, high-value) or two
- * kinds joined by `campaignId` via SPARQL 1.1 subqueries (noted inline).
+ * Each preset targets a single record type (tractable, high-value) or two
+ * types joined by `campaignId` via SPARQL 1.1 subqueries (noted inline).
  * SPARQL templates use `{{paramName}}` placeholders filled at runtime.
  * All IRI literals come from LeadographyIris — no `urn:` strings are
  * hardcoded in the query templates.
@@ -15,7 +15,7 @@ import type { PresetType } from './PresetType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 
 const G = LeadographyIris.dataGraph;
-const rk = LeadographyIris.recordKindPred;
+const rk = LeadographyIris.recordTypePred;
 const sub = LeadographyIris.subidPred;
 const status = LeadographyIris.statusPred;
 const camp = LeadographyIris.campaignIdPred;
@@ -79,8 +79,8 @@ LIMIT 20
 `.trim();
 
 // ── Preset 3: platform-metrics-lie campaigns ─────────────────────────────────
-// Cross-kind: spend_fact (reportedConversions) LEFT-JOINED to postback_fact
-// (approved count) by campaignId — two kinds in a single SPARQL 1.1 query
+// Cross-type: spend_fact (reportedConversions) LEFT-JOINED to postback_fact
+// (approved count) by campaignId — two types in a single SPARQL 1.1 query
 // via subqueries. OPTIONAL ensures campaigns with zero approved postbacks
 // still surface (the riskiest case).
 
@@ -254,7 +254,7 @@ LIMIT 20
 `.trim();
 
 // ── Preset 7: spend with no downstream postback ───────────────────────────────
-// Cross-kind: spend_fact total by campaignId, LEFT-JOINED to postback_fact
+// Cross-type: spend_fact total by campaignId, LEFT-JOINED to postback_fact
 // count (any status). Campaigns with low or zero postback coverage have
 // an attribution gap. SPARQL 1.1 OPTIONAL subquery handles the left-join.
 

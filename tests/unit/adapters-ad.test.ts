@@ -110,7 +110,7 @@ test('Meta: decode valid row returns ok:true', () => {
   const result = Meta.adapter.decode({ 'row': META_ROW });
   assert.equal(result.ok, true);
   if (result.ok === true) {
-    assert.equal(result.recordKind, 'spend_fact');
+    assert.equal(result.recordType, 'spend_fact');
     assert.equal(result.value['platform'], 'meta');
     assert.equal(result.value['spend'], 123.45);
     assert.equal(result.value['occurredAt'], '2026-01-01T00:00:00.000Z');
@@ -148,7 +148,7 @@ test('Google: decode valid row returns ok:true', () => {
   const result = Google.adapter.decode({ 'row': GOOGLE_ROW });
   assert.equal(result.ok, true);
   if (result.ok === true) {
-    assert.equal(result.recordKind, 'spend_fact');
+    assert.equal(result.recordType, 'spend_fact');
     assert.equal(result.value['platform'], 'google');
     assert.equal(result.value['spend'], 122.5);
     assert.equal(result.value['occurredAt'], '2026-01-01T00:00:00.000Z');
@@ -183,7 +183,7 @@ test('TikTok: decode valid row returns ok:true', () => {
   const result = Tiktok.adapter.decode({ 'row': TIKTOK_ROW });
   assert.equal(result.ok, true);
   if (result.ok === true) {
-    assert.equal(result.recordKind, 'spend_fact');
+    assert.equal(result.recordType, 'spend_fact');
     assert.equal(result.value['platform'], 'tiktok');
     assert.equal(result.value['spend'], 89.5);
     assert.equal(result.value['occurredAt'], '2026-01-01T00:00:00.000Z');
@@ -217,7 +217,7 @@ test('Taboola: decode valid row returns ok:true', () => {
   const result = Taboola.adapter.decode({ 'row': TABOOLA_ROW });
   assert.equal(result.ok, true);
   if (result.ok === true) {
-    assert.equal(result.recordKind, 'spend_fact');
+    assert.equal(result.recordType, 'spend_fact');
     assert.equal(result.value['platform'], 'taboola');
     assert.equal(result.value['spend'], 52.5);
     assert.equal(result.value['occurredAt'], '2026-01-01T00:00:00.000Z');

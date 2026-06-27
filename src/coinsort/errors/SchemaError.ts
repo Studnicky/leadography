@@ -14,7 +14,7 @@ import type { SchemaErrorInterface } from '../types/SchemaErrorInterface.js';
  * Base error class.
  *
  * All coin-sorter errors extend this class.
- * Use `ConfigurationError` or `RegistryError` for specific error kinds.
+ * Use `ConfigurationError` or `RegistryError` for specific error types.
  */
 export class SchemaError extends ModuleError implements SchemaErrorInterface {
   public static override create(

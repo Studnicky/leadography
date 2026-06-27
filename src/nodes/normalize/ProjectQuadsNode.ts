@@ -40,7 +40,7 @@ type Output = 'projected' | 'rejected';
 
 type EntitySchema = Record<string, unknown> & { '$id': string };
 
-const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
   ['campaign_fact', CampaignEntity.Schema],
   ['click_fact', ClickEntity.Schema],
   ['lead_fact', LeadEntity.Schema],
@@ -82,19 +82,19 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
   return keys;
 }
 
-/** Precomputed required-key list per record kind. */
-const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
-    return [kind, collectRequiredKeys(schema)] as const;
+/** Precomputed required-key list per record type. */
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
 
-/** Builds depth-0 IRI-for functions (SkolemizeFnType shape) per record kind. */
+/** Builds depth-0 IRI-for functions (SkolemizeFnType shape) per record type. */
 class IriFor {
 
   static build(
     requiredKeys: readonly string[],
-    recordKind: string,
+    recordType: string,
     iriMint: DagServices.IriMintInterface
   ): (ctx: { 'depth': number; 'path': string; 'value': unknown }) => string | undefined {
     return ({ depth, value }) => {
@@ -109,7 +109,7 @@ class IriFor {
       for (const key of requiredKeys) {
         requiredFields[key] = rec[key];
       }
-      return iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
     };
   }
 
@@ -148,15 +148,15 @@ export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
       return NodeOutputBuilder.of('rejected');
     }
 
-    const { recordKind } = decodeOutcome;
-    const schema = SCHEMA_BY_KIND.get(recordKind);
+    const { recordType } = decodeOutcome;
+    const schema = SCHEMA_BY_TYPE.get(recordType);
 
     if (schema === undefined) {
       return NodeOutputBuilder.of('rejected');
     }
 
-    const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
-    const iriFor = IriFor.build(requiredKeys, recordKind, this.#iriMint);
+    const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
+    const iriFor = IriFor.build(requiredKeys, recordType, this.#iriMint);
     const recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
 
     const quads = LeadographyRegistry.toQuads(schema, canonical, {

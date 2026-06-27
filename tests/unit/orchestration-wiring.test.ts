@@ -70,21 +70,21 @@ test('decodeChoice("") — empty string decodes to all-null (headless decline)',
   const choice = harness.exposeDecodeChoice('');
 
   assert.equal(choice.vendorModel, null, 'vendorModel must be null for empty content');
-  assert.equal(choice.recordKind, null, 'recordKind must be null for empty content');
+  assert.equal(choice.recordType, null, 'recordType must be null for empty content');
   assert.equal(choice.confidence, null, 'confidence must be null for empty content');
 });
 
-test('decodeChoice — well-formed JSON parses vendorModel, confidence, recordKind', () => {
+test('decodeChoice — well-formed JSON parses vendorModel, confidence, recordType', () => {
   const harness = makeHarness();
   const payload = JSON.stringify({
     'confidence': 0.92,
-    'recordKind': 'click_fact',
+    'recordType': 'click_fact',
     'vendorModel': 'meta'
   });
   const choice = harness.exposeDecodeChoice(payload);
 
   assert.equal(choice.vendorModel, 'meta', 'vendorModel must be "meta"');
-  assert.equal(choice.recordKind, 'click_fact', 'recordKind must be "click_fact"');
+  assert.equal(choice.recordType, 'click_fact', 'recordType must be "click_fact"');
   assert.equal(choice.confidence, 0.92, 'confidence must be 0.92');
 });
 
@@ -93,7 +93,7 @@ test('decodeChoice — malformed JSON decodes to all-null (graceful)', () => {
   const choice = harness.exposeDecodeChoice('not json at all {{{');
 
   assert.equal(choice.vendorModel, null, 'malformed JSON: vendorModel must be null');
-  assert.equal(choice.recordKind, null, 'malformed JSON: recordKind must be null');
+  assert.equal(choice.recordType, null, 'malformed JSON: recordType must be null');
   assert.equal(choice.confidence, null, 'malformed JSON: confidence must be null');
 });
 
@@ -110,7 +110,7 @@ test('routeFor — null vendorModel routes to fallback', () => {
   const harness = makeHarness();
   const route = harness.exposeRouteFor({
     'confidence': null,
-    'recordKind': null,
+    'recordType': null,
     'vendorModel': null
   });
 
@@ -121,7 +121,7 @@ test('routeFor — vendorModel present, confidence above threshold routes to hit
   const harness = makeHarness();
   const route = harness.exposeRouteFor({
     'confidence': 0.9,
-    'recordKind': 'click_fact',
+    'recordType': 'click_fact',
     'vendorModel': 'meta'
   });
 
@@ -132,7 +132,7 @@ test('routeFor — vendorModel present, confidence below threshold routes to fal
   const harness = makeHarness();
   const route = harness.exposeRouteFor({
     'confidence': 0.3,
-    'recordKind': 'click_fact',
+    'recordType': 'click_fact',
     'vendorModel': 'meta'
   });
 
@@ -144,7 +144,7 @@ test('routeFor — vendorModel present, null confidence routes to fallback', () 
   const harness = makeHarness();
   const route = harness.exposeRouteFor({
     'confidence': null,
-    'recordKind': 'click_fact',
+    'recordType': 'click_fact',
     'vendorModel': 'google'
   });
 
@@ -156,7 +156,7 @@ test('routeFor — vendorModel present, confidence exactly at threshold routes t
   // Threshold is 0.7; 0.7 is NOT < 0.7 so must route hit.
   const route = harness.exposeRouteFor({
     'confidence': THRESHOLD,
-    'recordKind': null,
+    'recordType': null,
     'vendorModel': 'tiktok'
   });
 
@@ -170,7 +170,7 @@ test('applyChoice — non-null vendorModel sets state.detectedModel', () => {
   const state = new NormalizeFlowState();
   harness.exposeApplyChoice(state, {
     'confidence': 0.85,
-    'recordKind': 'lead_fact',
+    'recordType': 'lead_fact',
     'vendorModel': 'everflow'
   });
 
@@ -182,7 +182,7 @@ test('applyChoice — null vendorModel sets state.detectedModel to "unknown"', (
   const state = new NormalizeFlowState();
   harness.exposeApplyChoice(state, {
     'confidence': null,
-    'recordKind': null,
+    'recordType': null,
     'vendorModel': null
   });
 

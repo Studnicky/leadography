@@ -126,7 +126,7 @@ describe('EnrichGeoNode — coords → derived timezone + country', () => {
     assert.notEqual(enrichment?.timezone, null, 'timezone must not be null');
 
     const tzProv = enrichment?.provenance['timezone'];
-    assert.equal(tzProv?.kind, 'derived', 'timezone provenance must be derived');
+    assert.equal(tzProv?.provenanceType, 'derived', 'timezone provenance must be derived');
     assert.notEqual(tzProv?.agent, undefined, 'timezone agent must be set');
   });
 
@@ -143,7 +143,7 @@ describe('EnrichGeoNode — coords → derived timezone + country', () => {
     assert.equal(enrichment?.country, 'US', 'derived country must be US');
 
     const countryProv = enrichment?.provenance['country'];
-    assert.equal(countryProv?.kind, 'derived', 'country provenance must be derived');
+    assert.equal(countryProv?.provenanceType, 'derived', 'country provenance must be derived');
   });
 
   it('marks lat/lng as provided when they were in the source', async () => {
@@ -156,8 +156,8 @@ describe('EnrichGeoNode — coords → derived timezone + country', () => {
     await NodeRunner.run(node, Batch.of(state), TEST_CONTEXT);
 
     const enrichment = state.row.enrichment;
-    assert.equal(enrichment?.provenance['lat']?.kind, 'provided');
-    assert.equal(enrichment?.provenance['lng']?.kind, 'provided');
+    assert.equal(enrichment?.provenance['lat']?.provenanceType, 'provided');
+    assert.equal(enrichment?.provenance['lng']?.provenanceType, 'provided');
     assert.equal(enrichment?.lat, 33.45);
     assert.equal(enrichment?.lng, -112.07);
   });
@@ -179,9 +179,9 @@ describe('EnrichGeoNode — country-only → inferred centroid', () => {
     assert.notEqual(enrichment?.lat, null, 'lat must be inferred from country');
     assert.notEqual(enrichment?.lng, null, 'lng must be inferred from country');
 
-    assert.equal(enrichment?.provenance['lat']?.kind, 'inferred', 'lat provenance must be inferred');
-    assert.equal(enrichment?.provenance['lng']?.kind, 'inferred', 'lng provenance must be inferred');
-    assert.equal(enrichment?.provenance['country']?.kind, 'provided', 'country provenance must be provided');
+    assert.equal(enrichment?.provenance['lat']?.provenanceType, 'inferred', 'lat provenance must be inferred');
+    assert.equal(enrichment?.provenance['lng']?.provenanceType, 'inferred', 'lng provenance must be inferred');
+    assert.equal(enrichment?.provenance['country']?.provenanceType, 'provided', 'country provenance must be provided');
   });
 
   it('inferred US centroid lat falls within continental-US bounds', async () => {
@@ -214,7 +214,7 @@ describe('EnrichGeoNode — unresolvable fields stay null', () => {
 
   it('leaves all fields null when no geo data is in the record', async () => {
     const state = new RowEnrichState(makeRow({
-      'canonicalRecord': { 'platform': 'meta', 'recordKind': 'spend_fact' },
+      'canonicalRecord': { 'platform': 'meta', 'recordType': 'spend_fact' },
       'fileId': 'test-file-07',
     }));
 
@@ -299,8 +299,8 @@ describe('EnrichLocalTimeNode — derives localHour and weekday', () => {
     await NodeRunner.run(node, Batch.of(state), TEST_CONTEXT);
 
     const enrichment = state.row.enrichment;
-    assert.equal(enrichment?.provenance['localHour']?.kind, 'derived');
-    assert.equal(enrichment?.provenance['weekday']?.kind, 'derived');
+    assert.equal(enrichment?.provenance['localHour']?.provenanceType, 'derived');
+    assert.equal(enrichment?.provenance['weekday']?.provenanceType, 'derived');
   });
 
   it('sets utcOffset as ISO string', async () => {
@@ -372,9 +372,9 @@ describe('ResolveJoinKeysNode — normalises identity join keys', () => {
     assert.equal(result.get('resolved')?.size, 1, 'expected resolved output');
 
     const enrichment = state.row.enrichment;
-    assert.equal(enrichment?.provenance['joinKey.transactionId']?.kind, 'provided');
-    assert.equal(enrichment?.provenance['joinKey.clickId']?.kind, 'provided');
-    assert.equal(enrichment?.provenance['joinKey.gclid']?.kind, 'provided');
+    assert.equal(enrichment?.provenance['joinKey.transactionId']?.provenanceType, 'provided');
+    assert.equal(enrichment?.provenance['joinKey.clickId']?.provenanceType, 'provided');
+    assert.equal(enrichment?.provenance['joinKey.gclid']?.provenanceType, 'provided');
   });
 
   it('trims whitespace from join key values', async () => {
@@ -439,7 +439,7 @@ describe('CurrencyNode — normalises money strings', () => {
     assert.equal(state.row.canonicalRecord?.['spend'], 1234.56, 'spend must parse to 1234.56');
 
     const enrichment = state.row.enrichment;
-    assert.equal(enrichment?.provenance['amount.spend']?.kind, 'derived');
+    assert.equal(enrichment?.provenance['amount.spend']?.provenanceType, 'derived');
   });
 
   it('detects USD currency code from dollar symbol', async () => {
@@ -452,7 +452,7 @@ describe('CurrencyNode — normalises money strings', () => {
     await NodeRunner.run(node, Batch.of(state), TEST_CONTEXT);
 
     const enrichment = state.row.enrichment;
-    assert.equal(enrichment?.provenance['currencyCode.spend']?.kind, 'derived');
+    assert.equal(enrichment?.provenance['currencyCode.spend']?.provenanceType, 'derived');
     assert.equal(state.row.canonicalRecord?.['currency'], 'USD', 'currency code must be USD');
   });
 

@@ -131,7 +131,7 @@ export namespace Adapter {
       }
       return {
         'ok': true,
-        'recordKind': 'postback_fact',
+        'recordType': 'postback_fact',
         'value': {
           'affiliateId': orNull(row['Affiliate ID']),
           'approvedAt': null,
@@ -159,7 +159,7 @@ export namespace Adapter {
           'payout': payout,
           'platform': 'everflow',
           'postalCode': null,
-          'recordKind': 'postback_fact',
+          'recordType': 'postback_fact',
           'region': null,
           'rejectedAt': null,
           'revenue': Amount.parse(row['Revenue']),
@@ -196,7 +196,7 @@ export namespace Adapter {
     },
     'fieldMap': FIELD_MAP,
     'id': 'everflow',
-    'recordKinds': ['postback_fact']
+    'recordTypes': ['postback_fact']
   };
 
 }

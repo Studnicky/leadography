@@ -69,7 +69,7 @@ export namespace Mailchimp {
       const statusKey = unsubReason ?? '';
       return {
         'ok': true,
-        'recordKind': 'quality_fact',
+        'recordType': 'quality_fact',
         'value': {
           'campaignId': null,
           'city': null,
@@ -94,7 +94,7 @@ export namespace Mailchimp {
           'phone': null,
           'platform': 'mailchimp',
           'postalCode': null,
-          'recordKind': 'quality_fact',
+          'recordType': 'quality_fact',
           'refundValue': null,
           'region': field.str(row['REGION']),
           'saleValue': null,
@@ -150,7 +150,7 @@ export namespace Mailchimp {
     ]),
 
     'id': 'mailchimp',
-    'recordKinds': ['quality_fact']
+    'recordTypes': ['quality_fact']
   };
 
 }

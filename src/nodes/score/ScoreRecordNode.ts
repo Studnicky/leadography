@@ -5,7 +5,7 @@
  * Reads `canonicalRecord`, `decodeOutcome`, `enrichment`, `detectedModel`, and
  * `recordIri` from `NormalizeFlowState`, computes additive counter deltas
  * (spend / clicks / leads / approved / rejected) and — for quality record
- * kinds (postback_fact, lead_fact, quality_fact) — a per-record traffic-quality
+ * types (postback_fact, lead_fact, quality_fact) — a per-record traffic-quality
  * composite via `DagServices.scoring`. Writes the result as a
  * `ScoreContribution.Type` to state metadata under `ScoreContribution.METADATA_KEY`
  * so `SegmentFoldGather` can fold it into the bounded `GeoSegmentMetrics` map.
@@ -71,20 +71,20 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const platform = state.detectedModel ?? 'unknown';
     const recordIri = state.recordIri;
 
-    const recordKind = decodeOutcome?.ok === true ? decodeOutcome.recordKind : null;
+    const recordType = decodeOutcome?.ok === true ? decodeOutcome.recordType : null;
 
-    if (recordKind === null) {
+    if (recordType === null) {
       return NodeOutputBuilder.of('skip');
     }
 
-    const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordKind);
+    const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordType);
     const dimensionKey = ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment, platform);
 
-    const isQualityKind = recordKind === 'lead_fact'
-      || recordKind === 'postback_fact'
-      || recordKind === 'quality_fact';
+    const isQualityRecordType = recordType === 'lead_fact'
+      || recordType === 'postback_fact'
+      || recordType === 'quality_fact';
 
-    const qualityEval = isQualityKind
+    const qualityEval = isQualityRecordType
       ? this.#scoring.evaluate({
         'approved': deltas.approvedDelta,
         'authenticityScore': null,
@@ -159,12 +159,12 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
   }
 
   /**
-   * Compute additive counter deltas from the canonical record and its kind.
+   * Compute additive counter deltas from the canonical record and its record type.
    * All deltas are non-negative integers; spend is a non-negative number.
    */
   private static computeDeltas(
     canonicalRecord: Record<string, unknown>,
-    recordKind: string
+    recordType: string
   ) {
     const rawClicks = canonicalRecord['clicks'];
     const rawSpend = canonicalRecord['spend'];
@@ -175,12 +175,12 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const status = typeof rawStatus === 'string' ? rawStatus : null;
 
     const isApproved = status === 'approved';
-    const isClickFact = recordKind === 'click_fact';
-    const isLeadFact = recordKind === 'lead_fact';
-    const isPostbackFact = recordKind === 'postback_fact';
-    const isQualityFact = recordKind === 'quality_fact';
+    const isClickFact = recordType === 'click_fact';
+    const isLeadFact = recordType === 'lead_fact';
+    const isPostbackFact = recordType === 'postback_fact';
+    const isQualityFact = recordType === 'quality_fact';
     const isRejected = status === 'rejected';
-    const isSpendFact = recordKind === 'spend_fact';
+    const isSpendFact = recordType === 'spend_fact';
 
     const approvedDelta = (isPostbackFact || isQualityFact) && isApproved ? 1 : 0;
     const clickDelta = (() => {

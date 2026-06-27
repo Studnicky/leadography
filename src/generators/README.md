@@ -22,7 +22,7 @@ Returns metadata for all 12 registered platforms. Intended for the demo-data gen
 
 ```typescript
 const platforms = Generators.listPlatforms();
-// [{ id, label, format, baseFilename, recordKinds }, ...]
+// [{ id, label, format, baseFilename, recordTypes }, ...]
 ```
 
 ### `Generators.generateExport(input)`
@@ -67,7 +67,7 @@ The shared Scenario is the reason the files are joinable — every generator rea
 
 ## Platform Coverage
 
-| Platform | Export Format | Base Filename | Record Kinds |
+| Platform | Export Format | Base Filename | Record Types |
 |----------|--------------|---------------|--------------|
 | CAKE | CSV | `cake_conversions_export` | `postback_fact` |
 | Everflow | CSV | `everflow_conversions_export` | `postback_fact`, `click_fact` |

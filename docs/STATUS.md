@@ -1,100 +1,119 @@
-# Leadography — Build Status
+# Leadography — Remaining Work
 
-> Single source of truth for build progress against the plan set ([PRD](./PRD.md) ·
-> [TRD](./TRD.md) · [ARCHITECTURE](./ARCHITECTURE.md) · [INGEST-PIPELINE](./INGEST-PIPELINE.md) ·
-> [GRAPH-STORE](./GRAPH-STORE.md) · [FRONTEND](./FRONTEND.md) · [BUILD-PLAN](./BUILD-PLAN.md) ·
-> [PARALLEL-WORK](./PARALLEL-WORK.md)). Reconciled from a full-tree audit. The whole tree
-> type-checks (`tsc --noEmit` clean) and the generator suite passes (`generators.test.ts` 22,
-> `generators-values.test.ts` 10).
+> Ticket board for work **not yet done**. Completed work is removed from this file —
+> git history is the record. The substrate (ontology, schemas, entities, 12 adapters,
+> the §9 ingest DAG, streaming scatter/gather/bounded fold, scoring with active
+> `spikeScore`/`cplDeviation` signals, `oneTier` graph + provenance + correlation,
+> `InMemoryVecStore` + real `TransformersEmbedder` + `HybridSearch`, the 6 LLM
+> tool-call schemas, the pure-FSM front end driving a real worker, and the end-to-end
+> browser ingest) is built and green: `tsc` 0, eslint clean, 427 tests, `vite build`
+> green, demo runs in-browser (load → reify → embed → map populates).
+>
+> Plan set: [PRD](./PRD.md) · [TRD](./TRD.md) · [ARCHITECTURE](./ARCHITECTURE.md) ·
+> [INGEST-PIPELINE](./INGEST-PIPELINE.md) · [GRAPH-STORE](./GRAPH-STORE.md) ·
+> [FRONTEND](./FRONTEND.md) · [PARALLEL-WORK](./PARALLEL-WORK.md) (execution DAG) ·
+> [FUTURE](./FUTURE.md) (post-contest, deferred).
 
-## Build order — phase status ([BUILD-PLAN](./BUILD-PLAN.md) §5)
+The current theme is **contents and settings, not layout**. The tool must explain
+itself ("understand in 5 minutes"): every algorithm knob is configurable, exposed to
+the front end, recalculated through the state machine against already-stored data, and
+described in-schema so the UI and the explainer LLM stay in sync with the code.
 
-Orchestration DAG waves 1–4 ([PARALLEL-WORK](./PARALLEL-WORK.md)) are complete and merged
-to `main`. The whole tree type-checks (node + browser) and 335 behavioral tests pass,
-including the end-to-end ingest regression (generate bundle → stream through the DAG →
-quads in the data graph + bounded `GeoSegmentMetrics` fold + planted findings recovered +
-rejects captured).
+**Not in scope yet: layout, CSS, visual design.** Prove the contents and settings work
+first.
 
-| Phase | Status | Note |
-| --- | --- | --- |
-| 1. Tooling | **done** | strict tsconfig (maximal), full `@studnicky/eslint-config`, deps installed |
-| 2. Foundation | **done** | IRI authority + deterministic record IRI mint + TBox publish; primitives, blocks, entities, strict registry. (Minor: `additionalProperties:false` on the 5 blocks.) |
-| 3. Pipeline spine (§9 DAG) | **done** | 12 vendor adapters + the 26 §9 DAG nodes + the streaming scatter/gather/fold orchestration; obsolete `src/ingestion/` stub retired |
-| 4. Scoring (greenfield metrics) | **done** | CPL/RPC/margin/contamination + traffic-quality composite + `SourceEvaluator`, folded bounded into `GeoSegmentMetrics` |
-| 5. Graph + semantic | **done** (one prod gap) | store + provenance + correlation + vector index + embeddingText + hybrid + vector-sink wired; `threeTier` warm/cold tier remains |
-| 6. LLM layer | **done** (runtime gap) | the six forced-tool schemas + decode/route + `ClassifyNode` (extends `DecisionNode`); fallback out-ports wired; in-browser WebGPU/Gemini-Nano adapter is stubbed headless |
-| 7. Front-end (SPA) | **partial** | shell, panels S1–S7, `LeadoMap`, Zustand stores, worker protocol scaffolded; live-pipeline wiring is Wave 5 |
-| 8. Demo (generators) | **done** | 12 schema-driven generators + public API + tests; static mock data retired |
+---
 
-## Done
+## Track 1 — Configurable algorithms (settings exposed to the FE)
 
-- **Foundation / Stream C core** — `src/ontology/LeadographyIris.ts` (single IRI authority),
-  `src/schemas/primitives.ts` (58 named primitives, all enums/ranges/formats), `blocks.ts`
-  (5 shared composition blocks), the 6 canonical entities (`Spend/Click/Lead/Postback/Quality/Campaign`,
-  all `FromSchema` + `validate` guard + `allOf` block composition, explicit nulls, no `as any`),
-  the strict `JsonTology.create` registry (all 7 §1.3 flags exact), the assembled `LeadographyTbox`
-  object, and `LeadographySources` (12 platforms as `prov:Agent`). REQ-ONT-4/5, REQ-SCHEMA-1..7 met.
-- **Wave-1 ports** — `src/geo/` (GeohashTzMap, CoordTimezone, LocaleTimezone, CountryLocale,
-  CallingCode + data), `src/dimensions/` (Geohash, H3, Time encoders), `src/scoring/internal/`
-  (PatternOfLife, Kalman, Trend, Disagreement, scoreBandTier, config), `src/drilldown/`
-  (analyzer/grouper/matchers/rules), `src/coinsort/` (`SchemaValidator.classify` + `JsonSchemaRegistry`).
-- **Wave-2 graph** — `src/graph/` `TieredGraphStore.oneTier` over `N3StoreAdapter` (Comunica
-  SPARQL select/ask/construct/update), named-graph layout, `GraphMutex`, `SparqlResultsCodec`.
-- **Wave-3 semantic building blocks** — `src/semantic/` `EntityCandidateIndex`, `InMemoryVecStore`
-  (cosine kNN), `ProvenanceEntity.activityQuads` (PROV-O), `CorrelationEntity.assert` (RDF-star
-  `owl:sameAs` + Admiralty annotations), `CorrelationWrite`.
-- **Generators / Stream B** — `src/generators/` 12 faithful per-vendor chaotic exports at
-  configurable count, the json-schema-faker value engine (`Values` + `FieldSchemas`, clamped from
-  the canonical primitives, deterministic seed bridge), `Registry` + `Generators` public API,
-  two behavioral test suites. Static mock data (`demo-mock-data/`, `scripts/mock-data/`) retired.
+Every algorithm that determines an output is driven by a single, FE-exposed config
+object. Today only scoring weights + tier thresholds are tunable (`SET_WEIGHTS` /
+`RETUNE` → worker `retune`). Generalize that seed to all knobs.
 
-## Gaps inside "done" areas
+- **T1.1 — Canonical config schema.** One json-schema (`src/schemas/config/*` or
+  `ConfigEntity`) covering every knob: dimension weights; `scoreBandTier` floors
+  (scale/watch/poison); scoring sub-config (`bucketMs`, `bucketCount`, `cvThreshold`,
+  `driftSigma`, `minBaselineSamples`, `baselineMax`, Kalman `spikeScore` band);
+  coreference bands (auto ≥ 0.97, ambiguous floor); `llmConfidenceThreshold`; geo
+  precision; `StageConfig` (recordClamp / batchSize / concurrency). Each field is a
+  named primitive with an explicit range and a default. **AC:** no algorithm reads a
+  hardcoded constant that isn't sourced from this config; defaults match current
+  behavior; `tsc`/eslint/tests green.
+- **T1.2 — Recalc-on-change through the FSM.** A `SET_CONFIG` event path (superseding
+  the narrow `SET_WEIGHTS`) flows config deltas to the worker, which **re-derives
+  outputs from already-stored data** (re-score the bounded fold / re-tier / re-rank;
+  re-fold from the graph only when a knob requires it) **without re-ingesting**. **AC:**
+  changing any knob updates the map + pockets + insights from stored state; no file is
+  re-read; the path is pure FSM dispatch (no callbacks).
+- **T1.3 — Config surfaced to the worker pipeline.** `StageConfig.resolve()` and the
+  scoring nodes take the live config (not module constants). **AC:** a knob change is
+  observable in the next recalc via the logger timeline.
 
-- **Scoring signals dormant** — `Kalman`/`PatternOfLife`/`Trend` are ported and correct but no
-  node calls them; `TrafficQuality` runs a simplified additive composite and `SegmentFoldGather`
-  passes `cadenceScore`/`conversionCoherence` as `null`. The [TRD](./TRD.md) composite
-  (`spikeScore` contamination, `cplDeviation` monetization) is not yet wired. (Remaining-work item 3.)
-- **Embedder stubbed in the runner** — `src/orchestration/Services.ts` wires `StubEmbedder`
-  (zero vectors), so `VectorSinkNode` and reification's vector arm are blind until
-  `TransformersEmbedder` is used in the browser worker. (Remaining-work item 4.)
-- **`additionalProperties: false`** absent on the 5 plain blocks (only `CampaignEntity` has it).
+## Track 2 — Self-describing entities & schemas ("understand in 5 minutes")
 
-## Remaining work — the path to the live demo
+Drive every settings/help affordance and every explanation from json-schema
+`description` (per-schema and per-field) so UI and prose never drift from the code.
+`primitives.ts` is already annotated (62 descriptions); entities and LLM schemas are not.
 
-Waves 1–4 (adapters, the §9 DAG, enrichment + time, scoring, coinsort induction, semantic wiring,
-the LLM schema layer, and the orchestration root) are **built and merged**. The end-to-end ingest
-runs headless. What remains is **Wave 5 — make the demo real** (the contest is judged on a live,
-hosted demo) plus correctness fixes and post-contest hardening, in priority order:
+- **T2.1 — Annotate canonical entities.** Add per-schema and per-field `description` to
+  all of `Spend/Click/Lead/Postback/Quality/Campaign` (currently 0 field descriptions).
+  **AC:** every property of every entity has a `description`; descriptions explain what
+  the field means to a media buyer, not the type.
+- **T2.2 — Annotate derived/analysis schemas.** `TrafficSegment`, `TrafficPocketScore`,
+  `Recommendation`, `DataGap`, and the config schema (T1.1) fully described. **AC:** as
+  T2.1.
+- **T2.3 — Annotate + exemplify the LLM tool-call schemas.** The six forced-tool
+  schemas (`ModelDetection`, `ColumnMappingProposal`, `EnumMapping`, `PlaceResolution`,
+  `EntitySameAs`, `FieldExtraction`) get per-schema/per-field `description` **and**
+  `examples` (json-schema `examples`) to improve tool-call output. **AC:** each schema
+  has a schema-level description, every field described, ≥1 representative `examples`
+  entry per schema; round-trips through `jt.instantiate`.
+- **T2.4 — Schema-introspection surface.** A utility that reads descriptions/examples
+  from the registered schemas and exposes them to the FE (so settings controls and help
+  text are generated from the schema, single-source). **AC:** the FE can list, for any
+  entity/config field, its label + description sourced from the schema at runtime.
 
-1. **Wire the real pipeline to the UI (Wave 5).** `src/app/` drives a mock `WorkerBridge`; replace
-   it with the real `src/orchestration/worker.ts` so a dropped/generated file streams through the
-   live DAG and the map + pocket list populate. Resolve pocket coordinates from the record
-   enrichment (the worker currently posts `lat:0,lng:0`).
-2. **Evidence pane from real data.** A `query` handler in the worker reads the folded
-   `GeoSegmentMetrics` bucket for a pocket and returns a deterministic evidence block (inputs,
-   sample size, confidence, threshold) → `PocketsPanel`/`EvidencePanel`.
-3. **Activate the deterministic scoring signals.** `Kalman`/`PatternOfLife`/`Trend` are implemented
-   but never called; wire `spikeScore` (contamination) and `cplDeviation` (monetization) into the
-   `TrafficQuality` composite so it matches the [TRD](./TRD.md) formula, fed from a bounded
-   per-bucket series in `SegmentFoldGather`.
-4. **Ask-your-data end-to-end.** Swap `StubEmbedder` for `TransformersEmbedder` in the browser
-   worker, pass `onQuery` to `AskPanel`, and add a worker handler that runs `HybridSearch` over the
-   populated vector index → map fly-to/highlight.
-5. **Drilldown wired.** Project a pocket's records through `HierarchicalGrouper`
-   (`campaign→creative→page→offer`) into `DrilldownPanel`.
-6. **Deploy to GitHub Pages.** `vite` `base`, `404.html`/`.nojekyll`, and a `.github/workflows`
-   build→Pages action → the required hosted URL.
-7. **LLM fallback + disambiguation nodes.** The `detect-model` and `reify` ambiguous/unknown ports
-   route to a real `ClassifyNode` (forced-tool) instead of dropping; wrap LLM nodes in the
-   `BackoffWaitNode`/`RetryPolicyRegistry` retry loop (REQ-LLM-11).
-8. **Confidence + data-gap warnings** (low sample size, missing-surface e.g. no postback file).
-9. **Post-contest:** `TieredGraphStore.threeTier`; in-browser Gemini-Nano/web-llm narration adapter;
-   behavioral test runners for the remaining ported modules (geo, dimensions, drilldown, graph,
-   ontology/entities).
+## Track 3 — Explainer LLM integration
 
-## Obsolete — to retire
+- **T3.1 — Assess the archivist example.** Study `Dagonizer/examples/the-archivist`;
+  determine whether its explainer is properly wired and what to lift. **AC:** a short
+  written finding on the wiring pattern to reuse.
+- **T3.2 — Wire the in-browser explainer.** An explainer that answers "what does this
+  setting do?" and "what does this tool do?" from (a) the schema descriptions/examples
+  (Track 2) and (b) the code itself. In-browser only, degrades gracefully to showing the
+  raw schema descriptions when no LLM backend is present. **AC:** with a backend,
+  asking about a setting returns an explanation grounded in its `description`; with none,
+  the description is shown verbatim.
 
-- **`src/ingestion/` and `src/domain/`** — **retired.** Both superseded directories are deleted;
-  the live ingest path is `src/orchestration/` + `src/nodes/` + `src/entities/`. `tsc` is
-  `noEmit` (typecheck only) so no build output lands in `src/`; the app bundle is built to `dist/`.
-- **Stale config** — `eslint.config.mjs` ignores `demo-mock-data/**`, a directory that no longer exists.
+## Track 4 — Remaining functional gaps (content/behavior, not layout)
+
+- **T4.1 — Provenance affordances.** Surface provided/derived/inferred per field from
+  the provenance graph (data is emitted; the FE doesn't read it yet). **AC:** a record's
+  enriched fields report their provenance kind via a worker query.
+- **T4.2 — Data-gap warnings.** Low-sample-size pockets labelled (not hidden);
+  missing-surface warnings (e.g. no postback file uploaded). **AC:** ingesting only ad
+  data raises an explicit "no downstream value data" gap; low-confidence pockets carry a
+  confidence flag.
+- **T4.3 — Map content gaps.** Inferred-geo rendered distinctly from precise geo
+  (MAP-2); local-time scrubber re-aggregating by pocket-local hour (MAP-3); `TripsLayer`
+  click→lead motion. Content/behavior only — styling deferred. **AC:** inferred-centroid
+  pockets are visually distinguishable; scrubbing a daypart re-aggregates.
+- **T4.4 — LLM fallback client + retry.** Replace `NoopLlmClient` with a real in-browser
+  classify client (or keep noop with documented graceful degradation); wrap LLM nodes in
+  the `BackoffWaitNode`/`RetryPolicyRegistry` loop (REQ-LLM-11). **AC:** an
+  unknown-model upload routes to a real classify attempt; malformed tool output retries.
+- **T4.5 — README.** Add the two missing CHALLENGE-required sections: *why this problem*
+  and *next-stage vision* (the *what* and demo sections exist). **AC:** README addresses
+  all three.
+- **T4.6 — Verify the live deploy.** `.github/workflows/pages.yml` + `base` + `404.html`
+  + `.nojekyll` exist; confirm the Pages build is green and the hosted URL serves the
+  current app. **AC:** a working public demo URL.
+
+---
+
+## Post-contest (deferred — see [FUTURE](./FUTURE.md))
+
+`TieredGraphStore.threeTier`; persistent `sqlite-vec`; direct platform/postback
+connectors; anomaly alerting + Slack/Discord; XLSX import; live FX; resumable
+large-import HITL; multi-session persistence; behavioral test runners for the remaining
+ported modules (geo, dimensions, drilldown, graph, ontology/entities).

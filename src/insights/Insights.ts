@@ -10,7 +10,7 @@
  * SPARQL JSON bindings into typed rows (numeric XSD types → number,
  * everything else → string, missing bindings → null).
  *
- * Cross-kind joins (spend_fact ↔ postback_fact on campaignId) are handled
+ * Cross-type joins (spend_fact ↔ postback_fact on campaignId) are handled
  * as SPARQL 1.1 subqueries within a single query string — see presets
  * `lying-campaigns` and `spend-without-postback` in presets.ts.
  *

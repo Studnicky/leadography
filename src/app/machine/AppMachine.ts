@@ -79,13 +79,13 @@ const REDUCERS: ReducerMapType = {
   'ASK_SEMANTIC': (state, event) => {
     const topK = event.topK;
     const message: Protocol.SemanticQueryMsgType = topK !== undefined
-      ? { 'kind': 'semantic:query', 'queryId': event.queryId, 'queryText': event.queryText, 'topK': topK }
-      : { 'kind': 'semantic:query', 'queryId': event.queryId, 'queryText': event.queryText };
+      ? { 'queryId': event.queryId, 'queryText': event.queryText, 'topK': topK, 'type': 'semantic:query' }
+      : { 'queryId': event.queryId, 'queryText': event.queryText, 'type': 'semantic:query' };
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
 
   'CLEAR': (state) => {return {
-    'effects': [{ 'message': { 'kind': 'clear' }, 'variant': 'sendWorker' }],
+    'effects': [{ 'message': { 'type': 'clear' }, 'variant': 'sendWorker' }],
     'state': state
   };},
 
@@ -198,23 +198,23 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'RETUNE': (state) => {return {
-    'effects': [{ 'message': { 'kind': 'retune', 'thresholds': state.thresholds, 'weights': state.weights }, 'variant': 'sendWorker' }],
+    'effects': [{ 'message': { 'thresholds': state.thresholds, 'type': 'retune', 'weights': state.weights }, 'variant': 'sendWorker' }],
     'state': state
   };},
 
   'RUN_DRILLDOWN': (state, event) => {
     const groupBy = event.groupBy;
     const message: Protocol.QueryMsgType = groupBy !== undefined
-      ? { 'groupBy': groupBy, 'kind': 'query', 'pocketId': event.pocketId, 'queryId': event.queryId, 'type': 'drilldown' }
-      : { 'kind': 'query', 'pocketId': event.pocketId, 'queryId': event.queryId, 'type': 'drilldown' };
+      ? { 'groupBy': groupBy, 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'drilldown', 'type': 'query' }
+      : { 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'drilldown', 'type': 'query' };
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
 
   'RUN_INSIGHT': (state, event) => {
     const params = event.params;
     const message: Protocol.InsightQueryMsgType = params !== undefined
-      ? { 'kind': 'insight:query', 'params': params, 'preset': event.preset, 'queryId': event.queryId }
-      : { 'kind': 'insight:query', 'preset': event.preset, 'queryId': event.queryId };
+      ? { 'params': params, 'preset': event.preset, 'queryId': event.queryId, 'type': 'insight:query' }
+      : { 'preset': event.preset, 'queryId': event.queryId, 'type': 'insight:query' };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
       'state': { ...state, 'insightPendingPreset': event.preset }
@@ -223,7 +223,7 @@ const REDUCERS: ReducerMapType = {
 
   'SELECT_POCKET': (state, event) => {return {
     'effects': [{
-      'message': { 'kind': 'query', 'pocketId': event.pocketId, 'queryId': event.queryId, 'type': 'evidence' },
+      'message': { 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'evidence', 'type': 'query' },
       'variant': 'sendWorker'
     }],
     'state': { ...state, 'evidence': { 'queryId': event.queryId, 'status': 'loading' }, 'selectedPocketId': event.pocketId }
@@ -235,7 +235,7 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'SET_CAP': (state, event) => {return {
-    'effects': [{ 'message': { 'cap': event.cap, 'kind': 'set-cap' }, 'variant': 'sendWorker' }],
+    'effects': [{ 'message': { 'cap': event.cap, 'type': 'set-cap' }, 'variant': 'sendWorker' }],
     'state': { ...state, 'cap': event.cap }
   };},
 
@@ -269,7 +269,7 @@ const REDUCERS: ReducerMapType = {
       'uploadId': event.uploadId
     });
     return {
-      'effects': [{ 'message': { 'file': event.file, 'kind': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
+      'effects': [{ 'message': { 'file': event.file, 'type': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
       'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
     };
   }

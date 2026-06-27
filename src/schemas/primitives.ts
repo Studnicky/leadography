@@ -14,11 +14,11 @@
 
 // ── Enum primitives ──────────────────────────────────────────────────────────
 
-export const RecordKindPrimitive = {
-  '$id': 'urn:leadography:primitive:recordKind',
-  'description': 'Canonical record kind discriminator for the ingest pipeline.',
+export const RecordTypePrimitive = {
+  '$id': 'urn:leadography:primitive:recordType',
+  'description': 'Canonical record type discriminator for the ingest pipeline.',
   'enum': ['spend_fact', 'click_fact', 'lead_fact', 'postback_fact', 'quality_fact'],
-  'title': 'Record Kind',
+  'title': 'Record Type',
   'type': 'string'
 } as const;
 
@@ -58,11 +58,11 @@ export const CurrencyPrimitive = {
   'type': 'string'
 } as const;
 
-export const ProvenanceKindPrimitive = {
-  '$id': 'urn:leadography:primitive:provenanceKind',
+export const ProvenanceTypePrimitive = {
+  '$id': 'urn:leadography:primitive:provenanceType',
   'description': 'How a field value was established: directly provided by the source, computed from another provided field, or lower-fidelity inferred fill.',
   'enum': ['provided', 'derived', 'inferred'],
-  'title': 'Provenance Kind',
+  'title': 'Provenance Type',
   'type': 'string'
 } as const;
 
@@ -505,12 +505,12 @@ export const IriPrimitive = {
 
 export const AllPrimitives = [
   // Enums
-  RecordKindPrimitive,
+  RecordTypePrimitive,
   PlatformPrimitive,
   StatusPrimitive,
   DevicePrimitive,
   CurrencyPrimitive,
-  ProvenanceKindPrimitive,
+  ProvenanceTypePrimitive,
   // Geo scalars
   LatitudePrimitive,
   LongitudePrimitive,

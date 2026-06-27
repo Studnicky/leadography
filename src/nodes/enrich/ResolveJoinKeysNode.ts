@@ -97,7 +97,7 @@ export class ResolveJoinKeysNode extends ScalarNode<RowEnrichState, Output> {
       if (normalised !== null) {
         enrichment.provenance[`joinKey.${field}`] = {
           'agent': 'resolve-join-keys',
-          'kind': 'provided'
+          'provenanceType': 'provided'
         };
         anyResolved = true;
       }

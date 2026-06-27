@@ -205,7 +205,7 @@ export namespace Everflow {
     'id': 'everflow',
     'label': 'Everflow',
     'mimeType': 'text/csv',
-    'recordKinds': ['postback_fact', 'click_fact'],
+    'recordTypes': ['postback_fact', 'click_fact'],
     'rows': emitRows
   };
 }

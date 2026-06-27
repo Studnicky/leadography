@@ -19,7 +19,7 @@ const pocket: Protocol.GeoSegmentMetricsType = {
   'count': 42,
   'daypart': null,
   'device': null,
-  'geoKind': 'derived',
+  'geoType': 'derived',
   'h3Cell': '8a2a',
   'lat': 39.5,
   'lng': -98.3,
@@ -51,8 +51,8 @@ test('SELECT_POCKET: sets selectedPocketId and emits evidence query effect', () 
   assert.equal(effect.variant, 'sendWorker');
   if (effect.variant !== 'sendWorker') { assert.fail('expected sendWorker'); }
   const msg = effect.message;
-  if (msg.kind !== 'query') { assert.fail('expected query kind'); }
-  assert.equal(msg.type, 'evidence');
+  if (msg.type !== 'query') { assert.fail('expected query type'); }
+  assert.equal(msg.queryVariant, 'evidence');
   assert.equal(msg.pocketId, 'p1');
 });
 
@@ -81,7 +81,7 @@ test('CLEAR: emits sendWorker clear effect', () => {
   if (effect === undefined) { assert.fail('no effect'); }
   assert.equal(effect.variant, 'sendWorker');
   if (effect.variant !== 'sendWorker') { assert.fail('expected sendWorker'); }
-  assert.equal(effect.message.kind, 'clear');
+  assert.equal(effect.message.type, 'clear');
 });
 
 test('CLEARED: resets pockets and rejects, preserves cap and thresholds', () => {
@@ -105,7 +105,7 @@ test('SET_CAP: updates cap and emits set-cap worker message', () => {
   assert.equal(effect.variant, 'sendWorker');
   if (effect.variant !== 'sendWorker') { assert.fail('expected sendWorker'); }
   const msg = effect.message;
-  if (msg.kind !== 'set-cap') { assert.fail('expected set-cap kind'); }
+  if (msg.type !== 'set-cap') { assert.fail('expected set-cap type'); }
   assert.equal(msg.cap, 25000);
 });
 
@@ -133,7 +133,7 @@ test('RETUNE: emits retune worker message with current thresholds and weights', 
   assert.equal(effect.variant, 'sendWorker');
   if (effect.variant !== 'sendWorker') { assert.fail('expected sendWorker'); }
   const msg = effect.message;
-  if (msg.kind !== 'retune') { assert.fail('expected retune kind'); }
+  if (msg.type !== 'retune') { assert.fail('expected retune type'); }
   assert.deepEqual(msg.thresholds, init.thresholds);
   assert.deepEqual(msg.weights, init.weights);
 });

@@ -62,7 +62,7 @@ export namespace ProvenanceEntity {
     'properties': {
       'activityType': {
         '$ref': LabelPrimitive.$id,
-        'description': 'Kind of activity.',
+        'description': 'Type of activity.',
         'equivalentTo': `${LeadographyIris.provenanceActivityClass}/properties/activityType`
       },
       'generatedAtTime': {

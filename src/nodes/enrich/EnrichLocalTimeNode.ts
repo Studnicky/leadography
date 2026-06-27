@@ -150,8 +150,8 @@ export class EnrichLocalTimeNode extends ScalarNode<RowEnrichState, Output> {
     enrichment.utcOffset = minutesToIsoOffset(utcOffsetMinutes);
     enrichment.weekday = weekday;
 
-    enrichment.provenance['localHour'] = { 'agent': 'enrich-localtime', 'kind': 'derived' };
-    enrichment.provenance['weekday'] = { 'agent': 'enrich-localtime', 'kind': 'derived' };
+    enrichment.provenance['localHour'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
+    enrichment.provenance['weekday'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
 
     state.row.enrichment = enrichment;
 

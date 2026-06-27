@@ -57,11 +57,11 @@ describe('CountryCentroid.lookup', () => {
 });
 
 describe('CountryCentroid.enrich', () => {
-  it('returns a coordinate tagged provenanceKind "inferred" for "US"', () => {
+  it('tagged provenanceType "inferred" for "US"', () => {
     const result = CountryCentroid.enrich({ 'country': 'US' });
 
     assert.notEqual(result, null, 'enrich("US") must not return null');
-    assert.equal(result?.provenanceKind, 'inferred', 'provenanceKind must be "inferred"');
+    assert.equal(result?.provenanceType, 'inferred', 'provenanceType must be "inferred"');
   });
 
   it('enriched result lat/lng matches lookup result', () => {

@@ -10,7 +10,7 @@ import type { Scenario } from '../scenario/Scenario.js';
 import type { FileFormat } from './FileFormat.js';
 import type { PlatformId } from './PlatformId.js';
 import type { RawRow } from './RawRow.js';
-import type { RecordKind } from './RecordKind.js';
+import type { RecordType } from './RecordType.js';
 import type { ResolvedOptions } from './ResolvedOptions.js';
 
 export namespace PlatformGenerator {
@@ -25,7 +25,7 @@ export namespace PlatformGenerator {
     'id': PlatformId.Type;
     'label': string;
     'mimeType': string;
-    'recordKinds': RecordKind.Type[];
+    'recordTypes': RecordType.Type[];
     'rows': (input: {
       'options': ResolvedOptions.Type;
       'scenario': Scenario.DataType;

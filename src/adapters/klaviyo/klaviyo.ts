@@ -70,7 +70,7 @@ export namespace Klaviyo {
       const suppressionReason = field.str(row['Suppression Reason']);
       return {
         'ok': true,
-        'recordKind': 'quality_fact',
+        'recordType': 'quality_fact',
         'value': {
           'campaignId': null,
           'city': field.str(row['City']),
@@ -94,7 +94,7 @@ export namespace Klaviyo {
           'phone': field.str(row['Phone Number']),
           'platform': 'klaviyo',
           'postalCode': field.str(row['Zip']),
-          'recordKind': 'quality_fact',
+          'recordType': 'quality_fact',
           'refundValue': null,
           'region': field.str(row['Region']),
           'saleValue': null,
@@ -151,7 +151,7 @@ export namespace Klaviyo {
     ]),
 
     'id': 'klaviyo',
-    'recordKinds': ['quality_fact']
+    'recordTypes': ['quality_fact']
   };
 
 }

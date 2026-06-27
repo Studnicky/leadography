@@ -1,5 +1,5 @@
 /**
- * Meta Ads Manager adapter — spend_fact record kind.
+ * Meta Ads Manager adapter — spend_fact record type.
  *
  * Structural detection schema uses columns unique to Meta Ads Manager UI
  * exports. Field map follows the SIGIL pattern (REQ-ONT-3). Decode edge-guard
@@ -91,7 +91,7 @@ export namespace Meta {
       }
       return {
         'ok': true,
-        'recordKind': 'spend_fact',
+        'recordType': 'spend_fact',
         'value': {
           'accountId': strFrom({ 'raw': row['Account name'] }),
           'adId': strFrom({ 'raw': row['Ad ID'] }),
@@ -123,7 +123,7 @@ export namespace Meta {
           'platform': 'meta',
           'postalCode': null,
           'publisher': null,
-          'recordKind': 'spend_fact',
+          'recordType': 'spend_fact',
           'region': null,
           'reportedConversions': numFrom({ 'raw': row['Results'] }),
           'sourceFileId': null,
@@ -162,7 +162,7 @@ export namespace Meta {
     },
     'fieldMap': FIELD_MAP,
     'id': 'meta',
-    'recordKinds': ['spend_fact']
+    'recordTypes': ['spend_fact']
   };
 
 }

@@ -177,7 +177,7 @@ export namespace Taboola {
     'id': 'taboola',
     'label': 'Taboola',
     'mimeType': 'application/json',
-    'recordKinds': ['spend_fact'],
+    'recordTypes': ['spend_fact'],
     'rows': (input) => {
       const iter = emitRows(input);
       return iter;

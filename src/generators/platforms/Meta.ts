@@ -215,7 +215,7 @@ export namespace Meta {
     'id': 'meta',
     'label': 'Meta Ads',
     'mimeType': 'text/csv',
-    'recordKinds': ['spend_fact'],
+    'recordTypes': ['spend_fact'],
     'rows': (input) => {
       const iter = emitRows(input);
       return iter;

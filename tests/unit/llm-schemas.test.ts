@@ -23,7 +23,7 @@ import { PlaceResolution } from '../../src/llm/schemas/PlaceResolution.js';
 test('ModelDetection.Schema accepts a valid full output', () => {
   const result = Decode.fromToolCall(ModelDetection.Schema, {
     'confidence': 0.95,
-    'recordKind': 'spend_fact',
+    'recordType': 'spend_fact',
     'vendorModel': 'meta'
   });
   assert.strictEqual(result.ok, true);
@@ -32,7 +32,7 @@ test('ModelDetection.Schema accepts a valid full output', () => {
 test('ModelDetection.Schema accepts an all-null decline', () => {
   const result = Decode.fromToolCall(ModelDetection.Schema, {
     'confidence': null,
-    'recordKind': null,
+    'recordType': null,
     'vendorModel': null
   });
   assert.strictEqual(result.ok, true);
@@ -41,7 +41,7 @@ test('ModelDetection.Schema accepts an all-null decline', () => {
 test('ModelDetection.Schema rejects out-of-schema data and does not throw', () => {
   const result = Decode.fromToolCall(ModelDetection.Schema, {
     'confidence': 'high',
-    'recordKind': 'unknown_kind'
+    'recordType': 'unknown_type'
   });
   assert.strictEqual(result.ok, false);
 });

@@ -17,7 +17,7 @@
  *
  * Headless behaviour (NoopLlmClient):
  *   `chat()` returns an empty text response → `extractContent()` → ''
- *   → `decodeChoice('')` → `{ vendorModel: null, recordKind: null, confidence: null }`
+ *   → `decodeChoice('')` → `{ vendorModel: null, recordType: null, confidence: null }`
  *   → `routeFor()` → 'fallback' → `reject-terminal`.
  *   The row is captured as a documented reject, not silently dropped.
  *
@@ -64,7 +64,7 @@ export class ModelDetectClassifyNode extends ClassifyNode<NormalizeFlowState, Mo
       `Deterministic detection result: ${detectedModel}.`,
       `Column headers (first 20): ${headers}`,
       `Sample row values: ${sample}`,
-      'Return { "vendorModel": "<id or null>", "recordKind": "<kind or null>", "confidence": <0-1 or null> }.',
+      'Return { "vendorModel": "<id or null>", "recordType": "<type or null>", "confidence": <0-1 or null> }.',
       'Valid vendorModel values: meta, google, tiktok, taboola, everflow, tune, cake, redtrack,',
       'hubspot, highlevel, klaviyo, mailchimp. Return null for any field you cannot determine.'
     ].join('\n');
@@ -78,20 +78,20 @@ export class ModelDetectClassifyNode extends ClassifyNode<NormalizeFlowState, Mo
    */
   protected override decodeChoice(content: string): ModelDetection.Type {
     if (content.length === 0) {
-      return { 'confidence': null, 'recordKind': null, 'vendorModel': null };
+      return { 'confidence': null, 'recordType': null, 'vendorModel': null };
     }
     try {
       const parsed: unknown = JSON.parse(content);
       if (typeof parsed !== 'object' || parsed === null) {
-        return { 'confidence': null, 'recordKind': null, 'vendorModel': null };
+        return { 'confidence': null, 'recordType': null, 'vendorModel': null };
       }
       const obj = parsed as Record<string, unknown>;
       const vendorModel = typeof obj['vendorModel'] === 'string' ? obj['vendorModel'] as ModelDetection.Type['vendorModel'] : null;
-      const recordKind = typeof obj['recordKind'] === 'string' ? obj['recordKind'] as ModelDetection.Type['recordKind'] : null;
+      const recordType = typeof obj['recordType'] === 'string' ? obj['recordType'] as ModelDetection.Type['recordType'] : null;
       const confidence = typeof obj['confidence'] === 'number' ? obj['confidence'] : null;
-      return { 'confidence': confidence, 'recordKind': recordKind, 'vendorModel': vendorModel };
+      return { 'confidence': confidence, 'recordType': recordType, 'vendorModel': vendorModel };
     } catch {
-      return { 'confidence': null, 'recordKind': null, 'vendorModel': null };
+      return { 'confidence': null, 'recordType': null, 'vendorModel': null };
     }
   }
 

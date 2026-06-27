@@ -180,7 +180,7 @@ test('DecodeEdgeGuardNode: valid Meta row routes to ok with canonical record', a
   assert.equal(port, 'ok');
   assert.notEqual(state.canonicalRecord, null);
   assert.ok(state.decodeOutcome?.ok === true);
-  assert.equal(state.decodeOutcome?.recordKind, 'spend_fact');
+  assert.equal(state.decodeOutcome?.recordType, 'spend_fact');
   // canonical record carries spend field
   const record = state.canonicalRecord;
   assert.ok(record !== null && typeof record['spend'] === 'number');

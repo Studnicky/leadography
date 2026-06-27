@@ -69,12 +69,12 @@ export namespace LeadographyIris {
 
   // ── Canonical predicate IRIs ─────────────────────────────────────────────────
   // All under urn:leadography:predicate:<name>. One per canonical field across
-  // all record kinds (spend_fact / click_fact / lead_fact / postback_fact /
+  // all record types (spend_fact / click_fact / lead_fact / postback_fact /
   // quality_fact). Used with enableCanonicalPredicates: true so cross-platform
   // graphs are linkable.
 
   // Record metadata
-  export const recordKindPred = 'urn:leadography:predicate:recordKind' as const;
+  export const recordTypePred = 'urn:leadography:predicate:recordType' as const;
   export const platformPred = 'urn:leadography:predicate:platform' as const;
 
   // Temporal

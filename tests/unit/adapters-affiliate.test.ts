@@ -70,7 +70,7 @@ test('Everflow: decode postback_fact row returns canonical record', () => {
   const out = Everflow.adapter.decode({ 'row': row });
   assert.equal(out.ok, true);
   if (out.ok) {
-    assert.equal(out.recordKind, 'postback_fact');
+    assert.equal(out.recordType, 'postback_fact');
     assert.equal(out.value['platform'], 'everflow');
     assert.equal(out.value['status'], 'approved');
     assert.equal(out.value['payout'], 14.5);
@@ -98,7 +98,7 @@ test('TUNE: decode postback_fact row returns canonical record', () => {
   const out = Tune.adapter.decode({ 'row': row });
   assert.equal(out.ok, true);
   if (out.ok) {
-    assert.equal(out.recordKind, 'postback_fact');
+    assert.equal(out.recordType, 'postback_fact');
     assert.equal(out.value['platform'], 'tune');
     assert.equal(out.value['status'], 'approved');
     assert.equal(out.value['payout'], 9.75);
@@ -128,7 +128,7 @@ test('CAKE: decode postback_fact row returns canonical record', () => {
   const out = Cake.adapter.decode({ 'row': row });
   assert.equal(out.ok, true);
   if (out.ok) {
-    assert.equal(out.recordKind, 'postback_fact');
+    assert.equal(out.recordType, 'postback_fact');
     assert.equal(out.value['platform'], 'cake');
     assert.equal(out.value['status'], 'approved');
     assert.equal(out.value['payout'], 18);
@@ -162,7 +162,7 @@ test('RedTrack: decode conversion (postback_fact) row returns canonical record',
   const out = Redtrack.adapter.decode({ 'row': row });
   assert.equal(out.ok, true);
   if (out.ok) {
-    assert.equal(out.recordKind, 'postback_fact');
+    assert.equal(out.recordType, 'postback_fact');
     assert.equal(out.value['platform'], 'redtrack');
     assert.equal(out.value['status'], 'approved');
     assert.equal(out.value['payout'], 12.5);
@@ -284,7 +284,7 @@ test('RedTrack: click row produces click_fact with null payout', () => {
   const out = Redtrack.adapter.decode({ 'row': row });
   assert.equal(out.ok, true);
   if (out.ok) {
-    assert.equal(out.recordKind, 'click_fact');
+    assert.equal(out.recordType, 'click_fact');
     assert.equal(out.value['payout'], null);
     assert.equal(out.value['device'], 'desktop');
     assert.equal(out.value['ip'], '10.0.0.1');

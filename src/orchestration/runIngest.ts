@@ -21,6 +21,8 @@
  * @module
  */
 
+import type { Logger } from '@studnicky/logger';
+
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
@@ -29,6 +31,7 @@ import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
 
 import { IngestUploadState } from '../nodes/detection/IngestUploadState.js';
 import { IngestDag } from './IngestDag.js';
+import { Log } from './Log.js';
 import { Services } from './Services.js';
 import { StageConfig } from './StageConfig.js';
 
@@ -57,6 +60,8 @@ export async function runIngest(
      * no graphio chain. Defaults to `true` for backward compatibility.
      */
     'graph'?: boolean;
+    /** Optional logger for pipeline observability. */
+    'logger'?: Logger;
     /** Shared services instance. Created via `Services.build()` when absent. */
     'services'?: DagServices.Interface;
     /** One or more source file descriptors to ingest. */
@@ -70,16 +75,26 @@ export async function runIngest(
 ): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
   const config = options.stageConfig ?? StageConfig.resolve();
-  const engine = IngestDag.build(services, {
+  const dagOpts: { 'graph': boolean; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType } = {
     'graph': options.graph !== false,
     'stageConfig': config
-  });
+  };
+  if (options.logger !== undefined) {
+    dagOpts.logger = options.logger;
+  }
+  const engine = IngestDag.build(services, dagOpts);
 
   const allRejects: RejectCapture.Type[] = [];
   const allSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
   const metrics: GeoSegmentMetrics.FoldAccumulatorType = {};
 
   for (const source of options.sources) {
+    options.logger?.debug(Log.entry({
+      'component': 'run-ingest',
+      'context': { 'source': source.fileId },
+      'message': `ingest source ${source.fileId ?? '?'}`,
+      'operation': 'source'
+    }));
     const uploadState = new IngestUploadState();
     uploadState.payload = source;
 

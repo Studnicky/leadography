@@ -1,6 +1,7 @@
 /** @module */
 
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
+import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
@@ -14,6 +15,7 @@ import { SpendEntity } from '../entities/SpendEntity.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
+import { Log } from './Log.js';
 
 // ── Module-private types ─────────────────────────────────────────────────────
 
@@ -21,7 +23,7 @@ type EntitySchema = Record<string, unknown> & { '$id': string };
 
 // ── Module-private schema dispatch ────────────────────────────────────────────
 
-const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
   ['campaign_fact', CampaignEntity.Schema],
   ['click_fact', ClickEntity.Schema],
   ['lead_fact', LeadEntity.Schema],
@@ -58,9 +60,9 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
   return keys;
 }
 
-const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
-    return [kind, collectRequiredKeys(schema)] as const;
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
 
@@ -112,6 +114,7 @@ export namespace ReifyStage {
   export type RunInputType = {
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
+    'logger'?: Logger;
     'records': Record<string, unknown>[];
     'services': DagServices.Interface;
   };
@@ -122,7 +125,7 @@ export namespace ReifyStage {
   };
 
   export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, onProgress, records, services } = input;
+    const { batchSize, logger, onProgress, records, services } = input;
 
     const shapes = LeadographyRegistry.toShacl();
     let entityCount = 0;
@@ -134,6 +137,12 @@ export namespace ReifyStage {
 
     while (batchStart < total) {
       const batchEnd = Math.min(batchStart + batchSize, total);
+      logger?.debug(Log.entry({
+        'component': 'reify-stage',
+        'context': { 'batchEnd': batchEnd, 'batchStart': batchStart, 'total': total },
+        'message': `reify batch ${batchStart}-${batchEnd} / ${total}`,
+        'operation': 'batch'
+      }));
       const batch = records.slice(batchStart, batchEnd);
 
       const batchDataTriples: RdfTripleType[] = [];
@@ -141,16 +150,16 @@ export namespace ReifyStage {
       const generatedAtIso = new Date().toISOString();
 
       for (const rec of batch) {
-        const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
-        const schema = SCHEMA_BY_KIND.get(recordKind);
+        const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
+        const schema = SCHEMA_BY_TYPE.get(recordType);
         if (schema === undefined) {
           totalSkipped++;
           continue;
         }
 
-        const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
+        const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+        const recordIri = services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
 
         const iriFor = ({ depth, value }: { 'depth': number; 'path': string; 'value': unknown }): string | undefined => {
           if (depth !== 0) { return undefined; }
@@ -160,7 +169,7 @@ export namespace ReifyStage {
           for (const key of requiredKeys) {
             rf[key] = recVal[key];
           }
-          return services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': rf });
+          return services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': rf });
         };
 
         const quads = tryToQuads(schema, rec, {
@@ -184,7 +193,7 @@ export namespace ReifyStage {
 
         const provQuads = ProvenanceEntity.activityQuads({
           'activityType': 'record-emit',
-          'agent': recordKind,
+          'agent': recordType,
           'generatedAtIso': generatedAtIso,
           'subjectIri': recordIri
         });
@@ -209,6 +218,12 @@ export namespace ReifyStage {
     }
 
     void totalSkipped;
+    logger?.info(Log.entry({
+      'component': 'reify-stage',
+      'context': { 'entityCount': entityCount, 'quadCount': quadCount },
+      'message': `reify done entities=${entityCount} quads=${quadCount}`,
+      'operation': 'complete'
+    }));
     return { 'entityCount': entityCount, 'quadCount': quadCount };
   }
 

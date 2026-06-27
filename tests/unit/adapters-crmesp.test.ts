@@ -3,7 +3,7 @@
  *
  * Covers:
  *   - detectionSchema disambiguates each vendor (passCount === 1 per platform)
- *   - decode happy path: canonical record shape, recordKind correct
+ *   - decode happy path: canonical record shape, recordType correct
  *   - decode boolean normalization: TRUE/true/yes/1 all → true
  *   - decode rejection: unsalvageable rows return ok:false, never throw
  *   - decode null-marking: missing optional fields → null, not absent keys
@@ -168,7 +168,7 @@ test('detectionSchema — Mailchimp row matches only Mailchimp', () => {
 test('Hubspot.adapter.decode — happy path: lead_fact with correct fields', () => {
   const outcome = Hubspot.adapter.decode({ 'row': HUBSPOT_ROW });
   assert.ok(outcome.ok, 'Expected ok:true');
-  assert.equal(outcome.recordKind, 'lead_fact');
+  assert.equal(outcome.recordType, 'lead_fact');
   const v = outcome.value;
   assert.equal(v['email'], 'john.smith42@gmail.com');
   assert.equal(v['leadId'], '1000042');
@@ -178,7 +178,7 @@ test('Hubspot.adapter.decode — happy path: lead_fact with correct fields', () 
   assert.equal(v['phoneValid'], true);
   assert.equal(v['duplicateFlag'], false);
   assert.equal(v['platform'], 'hubspot');
-  assert.equal(v['recordKind'], 'lead_fact');
+  assert.equal(v['recordType'], 'lead_fact');
   assert.equal(v['country'], 'US');
   assert.equal(v['region'], 'AZ');
   assert.equal(v['city'], 'Phoenix');
@@ -240,7 +240,7 @@ test('Hubspot.adapter.decode — unknown Lead Status maps to unknown', () => {
 test('Highlevel.adapter.decode — happy path: lead_fact with correct fields', () => {
   const outcome = Highlevel.adapter.decode({ 'row': HIGHLEVEL_ROW });
   assert.ok(outcome.ok, 'Expected ok:true');
-  assert.equal(outcome.recordKind, 'lead_fact');
+  assert.equal(outcome.recordType, 'lead_fact');
   const v = outcome.value;
   assert.equal(v['email'], 'mary.johnson88@yahoo.com');
   assert.equal(v['status'], 'approved');
@@ -284,7 +284,7 @@ test('Highlevel.adapter.decode — garbled Lead Value null-marks saleValue', () 
 test('Klaviyo.adapter.decode — happy path: quality_fact with correct fields', () => {
   const outcome = Klaviyo.adapter.decode({ 'row': KLAVIYO_ROW });
   assert.ok(outcome.ok, 'Expected ok:true');
-  assert.equal(outcome.recordKind, 'quality_fact');
+  assert.equal(outcome.recordType, 'quality_fact');
   const v = outcome.value;
   assert.equal(v['email'], 'sarah.wilson77@outlook.com');
   assert.equal(v['status'], 'approved');
@@ -345,7 +345,7 @@ test('Klaviyo.adapter.decode — SPAM_COMPLAINT Suppression Reason sets complain
 test('Mailchimp.adapter.decode — happy path: quality_fact with correct fields', () => {
   const outcome = Mailchimp.adapter.decode({ 'row': MAILCHIMP_ROW });
   assert.ok(outcome.ok, 'Expected ok:true');
-  assert.equal(outcome.recordKind, 'quality_fact');
+  assert.equal(outcome.recordType, 'quality_fact');
   const v = outcome.value;
   assert.equal(v['email'], 'thomas.davis55@hotmail.com');
   assert.equal(v['status'], 'pending');

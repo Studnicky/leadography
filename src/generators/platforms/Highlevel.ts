@@ -237,7 +237,7 @@ export namespace Highlevel {
     'id': 'highlevel',
     'label': 'GoHighLevel',
     'mimeType': 'text/csv',
-    'recordKinds': ['lead_fact', 'quality_fact'],
+    'recordTypes': ['lead_fact', 'quality_fact'],
     'rows': (input) => {
       const result = emitRows(input);
       return result;

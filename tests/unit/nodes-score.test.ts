@@ -7,7 +7,7 @@
  *   - ScoreRecordNode routes skip when decodeOutcome is null / ok:false.
  *   - ScoreRecordNode writes a ScoreContribution with correct deltas for
  *     spend_fact, postback_fact (approved), postback_fact (rejected), lead_fact.
- *   - ScoreRecordNode sets perRecordTier / perRecordComposite only for quality kinds.
+ *   - ScoreRecordNode sets perRecordTier / perRecordComposite only for quality record types.
  *   - SegmentFoldGather initial() sets an empty accumulator.
  *   - SegmentFoldGather reduce() folds correct counters into the right bucket.
  *   - Accumulator bucket count stays bounded to unique dimension keys.
@@ -98,17 +98,17 @@ function makeState(opts: {
     localHour?: number | null;
   };
   recordIri?: string | null;
-  recordKind?: string | null;
+  recordType?: string | null;
 }): NormalizeFlowState {
   const state = new NormalizeFlowState();
   state.canonicalRecord = opts.canonicalRecord;
   state.detectedModel = opts.detectedModel ?? 'everflow';
   state.recordIri = opts.recordIri ?? null;
-  const rk = opts.recordKind;
+  const rk = opts.recordType;
   if (rk !== null && rk !== undefined) {
     state.decodeOutcome = {
       'ok': true,
-      'recordKind': rk,
+      'recordType': rk,
       'value': opts.canonicalRecord ?? {}
     };
   }
@@ -184,14 +184,14 @@ function runGather(batch: Batch<GatherRecordType>): GeoSegmentMetrics.FoldAccumu
 // ── ScoreRecordNode — routing ─────────────────────────────────────────────────
 
 test('ScoreRecordNode routes to skip when canonicalRecord is null', async () => {
-  const state = makeState({ 'canonicalRecord': null, 'recordKind': 'spend_fact' });
+  const state = makeState({ 'canonicalRecord': null, 'recordType': 'spend_fact' });
   const { output } = await runScoreRecord(state);
   assert.equal(output, 'skip');
 });
 
 test('ScoreRecordNode routes to skip when decodeOutcome is null', async () => {
   const state = makeState({ 'canonicalRecord': { 'spend': 5 } });
-  // no recordKind → decodeOutcome stays null
+  // no recordType → decodeOutcome stays null
   const { output } = await runScoreRecord(state);
   assert.equal(output, 'skip');
 });
@@ -207,7 +207,7 @@ test('ScoreRecordNode routes to scored for spend_fact', async () => {
   const state = makeState({
     'canonicalRecord': { 'clicks': 3, 'spend': 12.5 },
     'enrichment': { 'country': 'US', 'lat': 33.4, 'lng': -112.0, 'localHour': 19 },
-    'recordKind': 'spend_fact'
+    'recordType': 'spend_fact'
   });
   const { output } = await runScoreRecord(state);
   assert.equal(output, 'scored');
@@ -219,7 +219,7 @@ test('ScoreRecordNode spend_fact: correct deltas (spend, clicks, zero quality)',
   const state = makeState({
     'canonicalRecord': { 'clicks': 3, 'spend': 12.5 },
     'enrichment': { 'country': 'US' },
-    'recordKind': 'spend_fact'
+    'recordType': 'spend_fact'
   });
   const { contribution } = await runScoreRecord(state);
   assert.ok(contribution !== null, 'contribution must be written');
@@ -239,7 +239,7 @@ test('ScoreRecordNode postback_fact approved: correct deltas and quality', async
   const state = makeState({
     'canonicalRecord': { 'status': 'approved' },
     'enrichment': { 'country': 'US' },
-    'recordKind': 'postback_fact',
+    'recordType': 'postback_fact',
     'recordIri': 'urn:leadography:entity:postback:abc'
   });
   const { contribution } = await runScoreRecord(state);
@@ -257,7 +257,7 @@ test('ScoreRecordNode postback_fact rejected: rejected delta incremented', async
   const state = makeState({
     'canonicalRecord': { 'status': 'rejected' },
     'enrichment': { 'country': 'US' },
-    'recordKind': 'postback_fact'
+    'recordType': 'postback_fact'
   });
   const { contribution } = await runScoreRecord(state);
   assert.ok(contribution !== null);
@@ -271,7 +271,7 @@ test('ScoreRecordNode lead_fact: leadDelta incremented, quality computed', async
   const state = makeState({
     'canonicalRecord': { 'email': 'x@example.com', 'status': 'approved' },
     'enrichment': { 'country': 'US' },
-    'recordKind': 'lead_fact'
+    'recordType': 'lead_fact'
   });
   const { contribution } = await runScoreRecord(state);
   assert.ok(contribution !== null);
@@ -287,7 +287,7 @@ test('ScoreRecordNode dimension key uses geohash from enrichment coords', async 
     'canonicalRecord': { 'offerId': 'offer_01_auto' },
     'detectedModel': 'everflow',
     'enrichment': { 'country': 'US', 'lat': 33.45, 'lng': -112.07, 'localHour': 19 },
-    'recordKind': 'postback_fact'
+    'recordType': 'postback_fact'
   });
   const { contribution } = await runScoreRecord(state);
   assert.ok(contribution !== null);
@@ -304,7 +304,7 @@ test('ScoreRecordNode dimension key falls back to ZZ / 0000 when enrichment abse
   const state = makeState({
     'canonicalRecord': {},
     'detectedModel': 'meta',
-    'recordKind': 'spend_fact'
+    'recordType': 'spend_fact'
   });
   const { contribution } = await runScoreRecord(state);
   assert.ok(contribution !== null);
@@ -330,7 +330,7 @@ test('SegmentFoldGather folds spend_fact into correct bucket counters', async ()
     'canonicalRecord': { 'clicks': 5, 'spend': 42.5 },
     'detectedModel': 'meta',
     'enrichment': { 'country': 'US' },
-    'recordKind': 'spend_fact'
+    'recordType': 'spend_fact'
   });
   await runScoreRecord(state);
 
@@ -357,7 +357,7 @@ test('Accumulator bucket count is bounded by unique dimension keys', async () =>
       'detectedModel': 'everflow',
       'enrichment': { 'country': 'US', 'localHour': 14 },
       'recordIri': `urn:leadography:entity:postback:${String(i)}`,
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -378,13 +378,13 @@ test('Two distinct dimension keys produce two buckets', async () => {
     'canonicalRecord': { 'status': 'approved' },
     'detectedModel': 'everflow',
     'enrichment': { 'country': 'US' },
-    'recordKind': 'postback_fact'
+    'recordType': 'postback_fact'
   });
   const s2 = makeState({
     'canonicalRecord': { 'status': 'approved' },
     'detectedModel': 'tune',
     'enrichment': { 'country': 'CA' },
-    'recordKind': 'postback_fact'
+    'recordType': 'postback_fact'
   });
   await runScoreRecord(s1);
   await runScoreRecord(s2);
@@ -403,7 +403,7 @@ test('sampleIris is capped at 20 regardless of record count', async () => {
       'detectedModel': 'everflow',
       'enrichment': { 'country': 'US' },
       'recordIri': `urn:leadography:entity:postback:iri${String(i)}`,
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -425,7 +425,7 @@ test('Clean segment (all approved) yields scale tier', async () => {
       'canonicalRecord': { 'status': 'approved' },
       'detectedModel': 'everflow',
       'enrichment': { 'country': 'US', 'localHour': 12 },
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -449,7 +449,7 @@ test('Rotten segment (all rejected) yields poison tier', async () => {
       'canonicalRecord': { 'status': 'rejected' },
       'detectedModel': 'everflow',
       'enrichment': { 'country': 'US', 'localHour': 2 },
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -472,7 +472,7 @@ test('Finding 1: rotten-subid (low approval) yields low approvedLeadRate', async
       'canonicalRecord': { 'offerId': 'rotten-subid', 'status': status },
       'detectedModel': 'cake',
       'enrichment': { 'country': 'US', 'localHour': 10 },
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -499,7 +499,7 @@ test('Finding 2: AZ-evening (high approval, specific region+daypart) yields high
       'canonicalRecord': { 'region': 'AZ', 'status': 'approved' },
       'detectedModel': 'everflow',
       'enrichment': { 'country': 'US', 'lat': 33.45, 'lng': -112.07, 'localHour': 19 },
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -524,7 +524,7 @@ test('Finding 3: lying-campaign (1 approval, 9 chargebacks) yields poison tier',
     'canonicalRecord': { 'offerId': 'lying-campaign', 'status': 'approved' },
     'detectedModel': 'tune',
     'enrichment': { 'country': 'US', 'localHour': 8 },
-    'recordKind': 'postback_fact'
+    'recordType': 'postback_fact'
   });
   await runScoreRecord(s0);
   states.push(s0);
@@ -534,7 +534,7 @@ test('Finding 3: lying-campaign (1 approval, 9 chargebacks) yields poison tier',
       'canonicalRecord': { 'offerId': 'lying-campaign', 'status': 'rejected' },
       'detectedModel': 'tune',
       'enrichment': { 'country': 'US', 'localHour': 8 },
-      'recordKind': 'postback_fact'
+      'recordType': 'postback_fact'
     });
     await runScoreRecord(s);
     states.push(s);
@@ -558,13 +558,13 @@ test('SegmentFoldGather computes cpl from spend and leadCount', async () => {
     'canonicalRecord': { 'spend': 50 },
     'detectedModel': 'meta',
     'enrichment': { 'country': 'US' },
-    'recordKind': 'spend_fact'
+    'recordType': 'spend_fact'
   });
   const s2 = makeState({
     'canonicalRecord': { 'email': 'a@b.com', 'status': 'approved' },
     'detectedModel': 'meta',
     'enrichment': { 'country': 'US' },
-    'recordKind': 'lead_fact'
+    'recordType': 'lead_fact'
   });
   await runScoreRecord(s1);
   await runScoreRecord(s2);
@@ -596,7 +596,7 @@ test('Bucket with Kalman click-spike scores lower than stable bucket', async () 
         'canonicalRecord': { 'clicks': opts.stableClicks, 'spend': 5 },
         'detectedModel': opts.model,
         'enrichment': { 'country': opts.country, 'localHour': 12 },
-        'recordKind': 'spend_fact'
+        'recordType': 'spend_fact'
       });
       await runScoreRecord(s);
       states.push(s);
@@ -608,7 +608,7 @@ test('Bucket with Kalman click-spike scores lower than stable bucket', async () 
         'canonicalRecord': { 'clicks': opts.spikeClicks, 'spend': 5 },
         'detectedModel': opts.model,
         'enrichment': { 'country': opts.country, 'localHour': 12 },
-        'recordKind': 'spend_fact'
+        'recordType': 'spend_fact'
       });
       await runScoreRecord(s);
       states.push(s);
@@ -620,7 +620,7 @@ test('Bucket with Kalman click-spike scores lower than stable bucket', async () 
         'canonicalRecord': { 'status': 'approved' },
         'detectedModel': opts.model,
         'enrichment': { 'country': opts.country, 'localHour': 12 },
-        'recordKind': 'postback_fact'
+        'recordType': 'postback_fact'
       });
       await runScoreRecord(s);
       states.push(s);
@@ -671,7 +671,7 @@ test('Confidence rises with sample size', async () => {
         'canonicalRecord': { 'status': 'approved' },
         'detectedModel': model,
         'enrichment': { 'country': 'JP', 'localHour': 8 },
-        'recordKind': 'postback_fact'
+        'recordType': 'postback_fact'
       });
       await runScoreRecord(s);
       states.push(s);

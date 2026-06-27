@@ -28,6 +28,7 @@
  */
 
 import type { DAGType } from '@studnicky/dagonizer';
+import type { Logger } from '@studnicky/logger';
 
 import { DAGBuilder, Dagonizer, GatherStrategies } from '@studnicky/dagonizer';
 
@@ -61,6 +62,7 @@ import { ProjectQuadsNode } from '../nodes/normalize/ProjectQuadsNode.js';
 import { SeedRowNode } from '../nodes/normalize/SeedRowNode.js';
 import { ScoreRecordNode } from '../nodes/score/ScoreRecordNode.js';
 import { SegmentFoldGather } from '../nodes/score/SegmentFoldGather.js';
+import { PipelineObserver } from './PipelineObserver.js';
 import { StageConfig } from './StageConfig.js';
 
 // ── IngestDag ─────────────────────────────────────────────────────────────────
@@ -362,7 +364,7 @@ export class IngestDag {
    */
   static build(
     services: DagServices.Interface,
-    opts: { 'graph'?: boolean; 'stageConfig'?: StageConfig.ResolvedType } = {}
+    opts: { 'graph'?: boolean; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType } = {}
   ): Dagonizer<IngestUploadState> {
     const config = opts.stageConfig ?? StageConfig.resolve();
     const withGraph = opts.graph !== false;
@@ -370,7 +372,10 @@ export class IngestDag {
     // Register the segment-fold gather strategy idempotently.
     GatherStrategies.replace(new SegmentFoldGather(services.scoring, config.recordClamp));
 
-    const engine = new Dagonizer<IngestUploadState>();
+    const observers = opts.logger !== undefined
+      ? [PipelineObserver.create({ 'logger': opts.logger })]
+      : [];
+    const engine = new Dagonizer<IngestUploadState>({ 'observers': observers });
 
     // ── Detection nodes ──────────────────────────────────────────────────────
     engine.registerNode(new IdentifyFormatNode());
