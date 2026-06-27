@@ -1,11 +1,22 @@
 /**
  * Protocol — typed worker↔UI message protocol (RT-3).
  *
- * Worker → UI: progress | aggregate:delta | reject:row | query:result
- * UI → Worker: upload | remap | query | retune
+ * Worker → UI: progress | aggregate:delta | reject:row | query:result |
+ *              semantic:result | insight:result | insight:catalog | cleared
+ * UI → Worker: upload | remap | query | retune | semantic:query |
+ *              insight:query | insight:list | clear | set-cap
  *
  * Protocol.GeoSegmentMetricsType is the pocket/cell shape shared between the
  * W3-5 segment-fold node and the aggregateStore / map layers (GRAPH-STORE §1).
+ *
+ * Wave 2 additions:
+ *   - DrilldownGroupNodeType: serialisable GroupNode tree for the drilldown panel.
+ *   - DrilldownPayloadType.groupRoot: the HierarchicalGrouper tree for the pocket.
+ *   - QueryMsgType.groupBy: runtime property-priority override for drilldown.
+ *   - InsightQueryMsgType / InsightResultMsgType: run a named SPARQL preset.
+ *   - InsightListMsgType / InsightCatalogMsgType: fetch the preset catalog.
+ *   - ClearMsgType / ClearedMsgType: wipe graph + fold + vectors.
+ *   - SetCapMsgType: change the FIFO eviction cap at runtime.
  *
  * @module
  */
@@ -86,7 +97,19 @@ export namespace Protocol {
     'tier': LeadTierType;
   };
 
-  /** Drilldown payload: sample IRIs and counters for the selected pocket. */
+  /**
+   * Serialisable node in the HierarchicalGrouper tree returned for a drilldown
+   * query. `value` is always a plain string (ranges are JSON.stringify'd).
+   * `recordCount` is the total leaf records under this node's subtree.
+   */
+  export type DrilldownGroupNodeType = {
+    'grouped': DrilldownGroupNodeType[] | null;
+    'property': null | string;
+    'recordCount': number;
+    'value': null | string;
+  };
+
+  /** Drilldown payload: sample IRIs, counters, and hierarchical group tree. */
   export type DrilldownPayloadType = {
     'counters': {
       'approvedCount': number;
@@ -97,9 +120,29 @@ export namespace Protocol {
       'spend': number;
       'totalCount': number;
     };
+    /** Root of the HierarchicalGrouper tree; null when no records are available. */
+    'groupRoot': DrilldownGroupNodeType | null;
     'pocketId': string;
     'sampleIris': string[];
   };
+
+  /**
+   * Summary of a named insight preset — id, label, description, and
+   * configurable params. Returned in the `insight:catalog` message.
+   */
+  export type PresetSummaryType = {
+    'description': string;
+    'id': string;
+    'label': string;
+    'params': {
+      'default'?: number | string;
+      'label': string;
+      'name': string;
+    }[];
+  };
+
+  /** Typed row from an insight preset query (numeric for XSD numerics, string otherwise). */
+  export type InsightRowType = Record<string, null | number | string>;
 
   /** A single hit from a semantic (dense + keyword) search. */
   export type SemanticHitType = {
@@ -142,9 +185,35 @@ export namespace Protocol {
     'queryId': string;
   };
 
+  /** Result of a named insight preset query (columns + typed rows). */
+  export type InsightResultMsgType = {
+    'columns': string[];
+    'kind': 'insight:result';
+    'queryId': string;
+    'rows': InsightRowType[];
+  };
+
+  /** Preset catalog — summary metadata for all built-in insight presets. */
+  export type InsightCatalogMsgType = {
+    'kind': 'insight:catalog';
+    'presets': PresetSummaryType[];
+    'queryId': string;
+  };
+
+  /**
+   * Emitted after a `clear` message completes. The UI should reset all
+   * pocket/fold state when it receives this.
+   */
+  export type ClearedMsgType = {
+    'kind': 'cleared';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
+    | ClearedMsgType
     | IngestProgressMsgType
+    | InsightCatalogMsgType
+    | InsightResultMsgType
     | QueryResultMsgType
     | RejectRowMsgType
     | SemanticResultMsgType;
@@ -163,8 +232,19 @@ export namespace Protocol {
     'uploadId': string;
   };
 
-  /** Pocket-specific evidence or drilldown query. */
+  /**
+   * Pocket-specific evidence or drilldown query.
+   *
+   * When `type === 'drilldown'`, the optional `groupBy` array overrides the
+   * default property-priority order used by `HierarchicalGrouper`. If absent,
+   * the worker uses `['platform', 'campaignId', 'offerId', 'device']`.
+   */
   export type QueryMsgType = {
+    /**
+     * Property-priority order for the HierarchicalGrouper when type is
+     * 'drilldown'. Absent → default order.
+     */
+    'groupBy'?: string[];
     'kind': 'query';
     'pocketId': string;
     'queryId': string;
@@ -190,11 +270,54 @@ export namespace Protocol {
     'weights': DimensionWeightsType;
   };
 
+  /** Run a named insight preset against the data graph and return rows. */
+  export type InsightQueryMsgType = {
+    'kind': 'insight:query';
+    /** Optional param overrides merged with preset defaults. */
+    'params'?: Record<string, number | string>;
+    /** Preset `id` from the catalog (e.g. `'rotten-publishers'`). */
+    'preset': string;
+    'queryId': string;
+  };
+
+  /**
+   * Request the full preset catalog so the UI can populate an insight picker.
+   * The worker responds with an `insight:catalog` message.
+   */
+  export type InsightListMsgType = {
+    'kind': 'insight:list';
+    'queryId': string;
+  };
+
+  /**
+   * Wipe the graph, vector store, keyword index, fold accumulator, and record
+   * registry. The worker responds with a `cleared` message followed by an
+   * empty `aggregate:delta`.
+   */
+  export type ClearMsgType = {
+    'kind': 'clear';
+  };
+
+  /**
+   * Update the FIFO eviction cap at runtime. If the current record count
+   * exceeds the new cap, the worker immediately evicts the oldest records
+   * and re-derives the fold, then posts an updated `aggregate:delta`.
+   */
+  export type SetCapMsgType = {
+    /** New eviction cap (minimum 1). */
+    'cap': number;
+    'kind': 'set-cap';
+  };
+
   export type UiToWorkerMsgType =
+    | ClearMsgType
+    | InsightListMsgType
+    | InsightQueryMsgType
     | QueryMsgType
     | RemapMsgType
     | RetuneMsgType
     | SemanticQueryMsgType
+    | SetCapMsgType
     | UploadMsgType;
 
 }

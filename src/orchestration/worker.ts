@@ -2,24 +2,43 @@
  * worker — Web Worker entry for the ingest pipeline (browser-only).
  *
  * Listens for messages from the UI, runs the pipeline, and posts back
- * `aggregate:delta`, `reject:row`, `query:result`, and `semantic:result`
- * messages. Not tested under node:test (browser runtime only).
+ * `aggregate:delta`, `reject:row`, `query:result`, `semantic:result`,
+ * `insight:result`, `insight:catalog`, and `cleared` messages.
  *
- * Module-level state (`activeServices`, `activeMetrics`, `keywordIndex`) is
- * retained across messages so `query`, `semantic:query`, and `retune`
- * handlers can read the fold accumulator built during the last `upload` run.
+ * ## Wave 2 changes
+ *
+ * - `activeServices`, `activeMetrics`, `keywordIndex`, and `registry` persist
+ *   across uploads so that re-uploads ACCUMULATE into the same graph.
+ * - `Upload.handle` no longer resets services. New record IRIs from each
+ *   upload are registered in `registry`. When the registry exceeds its cap
+ *   (default 10 000), the oldest records are evicted from the graph + vector
+ *   store and the fold is re-derived from the graph via SPARQL.
+ * - `Query.handle` type `'drilldown'` fetches graph records via SPARQL and
+ *   runs `HierarchicalGrouper` to return a grouped tree.
+ * - `InsightQuery.handle` runs a named SPARQL preset via `Insights.run`.
+ * - `InsightList.handle` returns the preset catalog.
+ * - `Clear.handle` resets all persistent state.
+ * - `SetCap.handle` updates the eviction cap and triggers immediate eviction
+ *   if the registry is over the new cap.
  *
  * @module
  */
 
 import MiniSearch from 'minisearch';
+import { DataFactory } from 'n3';
 
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
+import type { GroupNodeType } from '../drilldown/types/index.js';
 
+import { HierarchicalGrouper } from '../drilldown/modules/HierarchicalGrouper.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
+import { Insights } from '../insights/Insights.js';
+import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
+import { GraphFoldDerive } from './GraphFoldDerive.js';
+import { RecordRegistry } from './RecordRegistry.js';
 import { runIngest } from './runIngest.js';
 import { Services } from './Services.js';
 
@@ -34,10 +53,6 @@ const workerContext = globalThis as unknown as WorkerContextType;
 
 // ── Geohash-4 decoder ────────────────────────────────────────────────────────
 
-/**
- * Standard base-32 character-to-value table for geohash decoding.
- * Populated once at module load; shared across all decode calls.
- */
 const GH_ALPHABET = '0123456789bcdefghjkmnpqrstuvwxyz';
 const GH_CHAR_MAP: Record<string, number> = {};
 for (let i = 0; i < GH_ALPHABET.length; i++) {
@@ -47,19 +62,7 @@ for (let i = 0; i < GH_ALPHABET.length; i++) {
   }
 }
 
-/**
- * Geohash4 — decode a 4-character base-32 geohash to its WGS-84 cell centre.
- *
- * Each character encodes 5 bits (alternating lon/lat from MSB). 4 chars →
- * 20 bits → 10 lon + 10 lat integer coordinates in [0, 1023].
- *   lng = -180 + (lonInt + 0.5) × 360 / 1024
- *   lat =  -90 + (latInt + 0.5) × 180 / 1024
- */
 class Geohash4 {
-  /**
-   * Decode a 4-character geohash string to its WGS-84 cell-centre coordinate.
-   * Returns null when the string is not a valid 4-char base-32 geohash.
-   */
   static decode(gh: string): { 'lat': number; 'lng': number } | null {
     if (gh.length !== 4) { return null; }
     let bits = 0;
@@ -85,27 +88,8 @@ class Geohash4 {
 
 // ── Pocket coordinate resolution ─────────────────────────────────────────────
 
-/**
- * PocketCoord — resolve a pocket's WGS-84 centroid coordinate.
- *
- * Primary source: country centroid (ISO 3166-1 α-2 → WGS-84 average via
- * `CountryCentroid`, `inferred` provenance, REQ-ENR-3).
- * Fallback: geohash-4 cell centre decoded from the bucket key.
- * The coordinate is never hardcoded 0,0.
- */
 class PocketCoord {
-  /**
-   * Resolve the WGS-84 centroid for a fold-accumulator bucket.
-   *
-   * Priority:
-   *   1. CountryCentroid.lookup — country-level centroid (inferred)
-   *   2. Geohash4.decode — geohash-4 cell centre (coarser, always available)
-   *   3. Absolute fallback (South Atlantic) when both sources fail
-   */
-  static resolve(
-    country: string,
-    geohash: string
-  ): { 'lat': number; 'lng': number } {
+  static resolve(country: string, geohash: string): { 'lat': number; 'lng': number } {
     const centroid = CountryCentroid.lookup({ 'country': country });
     if (centroid !== null) {
       return centroid;
@@ -114,32 +98,33 @@ class PocketCoord {
     if (gh4 !== null) {
       return gh4;
     }
-    // South Atlantic sentinel: documents unrecognised country + invalid geohash
-    // rather than silently placing at prime-meridian/equator (0,0).
     return { 'lat': -87.978515625, 'lng': -174.462890625 };
   }
 }
 
 // ── Module-level retained state ──────────────────────────────────────────────
 
-/**
- * Retained fold accumulator from the most recent `upload` run.
- * Read by `query`, `retune` handlers.
- */
-let activeMetrics: GeoSegmentMetrics.FoldAccumulatorType = {};
-
-/** Retained services from the most recent `upload` run (carries vecStore). */
+/** Persistent services (graph store + vec store + embedder). Null until first upload. */
 let activeServices: DagServices.Interface | null = null;
 
 /**
- * MiniSearch keyword index — populated from `embeddingText` stored in the
- * vector items after each upload. Shared with `HybridSearch` query arm.
+ * Fold accumulator: streams deltas during ingest; re-derived from the graph
+ * after each eviction pass. Persists across uploads (never reset on re-upload).
+ */
+let activeMetrics: GeoSegmentMetrics.FoldAccumulatorType = {};
+
+/**
+ * MiniSearch keyword index — populated from vecStore items after each upload
+ * and rebuilt after eviction.
  */
 let keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
   'fields': ['text'],
   'idField': 'id',
   'storeFields': ['id', 'text']
 });
+
+/** FIFO record IRI registry for cap-based eviction. Default cap: 10 000. */
+const registry = new RecordRegistry();
 
 // ── Pocket → Protocol mapping ────────────────────────────────────────────────
 
@@ -169,18 +154,171 @@ function bucketToPocket(
   };
 }
 
+// ── Fold merge (for streaming deltas within an upload) ───────────────────────
+
+class FoldAccumulator {
+  static merge(
+    target: GeoSegmentMetrics.FoldAccumulatorType,
+    source: GeoSegmentMetrics.FoldAccumulatorType
+  ): void {
+    for (const [key, bucket] of Object.entries(source)) {
+      const existing = target[key];
+      if (existing === undefined) {
+        target[key] = { ...bucket, 'sampleIris': [...bucket.sampleIris] };
+      } else {
+        existing.counters.approvedCount += bucket.counters.approvedCount;
+        existing.counters.clickCount += bucket.counters.clickCount;
+        existing.counters.leadCount += bucket.counters.leadCount;
+        existing.counters.postbackCount += bucket.counters.postbackCount;
+        existing.counters.rejectedCount += bucket.counters.rejectedCount;
+        existing.counters.spend += bucket.counters.spend;
+        existing.counters.totalCount += bucket.counters.totalCount;
+        const remaining = 20 - existing.sampleIris.length;
+        if (remaining > 0) {
+          existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
+        }
+        existing.updatedAt = Math.max(existing.updatedAt, bucket.updatedAt);
+        // Copy metric fields from the source bucket (more recent evaluation)
+        existing.metrics = { ...bucket.metrics };
+      }
+    }
+  }
+}
+
+// ── Keyword index refresh ─────────────────────────────────────────────────────
+
+async function refreshKeywordIndex(services: DagServices.Interface): Promise<void> {
+  const collection = services.config.vectorCollection;
+  let itemCount = 0;
+  try {
+    itemCount = await services.vecStore.count(collection);
+  } catch { /* default 0 */ }
+  keywordIndex.removeAll();
+  if (itemCount === 0) {
+    return;
+  }
+  let allResults: Awaited<ReturnType<typeof services.vecStore.query>> = [];
+  try {
+    allResults = await services.vecStore.query(
+      collection,
+      new Float32Array(services.embedder.dimensions).fill(0),
+      itemCount
+    );
+  } catch { /* default [] */ }
+  const docs: { 'id': string; 'text': string }[] = [];
+  for (const item of allResults) {
+    if (item.text !== undefined) {
+      docs.push({ 'id': item.id, 'text': item.text });
+    }
+  }
+  if (docs.length > 0) {
+    keywordIndex.addAll(docs);
+  }
+}
+
+// ── Graph query for new record IRIs from a specific upload ───────────────────
+
+async function queryNewIris(
+  services: DagServices.Interface,
+  uploadId: string
+): Promise<string[]> {
+  const sparql = `
+SELECT DISTINCT ?record WHERE {
+  GRAPH <${LeadographyIris.dataGraph}> {
+    ?record <${LeadographyIris.sourceFileIdPred}> "${uploadId}" .
+    ?record <${LeadographyIris.recordKindPred}> ?kind .
+  }
+}
+`.trim();
+  let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
+  try {
+    result = await services.graphStore.sparqlSelect(sparql);
+  } catch { /* default null */ }
+  if (result === null || !result.success || result.data === null) {
+    return [];
+  }
+  const iris: string[] = [];
+  for (const binding of result.data) {
+    const bv = binding.bindings['record'];
+    if (bv?.type === 'uri' && bv.value.length > 0) {
+      iris.push(bv.value);
+    }
+  }
+  return iris;
+}
+
+// ── Evict a single record from graph + vec store ──────────────────────────────
+
+async function evictRecord(iri: string, services: DagServices.Interface): Promise<void> {
+  // Remove all triples where this IRI is the subject (across all named graphs)
+  const subject = DataFactory.namedNode(iri);
+  const tripleResult = await services.graphStore.getTriples({ 'subject': subject });
+  if (tripleResult.success && tripleResult.data !== null && tripleResult.data.length > 0) {
+    await services.graphStore.removeTriples([...tripleResult.data]);
+  }
+  // Remove vector item
+  const collection = services.config.vectorCollection;
+  await services.vecStore.delete(collection, [iri]).catch(() => { /* ignore */ });
+}
+
+// ── Post the current full aggregate ──────────────────────────────────────────
+
+function postAggregateDelta(ctx: WorkerContextType): void {
+  const pockets: Protocol.GeoSegmentMetricsType[] = [];
+  for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
+    pockets.push(bucketToPocket(pocketId, bucket));
+  }
+  ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': pockets } satisfies Protocol.AggregateDeltaMsgType);
+}
+
+// ── DrilldownGroupNode serialization ─────────────────────────────────────────
+
+class DrilldownSerializer {
+  static countLeaves(node: GroupNodeType): number {
+    if (node.ungrouped !== null) {
+      return node.ungrouped.length;
+    }
+    if (node.grouped === null) {
+      return 0;
+    }
+    let total = 0;
+    for (const child of node.grouped) {
+      total += DrilldownSerializer.countLeaves(child);
+    }
+    return total;
+  }
+
+  static serialize(node: GroupNodeType): Protocol.DrilldownGroupNodeType {
+    const recordCount = DrilldownSerializer.countLeaves(node);
+    let valueStr: null | string = null;
+    if (node.value !== null) {
+      valueStr = typeof node.value === 'string'
+        ? node.value
+        : JSON.stringify(node.value);
+    }
+    let grouped: Protocol.DrilldownGroupNodeType[] | null = null;
+    if (node.grouped !== null) {
+      grouped = [];
+      for (const child of node.grouped) {
+        grouped.push(DrilldownSerializer.serialize(child));
+      }
+    }
+    return {
+      'grouped': grouped,
+      'property': node.property,
+      'recordCount': recordCount,
+      'value': valueStr
+    };
+  }
+}
+
 // ── Message handlers ─────────────────────────────────────────────────────────
 
 class Upload {
   static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
-    const services = Services.forBrowser();
-    activeServices = services;
-    activeMetrics = {};
-    keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
-      'fields': ['text'],
-      'idField': 'id',
-      'storeFields': ['id', 'text']
-    });
+    // Ensure persistent services exist (created once, reused across uploads)
+    activeServices ??= Services.forBrowser();
+    const services = activeServices;
 
     const source = {
       'fileId': msg.uploadId,
@@ -192,36 +330,40 @@ class Upload {
       'uploadedAt': Date.now()
     };
 
+    // Run ingest with PERSISTENT services — accumulates into the same graph + vecStore
     const { metrics, rejects } = await runIngest({ 'services': services, 'sources': [source] });
-    activeMetrics = metrics;
 
-    // Populate the keyword index from vector store items.
-    const collection = services.config.vectorCollection;
-    const itemCount = await services.vecStore.count(collection).catch(() => { const result = 0; return result; });
-    if (itemCount > 0) {
-      const allResults = await services.vecStore.query(
-        collection,
-        new Float32Array(services.embedder.dimensions).fill(0),
-        itemCount
-      ).catch(() => {return [];});
-      const docs: { 'id': string; 'text': string }[] = [];
-      for (const item of allResults) {
-        if (item.text !== undefined) {
-          docs.push({ 'id': item.id, 'text': item.text });
-        }
-      }
-      if (docs.length > 0) {
-        keywordIndex.addAll(docs);
-      }
+    // Merge this upload's fold deltas into the persistent accumulator
+    FoldAccumulator.merge(activeMetrics, metrics);
+
+    // Discover and register new record IRIs from this upload
+    const newIris = await queryNewIris(services, msg.uploadId);
+    for (const iri of newIris) {
+      registry.add(iri);
     }
 
-    // Post aggregate pocket deltas.
-    const pockets: Protocol.GeoSegmentMetricsType[] = Object.entries(metrics).map(
-      ([pocketId, bucket]) => { const result = bucketToPocket(pocketId, bucket); return result; }
-    );
-    ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': pockets } satisfies Protocol.AggregateDeltaMsgType);
+    // Update keyword index with all new vecStore items
+    await refreshKeywordIndex(services);
 
-    // Post individual reject rows.
+    // Enforce the cap: evict oldest records until the registry is within bounds
+    const toEvict = registry.excess();
+    if (toEvict > 0) {
+      for (let i = 0; i < toEvict; i++) {
+        const iri = registry.evictOldest();
+        if (iri !== null) {
+          await evictRecord(iri, services);
+        }
+      }
+      // Re-derive fold from the authoritative graph (streaming fold is now stale)
+      activeMetrics = await GraphFoldDerive.derive(services.graphStore, services.scoring);
+      // Rebuild keyword index after eviction
+      await refreshKeywordIndex(services);
+    }
+
+    // Post the full aggregate (not just the delta — ensures UI is reconciled)
+    postAggregateDelta(ctx);
+
+    // Post individual reject rows
     for (const reject of rejects) {
       ctx.postMessage({
         'kind': 'reject:row',
@@ -237,7 +379,7 @@ class Upload {
 }
 
 class Query {
-  static handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): void {
+  static async handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): Promise<void> {
     const bucket = activeMetrics[msg.pocketId];
     if (bucket === undefined) {
       ctx.postMessage({
@@ -293,9 +435,11 @@ class Query {
       return;
     }
 
-    // type === 'drilldown'
+    // type === 'drilldown' — fetch records from graph and run HierarchicalGrouper
+    const groupRoot = await Query.drilldownFromGraph(msg, bucket);
     const drilldown: Protocol.DrilldownPayloadType = {
       'counters': { ...bucket.counters },
+      'groupRoot': groupRoot,
       'pocketId': msg.pocketId,
       'sampleIris': [...bucket.sampleIris]
     };
@@ -304,6 +448,91 @@ class Query {
       'payload': drilldown,
       'queryId': msg.queryId
     } satisfies Protocol.QueryResultMsgType);
+  }
+
+  private static async drilldownFromGraph(
+    msg: Protocol.QueryMsgType,
+    bucket: GeoSegmentMetrics.Type
+  ): Promise<Protocol.DrilldownGroupNodeType | null> {
+    const services = activeServices;
+    if (services === null || bucket.sampleIris.length === 0) {
+      return null;
+    }
+
+    // Build VALUES clause from the bucket's sample IRIs
+    const iriTerms: string[] = [];
+    for (const iri of bucket.sampleIris) {
+      iriTerms.push(`<${iri}>`);
+    }
+    const valuesClause = iriTerms.join('\n    ');
+
+    const sparql = `
+SELECT ?record ?recordKind ?platform ?country ?device ?offerId ?status ?spend ?localHour ?region ?campaignId ?lat ?lng
+WHERE {
+  VALUES ?record {
+    ${valuesClause}
+  }
+  GRAPH <${LeadographyIris.dataGraph}> {
+    OPTIONAL { ?record <${LeadographyIris.recordKindPred}> ?recordKind }
+    OPTIONAL { ?record <${LeadographyIris.platformPred}> ?platform }
+    OPTIONAL { ?record <${LeadographyIris.countryPred}> ?country }
+    OPTIONAL { ?record <${LeadographyIris.devicePred}> ?device }
+    OPTIONAL { ?record <${LeadographyIris.offerIdPred}> ?offerId }
+    OPTIONAL { ?record <${LeadographyIris.statusPred}> ?status }
+    OPTIONAL { ?record <${LeadographyIris.spendPred}> ?spend }
+    OPTIONAL { ?record <${LeadographyIris.localHourPred}> ?localHour }
+    OPTIONAL { ?record <${LeadographyIris.regionPred}> ?region }
+    OPTIONAL { ?record <${LeadographyIris.campaignIdPred}> ?campaignId }
+    OPTIONAL { ?record <${LeadographyIris.latitudePred}> ?lat }
+    OPTIONAL { ?record <${LeadographyIris.longitudePred}> ?lng }
+  }
+}
+`.trim();
+
+    let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
+    try {
+      result = await services.graphStore.sparqlSelect(sparql);
+    } catch { /* default null */ }
+    if (result === null || !result.success || result.data === null) {
+      return null;
+    }
+
+    // Build one DataRecord per IRI (multiple bindings per IRI due to OPTIONAL joins)
+    const recordMap = new Map<string, Record<string, unknown>>();
+    for (const binding of result.data) {
+      const bm = binding.bindings;
+      const iriVal = bm['record'];
+      if (iriVal === undefined) {
+        continue;
+      }
+      const iri = iriVal.value;
+      if (!recordMap.has(iri)) {
+        recordMap.set(iri, { '_iri': iri });
+      }
+      const rec = recordMap.get(iri);
+      if (rec === undefined) {
+        continue;
+      }
+      for (const [varName, bv] of Object.entries(bm)) {
+        if (varName === 'record') {
+          continue;
+        }
+        if (bv !== undefined && rec[varName] === undefined) {
+          rec[varName] = bv.value;
+        }
+      }
+    }
+
+    const records = [...recordMap.values()];
+    if (records.length === 0) {
+      return null;
+    }
+
+    const groupBy = msg.groupBy ?? ['platform', 'campaignId', 'offerId', 'device'];
+    const grouper = new HierarchicalGrouper();
+    const tree = grouper.group(records, { 'propertyPriority': groupBy });
+
+    return DrilldownSerializer.serialize(tree);
   }
 }
 
@@ -321,14 +550,17 @@ class SemanticQuery {
 
     const topK = msg.topK ?? 10;
     const collection = services.config.vectorCollection;
-    const hits = await HybridSearch.query({
-      'collection': collection,
-      'embedder': services.embedder,
-      'keywordIndex': keywordIndex,
-      'queryText': msg.queryText,
-      'topK': topK,
-      'vecStore': services.vecStore
-    }).catch(() => {return [];});
+    let hits: Awaited<ReturnType<typeof HybridSearch.query>> = [];
+    try {
+      hits = await HybridSearch.query({
+        'collection': collection,
+        'embedder': services.embedder,
+        'keywordIndex': keywordIndex,
+        'queryText': msg.queryText,
+        'topK': topK,
+        'vecStore': services.vecStore
+      });
+    } catch { /* default [] */ }
 
     const semanticHits: Protocol.SemanticHitType[] = hits.map((h) => {
       return {
@@ -343,6 +575,109 @@ class SemanticQuery {
       'kind': 'semantic:result',
       'queryId': msg.queryId
     } satisfies Protocol.SemanticResultMsgType);
+  }
+}
+
+class InsightQuery {
+  static async handle(msg: Protocol.InsightQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = activeServices;
+    if (services === null) {
+      ctx.postMessage({
+        'columns': [],
+        'kind': 'insight:result',
+        'queryId': msg.queryId,
+        'rows': []
+      } satisfies Protocol.InsightResultMsgType);
+      return;
+    }
+
+    let columns: string[] = [];
+    let rows: Protocol.InsightRowType[] = [];
+    try {
+      const runArgs: Parameters<typeof Insights.run>[0] = {
+        'graphStore': services.graphStore,
+        'preset': msg.preset
+      };
+      if (msg.params !== undefined) {
+        runArgs.params = msg.params;
+      }
+      const result = await Insights.run(runArgs);
+      columns = [...result.columns];
+      rows = [...result.rows];
+    } catch {
+      // Error response: return empty columns/rows
+    }
+
+    ctx.postMessage({
+      'columns': columns,
+      'kind': 'insight:result',
+      'queryId': msg.queryId,
+      'rows': rows
+    } satisfies Protocol.InsightResultMsgType);
+  }
+}
+
+class InsightList {
+  static handle(msg: Protocol.InsightListMsgType, ctx: WorkerContextType): void {
+    const presets = Insights.list();
+    const summaries: Protocol.PresetSummaryType[] = presets.map((p) => {
+      return {
+        'description': p.description,
+        'id': p.id,
+        'label': p.label,
+        'params': p.params.map((param) => {
+          const paramEntry: { 'default'?: number | string; 'label': string; 'name': string } = {
+            'label': param.label,
+            'name': param.name
+          };
+          if (param.default !== undefined) {
+            paramEntry.default = param.default;
+          }
+          return paramEntry;
+        })
+      };
+    });
+    ctx.postMessage({
+      'kind': 'insight:catalog',
+      'presets': summaries,
+      'queryId': msg.queryId
+    } satisfies Protocol.InsightCatalogMsgType);
+  }
+}
+
+class Clear {
+  static handle(_msg: Protocol.ClearMsgType, ctx: WorkerContextType): void {
+    // Drop all persistent state; the next upload creates fresh services.
+    activeServices = null;
+    activeMetrics = {};
+    registry.clear();
+    keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
+      'fields': ['text'],
+      'idField': 'id',
+      'storeFields': ['id', 'text']
+    });
+    ctx.postMessage({ 'kind': 'cleared' } satisfies Protocol.ClearedMsgType);
+    ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': [] } satisfies Protocol.AggregateDeltaMsgType);
+  }
+}
+
+class SetCap {
+  static async handle(msg: Protocol.SetCapMsgType, ctx: WorkerContextType): Promise<void> {
+    registry.setCap(Math.max(1, msg.cap));
+    const services = activeServices;
+    if (services === null || registry.excess() === 0) {
+      return;
+    }
+    const toEvict = registry.excess();
+    for (let i = 0; i < toEvict; i++) {
+      const iri = registry.evictOldest();
+      if (iri !== null) {
+        await evictRecord(iri, services);
+      }
+    }
+    activeMetrics = await GraphFoldDerive.derive(services.graphStore, services.scoring);
+    await refreshKeywordIndex(services);
+    postAggregateDelta(ctx);
   }
 }
 
@@ -364,7 +699,6 @@ class Retune {
         tier = 'scale';
       }
 
-      // Update the retained bucket tier so subsequent queries reflect the retune.
       bucket.metrics.tier = tier;
 
       const coord = PocketCoord.resolve(
@@ -415,11 +749,27 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     return;
   }
   if (msg.kind === 'query') {
-    Query.handle(msg, workerContext);
+    void Query.handle(msg, workerContext);
     return;
   }
   if (msg.kind === 'semantic:query') {
     void SemanticQuery.handle(msg, workerContext);
+    return;
+  }
+  if (msg.kind === 'insight:query') {
+    void InsightQuery.handle(msg, workerContext);
+    return;
+  }
+  if (msg.kind === 'insight:list') {
+    InsightList.handle(msg, workerContext);
+    return;
+  }
+  if (msg.kind === 'clear') {
+    Clear.handle(msg, workerContext);
+    return;
+  }
+  if (msg.kind === 'set-cap') {
+    void SetCap.handle(msg, workerContext);
     return;
   }
   if (msg.kind === 'retune') {
