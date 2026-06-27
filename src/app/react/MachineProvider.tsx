@@ -9,7 +9,7 @@
 
 import type { JSX, ReactNode } from 'react';
 
-import { useEffect, useMemo } from 'react';
+import { useRef } from 'react';
 
 import { AppRuntime } from '../runtime/AppRuntime.js';
 import { AppRuntimeContext } from './AppRuntimeContext.js';
@@ -19,14 +19,13 @@ type MachineProviderPropsType = {
 };
 
 export function MachineProvider({ children }: MachineProviderPropsType): JSX.Element {
-  const runtime = useMemo(() => {return new AppRuntime();}, []);
-
-  useEffect(() => {
-    runtime.start();
-    return () => {
-      runtime.stop();
-    };
-  }, [runtime]);
+  // Stable single instance across renders and StrictMode remounts. The runtime
+  // starts itself in its constructor, so getState() is valid on first render.
+  const runtimeRef = useRef<AppRuntime | null>(null);
+  if (runtimeRef.current === null) {
+    runtimeRef.current = new AppRuntime();
+  }
+  const runtime = runtimeRef.current;
 
   return (
     <AppRuntimeContext.Provider value={runtime}>

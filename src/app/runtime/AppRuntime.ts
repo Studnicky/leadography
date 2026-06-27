@@ -65,8 +65,10 @@ export class AppRuntime {
   private readonly _bus: EventBus<AppBusTopicMapType>;
   private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
   private readonly _worker: WorkerClient;
+  private _started: boolean;
 
   constructor() {
+    this._started = false;
     this._bus = EventBus.create<AppBusTopicMapType>();
     this._worker = new WorkerClient();
     const machine = new AppMachine();
@@ -74,9 +76,16 @@ export class AppRuntime {
       .withMachine(machine)
       .withHandlers(this._makeHandlers())
       .build();
+    // Start synchronously at construction so getState()/subscribe() are valid
+    // on React's first render (useSyncExternalStore reads getState before effects run).
+    this.start();
   }
 
   start(): void {
+    if (this._started) {
+      return;
+    }
+    this._started = true;
     this._interpreter.start();
 
     // Bridge bus → machine
