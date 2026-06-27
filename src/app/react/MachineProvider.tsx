@@ -22,9 +22,7 @@ export function MachineProvider({ children }: MachineProviderPropsType): JSX.Ele
   // Stable single instance across renders and StrictMode remounts. The runtime
   // starts itself in its constructor, so getState() is valid on first render.
   const runtimeRef = useRef<AppRuntime | null>(null);
-  if (runtimeRef.current === null) {
-    runtimeRef.current = new AppRuntime();
-  }
+  runtimeRef.current ??= new AppRuntime();
   const runtime = runtimeRef.current;
 
   return (
