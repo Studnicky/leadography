@@ -17,6 +17,8 @@ import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
 import type { AppStateType } from './AppState.js';
 
+import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
 // ── Initial state factory ──────────────────────────────────────────────────
 
 class InitialState {
@@ -41,9 +43,9 @@ class InitialState {
       'selectedPocketId': null,
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
-      'thresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 },
+      'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
       'variant': 'empty',
-      'weights': { 'device': 0.1, 'geo': 0.3, 'offer': 0.2, 'page': 0.15, 'source': 0.2, 'time': 0.05 }
+      'weights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights
     };
   }
 }

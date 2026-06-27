@@ -10,6 +10,9 @@
  * - `Config.SourceEvalType` / `Config.SOURCE_EVAL_DEFAULTS` — source evaluation tuning
  * - `Config.Baseline.Type` / `Config.Baseline.DEFAULTS` — baseline series cap
  */
+
+import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
 export namespace Config {
   /**
    * Source evaluation tuning constants.
@@ -52,11 +55,11 @@ export namespace Config {
 
   /** Default values for {@link Config.SourceEvalType}. */
   export const SOURCE_EVAL_DEFAULTS: SourceEvalType = {
-    'bucketCount': 288,
-    'bucketMs': 300_000,
-    'cvThreshold': 0.5,
-    'driftSigma': 2.0,
-    'minBaselineSamples': 5
+    'bucketCount': ConfigEntity.CONFIG_DEFAULTS.sourceEval.bucketCount,
+    'bucketMs': ConfigEntity.CONFIG_DEFAULTS.sourceEval.bucketMs,
+    'cvThreshold': ConfigEntity.CONFIG_DEFAULTS.sourceEval.cvThreshold,
+    'driftSigma': ConfigEntity.CONFIG_DEFAULTS.sourceEval.driftSigma,
+    'minBaselineSamples': ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples
   };
 
   /**
@@ -83,7 +86,7 @@ export namespace Config {
 
     /** Default values for {@link Config.Baseline.Type}. */
     export const DEFAULTS: Type = {
-      'baselineMax': 50
+      'baselineMax': ConfigEntity.CONFIG_DEFAULTS.sourceEval.baselineMax
     };
   }
 }

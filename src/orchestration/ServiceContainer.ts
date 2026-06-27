@@ -38,6 +38,7 @@ import { GeohashTzMap } from '../geo/GeohashTzMap.js';
 import { IriMint } from '../graph/IriMint.js';
 import { Decode } from '../llm/Decode.js';
 import { Route } from '../llm/Route.js';
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { LocalTime } from '../time/LocalTime.js';
 import { NumberLocale } from '../time/NumberLocale.js';
@@ -57,10 +58,10 @@ const DETECTION_SCHEMAS: Record<string, Record<string, unknown> & { '$id': strin
 const COINSORT_VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
 
 const SERVICE_CONFIG: DagServices.ConfigType = {
-  'corefAmbiguousMin': 0.6,
-  'corefAutoThreshold': 0.9,
-  'llmConfidenceThreshold': 0.7,
-  'vectorCollection': 'leadography-records'
+  'corefAmbiguousMin': ConfigEntity.CONFIG_DEFAULTS.identity.corefAmbiguousMin,
+  'corefAutoThreshold': ConfigEntity.CONFIG_DEFAULTS.identity.corefAutoThreshold,
+  'llmConfidenceThreshold': ConfigEntity.CONFIG_DEFAULTS.llm.llmConfidenceThreshold,
+  'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
 };
 
 // ── Guard classes — throw on any access when service is not yet prepared ─────

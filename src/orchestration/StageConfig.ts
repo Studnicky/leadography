@@ -12,6 +12,8 @@
 
 import { System } from '@studnicky/system';
 
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
+
 export namespace StageConfig {
 
   export type ResolvedType = {
@@ -42,13 +44,15 @@ export namespace StageConfig {
 
     const concurrency = overrides?.concurrency ?? System.optimalWorkerCount;
 
-    const rawBatch = System.logicalCpuCount * 250;
+    const { 'batchSizeMax': batchMax, 'batchSizeMin': batchMin, 'recordClampMax': clampMax, 'recordClampMin': clampMin } = ConfigEntity.CONFIG_DEFAULTS.performance;
+
+    const rawBatch = System.logicalCpuCount * batchMin;
     const batchSize = overrides?.batchSize
-      ?? Math.min(2000, Math.max(250, rawBatch));
+      ?? Math.min(batchMax, Math.max(batchMin, rawBatch));
 
     const rawClamp = Math.round(System.memory.totalMb * 4);
     const recordClamp = overrides?.recordClamp
-      ?? Math.min(200_000, Math.max(10_000, rawClamp));
+      ?? Math.min(clampMax, Math.max(clampMin, rawClamp));
 
     return { 'batchSize': batchSize, 'concurrency': concurrency, 'recordClamp': recordClamp };
   }

@@ -23,6 +23,7 @@ import { IriMint } from '../graph/IriMint.js';
 import { TieredGraphStore } from '../graph/TieredGraphStore.js';
 import { Decode } from '../llm/Decode.js';
 import { Route } from '../llm/Route.js';
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
 import { TransformersEmbedder } from '../semantic/TransformersEmbedder.js';
@@ -103,10 +104,10 @@ export class Services {
         }
       },
       'config': {
-        'corefAmbiguousMin': 0.6,
-        'corefAutoThreshold': 0.9,
-        'llmConfidenceThreshold': 0.7,
-        'vectorCollection': 'leadography-records'
+        'corefAmbiguousMin': ConfigEntity.CONFIG_DEFAULTS.identity.corefAmbiguousMin,
+        'corefAutoThreshold': ConfigEntity.CONFIG_DEFAULTS.identity.corefAutoThreshold,
+        'llmConfidenceThreshold': ConfigEntity.CONFIG_DEFAULTS.llm.llmConfidenceThreshold,
+        'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
       },
       'embedder': embedder,
       'geo': geo,
