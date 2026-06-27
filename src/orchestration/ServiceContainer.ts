@@ -1,0 +1,383 @@
+/**
+ * ServiceContainer — per-phase lifecycle for the ingest pipeline DI bag.
+ *
+ * Replaces the monolithic `Services.forBrowser()` eager construction with
+ * explicit, observable phase preparation:
+ *
+ *   prepareLoad()  — constructs ONLY load services (geo, time, scoring,
+ *                    adapters, coinsort). NO TieredGraphStore, NO Comunica,
+ *                    NO embedder. Fast — safe on the hot upload path.
+ *   prepareReify() — dynamically imports + constructs TieredGraphStore
+ *                    (N3 + Comunica). Called after load completes.
+ *   prepareEmbed() — dynamically imports + constructs InMemoryVecStore and
+ *                    the embedder (TransformersEmbedder in browser, StubEmbedder
+ *                    headless). Calls connect() on both. Called after reify.
+ *
+ * Dispose methods free resources but do not have to be called between
+ * reify and embed — the worker keeps graph + vec alive for drilldown/ask
+ * and only calls disposeAll() on clear.
+ *
+ * services() — returns the DagServices.Interface bag populated incrementally
+ * as phases prepare. Fields not yet prepared are backed by guard objects that
+ * throw a descriptive error on first access (misuse is loud, not a silent hang).
+ *
+ * @module
+ */
+
+import type { EmbedderInterface } from '@studnicky/dagonizer/adapter';
+
+import type { DagServices } from '../dags/services/DagServices.js';
+import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
+import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
+
+import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
+import { SchemaValidator } from '../coinsort/validators/SchemaValidator.js';
+import { CountryCentroid } from '../geo/CountryCentroid.js';
+import { GeohashTzMap } from '../geo/GeohashTzMap.js';
+import { IriMint } from '../graph/IriMint.js';
+import { Decode } from '../llm/Decode.js';
+import { Route } from '../llm/Route.js';
+import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
+import { LocalTime } from '../time/LocalTime.js';
+import { NumberLocale } from '../time/NumberLocale.js';
+import { StubEmbedder } from './StubEmbedder.js';
+
+// ── Module-level constants (light — pure JS, no I/O, no heavy construction) ──
+
+const DETECTION_SCHEMAS: Record<string, Record<string, unknown> & { '$id': string }> =
+  Object.fromEntries(
+    AdapterRegistry.all().map((a) => {
+      const schema = { ...a.detectionSchema, '$id': `urn:leadography:detection:${a.id}` };
+      return [a.id, schema] as const;
+    })
+  );
+
+const COINSORT_VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
+
+const SERVICE_CONFIG: DagServices.ConfigType = {
+  'corefAmbiguousMin': 0.6,
+  'corefAutoThreshold': 0.9,
+  'llmConfidenceThreshold': 0.7,
+  'vectorCollection': 'leadography-records'
+};
+
+// ── Guard classes — throw on any access when service is not yet prepared ─────
+
+/** Produces an EmbedderInterface guard that rejects on every call. */
+class EmbedderGuard {
+  static make(): EmbedderInterface {
+    const msg = 'embedder not prepared — call prepareEmbed() before the embed stage';
+    const guard: EmbedderInterface = {
+      'connect': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'dimensions': 0,
+      'disconnect': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'displayName': 'not-prepared',
+      'embed': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'embedBatch': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'id': 'not-prepared',
+      'listModels': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'probe': function() { const result = Promise.resolve(false);
+        return result; }
+    };
+    return guard;
+  }
+}
+
+/** Produces a TieredGraphStore guard that throws on any property access. */
+class GraphStoreGuard {
+  static make(): TieredGraphStore {
+    const msg = 'graphStore not prepared — call prepareReify() before the reify stage';
+    return new Proxy(
+      {} as unknown as TieredGraphStore,
+      {
+        'get': function(_target: TieredGraphStore, prop: string | symbol): unknown {
+          if (prop === 'then') {
+            return undefined;
+          }
+          throw new Error(`${msg} (accessed .${String(prop)})`);
+        }
+      }
+    );
+  }
+}
+
+/** Produces a VectorStoreInterface guard that rejects on every call. */
+class VecStoreGuard {
+  static make(): VectorStoreInterface {
+    const msg = 'vecStore not prepared — call prepareEmbed() before the embed stage';
+    const guard: VectorStoreInterface = {
+      'collections': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'connect': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'count': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'createCollection': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'delete': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'disconnect': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'existingIds': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'query': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'queryById': function() { const result = Promise.reject(new Error(msg));
+        return result; },
+      'upsert': function() { const result = Promise.reject(new Error(msg));
+        return result; }
+    };
+    return guard;
+  }
+}
+
+// ── ServiceContainer ─────────────────────────────────────────────────────────
+
+export class ServiceContainer {
+
+  readonly #forBrowser: boolean;
+
+  // ── Phase flags ──────────────────────────────────────────────────────────
+
+  #embedPrepared = false;
+  #loadPrepared = false;
+  #reifyPrepared = false;
+
+  // ── Load-phase services (set by prepareLoad) ─────────────────────────────
+
+  #coinsort: DagServices.CoinsortInterface | null = null;
+  #geo: DagServices.GeoServiceInterface | null = null;
+  #llm: DagServices.LlmServiceInterface | null = null;
+  #scoring: DagServices.ScoringServiceInterface | null = null;
+  #time: DagServices.TimeServiceInterface | null = null;
+
+  // ── Reify-phase services (set by prepareReify) ───────────────────────────
+
+  #graphStore: TieredGraphStore | null = null;
+
+  // ── Embed-phase services (set by prepareEmbed) ───────────────────────────
+
+  #embedder: EmbedderInterface | null = null;
+  #vecStore: VectorStoreInterface | null = null;
+
+  constructor(options?: { 'forBrowser'?: boolean }) {
+    this.#forBrowser = options?.forBrowser === true;
+  }
+
+  // ── Phase-readiness accessors ─────────────────────────────────────────────
+
+  get embedPrepared(): boolean {
+    return this.#embedPrepared;
+  }
+
+  get loadPrepared(): boolean {
+    return this.#loadPrepared;
+  }
+
+  get reifyPrepared(): boolean {
+    return this.#reifyPrepared;
+  }
+
+  // ── Lifecycle — prepare ──────────────────────────────────────────────────
+
+  /**
+   * Construct ONLY the load-phase services (geo, time, scoring, adapters,
+   * coinsort/SchemaValidator). No TieredGraphStore, no Comunica engine, no
+   * embedder. Idempotent — subsequent calls are no-ops.
+   */
+  prepareLoad(): Promise<void> {
+    if (this.#loadPrepared) {
+      return Promise.resolve();
+    }
+
+    const geoMap = new GeohashTzMap();
+
+    this.#geo = {
+      'centroid': function(countryCode: string) {
+        const result = CountryCentroid.lookup({ 'country': countryCode });
+        return result;
+      },
+      'countryFromLocale': function(locale: string): string | null {
+        try {
+          const parsed = new Intl.Locale(locale);
+          return parsed.region ?? null;
+        } catch {
+          return null;
+        }
+      },
+      'timezoneFromCoords': function(lat: number, lng: number): string | null {
+        try {
+          const result = geoMap.lookup(lat, lng);
+          return result.timezone;
+        } catch {
+          return null;
+        }
+      }
+    };
+
+    this.#time = {
+      'deriveLocal': LocalTime.derive,
+      'parseNumber': NumberLocale.parse
+    };
+
+    this.#llm = {
+      'decodeNumbered': Decode.fromNumbered,
+      'decodeToolCall': Decode.fromToolCall,
+      'routeDeterministic': Route.deterministic
+    };
+
+    this.#scoring = { 'evaluate': SourceEvaluator.evaluate };
+
+    this.#coinsort = {
+      'classify': function(row: Record<string, unknown>) {
+        const result = COINSORT_VALIDATOR.classify(row, DETECTION_SCHEMAS);
+        return result;
+      }
+    };
+
+    this.#loadPrepared = true;
+    return Promise.resolve();
+  }
+
+  /**
+   * Dynamically import and construct the TieredGraphStore (N3 + Comunica).
+   * This is the first phase that touches Comunica — isolated from the load path.
+   * Requires prepareLoad() to have run first. Idempotent.
+   */
+  async prepareReify(): Promise<void> {
+    if (this.#reifyPrepared) {
+      return;
+    }
+    if (!this.#loadPrepared) {
+      throw new Error('ServiceContainer: call prepareLoad() before prepareReify()');
+    }
+    const { 'TieredGraphStore': TGS } = await import('../graph/TieredGraphStore.js');
+    this.#graphStore = TGS.oneTier();
+    this.#reifyPrepared = true;
+  }
+
+  /**
+   * Dynamically import, construct, and connect the embedder and vector store.
+   * In browser mode (`forBrowser: true`), loads TransformersEmbedder (ONNX WASM).
+   * In headless mode, uses StubEmbedder (zero vectors, no I/O).
+   * Calls connect() on both services before returning. Idempotent.
+   */
+  async prepareEmbed(): Promise<void> {
+    if (this.#embedPrepared) {
+      return;
+    }
+    if (!this.#loadPrepared) {
+      throw new Error('ServiceContainer: call prepareLoad() before prepareEmbed()');
+    }
+
+    const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
+    const vecStore = new InMemoryVecStore();
+    await vecStore.connect();
+    this.#vecStore = vecStore;
+
+    if (this.#forBrowser) {
+      const { TransformersEmbedder } = await import('../semantic/TransformersEmbedder.js');
+      const embedder = TransformersEmbedder.create();
+      await embedder.connect();
+      this.#embedder = embedder;
+    } else {
+      const embedder = new StubEmbedder();
+      await embedder.connect();
+      this.#embedder = embedder;
+    }
+
+    this.#embedPrepared = true;
+  }
+
+  // ── Lifecycle — dispose ──────────────────────────────────────────────────
+
+  /**
+   * Disconnect the graph store and release its reference. Idempotent.
+   * The worker does NOT call this between reify and embed — it is available
+   * for explicit teardown when the graph is no longer needed.
+   */
+  async disposeReify(): Promise<void> {
+    if (this.#graphStore !== null) {
+      await this.#graphStore.disconnect();
+      this.#graphStore = null;
+    }
+    this.#reifyPrepared = false;
+  }
+
+  /**
+   * Disconnect the embedder and vector store and release their references.
+   * Idempotent. The worker does NOT call this between embed and ask queries —
+   * it is available for explicit teardown when vectors are no longer needed.
+   */
+  async disposeEmbed(): Promise<void> {
+    if (this.#embedder !== null) {
+      await this.#embedder.disconnect();
+      this.#embedder = null;
+    }
+    if (this.#vecStore !== null) {
+      await this.#vecStore.disconnect();
+      this.#vecStore = null;
+    }
+    this.#embedPrepared = false;
+  }
+
+  /**
+   * Dispose all phases and reset all state. Idempotent.
+   * The worker calls this on `clear` to free graph + vector memory.
+   */
+  async disposeAll(): Promise<void> {
+    await this.disposeEmbed();
+    await this.disposeReify();
+    this.#coinsort = null;
+    this.#geo = null;
+    this.#llm = null;
+    this.#scoring = null;
+    this.#time = null;
+    this.#loadPrepared = false;
+  }
+
+  // ── Services accessor ─────────────────────────────────────────────────────
+
+  /**
+   * Return the current DagServices.Interface bag.
+   *
+   * Services are populated incrementally as prepare phases run:
+   *   - After prepareLoad:  geo, time, scoring, coinsort, adapters, llm, config, iriMint
+   *   - After prepareReify: + graphStore (real N3 store)
+   *   - After prepareEmbed: + embedder (real or stub) + vecStore
+   *
+   * Fields not yet prepared are backed by guard objects that throw a descriptive
+   * error on first access — misuse is loud, not a silent hang.
+   *
+   * Throws when called before prepareLoad().
+   */
+  services(): DagServices.Interface {
+    if (!this.#loadPrepared) {
+      throw new Error('ServiceContainer: call prepareLoad() before services()');
+    }
+
+    const graphStore = this.#graphStore !== null ? this.#graphStore : GraphStoreGuard.make();
+    const embedder = this.#embedder !== null ? this.#embedder : EmbedderGuard.make();
+    const vecStore = this.#vecStore !== null ? this.#vecStore : VecStoreGuard.make();
+
+    return {
+      'adapters': AdapterRegistry,
+      'coinsort': this.#coinsort!,
+      'config': SERVICE_CONFIG,
+      'embedder': embedder,
+      'geo': this.#geo!,
+      'graphStore': graphStore,
+      'iriMint': IriMint,
+      'llm': this.#llm!,
+      'scoring': this.#scoring!,
+      'time': this.#time!,
+      'vecStore': vecStore
+    };
+  }
+
+}

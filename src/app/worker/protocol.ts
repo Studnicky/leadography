@@ -23,6 +23,11 @@
  *   - ReifyProgressMsgType / ReifyCompleteMsgType: reify stage progress + completion.
  *   - EmbedProgressMsgType / EmbedCompleteMsgType: embed stage progress + completion.
  *
+ * Wave 4 additions:
+ *   - PreparePhaseMsgType: per-phase DI construction start/done events.
+ *     Emitted by the worker before each phase's prepare step so the FE can
+ *     render a loader per prepare stage.
+ *
  * @module
  */
 
@@ -262,6 +267,18 @@ export namespace Protocol {
     'kind': 'cleared';
   };
 
+  /**
+   * Emitted by the worker before each phase's DI construction step so the
+   * FE can render a loader per prepare stage. The `status: 'start'` event
+   * fires just before construction begins; `status: 'done'` fires when the
+   * phase is ready and execution continues into the work step.
+   */
+  export type PreparePhaseMsgType = {
+    'kind': 'prepare:phase';
+    'phase': 'embed' | 'load' | 'reify';
+    'status': 'done' | 'start';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | ClearedMsgType
@@ -272,6 +289,7 @@ export namespace Protocol {
     | InsightResultMsgType
     | LoadCompleteMsgType
     | LoadProgressMsgType
+    | PreparePhaseMsgType
     | QueryResultMsgType
     | ReifyCompleteMsgType
     | ReifyProgressMsgType

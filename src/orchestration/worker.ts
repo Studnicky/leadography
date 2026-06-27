@@ -3,23 +3,29 @@
  *
  * Listens for messages from the UI, runs the pipeline, and posts back
  * `aggregate:delta`, `reject:row`, `query:result`, `semantic:result`,
- * `insight:result`, `insight:catalog`, and `cleared` messages.
+ * `insight:result`, `insight:catalog`, `cleared`, and `prepare:phase` messages.
  *
- * ## Wave 2 changes
+ * ## Service lifecycle (Wave 4 prepare-phases)
  *
- * - `activeServices`, `activeMetrics`, `keywordIndex`, and `registry` persist
- *   across uploads so that re-uploads ACCUMULATE into the same graph.
- * - `Upload.handle` no longer resets services. New record IRIs from each
- *   upload are registered in `registry`. When the registry exceeds its cap
- *   (default 10 000), the oldest records are evicted from the graph + vector
- *   store and the fold is re-derived from the graph via SPARQL.
- * - `Query.handle` type `'drilldown'` fetches graph records via SPARQL and
- *   runs `HierarchicalGrouper` to return a grouped tree.
- * - `InsightQuery.handle` runs a named SPARQL preset via `Insights.run`.
- * - `InsightList.handle` returns the preset catalog.
- * - `Clear.handle` resets all persistent state.
- * - `SetCap.handle` updates the eviction cap and triggers immediate eviction
- *   if the registry is over the new cap.
+ * `activeContainer` is a `ServiceContainer` that builds services in three
+ * explicit phases, deferred until each phase is actually needed:
+ *
+ *   prepare:load  → load stage (geo, time, scoring, adapters, coinsort)
+ *   prepare:reify → reify stage (TieredGraphStore + Comunica; first heavy import)
+ *   prepare:embed → embed stage (InMemoryVecStore + embedder; WASM load)
+ *
+ * Prepare events are only emitted the first time a phase is set up. The
+ * container is idempotent — subsequent uploads skip prepare and go straight
+ * to the work stage. `disposeAll()` is called on `clear`.
+ *
+ * Graph and vector stores are kept alive after their phases because drilldown
+ * queries (Query.handle) and semantic search (SemanticQuery.handle) need them.
+ *
+ * ## Wave 2 accumulation behaviour
+ *
+ * `activeContainer`, `activeMetrics`, `keywordIndex`, and `registry` persist
+ * across uploads so re-uploads ACCUMULATE into the same graph.
+ * `Clear.handle` fully resets all persistent state.
  *
  * @module
  */
@@ -40,7 +46,7 @@ import { EmbedStage } from './EmbedStage.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
 import { runIngest } from './runIngest.js';
-import { Services } from './Services.js';
+import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
@@ -105,8 +111,13 @@ class PocketCoord {
 
 // ── Module-level retained state ──────────────────────────────────────────────
 
-/** Persistent services (graph store + vec store + embedder). Null until first upload. */
-let activeServices: DagServices.Interface | null = null;
+/**
+ * Persistent service container. Null until the first upload.
+ * Phases are prepared lazily: prepareLoad runs at upload start, prepareReify
+ * after load completes, prepareEmbed after reify completes. All three phases
+ * persist across uploads for accumulation. disposeAll() is called on clear.
+ */
+let activeContainer: ServiceContainer | null = null;
 
 /**
  * Fold accumulator: populated from the in-memory fold on the load path.
@@ -133,6 +144,25 @@ let keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
 
 /** FIFO record IRI registry for cap-based eviction. Default cap: 10 000. */
 const registry = new RecordRegistry();
+
+// ── Active services accessor ──────────────────────────────────────────────────
+
+/**
+ * Returns the DagServices bag when all three phases are prepared (i.e. after
+ * at least one full upload cycle), or null when the container is absent or
+ * not yet fully prepared. Used by query handlers that need embed + graph.
+ */
+class ActiveServices {
+  static get(): DagServices.Interface | null {
+    if (activeContainer === null) {
+      return null;
+    }
+    if (!activeContainer.embedPrepared) {
+      return null;
+    }
+    return activeContainer.services();
+  }
+}
 
 // ── Pocket → Protocol mapping ────────────────────────────────────────────────
 
@@ -280,9 +310,22 @@ class DrilldownSerializer {
 
 class Upload {
   static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
-    // Ensure persistent services exist (created once, reused across uploads).
-    activeServices ??= Services.forBrowser();
-    const services = activeServices;
+    // Acquire or create the persistent service container.
+    activeContainer ??= new ServiceContainer({ 'forBrowser': true });
+    const container = activeContainer;
+
+    // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
+    // No TieredGraphStore, no Comunica, no embedder on the load path.
+    const loadWasPrepared = container.loadPrepared;
+    if (!loadWasPrepared) {
+      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'load', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+    }
+    await container.prepareLoad();
+    if (!loadWasPrepared) {
+      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'load', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+    }
+
+    const services = container.services();
 
     const source = {
       'fileId': msg.uploadId,
@@ -353,14 +396,26 @@ class Upload {
       } satisfies Protocol.RejectRowMsgType);
     }
 
+    // ── prepare:reify — dynamically imports TieredGraphStore + Comunica. ──
+    // First time this runs (after load completes), Comunica is initialised.
+    const reifyWasPrepared = container.reifyPrepared;
+    if (!reifyWasPrepared) {
+      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'reify', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+    }
+    await container.prepareReify();
+    if (!reifyWasPrepared) {
+      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'reify', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+    }
+
     // Deferred REIFY stage: project quads + provenance writes for the capped sample.
+    const reifyServices = container.services();
     const reifyResult = await ReifyStage.run({
       'batchSize': stageConfig.batchSize,
       'onProgress': ({ processed, total }) => {
         ctx.postMessage({ 'kind': 'reify:progress', 'processed': processed, 'total': total } satisfies Protocol.ReifyProgressMsgType);
       },
       'records': activeSampleRecords,
-      'services': services
+      'services': reifyServices
     });
     ctx.postMessage({
       'entityCount': reifyResult.entityCount,
@@ -368,14 +423,26 @@ class Upload {
       'quadCount': reifyResult.quadCount
     } satisfies Protocol.ReifyCompleteMsgType);
 
+    // ── prepare:embed — dynamically imports InMemoryVecStore + embedder. ──
+    // In browser mode this loads ONNX WASM and calls embedder.connect().
+    const embedWasPrepared = container.embedPrepared;
+    if (!embedWasPrepared) {
+      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'embed', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+    }
+    await container.prepareEmbed();
+    if (!embedWasPrepared) {
+      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'embed', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+    }
+
     // Deferred EMBED stage: batch embed + vector upsert for the capped sample.
+    const embedServices = container.services();
     const embedResult = await EmbedStage.run({
       'batchSize': stageConfig.batchSize,
       'onProgress': ({ processed, total }) => {
         ctx.postMessage({ 'kind': 'embed:progress', 'processed': processed, 'total': total } satisfies Protocol.EmbedProgressMsgType);
       },
       'records': activeSampleRecords,
-      'services': services
+      'services': embedServices
     });
     ctx.postMessage({ 'kind': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
@@ -384,6 +451,9 @@ class Upload {
       keywordIndex.removeAll();
       keywordIndex.addAll([...embedResult.keywordDocs]);
     }
+
+    // Graph and vector stores remain alive for drilldown/ask queries.
+    // disposeAll() is called only on clear (not between phases).
   }
 }
 
@@ -463,7 +533,7 @@ class Query {
     msg: Protocol.QueryMsgType,
     bucket: GeoSegmentMetrics.Type
   ): Promise<Protocol.DrilldownGroupNodeType | null> {
-    const services = activeServices;
+    const services = ActiveServices.get();
     if (services === null || bucket.sampleIris.length === 0) {
       return null;
     }
@@ -547,7 +617,7 @@ WHERE {
 
 class SemanticQuery {
   static async handle(msg: Protocol.SemanticQueryMsgType, ctx: WorkerContextType): Promise<void> {
-    const services = activeServices;
+    const services = ActiveServices.get();
     if (services === null) {
       ctx.postMessage({
         'hits': [],
@@ -589,7 +659,7 @@ class SemanticQuery {
 
 class InsightQuery {
   static async handle(msg: Protocol.InsightQueryMsgType, ctx: WorkerContextType): Promise<void> {
-    const services = activeServices;
+    const services = ActiveServices.get();
     if (services === null) {
       ctx.postMessage({
         'columns': [],
@@ -655,9 +725,12 @@ class InsightList {
 }
 
 class Clear {
-  static handle(_msg: Protocol.ClearMsgType, ctx: WorkerContextType): void {
-    // Drop all persistent state; the next upload creates fresh services.
-    activeServices = null;
+  static async handle(_msg: Protocol.ClearMsgType, ctx: WorkerContextType): Promise<void> {
+    // Dispose all services and drop the container; the next upload creates fresh ones.
+    if (activeContainer !== null) {
+      await activeContainer.disposeAll();
+      activeContainer = null;
+    }
     activeMetrics = {};
     activeSampleRecords = [];
     registry.clear();
@@ -683,7 +756,7 @@ class SetCap {
       activeSampleRecords.shift();
     }
 
-    const services = activeServices;
+    const services = ActiveServices.get();
     if (services !== null) {
       await refreshKeywordIndex(services);
     }
@@ -776,7 +849,7 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     return;
   }
   if (msg.kind === 'clear') {
-    Clear.handle(msg, workerContext);
+    void Clear.handle(msg, workerContext);
     return;
   }
   if (msg.kind === 'set-cap') {
