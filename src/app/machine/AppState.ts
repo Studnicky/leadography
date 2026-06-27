@@ -6,6 +6,7 @@
 
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
 
 type EvidenceLoadStateType =
@@ -40,6 +41,10 @@ export type AppStateType = {
   'askHits': Protocol.SemanticHitType[];
 
   'cap': number;
+
+  /** Full pipeline config. `thresholds` and `weights` are convenience sub-views kept in sync. */
+  'config': ConfigEntity.Type;
+
   'count': number;
   'drilldownPocketId': string | null;
   // Drilldown

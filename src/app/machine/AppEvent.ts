@@ -9,7 +9,23 @@
 
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
+
+/**
+ * Deep-partial patch for ConfigEntity.Type.
+ * Each group is optional; when present, only the supplied fields override the
+ * current state — the rest remain unchanged via the deep-merge in SET_CONFIG.
+ */
+type ConfigPatchType = {
+  'identity'?: Partial<ConfigEntity.Type['identity']>;
+  'llm'?: Partial<ConfigEntity.Type['llm']>;
+  'performance'?: Partial<ConfigEntity.Type['performance']>;
+  'scoringWeights'?: Partial<ConfigEntity.Type['scoringWeights']>;
+  'sourceEval'?: Partial<ConfigEntity.Type['sourceEval']>;
+  'tierThresholds'?: Partial<ConfigEntity.Type['tierThresholds']>;
+  'vectorCollection'?: string;
+};
 
 type GenSelectionType = {
   'format': FileFormat.Type;
@@ -31,6 +47,7 @@ export type AppEventType =
   | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
   | { 'type': 'CLEAR' }
   | { 'cap': number; 'type': 'SET_CAP'; }
+  | { 'config': ConfigPatchType; 'type': 'SET_CONFIG'; }
   | { 'thresholds': Protocol.TierThresholdsType; 'type': 'SET_THRESHOLDS'; }
   | { 'type': 'SET_WEIGHTS'; 'weights': Protocol.DimensionWeightsType; }
   | { 'type': 'RETUNE'; }

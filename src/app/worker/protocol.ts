@@ -31,6 +31,8 @@
  * @module
  */
 
+import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
 export namespace Protocol {
 
   /** The four Leadography scoring tiers. Matches scoreBandTier output. */
@@ -356,6 +358,25 @@ export namespace Protocol {
     'weights': DimensionWeightsType;
   };
 
+  /**
+   * Apply a full config update and re-derive outputs from stored fold data —
+   * no re-ingest. The worker recomputes every stored bucket's metrics from its
+   * retained `counters`, `clickSeries`, and `cplSeries` and posts a refreshed
+   * `aggregate:delta`.
+   *
+   * Applied immediately from stored data: `scoringWeights` (composite score),
+   * `tierThresholds` (tier banding), and `sourceEval.driftSigma` (spike gate).
+   *
+   * Ingest-only (take effect on the next upload, not this recalc): the
+   * `performance` group (batch/concurrency/recordClamp), `identity` / `llm`
+   * (decode-time co-reference and LLM gate), and the remaining `sourceEval`
+   * source-cadence windows.
+   */
+  export type SetConfigMsgType = {
+    'config': ConfigEntity.Type;
+    'type': 'set-config';
+  };
+
   /** Run a named insight preset against the data graph and return rows. */
   export type InsightQueryMsgType = {
     /** Optional param overrides merged with preset defaults. */
@@ -404,6 +425,7 @@ export namespace Protocol {
     | RetuneMsgType
     | SemanticQueryMsgType
     | SetCapMsgType
+    | SetConfigMsgType
     | UploadMsgType;
 
 }

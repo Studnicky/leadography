@@ -41,7 +41,10 @@ import type { GroupNodeType } from '../drilldown/types/index.js';
 import { HierarchicalGrouper } from '../drilldown/modules/HierarchicalGrouper.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { Insights } from '../insights/Insights.js';
+import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
+import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { EmbedStage } from './EmbedStage.js';
 import { Log } from './Log.js';
@@ -835,25 +838,55 @@ class SetCap {
   }
 }
 
-class Retune {
-  static handle(msg: Protocol.RetuneMsgType, ctx: WorkerContextType): void {
-    const { thresholds } = msg;
+/**
+ * Validate tier-threshold ordering once (same predicate scoreBandTier enforces)
+ * so the recalc loop never calls into a throwing classifier — keeps the hot
+ * loop free of a per-iteration try-catch.
+ */
+function thresholdsValid(t: ConfigEntity.Type['tierThresholds']): boolean {
+  return t.poisonFloor >= 0
+    && t.scaleFloor <= 1
+    && t.poisonFloor <= t.watchFloor
+    && t.watchFloor <= t.scaleFloor;
+}
+
+/**
+ * Re-derive every stored bucket's metrics from the fold accumulator using the
+ * supplied config — NO re-ingest. The raw `counters`, `clickSeries`, and
+ * `cplSeries` retained per bucket are sufficient to reconstruct the full
+ * composite (`trafficQuality`), tiering, and confidence via the same
+ * `EvaluateBucket.evaluate` used at fold time.
+ *
+ * Applied immediately from stored data:
+ *   - `scoringWeights` — projected onto the composite weights → changes `trafficQuality`.
+ *   - `tierThresholds` — re-bands the recomputed score into tiers.
+ *   - `sourceEval.driftSigma` — sigma cutoff for the Kalman spike gate.
+ *
+ * Ingest-only (NOT applied here; take effect on the NEXT upload):
+ *   - `performance` (batchSizeMax/Min, recordClampMax/Min) — batch/ring sizing.
+ *   - `identity` / `llm` — co-reference and LLM-gate during decode.
+ *   - the remaining `sourceEval` knobs — upstream source-cadence windows.
+ */
+class Recalc {
+  static fromConfig(config: ConfigEntity.Type, ctx: WorkerContextType): void {
+    // Invalid threshold ordering would make EvaluateBucket throw; abort cleanly.
+    if (!thresholdsValid(config.tierThresholds)) {
+      return;
+    }
+
     const updated: Protocol.GeoSegmentMetricsType[] = [];
 
     for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
-      const score = bucket.metrics.trafficQuality ?? 0;
-      let tier: Protocol.LeadTierType;
-      if (score < thresholds.poisonFloor) {
-        tier = 'poison';
-      } else if (score < thresholds.watchFloor) {
-        tier = 'watchlist';
-      } else if (score < thresholds.scaleFloor) {
-        tier = 'uncertain';
-      } else {
-        tier = 'scale';
-      }
-
-      bucket.metrics.tier = tier;
+      // Recompute the full metric set from stored counters + series.
+      bucket.metrics = EvaluateBucket.evaluate({
+        'clickSeries': bucket.clickSeries,
+        'counters': bucket.counters,
+        'cplSeries': bucket.cplSeries,
+        'evaluate': SourceEvaluator.evaluate,
+        'scoringWeights': config.scoringWeights,
+        'sourceEval': config.sourceEval,
+        'tierThresholds': config.tierThresholds
+      });
 
       const coord = PocketCoord.resolve(
         bucket.dimensionKey.country,
@@ -871,15 +904,35 @@ class Retune {
         'page': bucket.dimensionKey.page,
         'pocketId': pocketId,
         'sampleIris': [...bucket.sampleIris],
-        'score': score,
+        'score': bucket.metrics.trafficQuality ?? 0,
         'source': bucket.dimensionKey.platform,
-        'tier': tier
+        'tier': bucket.metrics.tier ?? 'uncertain'
       });
     }
 
     if (updated.length > 0) {
       ctx.postMessage({ 'pockets': updated, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
     }
+  }
+}
+
+/** Legacy narrow retune — delegates to the generalized Recalc. */
+class Retune {
+  static handle(msg: Protocol.RetuneMsgType, ctx: WorkerContextType): void {
+    // Build a minimal config from the retune message, filling non-recalc
+    // groups from defaults (they are not used by Recalc.fromConfig).
+    const config: ConfigEntity.Type = {
+      ...ConfigEntity.CONFIG_DEFAULTS,
+      'scoringWeights': msg.weights,
+      'tierThresholds': msg.thresholds
+    };
+    Recalc.fromConfig(config, ctx);
+  }
+}
+
+class SetConfig {
+  static handle(msg: Protocol.SetConfigMsgType, ctx: WorkerContextType): void {
+    Recalc.fromConfig(msg.config, ctx);
   }
 }
 
@@ -935,6 +988,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'retune') {
     Retune.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'set-config') {
+    SetConfig.handle(msg, workerContext);
     return;
   }
   if (msg.type === 'remap') {

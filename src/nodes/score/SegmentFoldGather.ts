@@ -31,9 +31,10 @@ import { GatherStrategy } from '@studnicky/dagonizer';
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 
-import { Kalman } from '../../scoring/internal/kalman.js';
-import { PatternOfLife } from '../../scoring/internal/patternOfLife.js';
+import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { Metrics } from '../../scoring/Metrics.js';
+import { TrafficQuality } from '../../scoring/TrafficQuality.js';
+import { EvaluateBucket } from './EvaluateBucket.js';
 import { ScoreContribution } from './ScoreContribution.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -43,9 +44,6 @@ const SAMPLE_IRI_CAP = 20;
 
 /** Maximum entries in per-bucket rolling series (O(1) memory bound). */
 const SERIES_CAP = 48;
-
-/** Minimum total records for full sample-size confidence score. */
-const MIN_CONFIDENCE_SAMPLE = 30;
 
 /** Default recordClamp when not provided by StageConfig. */
 const DEFAULT_RECORD_CLAMP = 25_000;
@@ -222,28 +220,22 @@ export class SegmentFoldGather extends GatherStrategy {
   /**
    * Recompute the bucket's derived metrics from its current counters and series.
    *
-   * CPL is always updated and appended to the bounded cplSeries.
-   * Kalman spike detection runs over the clickSeries to detect anomalous click
-   * bursts and contribute a contamination boost.
-   * PatternOfLife CPL deviation is computed when >= 2 CPL observations exist.
-   * `approvedLeadRate`, `trafficQuality`, and `tier` are only computed when
-   * at least one quality signal (postback or lead) is present — a pure spend
-   * bucket stays at null to avoid spurious `poison` classification.
-   * `margin` and `revenuePerLead` stay null (revenue/payout not tracked per bucket).
-   * `confidence` is always computed as 60% sample-size + 40% metric completeness.
+   * Appends the current CPL to the bounded `cplSeries` (the accumulation step),
+   * then delegates the full metric derivation to {@link EvaluateBucket.evaluate}.
+   * Ingest scoring uses `CONFIG_DEFAULTS` weights/sourceEval and the
+   * `TrafficQuality` default thresholds, keeping fold-time behaviour identical
+   * to the historical path. Live config changes are applied without re-ingest
+   * via the worker's recalc path, which calls the same `EvaluateBucket.evaluate`.
    */
   private static recomputeMetrics(
     bucket: GeoSegmentMetrics.Type,
     scoring: DagServices.ScoringServiceInterface
   ): void {
-    const { clickSeries, counters, cplSeries } = bucket;
+    const { counters, cplSeries } = bucket;
 
-    // CPL — compute and append to bounded series
+    // CPL accumulation: append the current value to the bounded series so the
+    // PatternOfLife baseline (computed inside EvaluateBucket) includes it.
     const currentCpl = Metrics.cpl({ 'leads': counters.leadCount, 'spend': counters.spend });
-    bucket.metrics.cpl = currentCpl;
-    bucket.metrics.margin = null;
-    bucket.metrics.revenuePerLead = null;
-
     if (currentCpl !== null) {
       cplSeries.push(currentCpl);
       if (cplSeries.length > SERIES_CAP) {
@@ -251,61 +243,15 @@ export class SegmentFoldGather extends GatherStrategy {
       }
     }
 
-    // Kalman spike detection over click series
-    let spikeScore: number | null = null;
-    if (clickSeries.length > 0) {
-      const states = Kalman.overSeries(clickSeries);
-      const lastState = states[states.length - 1];
-      if (lastState !== undefined) {
-        spikeScore = lastState.spikeScore;
-      }
-    }
-
-    // Normalize spike → contamination boost: |spikeScore| > 2σ → elevated
-    const absSpike = spikeScore !== null ? Math.abs(spikeScore) : 0;
-    const spikeContamination: number | null =
-      absSpike > 2
-        ? Math.min(0.5, (absSpike - 2) * 0.05)
-        : null;
-
-    // PatternOfLife CPL deviation — requires >= 2 historical observations
-    let cplDeviation: number | null = null;
-    if (cplSeries.length >= 2 && currentCpl !== null) {
-      const b = PatternOfLife.baseline(cplSeries);
-      cplDeviation = PatternOfLife.deviation(currentCpl, b);
-    }
-
-    // Quality evaluation (postbacks take precedence over leads as the denominator)
-    const qualityTotal = counters.postbackCount > 0
-      ? counters.postbackCount
-      : counters.leadCount;
-
-    if (qualityTotal > 0) {
-      const evalResult = scoring.evaluate({
-        'approved': counters.approvedCount,
-        'authenticityScore': null,
-        'cplDeviation': cplDeviation,
-        'duplicates': 0,
-        'rejected': counters.rejectedCount,
-        'spikeContamination': spikeContamination,
-        'total': qualityTotal,
-        'unsubscribed': 0,
-        'valid': counters.approvedCount
-      });
-      bucket.metrics.approvedLeadRate = evalResult.dimensions.approvedLeadRate;
-      bucket.metrics.tier = evalResult.tier;
-      bucket.metrics.trafficQuality = evalResult.composite;
-    }
-
-    // Confidence: 60% sample size + 40% metric completeness
-    const sampleScore = Math.min(1, counters.totalCount / MIN_CONFIDENCE_SAMPLE);
-    let nonNullCount = 0;
-    if (bucket.metrics.approvedLeadRate !== null) { nonNullCount += 1; }
-    if (cplDeviation !== null) { nonNullCount += 1; }
-    if (spikeScore !== null) { nonNullCount += 1; }
-    if (qualityTotal > 0) { nonNullCount += 1; }
-    const completeness = nonNullCount / 4;
-    bucket.metrics.confidence = 0.6 * sampleScore + 0.4 * completeness;
+    bucket.metrics = EvaluateBucket.evaluate({
+      'clickSeries': bucket.clickSeries,
+      'counters': counters,
+      'cplSeries': cplSeries,
+      'evaluate': scoring.evaluate,
+      'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
+      'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+      'tierThresholds': TrafficQuality.DEFAULT_THRESHOLDS
+    });
   }
 
 }

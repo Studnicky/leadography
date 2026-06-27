@@ -86,6 +86,24 @@ export namespace SourceEvaluator {
     'tier': 'poison' | 'scale' | 'uncertain' | 'watchlist'
   };
 
+  /**
+   * Optional composite overrides for {@link SourceEvaluator.evaluate}.
+   * When omitted, {@link TrafficQuality.composite} uses its module defaults
+   * (byte-identical to the historical behaviour).
+   */
+  export type EvaluateOverridesType = {
+    /** Tier-band threshold overrides. */
+    'thresholds'?: TrafficQuality.ThresholdsType
+    /** Named composite weight overrides. */
+    'weights'?: TrafficQuality.WeightsType
+  };
+
+  /** Callable shape of {@link SourceEvaluator.evaluate} for dependency injection. */
+  export type EvaluateFnType = (
+    opts: EvaluateOptionsType,
+    overrides?: EvaluateOverridesType
+  ) => EvaluateResultType;
+
   // ────────────────────────────────────────────────────────────────────────────
   // evaluate
   // ────────────────────────────────────────────────────────────────────────────
@@ -100,7 +118,7 @@ export namespace SourceEvaluator {
    * @param opts - raw counts and optional behavioral signals
    * @returns composite score, four-tier classification, and dimension breakdown
    */
-  export function evaluate(opts: EvaluateOptionsType): EvaluateResultType {
+  export function evaluate(opts: EvaluateOptionsType, overrides?: EvaluateOverridesType): EvaluateResultType {
     const {
       approved,
       authenticityScore,
@@ -143,13 +161,20 @@ export namespace SourceEvaluator {
         ? Math.min(1, base + spike)
         : null;
 
-    const result = TrafficQuality.composite({
+    const compositeOpts: TrafficQuality.CompositeOptionsType = {
       'approvedLeadRate': computedApprovedLeadRate,
       'authenticityScore': authenticityScore,
       'contaminationScore': effectiveContaminationScore,
       'cplDeviation': cplDeviation,
       'validContactRate': computedValidContactRate
-    });
+    };
+    if (overrides?.thresholds !== undefined) {
+      compositeOpts.thresholds = overrides.thresholds;
+    }
+    if (overrides?.weights !== undefined) {
+      compositeOpts.weights = overrides.weights;
+    }
+    const result = TrafficQuality.composite(compositeOpts);
 
     const dimensions: EvaluateDimensionsType = {
       'approvedLeadRate': computedApprovedLeadRate,

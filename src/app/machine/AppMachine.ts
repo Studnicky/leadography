@@ -26,6 +26,7 @@ class InitialState {
     return {
       'askHits': [],
       'cap': 10_000,
+      'config': ConfigEntity.CONFIG_DEFAULTS,
       'count': 10_000,
       'drilldownPocketId': null,
       'drilldownTree': null,
@@ -96,6 +97,7 @@ const REDUCERS: ReducerMapType = {
     'state': {
       ...InitialState.make(),
       'cap': state.cap,
+      'config': state.config,
       'count': state.count,
       'gzip': state.gzip,
       'insightCatalog': state.insightCatalog,
@@ -241,6 +243,42 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'cap': event.cap }
   };},
 
+  'SET_CONFIG': (state, event) => {
+    const patch = event.config;
+    // Deep-merge: each group spreads over the current config group.
+    const merged: ConfigEntity.Type = {
+      'identity': patch.identity !== undefined
+        ? { ...state.config.identity, ...patch.identity }
+        : state.config.identity,
+      'llm': patch.llm !== undefined
+        ? { ...state.config.llm, ...patch.llm }
+        : state.config.llm,
+      'performance': patch.performance !== undefined
+        ? { ...state.config.performance, ...patch.performance }
+        : state.config.performance,
+      'scoringWeights': patch.scoringWeights !== undefined
+        ? { ...state.config.scoringWeights, ...patch.scoringWeights }
+        : state.config.scoringWeights,
+      'sourceEval': patch.sourceEval !== undefined
+        ? { ...state.config.sourceEval, ...patch.sourceEval }
+        : state.config.sourceEval,
+      'tierThresholds': patch.tierThresholds !== undefined
+        ? { ...state.config.tierThresholds, ...patch.tierThresholds }
+        : state.config.tierThresholds,
+      'vectorCollection': patch.vectorCollection ?? state.config.vectorCollection
+    };
+    return {
+      'effects': [{ 'message': { 'config': merged, 'type': 'set-config' }, 'variant': 'sendWorker' }],
+      'state': {
+        ...state,
+        'config': merged,
+        // Keep convenience sub-views in sync.
+        'thresholds': merged.tierThresholds,
+        'weights': merged.scoringWeights
+      }
+    };
+  },
+
   'SET_GROUP_BY': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'groupBy': event.groupBy }
@@ -253,12 +291,20 @@ const REDUCERS: ReducerMapType = {
 
   'SET_THRESHOLDS': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'thresholds': event.thresholds }
+    'state': {
+      ...state,
+      'config': { ...state.config, 'tierThresholds': event.thresholds },
+      'thresholds': event.thresholds
+    }
   };},
 
   'SET_WEIGHTS': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'weights': event.weights }
+    'state': {
+      ...state,
+      'config': { ...state.config, 'scoringWeights': event.weights },
+      'weights': event.weights
+    }
   };},
 
   'UPLOAD_FILES': (state, event) => {

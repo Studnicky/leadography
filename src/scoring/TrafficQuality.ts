@@ -37,12 +37,6 @@ import { scoreBandTier } from './internal/scoreBandTier.js';
 
 // ── File-local constants ──────────────────────────────────────────────────────
 
-const DEFAULT_THRESHOLDS = {
-  'poisonFloor': 0.20,
-  'scaleFloor': 0.80,
-  'watchFloor': 0.50
-} as const;
-
 /** A single weighted dimension entry: [normalized signal or null, weight]. */
 type DimensionEntryType = readonly [number | null, number];
 
@@ -117,6 +111,21 @@ export namespace TrafficQuality {
     'tier': LeadTierType
   };
 
+  /** Module-default tier thresholds used when {@link CompositeOptionsType.thresholds} is omitted. */
+  export const DEFAULT_THRESHOLDS: ThresholdsType = {
+    'poisonFloor': 0.20,
+    'scaleFloor': 0.80,
+    'watchFloor': 0.50
+  };
+
+  /** Module-default named composite weights used when {@link CompositeOptionsType.weights} is omitted. */
+  export const DEFAULT_WEIGHTS: WeightsType = {
+    'wCadence': 0.25,
+    'wContamination': 0.20,
+    'wMonetization': 0.30,
+    'wValidity': 0.45
+  };
+
   /**
    * Compute the traffic-quality composite score and four-tier classification
    * using the TRD formula.
@@ -174,12 +183,3 @@ export namespace TrafficQuality {
     return { 'score': score, 'tier': tier };
   }
 }
-
-// ── File-local default weights (after namespace so WeightsType is in scope) ──
-
-const DEFAULT_WEIGHTS: TrafficQuality.WeightsType = {
-  'wCadence': 0.25,
-  'wContamination': 0.20,
-  'wMonetization': 0.30,
-  'wValidity': 0.45
-};

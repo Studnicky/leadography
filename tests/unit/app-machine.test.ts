@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
+import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 const m = new AppMachine();
@@ -200,4 +201,108 @@ test('CLEARED: resets stage to idle', () => {
   assert.equal(result.state.stage.loadProgress, null);
   assert.equal(result.state.stage.reifyProgress, null);
   assert.equal(result.state.stage.embedProgress, null);
+});
+
+// ── SET_CONFIG tests ────────────────────────────────────────────────────────
+
+test('initial state: config is CONFIG_DEFAULTS', () => {
+  const init = m.getInitialState();
+  assert.deepEqual(init.config, ConfigEntity.CONFIG_DEFAULTS);
+});
+
+test('SET_CONFIG: patches config, keeps unaffected groups unchanged, emits set-config sendWorker effect', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, {
+    'config': { 'tierThresholds': { 'scaleFloor': 0.8 } },
+    'type': 'SET_CONFIG'
+  });
+
+  // tierThresholds.scaleFloor updated, rest of tierThresholds unchanged
+  assert.equal(result.state.config.tierThresholds.scaleFloor, 0.8);
+  assert.equal(result.state.config.tierThresholds.poisonFloor, ConfigEntity.CONFIG_DEFAULTS.tierThresholds.poisonFloor);
+  assert.equal(result.state.config.tierThresholds.watchFloor, ConfigEntity.CONFIG_DEFAULTS.tierThresholds.watchFloor);
+
+  // Unpatched groups are preserved
+  assert.deepEqual(result.state.config.scoringWeights, ConfigEntity.CONFIG_DEFAULTS.scoringWeights);
+  assert.deepEqual(result.state.config.identity, ConfigEntity.CONFIG_DEFAULTS.identity);
+
+  // Convenience sub-views kept in sync
+  assert.equal(result.state.thresholds.scaleFloor, 0.8);
+  assert.deepEqual(result.state.weights, ConfigEntity.CONFIG_DEFAULTS.scoringWeights);
+
+  // Effect: one sendWorker effect carrying the full merged config
+  assert.equal(result.effects.length, 1);
+  const effect = result.effects[0];
+  if (effect === undefined) { assert.fail('no effect'); }
+  assert.equal(effect.variant, 'sendWorker');
+  if (effect.variant !== 'sendWorker') { assert.fail('expected sendWorker'); }
+  const msg = effect.message;
+  if (msg.type !== 'set-config') { assert.fail(`expected set-config, got ${msg.type}`); }
+  assert.equal(msg.config.tierThresholds.scaleFloor, 0.8);
+});
+
+test('SET_CONFIG: patching scoringWeights updates config.scoringWeights and weights sub-view', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, {
+    'config': { 'scoringWeights': { 'geo': 0.5 } },
+    'type': 'SET_CONFIG'
+  });
+
+  assert.equal(result.state.config.scoringWeights.geo, 0.5);
+  // Other weight dimensions preserved
+  assert.equal(result.state.config.scoringWeights.source, ConfigEntity.CONFIG_DEFAULTS.scoringWeights.source);
+  // Convenience view in sync
+  assert.equal(result.state.weights.geo, 0.5);
+});
+
+test('SET_CONFIG: multiple sequential patches accumulate', () => {
+  const init = m.getInitialState();
+  const after1 = m.reduce(init, {
+    'config': { 'tierThresholds': { 'scaleFloor': 0.8 } },
+    'type': 'SET_CONFIG'
+  });
+  const after2 = m.reduce(after1.state, {
+    'config': { 'tierThresholds': { 'poisonFloor': 0.2 } },
+    'type': 'SET_CONFIG'
+  });
+
+  assert.equal(after2.state.config.tierThresholds.scaleFloor, 0.8);
+  assert.equal(after2.state.config.tierThresholds.poisonFloor, 0.2);
+  assert.equal(after2.state.config.tierThresholds.watchFloor, ConfigEntity.CONFIG_DEFAULTS.tierThresholds.watchFloor);
+});
+
+test('SET_CONFIG: empty patch leaves state and config unchanged, still emits effect', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'config': {}, 'type': 'SET_CONFIG' });
+  assert.deepEqual(result.state.config, ConfigEntity.CONFIG_DEFAULTS);
+  assert.equal(result.effects.length, 1);
+});
+
+test('SET_THRESHOLDS: keeps config.tierThresholds in sync', () => {
+  const init = m.getInitialState();
+  const thresholds = { 'poisonFloor': 0.15, 'scaleFloor': 0.85, 'watchFloor': 0.55 };
+  const result = m.reduce(init, { 'thresholds': thresholds, 'type': 'SET_THRESHOLDS' });
+  assert.deepEqual(result.state.config.tierThresholds, thresholds);
+  // Other config groups untouched
+  assert.deepEqual(result.state.config.scoringWeights, ConfigEntity.CONFIG_DEFAULTS.scoringWeights);
+});
+
+test('SET_WEIGHTS: keeps config.scoringWeights in sync', () => {
+  const init = m.getInitialState();
+  const weights: Protocol.DimensionWeightsType = { 'device': 0.2, 'geo': 0.4, 'offer': 0.1, 'page': 0.1, 'source': 0.1, 'time': 0.1 };
+  const result = m.reduce(init, { 'type': 'SET_WEIGHTS', 'weights': weights });
+  assert.deepEqual(result.state.config.scoringWeights, weights);
+  // Other config groups untouched
+  assert.deepEqual(result.state.config.tierThresholds, ConfigEntity.CONFIG_DEFAULTS.tierThresholds);
+});
+
+test('CLEARED: preserves config across clear', () => {
+  const init = m.getInitialState();
+  const afterConfig = m.reduce(init, {
+    'config': { 'tierThresholds': { 'scaleFloor': 0.9 } },
+    'type': 'SET_CONFIG'
+  });
+  const result = m.reduce(afterConfig.state, { 'type': 'CLEARED' });
+  assert.equal(result.state.config.tierThresholds.scaleFloor, 0.9);
+  assert.equal(result.state.pockets.size, 0);
 });
