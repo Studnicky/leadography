@@ -1,111 +1,38 @@
-import type { Layer } from '@deck.gl/core';
-import type { H3HexagonLayerProps } from '@deck.gl/geo-layers';
-import type { ScatterplotLayerProps } from '@deck.gl/layers';
-
-import { HeatmapLayer } from '@deck.gl/aggregation-layers';
-import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { ScatterplotLayer } from '@deck.gl/layers';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import maplibregl from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
 
-import type { Protocol } from '../worker/protocol.js';
-
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { DarkBasemapStyle } from './DarkBasemapStyle.js';
+import { LeadoLayerFactory } from './LeadoLayerFactory.js';
+import { MapCamera } from './MapCamera.js';
 
-// ── Basemap style ─────────────────────────────────────────────────────────────
-
-// MapLibre's own hosted demo style (maplibre-style-spec v8): a self-contained
-// world basemap served by the MapLibre project — no API key, no third-party tiles.
+// MapLibre's own hosted demo style — a self-contained world basemap served by
+// the MapLibre project: no API key, no third-party tiles.
 const BASEMAP_STYLE = 'https://demotiles.maplibre.org/style.json';
 
-// ── Tier color encoding ───────────────────────────────────────────────────────
+// ── Button style ──────────────────────────────────────────────────────────────
+// Inline style object kept stable outside the component to avoid recreating
+// it on every render (V8 hidden-class stability).
 
-type RgbaColorType = [number, number, number, number];
-
-const TIER_COLORS: Record<Protocol.LeadTierType, RgbaColorType> = {
-  'poison': [220, 50, 50, 200],
-  'scale': [0, 200, 100, 200],
-  'uncertain': [255, 140, 0, 200],
-  'watchlist': [255, 200, 0, 200]
+const TOGGLE_STYLE: React.CSSProperties = {
+  'background': 'rgba(4, 8, 15, 0.85)',
+  'border': '1px solid #1a3050',
+  'borderRadius': '4px',
+  'color': '#4a8abf',
+  'cursor': 'pointer',
+  'fontFamily': 'monospace',
+  'fontSize': '11px',
+  'fontWeight': 'bold',
+  'letterSpacing': '0.08em',
+  'padding': '6px 14px',
+  'position': 'absolute',
+  'right': '12px',
+  'textTransform': 'uppercase',
+  'top': '12px',
+  'zIndex': 10
 };
-
-const ELEVATION_SCALE = 50;
-
-// ── Layer data shapes ─────────────────────────────────────────────────────────
-
-type HeatPointType = { 'position': [number, number]; 'weight': number };
-type HexDatumType = Protocol.GeoSegmentMetricsType;
-type PointDatumType = Protocol.GeoSegmentMetricsType & { 'geoType': 'provided' };
-
-// ── Layer factory (module-private) ────────────────────────────────────────────
-
-class LeadoLayerFactory {
-  static heatmap(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const data: HeatPointType[] = pockets.map((p) => {return {
-      'position': [p.lng, p.lat],
-      'weight': p.score
-    };});
-    return new HeatmapLayer({
-      'colorRange': [
-        [0, 0, 255, 180],
-        [0, 200, 100, 180],
-        [255, 200, 0, 180],
-        [255, 140, 0, 180],
-        [220, 50, 50, 200]
-      ],
-      'data': data,
-      'getPosition': (d: HeatPointType) => { const result = d.position; return result; },
-      'getWeight': (d: HeatPointType) => { const result = d.weight; return result; },
-      'id': 'score-heatmap',
-      'radiusPixels': 60
-    });
-  }
-
-  static hex(pockets: Protocol.GeoSegmentMetricsType[], extruded: boolean): Layer {
-    if (extruded) {
-      return new H3HexagonLayer<HexDatumType>({
-        'coverage': 0.9,
-        'data': pockets,
-        'elevationScale': ELEVATION_SCALE,
-        'extruded': true,
-        'getElevation': (d: HexDatumType) => { const result = d.count; return result; },
-        'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
-        'getHexagon': (d: HexDatumType) => { const result = d.h3Cell; return result; },
-        'id': 'pocket-hex',
-        'opacity': 0.7,
-        'pickable': true
-      });
-    }
-    const props: H3HexagonLayerProps<HexDatumType> = {
-      'coverage': 0.9,
-      'data': pockets,
-      'extruded': false,
-      'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
-      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell; return result; },
-      'id': 'pocket-hex',
-      'opacity': 0.7,
-      'pickable': true
-    };
-    return new H3HexagonLayer(props);
-  }
-
-  static scatter(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const provided = pockets.filter((p): p is PointDatumType => {return p.geoType === 'provided';});
-    const props: ScatterplotLayerProps<PointDatumType> = {
-      'data': provided,
-      'getFillColor': (d: PointDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
-      'getPosition': (d: PointDatumType) => {return [d.lng, d.lat, 0];},
-      'getRadius': 500,
-      'id': 'provided-points',
-      'opacity': 0.8,
-      'pickable': true,
-      'radiusUnits': 'meters'
-    };
-    return new ScatterplotLayer(props);
-  }
-}
 
 // ── LeadoMap ──────────────────────────────────────────────────────────────────
 
@@ -120,9 +47,11 @@ export function LeadoMap(): React.JSX.Element {
 
   const is3D = state.mapMode === '3d';
 
-  // Map init — runs once on mount
+  // Map init — runs once on mount.
   useEffect(() => {
-    if (containerRef.current === null) {return undefined;}
+    if (containerRef.current === null) {
+      return undefined;
+    }
     const map = new maplibregl.Map({
       'center': [-98.35, 39.5],
       'container': containerRef.current,
@@ -134,6 +63,10 @@ export function LeadoMap(): React.JSX.Element {
     map.addControl(overlay);
     mapRef.current = map;
     overlayRef.current = overlay;
+
+    map.on('load', () => {
+      DarkBasemapStyle.apply(map);
+    });
 
     map.on('click', (e) => {
       const features = map.queryRenderedFeatures(e.point);
@@ -153,25 +86,27 @@ export function LeadoMap(): React.JSX.Element {
     };
   }, []);
 
-  // Rebuild layers when pockets or 3D mode changes
+  // Rebuild deck.gl layers when pockets or 3D mode changes.
   useEffect(() => {
     const overlay = overlayRef.current;
-    if (overlay === null) {return;}
+    if (overlay === null) {
+      return;
+    }
     const pocketArray = Array.from(state.pockets.values());
-    overlay.setProps({
-      'layers': [
-        LeadoLayerFactory.heatmap(pocketArray),
-        LeadoLayerFactory.hex(pocketArray, is3D),
-        LeadoLayerFactory.scatter(pocketArray)
-      ]
-    });
+    overlay.setProps({ 'layers': LeadoLayerFactory.build(pocketArray, is3D) });
   }, [state.pockets, is3D]);
 
-  // Tilt on 3D mode change
+  // Globe projection + camera transition when mode changes.
   useEffect(() => {
     const map = mapRef.current;
-    if (map === null) {return;}
-    map.easeTo({ 'pitch': is3D ? 45 : 0 });
+    if (map === null) {
+      return;
+    }
+    if (is3D) {
+      MapCamera.to3D(map);
+    } else {
+      MapCamera.to2D(map);
+    }
   }, [is3D]);
 
   return (
@@ -179,7 +114,11 @@ export function LeadoMap(): React.JSX.Element {
       <div ref={containerRef} style={{ 'height': '100%', 'position': 'absolute', 'width': '100%' }} />
       <button
         type='button'
-        onClick={() => { const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' }); return result; }}
+        style={TOGGLE_STYLE}
+        onClick={() => {
+          const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' });
+          return result;
+        }}
       >
         {is3D ? '2D' : '3D'}
       </button>
