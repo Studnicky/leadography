@@ -1,38 +1,48 @@
 /**
- * DrilldownPanel (S5) — drilldown table for the selected pocket.
+ * DrilldownPanel (S5) — real explorer for the selected pocket.
  *
- * Reads the DrilldownPayloadType from drilldownStore (populated by
- * `query:result` messages with type='drilldown') and synthesizes
- * hierarchical rows from the counter totals for the selected pocket.
+ * Renders the HierarchicalGrouper tree returned as `groupRoot` in
+ * DrilldownPayloadType. Expand/collapse per node. A group-order picker
+ * lets the operator reorder propertyPriority and re-query.
  *
  * @module
  */
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
 import { useDrilldownStore } from '../stores/drilldownStore.js';
-import { useEvidenceStore } from '../stores/evidenceStore.js';
 import { useViewStore } from '../stores/viewStore.js';
 
-type DrilldownRowType = {
-  'children'?: readonly DrilldownRowType[];
-  'count': number;
-  'id': string;
-  'label': string;
-  'level': 'campaign' | 'creative' | 'offer' | 'page';
-  'score': number;
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+type DrilldownPanelPropsType = {
+  'onDrilldownQuery'?: (pocketId: string, groupBy?: string[]) => void;
 };
 
-type RowItemPropsType = {
+// ── Group node tree renderer ──────────────────────────────────────────────────
+
+type GroupNodePropsType = {
   'depth': number;
-  'row': DrilldownRowType;
+  'node': Protocol.DrilldownGroupNodeType;
 };
 
-function DrilldownItem({ depth, row }: RowItemPropsType): React.JSX.Element {
-  const [expanded, setExpanded] = useState(false);
-  const hasChildren = (row.children?.length ?? 0) > 0;
+function GroupNode({ depth, node }: GroupNodePropsType): React.JSX.Element {
+  const [expanded, setExpanded] = useState(depth === 0);
+  const hasChildren = node.grouped !== null && node.grouped.length > 0;
+  const label = node.value ?? node.property ?? '(root)';
+
+  if (depth === 0 && node.property === null) {
+    // Root sentinel — render children directly
+    return (
+      <>
+        {node.grouped?.map((child, i) => {
+          return <GroupNode key={`${child.property ?? ''}-${child.value ?? ''}-${String(i)}`} depth={1} node={child} />;
+        })}
+      </>
+    );
+  }
 
   return (
     <>
@@ -47,97 +57,142 @@ function DrilldownItem({ depth, row }: RowItemPropsType): React.JSX.Element {
           }
         }}
       >
-        <td style={{ 'color': '#ccc', 'fontSize': '11px', 'padding': '4px 8px', 'paddingLeft': `${String(8 + depth * 16)}px` }}>
-          {hasChildren && <span style={{ 'marginRight': '4px' }}>{expanded ? '▾' : '▸'}</span>}
-          {row.label}
+        <td
+          style={{
+            'color': '#ccc',
+            'fontSize': '11px',
+            'padding': '4px 8px',
+            'paddingLeft': `${String(8 + (depth - 1) * 16)}px`
+          }}
+        >
+          {hasChildren && (
+            <span style={{ 'marginRight': '4px' }}>{expanded ? '▾' : '▸'}</span>
+          )}
+          <span style={{ 'color': '#555', 'fontSize': '10px', 'marginRight': '4px' }}>
+            {node.property ?? ''}
+          </span>
+          {label}
         </td>
         <td style={{ 'color': '#888', 'fontSize': '11px', 'padding': '4px 8px', 'textAlign': 'right' }}>
-          {row.count.toLocaleString()}
-        </td>
-        <td style={{ 'color': '#888', 'fontSize': '11px', 'padding': '4px 8px', 'textAlign': 'right' }}>
-          {(row.score * 100).toFixed(0)}%
+          {node.recordCount.toLocaleString()}
         </td>
       </tr>
-      {expanded && row.children?.map((child) => {
-        return <DrilldownItem key={child.id} depth={depth + 1} row={child} />;
+      {expanded && node.grouped?.map((child, i) => {
+        return (
+          <GroupNode
+            key={`${child.property ?? ''}-${child.value ?? ''}-${String(i)}`}
+            depth={depth + 1}
+            node={child}
+          />
+        );
       })}
     </>
   );
 }
 
-/**
- * Synthesize DrilldownRowType[] from the worker's DrilldownPayloadType.
- * The real hierarchical grouper (HierarchicalGrouper, STATUS item 5) is not yet
- * wired; this derives meaningful top-level rows from the bucket counters.
- */
-function synthesizeRows(payload: Protocol.DrilldownPayloadType): DrilldownRowType[] {
-  const { counters, pocketId } = payload;
-  const total = Math.max(counters.totalCount, 1);
-  const rows: DrilldownRowType[] = [];
+// ── GroupBy order picker ──────────────────────────────────────────────────────
 
-  if (counters.clickCount > 0) {
-    rows.push({
-      'count': counters.clickCount,
-      'id': `${pocketId}-clicks`,
-      'label': 'Clicks',
-      'level': 'campaign',
-      'score': counters.clickCount / total
-    });
-  }
-  if (counters.leadCount > 0) {
-    const approvedChildren: DrilldownRowType[] = counters.approvedCount > 0
-      ? [{
-        'count': counters.approvedCount,
-        'id': `${pocketId}-approved`,
-        'label': 'Approved',
-        'level': 'creative',
-        'score': counters.approvedCount / Math.max(counters.leadCount, 1)
-      }]
-      : [];
-    rows.push({
-      'children': approvedChildren,
-      'count': counters.leadCount,
-      'id': `${pocketId}-leads`,
-      'label': 'Leads',
-      'level': 'campaign',
-      'score': counters.leadCount / total
-    });
-  }
-  if (counters.postbackCount > 0) {
-    rows.push({
-      'count': counters.postbackCount,
-      'id': `${pocketId}-postbacks`,
-      'label': 'Postbacks',
-      'level': 'page',
-      'score': counters.postbackCount / total
-    });
-  }
-  if (counters.rejectedCount > 0) {
-    rows.push({
-      'count': counters.rejectedCount,
-      'id': `${pocketId}-rejected`,
-      'label': 'Rejected',
-      'level': 'offer',
-      'score': 0
-    });
-  }
-  if (counters.spend > 0) {
-    rows.push({
-      'count': 1,
-      'id': `${pocketId}-spend`,
-      'label': `Spend $${counters.spend.toFixed(2)}`,
-      'level': 'offer',
-      'score': 0
-    });
-  }
+const DEFAULT_GROUP_BY = ['platform', 'campaignId', 'offerId', 'device'];
 
-  return rows;
+type GroupByPickerPropsType = {
+  'groupBy': string[];
+  'onApply': (groupBy: string[]) => void;
+  'onOrderChange': (groupBy: string[]) => void;
+};
+
+function GroupByPicker({ groupBy, onApply, onOrderChange }: GroupByPickerPropsType): React.JSX.Element {
+  const move = useCallback((index: number, direction: -1 | 1) => {
+    const next = [...groupBy];
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= next.length) {
+      return;
+    }
+    const a = next[index];
+    const b = next[targetIndex];
+    if (a === undefined || b === undefined) {
+      return;
+    }
+    next[index] = b;
+    next[targetIndex] = a;
+    onOrderChange(next);
+  }, [groupBy, onOrderChange]);
+
+  return (
+    <div style={{ 'borderTop': '1px solid #222', 'padding': '8px 8px 4px' }}>
+      <div style={{ 'color': '#777', 'fontSize': '10px', 'marginBottom': '4px' }}>Group order</div>
+      {groupBy.map((prop, i) => {
+        return (
+          <div
+            key={prop}
+            style={{ 'alignItems': 'center', 'display': 'flex', 'gap': '4px', 'marginBottom': '2px' }}
+          >
+            <span style={{ 'color': '#aaa', 'flex': 1, 'fontSize': '10px' }}>{prop}</span>
+            <button
+              disabled={i === 0}
+              style={{
+                'background': 'transparent',
+                'border': 'none',
+                'color': i === 0 ? '#333' : '#888',
+                'cursor': i === 0 ? 'default' : 'pointer',
+                'fontSize': '10px',
+                'padding': '0 2px'
+              }}
+              type='button'
+              onClick={() => { move(i, -1); }}
+            >
+              ▲
+            </button>
+            <button
+              disabled={i === groupBy.length - 1}
+              style={{
+                'background': 'transparent',
+                'border': 'none',
+                'color': i === groupBy.length - 1 ? '#333' : '#888',
+                'cursor': i === groupBy.length - 1 ? 'default' : 'pointer',
+                'fontSize': '10px',
+                'padding': '0 2px'
+              }}
+              type='button'
+              onClick={() => { move(i, 1); }}
+            >
+              ▼
+            </button>
+          </div>
+        );
+      })}
+      <button
+        style={{
+          'background': 'transparent',
+          'border': '1px solid #444',
+          'borderRadius': '3px',
+          'color': '#888',
+          'cursor': 'pointer',
+          'fontSize': '10px',
+          'marginTop': '4px',
+          'padding': '3px 8px'
+        }}
+        type='button'
+        onClick={() => { onApply(groupBy); }}
+      >
+        Re-group
+      </button>
+    </div>
+  );
 }
 
-export function DrilldownPanel(): React.JSX.Element {
+// ── DrilldownPanel ────────────────────────────────────────────────────────────
+
+export function DrilldownPanel({ onDrilldownQuery }: DrilldownPanelPropsType): React.JSX.Element {
+  const [groupBy, setGroupBy] = useState<string[]>(DEFAULT_GROUP_BY);
+
   const selectedPocketId = useViewStore((s) => { const result = s.selectedPocketId; return result; });
-  const evidenceState = useEvidenceStore((s) => { const result = s.loadState; return result; });
   const byPocketId = useDrilldownStore((s) => { const result = s.byPocketId; return result; });
+
+  const handleApply = useCallback((newGroupBy: string[]) => {
+    if (selectedPocketId !== null) {
+      onDrilldownQuery?.(selectedPocketId, newGroupBy);
+    }
+  }, [onDrilldownQuery, selectedPocketId]);
 
   if (selectedPocketId === null) {
     return (
@@ -147,7 +202,9 @@ export function DrilldownPanel(): React.JSX.Element {
     );
   }
 
-  if (evidenceState.status === 'loading') {
+  const payload = byPocketId.get(selectedPocketId);
+
+  if (payload === undefined) {
     return (
       <div style={{ 'color': '#555', 'fontSize': '12px', 'padding': '12px' }}>
         Loading drilldown…
@@ -155,37 +212,61 @@ export function DrilldownPanel(): React.JSX.Element {
     );
   }
 
-  const drilldownPayload = byPocketId.get(selectedPocketId);
-  const displayRows = drilldownPayload !== undefined ? synthesizeRows(drilldownPayload) : [];
+  const { counters, groupRoot } = payload;
 
   return (
-    <section aria-label='Drilldown table' style={{ 'height': '100%', 'overflow': 'auto' }}>
-      {displayRows.length === 0 ? (
-        <div style={{ 'color': '#555', 'fontSize': '12px', 'padding': '12px' }}>
-          No drilldown data available for this pocket.
-        </div>
-      ) : (
-        <table style={{ 'borderCollapse': 'collapse', 'fontSize': '11px', 'width': '100%' }}>
-          <thead>
-            <tr style={{ 'borderBottom': '1px solid #333' }}>
-              <th style={{ 'color': '#777', 'fontWeight': 400, 'padding': '6px 8px', 'textAlign': 'left' }}>
-                Campaign / Creative / Page / Offer
-              </th>
-              <th style={{ 'color': '#777', 'fontWeight': 400, 'padding': '6px 8px', 'textAlign': 'right' }}>
-                Leads
-              </th>
-              <th style={{ 'color': '#777', 'fontWeight': 400, 'padding': '6px 8px', 'textAlign': 'right' }}>
-                Score
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {displayRows.map((row) => {
-              return <DrilldownItem key={row.id} depth={0} row={row} />;
-            })}
-          </tbody>
-        </table>
-      )}
-    </section>
+    <div style={{ 'display': 'flex', 'flexDirection': 'column', 'height': '100%' }}>
+      {/* Counters bar */}
+      <div
+        style={{
+          'borderBottom': '1px solid #1a1a1a',
+          'color': '#666',
+          'display': 'flex',
+          'fontSize': '10px',
+          'gap': '12px',
+          'padding': '6px 8px'
+        }}
+      >
+        <span><span style={{ 'color': '#aaa' }}>{counters.clickCount.toLocaleString()}</span> clicks</span>
+        <span><span style={{ 'color': '#aaa' }}>{counters.leadCount.toLocaleString()}</span> leads</span>
+        <span><span style={{ 'color': '#aaa' }}>{counters.approvedCount.toLocaleString()}</span> approved</span>
+        <span><span style={{ 'color': '#aaa' }}>${counters.spend.toFixed(0)}</span> spend</span>
+      </div>
+
+      {/* Tree table */}
+      <section
+        aria-label='Drilldown tree'
+        style={{ 'flex': 1, 'minHeight': 0, 'overflow': 'auto' }}
+      >
+        {groupRoot === null ? (
+          <div style={{ 'color': '#555', 'fontSize': '12px', 'padding': '12px' }}>
+            No records in this pocket.
+          </div>
+        ) : (
+          <table style={{ 'borderCollapse': 'collapse', 'width': '100%' }}>
+            <thead>
+              <tr style={{ 'borderBottom': '1px solid #333' }}>
+                <th style={{ 'color': '#777', 'fontWeight': 400, 'padding': '6px 8px', 'textAlign': 'left' }}>
+                  Group
+                </th>
+                <th style={{ 'color': '#777', 'fontWeight': 400, 'padding': '6px 8px', 'textAlign': 'right' }}>
+                  Records
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <GroupNode depth={0} node={groupRoot} />
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {/* GroupBy picker */}
+      <GroupByPicker
+        groupBy={groupBy}
+        onApply={handleApply}
+        onOrderChange={setGroupBy}
+      />
+    </div>
   );
 }

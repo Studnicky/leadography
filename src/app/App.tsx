@@ -4,25 +4,25 @@
  *  LEFT RAIL   |   CENTER MAP   |   RIGHT RAIL
  *  • Upload    |  HeatmapLayer  |  • Pockets
  *  • Demo data |  H3HexLayer    |  • Evidence
- *  • Filters   |  ScatterLayer  |  • Drilldown
- *  • Tuning    |                |  • Ask
+ *  • Tuning    |  ScatterLayer  |  • Ask (NL + presets)
+ *  • Data ctrl |  2D/3D toggle  |
  *  ─────────────────────────────────────────────
  *  BOTTOM TAB STRIP: Drilldown | Rejects
  *
- * Drives all stores via the real orchestration WorkerClient (RT-3).
- * Streaming: aggregate:delta + reject:row arrive as the worker processes;
- * stores update on partial ingest and the map reacts immediately (MAP-4).
+ * Wires all 8 user flows via WorkerClient (RT-3).
+ * Wave-3 additions: cleared, insight:catalog, insight:result, clear/set-cap,
+ * insight:list/query, groupBy drilldown re-query.
  *
  * @module
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { GeneratedExport } from '../generators/types/GeneratedExport.js';
 import type { Protocol } from './worker/protocol.js';
 
 import { LeadoMap } from './map/LeadoMap.js';
 import { AskPanel } from './panels/AskPanel.js';
+import { DataControlsPanel } from './panels/DataControlsPanel.js';
 import { DemoDataPanel } from './panels/DemoDataPanel.js';
 import { DrilldownPanel } from './panels/DrilldownPanel.js';
 import { PocketsPanel } from './panels/PocketsPanel.js';
@@ -33,7 +33,9 @@ import { useAggregateStore } from './stores/aggregateStore.js';
 import { useDrilldownStore } from './stores/drilldownStore.js';
 import { useEvidenceStore } from './stores/evidenceStore.js';
 import { useIngestStore } from './stores/ingestStore.js';
+import { useInsightStore } from './stores/insightStore.js';
 import { useRejectStore } from './stores/rejectStore.js';
+import { useViewStore } from './stores/viewStore.js';
 import { WorkerClient } from './worker/WorkerClient.js';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
@@ -95,10 +97,6 @@ type BottomTabType = 'drilldown' | 'rejects';
 
 // ── Payload discriminators ────────────────────────────────────────────────────
 
-/**
- * Discriminate EvidencePayloadType from DrilldownPayloadType | EvidencePayloadType | null.
- * EvidencePayloadType carries `confidence`; DrilldownPayloadType carries `counters`.
- */
 function isEvidencePayload(
   payload: Protocol.DrilldownPayloadType | Protocol.EvidencePayloadType | null
 ): payload is Protocol.EvidencePayloadType | null {
@@ -119,15 +117,41 @@ export function App(): React.JSX.Element {
   const client = useMemo(() => { return new WorkerClient(); }, []);
   const clientRef = useRef(client);
 
-  // Store actions — two-step selector pattern (no-trivial-shim compliance).
+  // ── Store actions ─────────────────────────────────────────────────────────
   const beginUpload = useIngestStore((s) => { const result = s.beginUpload; return result; });
-  const updateProgress = useIngestStore((s) => { const result = s.updateProgress; return result; });
   const completeUpload = useIngestStore((s) => { const result = s.completeUpload; return result; });
+  const ingestReset = useIngestStore((s) => { const result = s.reset; return result; });
+  const recordCap = useIngestStore((s) => { const result = s.recordCap; return result; });
+  const setRecordCap = useIngestStore((s) => { const result = s.setRecordCap; return result; });
+  const updateProgress = useIngestStore((s) => { const result = s.updateProgress; return result; });
+
   const applyDelta = useAggregateStore((s) => { const result = s.applyDelta; return result; });
+  const aggregateClear = useAggregateStore((s) => { const result = s.clear; return result; });
+
+  const totalRecordCount = useAggregateStore((s) => {
+    let total = 0;
+    for (const pocket of s.pockets.values()) {
+      total += pocket.count;
+    }
+    return total;
+  });
+
   const addRow = useRejectStore((s) => { const result = s.addRow; return result; });
+  const rejectClear = useRejectStore((s) => { const result = s.clear; return result; });
+
   const requestEvidence = useEvidenceStore((s) => { const result = s.requestEvidence; return result; });
   const receiveResult = useEvidenceStore((s) => { const result = s.receiveResult; return result; });
+  const evidenceClear = useEvidenceStore((s) => { const result = s.clear; return result; });
+
   const receiveDrilldown = useDrilldownStore((s) => { const result = s.receiveResult; return result; });
+  const drilldownClear = useDrilldownStore((s) => { const result = s.clear; return result; });
+
+  const viewReset = useViewStore((s) => { const result = s.reset; return result; });
+
+  const insightClear = useInsightStore((s) => { const result = s.clear; return result; });
+  const insightSetCatalog = useInsightStore((s) => { const result = s.setCatalog; return result; });
+  const insightSetPending = useInsightStore((s) => { const result = s.setPending; return result; });
+  const insightSetResult = useInsightStore((s) => { const result = s.setResult; return result; });
 
   // ── Wire WorkerClient → stores ────────────────────────────────────────────
   useEffect(() => {
@@ -139,9 +163,7 @@ export function App(): React.JSX.Element {
 
       } else if (msg.kind === 'aggregate:delta') {
         applyDelta(msg.pockets);
-        // Mark the active upload complete when deltas arrive. The real worker
-        // posts all deltas after runIngest returns; there is no mid-stream
-        // progress, so this delta signals completion.
+        // Mark the active upload complete when deltas arrive.
         const activeId = useIngestStore.getState().activeUploadId;
         if (activeId !== null) {
           const totalCount = msg.pockets.reduce((sum, p) => { return sum + p.count; }, 0);
@@ -162,13 +184,28 @@ export function App(): React.JSX.Element {
         if (isEvidencePayload(msg.payload)) {
           receiveResult(msg.queryId, msg.payload);
         } else {
-          // DrilldownPayloadType — route to drilldownStore
           receiveDrilldown(msg.payload);
         }
 
       } else if (msg.kind === 'semantic:result') {
         setAskHits(msg.hits);
         setAskCompletedQueryId(msg.queryId);
+
+      } else if (msg.kind === 'cleared') {
+        aggregateClear();
+        drilldownClear();
+        evidenceClear();
+        ingestReset();
+        insightClear();
+        rejectClear();
+        viewReset();
+
+      } else if (msg.kind === 'insight:catalog') {
+        insightSetCatalog(msg.presets);
+
+      } else if (msg.kind === 'insight:result') {
+        const { pendingPreset } = useInsightStore.getState();
+        insightSetResult(pendingPreset ?? '', msg.columns, msg.rows);
       }
     });
 
@@ -176,30 +213,29 @@ export function App(): React.JSX.Element {
       unsubscribe();
       c.terminate();
     };
-  }, [updateProgress, applyDelta, addRow, receiveResult, receiveDrilldown, completeUpload]);
+  }, [
+    addRow,
+    aggregateClear,
+    applyDelta,
+    completeUpload,
+    drilldownClear,
+    evidenceClear,
+    ingestReset,
+    insightClear,
+    insightSetCatalog,
+    insightSetResult,
+    receiveResult,
+    receiveDrilldown,
+    rejectClear,
+    updateProgress,
+    viewReset
+  ]);
 
   // ── Upload handler (S1 — drag-drop / file picker) ─────────────────────────
   const handleFileSelected = useCallback(
     (file: File, uploadId: string) => {
       beginUpload(uploadId);
       clientRef.current.send({ 'file': file, 'kind': 'upload', 'uploadId': uploadId });
-    },
-    [beginUpload]
-  );
-
-  // ── Demo-data path (S2) — generated bytes fed straight into the worker ────
-  const handleFilesReady = useCallback(
-    (exports: readonly GeneratedExport.Type[]) => {
-      for (const exp of exports) {
-        const file = new File(
-          [exp.bytes as Uint8Array<ArrayBuffer>],
-          exp.filename,
-          { 'type': exp.mimeType }
-        );
-        const uploadId = `demo-${String(Date.now())}-${exp.platform}`;
-        beginUpload(uploadId);
-        clientRef.current.send({ 'file': file, 'kind': 'upload', 'uploadId': uploadId });
-      }
     },
     [beginUpload]
   );
@@ -218,15 +254,25 @@ export function App(): React.JSX.Element {
     [requestEvidence]
   );
 
-  // ── Drilldown query handler (S5) ──────────────────────────────────────────
-  const handleDrilldownQuery = useCallback((pocketId: string) => {
+  // ── Drilldown query handler (S5) — accepts optional groupBy ──────────────
+  const handleDrilldownQuery = useCallback((pocketId: string, groupBy?: string[]) => {
     const queryId = `drill-${String(Date.now())}`;
-    clientRef.current.send({
-      'kind': 'query',
-      'pocketId': pocketId,
-      'queryId': queryId,
-      'type': 'drilldown'
-    });
+    if (groupBy !== undefined) {
+      clientRef.current.send({
+        'groupBy': groupBy,
+        'kind': 'query',
+        'pocketId': pocketId,
+        'queryId': queryId,
+        'type': 'drilldown'
+      });
+    } else {
+      clientRef.current.send({
+        'kind': 'query',
+        'pocketId': pocketId,
+        'queryId': queryId,
+        'type': 'drilldown'
+      });
+    }
   }, []);
 
   // ── Retune handler (S6) ───────────────────────────────────────────────────
@@ -263,6 +309,28 @@ export function App(): React.JSX.Element {
     });
   }, []);
 
+  // ── Insight list (catalog request) ───────────────────────────────────────
+  const handleInsightList = useCallback((queryId: string) => {
+    clientRef.current.send({ 'kind': 'insight:list', 'queryId': queryId });
+  }, []);
+
+  // ── Insight preset query ──────────────────────────────────────────────────
+  const handleInsightQuery = useCallback((preset: string, queryId: string) => {
+    insightSetPending(preset, queryId);
+    clientRef.current.send({ 'kind': 'insight:query', 'preset': preset, 'queryId': queryId });
+  }, [insightSetPending]);
+
+  // ── Clear all data (S6) ───────────────────────────────────────────────────
+  const handleClear = useCallback(() => {
+    clientRef.current.send({ 'kind': 'clear' });
+  }, []);
+
+  // ── Update record cap ─────────────────────────────────────────────────────
+  const handleSetCap = useCallback((cap: number) => {
+    setRecordCap(cap);
+    clientRef.current.send({ 'cap': cap, 'kind': 'set-cap' });
+  }, [setRecordCap]);
+
   return (
     <div style={shellStyle}>
       {/* Body */}
@@ -271,9 +339,16 @@ export function App(): React.JSX.Element {
         <aside style={leftRailStyle}>
           <UploadPanel onFileSelected={handleFileSelected} />
           <hr style={{ 'border': 'none', 'borderTop': '1px solid #222', 'margin': 0 }} />
-          <DemoDataPanel onFilesReady={handleFilesReady} />
+          <DemoDataPanel onUpload={handleFileSelected} />
           <hr style={{ 'border': 'none', 'borderTop': '1px solid #222', 'margin': 0 }} />
           <TuningPanel onRetune={handleRetune} />
+          <hr style={{ 'border': 'none', 'borderTop': '1px solid #222', 'margin': 0 }} />
+          <DataControlsPanel
+            onClear={handleClear}
+            onSetCap={handleSetCap}
+            recordCap={recordCap}
+            totalRecordCount={totalRecordCount}
+          />
         </aside>
 
         {/* Center map */}
@@ -286,10 +361,12 @@ export function App(): React.JSX.Element {
           <div style={{ 'borderBottom': '1px solid #222', 'flex': 1, 'minHeight': 0, 'overflow': 'hidden' }}>
             <PocketsPanel onEvidenceQuery={handleEvidenceQuery} />
           </div>
-          <div style={{ 'flex': '0 0 auto', 'maxHeight': '280px', 'overflow': 'auto' }}>
+          <div style={{ 'flex': '0 0 auto', 'maxHeight': '340px', 'overflow': 'auto' }}>
             <AskPanel
               {...(askCompletedQueryId !== undefined ? { 'completedQueryId': askCompletedQueryId } : {})}
               hits={askHits}
+              onInsightList={handleInsightList}
+              onInsightQuery={handleInsightQuery}
               onQuery={handleAskQuery}
             />
           </div>
@@ -325,7 +402,7 @@ export function App(): React.JSX.Element {
 
         {/* Tab content */}
         <div style={{ 'flex': 1, 'minHeight': 0, 'overflow': 'hidden' }}>
-          {bottomTab === 'drilldown' && <DrilldownPanel />}
+          {bottomTab === 'drilldown' && <DrilldownPanel onDrilldownQuery={handleDrilldownQuery} />}
           {bottomTab === 'rejects' && <RejectPanel onRemapRequest={handleRemapRequest} />}
         </div>
       </div>
