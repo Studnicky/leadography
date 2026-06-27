@@ -3,9 +3,20 @@
  *
  * Accepts one or more `SourcePayload.Type` descriptors, executes the
  * `ingest-upload` DAG for each, and returns the merged result:
- *   - `graphStore`  — the populated `TieredGraphStore` with all canonical quads.
- *   - `metrics`     — merged `GeoSegmentMetrics.FoldAccumulatorType` from all files.
- *   - `rejects`     — all parse-level `RejectCapture.Type` records from all files.
+ *   - `graphStore`    — the `TieredGraphStore` from the services instance.
+ *     Populated with canonical quads when `graph !== false` (default). Empty
+ *     when running the load-only path (`graph: false`).
+ *   - `metrics`       — merged `GeoSegmentMetrics.FoldAccumulatorType` from all files.
+ *   - `sampleRecords` — capped FIFO ring of canonical records from the gather
+ *     strategy; bounded to `stageConfig.recordClamp`.
+ *   - `rejects`       — all parse-level `RejectCapture.Type` records from all files.
+ *
+ * Pass `graph: false` (and optionally `stageConfig`) for the browser load path:
+ * no RDF quad projection, no graphio chain, no SPARQL — pure stream → enrich
+ * → bounded fold at full throughput.
+ *
+ * Omit `graph` (or pass `graph: true`) for the full pipeline (default used by
+ * tests and the Wave 2 graphio stage).
  *
  * @module
  */
@@ -19,16 +30,53 @@ import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
 import { IngestUploadState } from '../nodes/detection/IngestUploadState.js';
 import { IngestDag } from './IngestDag.js';
 import { Services } from './Services.js';
+import { StageConfig } from './StageConfig.js';
+
+// ── Return type (unexported — callers use ReturnType<typeof runIngest>) ───────
+
+type RunIngestResultType = {
+  /** Graph store from the services instance; may be empty in load-only mode. */
+  'graphStore': TieredGraphStore;
+  /** Merged geo-segment fold accumulator from all ingested files. */
+  'metrics': GeoSegmentMetrics.FoldAccumulatorType;
+  /** All captured parse/pipeline rejects from all files. */
+  'rejects': RejectCapture.Type[];
+  /**
+   * Capped FIFO ring of decoded canonical records from all files (bounded to
+   * stageConfig.recordClamp). For the deferred reify + embed stage (Wave 2).
+   */
+  'sampleRecords': GeoSegmentMetrics.SampleRecordsType;
+};
 
 // ── Implementation ────────────────────────────────────────────────────────────
 
 export async function runIngest(
-  options: { 'services'?: DagServices.Interface; 'sources': SourcePayload.Type[] }
-): Promise<{ 'graphStore': TieredGraphStore; 'metrics': GeoSegmentMetrics.FoldAccumulatorType; 'rejects': RejectCapture.Type[] }> {
+  options: {
+    /**
+     * When `false`, the load-only pipeline runs: no RDF quad projection,
+     * no graphio chain. Defaults to `true` for backward compatibility.
+     */
+    'graph'?: boolean;
+    /** Shared services instance. Created via `Services.build()` when absent. */
+    'services'?: DagServices.Interface;
+    /** One or more source file descriptors to ingest. */
+    'sources': SourcePayload.Type[];
+    /**
+     * Pre-resolved stage config (concurrency, batchSize, recordClamp).
+     * Derived from `StageConfig.resolve()` when absent.
+     */
+    'stageConfig'?: StageConfig.ResolvedType;
+  }
+): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
-  const engine = IngestDag.build(services);
+  const config = options.stageConfig ?? StageConfig.resolve();
+  const engine = IngestDag.build(services, {
+    'graph': options.graph !== false,
+    'stageConfig': config
+  });
 
   const allRejects: RejectCapture.Type[] = [];
+  const allSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
   const metrics: GeoSegmentMetrics.FoldAccumulatorType = {};
 
   for (const source of options.sources) {
@@ -38,9 +86,17 @@ export async function runIngest(
     const result = await engine.execute('ingest-upload', uploadState);
     const state = result.state;
 
-    // Collect parse-level rejects accumulated on this file's state.
+    // Collect parse-level rejects from this file.
     for (const reject of state.rejects) {
       allRejects.push(reject);
+    }
+
+    // Merge the per-file sample ring into the cross-file ring (capped).
+    for (const rec of state.sampleRecords) {
+      allSampleRecords.push(rec);
+      if (allSampleRecords.length > config.recordClamp) {
+        allSampleRecords.shift();
+      }
     }
 
     // Merge the per-file geo-segment fold accumulator into the global one.
@@ -70,5 +126,10 @@ export async function runIngest(
     }
   }
 
-  return { 'graphStore': services.graphStore, 'metrics': metrics, 'rejects': allRejects };
+  return {
+    'graphStore': services.graphStore,
+    'metrics': metrics,
+    'rejects': allRejects,
+    'sampleRecords': allSampleRecords
+  };
 }

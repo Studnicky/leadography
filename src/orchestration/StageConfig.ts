@@ -1,0 +1,56 @@
+/**
+ * StageConfig — adaptive load-stage knob resolver for the ingest pipeline.
+ *
+ * Derives `concurrency`, `batchSize` (reservoir capacity), and `recordClamp`
+ * from `@studnicky/system` `System` at runtime. All values are clamped to
+ * safe ranges and may be overridden per-call.
+ *
+ * Browser-safe: `System` works in-browser (no `node:os` dependency).
+ *
+ * @module
+ */
+
+import { System } from '@studnicky/system';
+
+export namespace StageConfig {
+
+  export type ResolvedType = {
+    /** Reservoir capacity for the scatter-rows scatter (rows per batch). */
+    'batchSize': number;
+    /** Scatter concurrency (number of parallel scatter workers). */
+    'concurrency': number;
+    /** Cap for the capped FIFO sample ring in SegmentFoldGather. */
+    'recordClamp': number;
+  };
+
+  export type OverridesType = Partial<ResolvedType>;
+
+  /**
+   * Resolve adaptive load-stage parameters from live system metrics.
+   *
+   * - `concurrency` = `System.optimalWorkerCount`
+   * - `batchSize`   = clamp(logicalCpuCount × 250, 250, 2000)
+   *   Roughly one batch per logical core at 250 rows each; capped at 2000 to
+   *   avoid large reservation latency on high-core-count machines.
+   * - `recordClamp` = clamp(round(totalMb × 4), 10_000, 200_000)
+   *   K=4 → ~32k on 8 GB, ~64k on 16 GB machines; always ≥ 10k, ≤ 200k.
+   *
+   * Overrides win over all computed values.
+   */
+  export function resolve(input?: { 'overrides'?: OverridesType }): ResolvedType {
+    const overrides = input?.overrides;
+
+    const concurrency = overrides?.concurrency ?? System.optimalWorkerCount;
+
+    const rawBatch = System.logicalCpuCount * 250;
+    const batchSize = overrides?.batchSize
+      ?? Math.min(2000, Math.max(250, rawBatch));
+
+    const rawClamp = Math.round(System.memory.totalMb * 4);
+    const recordClamp = overrides?.recordClamp
+      ?? Math.min(200_000, Math.max(10_000, rawClamp));
+
+    return { 'batchSize': batchSize, 'concurrency': concurrency, 'recordClamp': recordClamp };
+  }
+
+}

@@ -161,6 +161,32 @@ export namespace Protocol {
     'progress': IngestProgressType;
   };
 
+  /**
+   * Emitted by the worker during the load stage to report processed row count.
+   * Posted once when the `runIngest` call returns (single snapshot for Wave 1;
+   * Wave 3 may upgrade to streaming tick).
+   */
+  export type LoadProgressMsgType = {
+    'kind': 'load:progress';
+    /** Number of rows processed (accepted + rejected) in this upload. */
+    'processed': number;
+    /** Total rows in the source file, when known; absent when unavailable. */
+    'total'?: number;
+  };
+
+  /**
+   * Emitted by the worker when the load stage completes for an upload.
+   * Signals the UI that the fold accumulator and sample ring are stable and
+   * the deferred reify/embed stage may begin (Wave 2).
+   */
+  export type LoadCompleteMsgType = {
+    'kind': 'load:complete';
+    /** Total records accepted into the fold accumulator. */
+    'recordCount': number;
+    /** Number of entries in the capped sample ring after this upload. */
+    'sampleCount': number;
+  };
+
   /** Batched pocket deltas — ~10–20 Hz; store patches in-place. */
   export type AggregateDeltaMsgType = {
     'kind': 'aggregate:delta';
@@ -214,6 +240,8 @@ export namespace Protocol {
     | IngestProgressMsgType
     | InsightCatalogMsgType
     | InsightResultMsgType
+    | LoadCompleteMsgType
+    | LoadProgressMsgType
     | QueryResultMsgType
     | RejectRowMsgType
     | SemanticResultMsgType;

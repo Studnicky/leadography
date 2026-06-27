@@ -1,13 +1,28 @@
 /**
  * IngestDag — Dagonizer engine assembly for the W4-A orchestration layer.
  *
- * Builds and registers all four ingest DAGs (`enrich-chain`, `graphio-chain`,
- * `normalize-record`, `ingest-upload`) along with all node implementations.
+ * Builds and registers the ingest DAGs along with all node implementations.
  * The `segment-fold` gather strategy is registered idempotently via
  * `GatherStrategies.replace` before the engine is constructed.
  *
- * Export: `IngestDag.build(services)` returns a fully wired `Dagonizer` instance
- * ready for `engine.execute('ingest-upload', state)` calls.
+ * Two normalize-record DAG variants:
+ *   - load-only (`graph: false`): detect-model → decode-edge-guard →
+ *     enrich-chain → score-record. No RDF quad projection, no graph IO,
+ *     no SPARQL. Zero graph writes on the hot path.
+ *   - full (`graph: true`, default): adds project-quads, project-enrichment,
+ *     graphio-chain for backward-compatible graph population (used by tests
+ *     and the deferred graphio stage in Wave 2).
+ *
+ * Scatter-rows variants:
+ *   - load-only: reservoir-batched scatter (capacity = batchSize, grouped by
+ *     `type` field) with adaptive concurrency from `StageConfig`. Enables the
+ *     high-throughput bounded-fold path on the browser hot path.
+ *   - full: original sequential scatter (concurrency = 1, no reservoir).
+ *     Preserves the deterministic per-item graph-write order required by the
+ *     graphio chain and the insight preset test suite.
+ *
+ * Export: `IngestDag.build(services, opts?)` returns a fully wired
+ * `Dagonizer` instance ready for `engine.execute('ingest-upload', state)`.
  *
  * @module
  */
@@ -46,8 +61,13 @@ import { ProjectQuadsNode } from '../nodes/normalize/ProjectQuadsNode.js';
 import { SeedRowNode } from '../nodes/normalize/SeedRowNode.js';
 import { ScoreRecordNode } from '../nodes/score/ScoreRecordNode.js';
 import { SegmentFoldGather } from '../nodes/score/SegmentFoldGather.js';
+import { StageConfig } from './StageConfig.js';
+
+// ── IngestDag ─────────────────────────────────────────────────────────────────
 
 export class IngestDag {
+
+  // ── enrich-chain (shared between both normalize-record variants) ─────────────
 
   static #buildEnrichChain(services: DagServices.Interface): DAGType {
     const dag = new DAGBuilder('enrich-chain', '1.0.0')
@@ -72,6 +92,8 @@ export class IngestDag {
       .build();
     return dag;
   }
+
+  // ── graphio-chain (full mode only) ───────────────────────────────────────────
 
   static #buildGraphioChain(services: DagServices.Interface): DAGType {
     const dag = new DAGBuilder('graphio-chain', '1.0.0')
@@ -103,9 +125,66 @@ export class IngestDag {
     return dag;
   }
 
-  static #buildNormalizeRecord(services: DagServices.Interface): DAGType {
+  // ── normalize-record (load-only: no project-quads, no graphio) ──────────────
+
+  static #buildNormalizeRecordLoad(services: DagServices.Interface): DAGType {
     const llmThreshold = services.config.llmConfidenceThreshold;
-    const dag = new DAGBuilder('normalize-record', '1.0.0')
+    return new DAGBuilder('normalize-record', '1.0.0')
+      .entrypoint('seed-row')
+      .node('seed-row', new SeedRowNode(), {
+        'done': 'detect-model'
+      })
+      .node('detect-model', new DetectModelNode(services.adapters), {
+        'fallback': 'model-detect-classify',
+        'hit': 'decode-edge-guard'
+      })
+      .node('model-detect-classify', new ModelDetectClassifyNode(new NoopLlmClient(), llmThreshold), {
+        'fallback': 'reject-terminal',
+        'hit': 'decode-edge-guard',
+        'reject': 'reject-terminal'
+      })
+      // decode-edge-guard routes directly to enrich-chain (no RDF quad projection)
+      .node('decode-edge-guard', new DecodeEdgeGuardNode(services.adapters), {
+        'ok': 'run-enrich',
+        'rejected': 'reject-terminal'
+      })
+      .embeddedDAG('run-enrich', 'enrich-chain', {
+        'error': 'reject-terminal',
+        'success': 'score-record'
+      }, {
+        'inputs': {
+          'row.canonicalRecord': 'canonicalRecord',
+          'row.decodeOutcome': 'decodeOutcome',
+          'row.detectedModel': 'detectedModel',
+          'row.enrichment': 'enrichment',
+          'row.fileId': 'fileId',
+          'row.quads': 'quads',
+          'row.rawRow': 'rawRow',
+          'row.recordIri': 'recordIri',
+          'row.rowIndex': 'rowIndex'
+        },
+        'outputs': {
+          'canonicalRecord': 'row.canonicalRecord',
+          'enrichment': 'row.enrichment',
+          'quads': 'row.quads',
+          'recordIri': 'row.recordIri'
+        }
+      })
+      .node('score-record', new ScoreRecordNode(services.scoring), {
+        'error': 'done',
+        'scored': 'done',
+        'skip': 'done'
+      })
+      .terminal('done')
+      .terminal('reject-terminal')
+      .build();
+  }
+
+  // ── normalize-record (full: project-quads + graphio-chain) ──────────────────
+
+  static #buildNormalizeRecordFull(services: DagServices.Interface): DAGType {
+    const llmThreshold = services.config.llmConfidenceThreshold;
+    return new DAGBuilder('normalize-record', '1.0.0')
       .entrypoint('seed-row')
       .node('seed-row', new SeedRowNode(), {
         'done': 'detect-model'
@@ -176,11 +255,24 @@ export class IngestDag {
       .terminal('done')
       .terminal('reject-terminal')
       .build();
-    return dag;
   }
 
-  static #buildIngestUpload(): DAGType {
-    const dag = new DAGBuilder('ingest-upload', '1.0.0')
+  // ── ingest-upload (top-level per-source DAG) ─────────────────────────────────
+  //
+  // Load-only path (`withGraph: false`): reservoir-batched scatter with adaptive
+  // concurrency and batchSize from StageConfig. Enables the high-throughput
+  // stream → enrich → bounded-fold pipeline on the browser hot path.
+  //
+  // Full path (`withGraph: true`, default): original scatter without reservoir or
+  // explicit concurrency (defaults to 1). Preserves the original sequential
+  // per-item graph-write behavior required by the graphio chain and the insight
+  // preset tests.
+
+  static #buildIngestUpload(
+    config: StageConfig.ResolvedType,
+    withGraph: boolean
+  ): DAGType {
+    const sharedParse = new DAGBuilder('ingest-upload', '1.0.0')
       .entrypoint('identify-format')
       .node('identify-format', new IdentifyFormatNode(), {
         'csv': 'decompress-or-skip',
@@ -210,37 +302,77 @@ export class IngestDag {
       .node('parse-ndjson', new ParseNdjsonNode(), {
         'reject': 'reject-file',
         'success': 'scatter-rows'
-      })
-      .scatter(
+      });
+
+    const scatterOutputs = {
+      'all-error': 'done',
+      'all-success': 'done',
+      'empty': 'done',
+      'partial': 'done'
+    };
+
+    const withScatter = withGraph
+      // Full (graphio) path: original sequential scatter — no reservoir, no
+      // explicit concurrency. Preserves the deterministic per-item graph-write
+      // order required by the graphio chain and the insight preset test suite.
+      ? sharedParse.scatter(
         'scatter-rows',
         'parsedRows',
         { 'dag': 'normalize-record' },
-        {
-          'all-error': 'done',
-          'all-success': 'done',
-          'empty': 'done',
-          'partial': 'done'
-        },
+        scatterOutputs,
         {
           'gather': { 'strategy': 'segment-fold' },
-          'inputs': {
-            'fileId': 'payload.fileId'
-          }
+          'inputs': { 'fileId': 'payload.fileId' }
         }
       )
+      // Load-only path: reservoir-batched scatter with adaptive concurrency and
+      // batchSize from StageConfig. Groups items by `type` for stratified batching.
+      : sharedParse.scatter(
+        'scatter-rows',
+        'parsedRows',
+        { 'dag': 'normalize-record' },
+        scatterOutputs,
+        {
+          'concurrency': config.concurrency,
+          'gather': { 'strategy': 'segment-fold' },
+          'inputs': { 'fileId': 'payload.fileId' },
+          'reservoir': { 'capacity': config.batchSize, 'keyField': 'type' }
+        }
+      );
+
+    const dag = withScatter
       .terminal('done')
       .terminal('reject-file')
       .build();
     return dag;
   }
 
-  static build(services: DagServices.Interface): Dagonizer<IngestUploadState> {
+  // ── Public factory ────────────────────────────────────────────────────────────
+
+  /**
+   * Build a fully wired `Dagonizer` engine for the `ingest-upload` pipeline.
+   *
+   * @param services - Resolved DagServices (geo, time, adapters, scoring, etc.)
+   * @param opts.graph - When `false`, the normalize-record body skips RDF quad
+   *   projection and the graphio chain — the load path is pure stream → enrich
+   *   → bounded fold with no graph writes or SPARQL. Defaults to `true` for
+   *   backward compatibility (used by tests and the Wave 2 graphio stage).
+   * @param opts.stageConfig - Pre-resolved adaptive knobs (concurrency,
+   *   batchSize, recordClamp). Derived from `StageConfig.resolve()` when absent.
+   */
+  static build(
+    services: DagServices.Interface,
+    opts: { 'graph'?: boolean; 'stageConfig'?: StageConfig.ResolvedType } = {}
+  ): Dagonizer<IngestUploadState> {
+    const config = opts.stageConfig ?? StageConfig.resolve();
+    const withGraph = opts.graph !== false;
+
     // Register the segment-fold gather strategy idempotently.
-    GatherStrategies.replace(new SegmentFoldGather(services.scoring));
+    GatherStrategies.replace(new SegmentFoldGather(services.scoring, config.recordClamp));
 
     const engine = new Dagonizer<IngestUploadState>();
 
-    // ── Detection nodes ────────────────────────────────────────────────────────
+    // ── Detection nodes ──────────────────────────────────────────────────────
     engine.registerNode(new IdentifyFormatNode());
     engine.registerNode(new DecompressOrSkipNode());
     engine.registerNode(new RouteFormatNode());
@@ -248,31 +380,34 @@ export class IngestDag {
     engine.registerNode(new ParseJsonNode());
     engine.registerNode(new ParseNdjsonNode());
 
-    // ── Normalize nodes ────────────────────────────────────────────────────────
+    // ── Normalize nodes ──────────────────────────────────────────────────────
     engine.registerNode(new SeedRowNode());
     engine.registerNode(new DetectModelNode(services.adapters));
     engine.registerNode(new ModelDetectClassifyNode(new NoopLlmClient(), services.config.llmConfidenceThreshold));
     engine.registerNode(new DecodeEdgeGuardNode(services.adapters));
-    engine.registerNode(new ProjectQuadsNode(services.iriMint));
 
-    // ── Enrich nodes ──────────────────────────────────────────────────────────
+    // ── Enrich nodes ─────────────────────────────────────────────────────────
     engine.registerNode(new EnrichGeoNode(services.geo));
     engine.registerNode(new EnrichLocalTimeNode(services.time));
-    engine.registerNode(new ProjectEnrichmentNode());
     engine.registerNode(new ResolveJoinKeysNode());
     engine.registerNode(new CurrencyNode(services.time));
 
-    // ── Graphio nodes ─────────────────────────────────────────────────────────
-    engine.registerNode(new ReifyEntitiesNode(services));
-    engine.registerNode(new ValidateCanonicalNode(services));
-    engine.registerNode(new EmitDataGraphNode(services));
-    engine.registerNode(new EmitProvenanceGraphNode(services));
-    engine.registerNode(new VectorSinkNode(services));
-
-    // ── Score node ────────────────────────────────────────────────────────────
+    // ── Score node ───────────────────────────────────────────────────────────
     engine.registerNode(new ScoreRecordNode(services.scoring));
 
-    // ── DAG registrations ─────────────────────────────────────────────────────
+    if (withGraph) {
+      // Nodes only needed for the full (graphio) pipeline
+      engine.registerNode(new ProjectQuadsNode(services.iriMint));
+      engine.registerNode(new ProjectEnrichmentNode());
+      engine.registerNode(new ReifyEntitiesNode(services));
+      engine.registerNode(new ValidateCanonicalNode(services));
+      engine.registerNode(new EmitDataGraphNode(services));
+      engine.registerNode(new EmitProvenanceGraphNode(services));
+      engine.registerNode(new VectorSinkNode(services));
+    }
+
+    // ── DAG registrations ────────────────────────────────────────────────────
+
     engine.registerDAG(IngestDag.#buildEnrichChain(services), () => {
       return new RowEnrichState({
         'canonicalRecord': null,
@@ -287,11 +422,14 @@ export class IngestDag {
       });
     });
 
-    engine.registerDAG(IngestDag.#buildGraphioChain(services), () => { return new GraphioRowState(); });
+    if (withGraph) {
+      engine.registerDAG(IngestDag.#buildGraphioChain(services), () => { return new GraphioRowState(); });
+      engine.registerDAG(IngestDag.#buildNormalizeRecordFull(services), () => { return new NormalizeFlowState(); });
+    } else {
+      engine.registerDAG(IngestDag.#buildNormalizeRecordLoad(services), () => { return new NormalizeFlowState(); });
+    }
 
-    engine.registerDAG(IngestDag.#buildNormalizeRecord(services), () => { return new NormalizeFlowState(); });
-
-    engine.registerDAG(IngestDag.#buildIngestUpload(), () => { return new IngestUploadState(); });
+    engine.registerDAG(IngestDag.#buildIngestUpload(config, withGraph), () => { return new IngestUploadState(); });
 
     return engine;
   }

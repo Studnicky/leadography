@@ -25,7 +25,6 @@
  */
 
 import MiniSearch from 'minisearch';
-import { DataFactory } from 'n3';
 
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
@@ -37,10 +36,10 @@ import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { Insights } from '../insights/Insights.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
-import { GraphFoldDerive } from './GraphFoldDerive.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { runIngest } from './runIngest.js';
 import { Services } from './Services.js';
+import { StageConfig } from './StageConfig.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
@@ -108,10 +107,17 @@ class PocketCoord {
 let activeServices: DagServices.Interface | null = null;
 
 /**
- * Fold accumulator: streams deltas during ingest; re-derived from the graph
- * after each eviction pass. Persists across uploads (never reset on re-upload).
+ * Fold accumulator: populated from the in-memory fold on the load path.
+ * Persists across uploads (never reset on re-upload).
  */
 let activeMetrics: GeoSegmentMetrics.FoldAccumulatorType = {};
+
+/**
+ * Capped FIFO sample ring of decoded canonical records from all uploads.
+ * Bounded to the resolved `recordClamp`. Retained for the deferred reify
+ * and embed stages (Wave 2). Not written to the graph on the load path.
+ */
+let activeSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
 
 /**
  * MiniSearch keyword index — populated from vecStore items after each upload
@@ -216,50 +222,6 @@ async function refreshKeywordIndex(services: DagServices.Interface): Promise<voi
   }
 }
 
-// ── Graph query for new record IRIs from a specific upload ───────────────────
-
-async function queryNewIris(
-  services: DagServices.Interface,
-  uploadId: string
-): Promise<string[]> {
-  const sparql = `
-SELECT DISTINCT ?record WHERE {
-  GRAPH <${LeadographyIris.dataGraph}> {
-    ?record <${LeadographyIris.sourceFileIdPred}> "${uploadId}" .
-    ?record <${LeadographyIris.recordKindPred}> ?kind .
-  }
-}
-`.trim();
-  let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
-  try {
-    result = await services.graphStore.sparqlSelect(sparql);
-  } catch { /* default null */ }
-  if (result === null || !result.success || result.data === null) {
-    return [];
-  }
-  const iris: string[] = [];
-  for (const binding of result.data) {
-    const bv = binding.bindings['record'];
-    if (bv?.type === 'uri' && bv.value.length > 0) {
-      iris.push(bv.value);
-    }
-  }
-  return iris;
-}
-
-// ── Evict a single record from graph + vec store ──────────────────────────────
-
-async function evictRecord(iri: string, services: DagServices.Interface): Promise<void> {
-  // Remove all triples where this IRI is the subject (across all named graphs)
-  const subject = DataFactory.namedNode(iri);
-  const tripleResult = await services.graphStore.getTriples({ 'subject': subject });
-  if (tripleResult.success && tripleResult.data !== null && tripleResult.data.length > 0) {
-    await services.graphStore.removeTriples([...tripleResult.data]);
-  }
-  // Remove vector item
-  const collection = services.config.vectorCollection;
-  await services.vecStore.delete(collection, [iri]).catch(() => { /* ignore */ });
-}
 
 // ── Post the current full aggregate ──────────────────────────────────────────
 
@@ -316,7 +278,7 @@ class DrilldownSerializer {
 
 class Upload {
   static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
-    // Ensure persistent services exist (created once, reused across uploads)
+    // Ensure persistent services exist (created once, reused across uploads).
     activeServices ??= Services.forBrowser();
     const services = activeServices;
 
@@ -330,40 +292,53 @@ class Upload {
       'uploadedAt': Date.now()
     };
 
-    // Run ingest with PERSISTENT services — accumulates into the same graph + vecStore
-    const { metrics, rejects } = await runIngest({ 'services': services, 'sources': [source] });
+    // Resolve adaptive load-stage knobs (allow set-cap override for recordClamp).
+    const stageConfig = StageConfig.resolve();
 
-    // Merge this upload's fold deltas into the persistent accumulator
+    // Run the LOAD-only path: no RDF quad projection, no graphio chain, no SPARQL.
+    // The in-memory fold accumulator + capped sample ring are the source of truth.
+    const { metrics, rejects, sampleRecords } = await runIngest({
+      'graph': false,
+      'services': services,
+      'sources': [source],
+      'stageConfig': stageConfig
+    });
+
+    // Merge this upload's fold deltas into the persistent accumulator.
     FoldAccumulator.merge(activeMetrics, metrics);
 
-    // Discover and register new record IRIs from this upload
-    const newIris = await queryNewIris(services, msg.uploadId);
-    for (const iri of newIris) {
-      registry.add(iri);
-    }
-
-    // Update keyword index with all new vecStore items
-    await refreshKeywordIndex(services);
-
-    // Enforce the cap: evict oldest records until the registry is within bounds
-    const toEvict = registry.excess();
-    if (toEvict > 0) {
-      for (let i = 0; i < toEvict; i++) {
-        const iri = registry.evictOldest();
-        if (iri !== null) {
-          await evictRecord(iri, services);
-        }
+    // Merge the per-upload sample ring into the persistent ring (capped).
+    for (const rec of sampleRecords) {
+      activeSampleRecords.push(rec);
+      if (activeSampleRecords.length > stageConfig.recordClamp) {
+        activeSampleRecords.shift();
       }
-      // Re-derive fold from the authoritative graph (streaming fold is now stale)
-      activeMetrics = await GraphFoldDerive.derive(services.graphStore, services.scoring);
-      // Rebuild keyword index after eviction
-      await refreshKeywordIndex(services);
     }
 
-    // Post the full aggregate (not just the delta — ensures UI is reconciled)
+    // Compute total rows accepted into the fold for progress reporting.
+    const recordCount = Object.values(metrics).reduce(
+      (sum, b) => { return sum + b.counters.totalCount; },
+      0
+    );
+
+    // Post load:progress — single snapshot for Wave 1.
+    ctx.postMessage({
+      'kind': 'load:progress',
+      'processed': recordCount
+    } satisfies Protocol.LoadProgressMsgType);
+
+    // Post the full aggregate (ensures UI is reconciled after fold merge).
     postAggregateDelta(ctx);
 
-    // Post individual reject rows
+    // Post load:complete — signals the UI that the load stage is done and
+    // the sample ring is stable for the deferred reify/embed stage (Wave 2).
+    ctx.postMessage({
+      'kind': 'load:complete',
+      'recordCount': recordCount,
+      'sampleCount': activeSampleRecords.length
+    } satisfies Protocol.LoadCompleteMsgType);
+
+    // Post individual reject rows.
     for (const reject of rejects) {
       ctx.postMessage({
         'kind': 'reject:row',
@@ -650,6 +625,7 @@ class Clear {
     // Drop all persistent state; the next upload creates fresh services.
     activeServices = null;
     activeMetrics = {};
+    activeSampleRecords = [];
     registry.clear();
     keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
       'fields': ['text'],
@@ -663,20 +639,21 @@ class Clear {
 
 class SetCap {
   static async handle(msg: Protocol.SetCapMsgType, ctx: WorkerContextType): Promise<void> {
+    // Update the FIFO registry cap for Wave 2 graphio stage use.
+    // On the load-only path the graph is not populated, so no SPARQL re-derive
+    // is performed here. The sample ring is trimmed to the new cap instead.
     registry.setCap(Math.max(1, msg.cap));
+
+    const newClamp = Math.max(1, msg.cap);
+    while (activeSampleRecords.length > newClamp) {
+      activeSampleRecords.shift();
+    }
+
     const services = activeServices;
-    if (services === null || registry.excess() === 0) {
-      return;
+    if (services !== null) {
+      await refreshKeywordIndex(services);
     }
-    const toEvict = registry.excess();
-    for (let i = 0; i < toEvict; i++) {
-      const iri = registry.evictOldest();
-      if (iri !== null) {
-        await evictRecord(iri, services);
-      }
-    }
-    activeMetrics = await GraphFoldDerive.derive(services.graphStore, services.scoring);
-    await refreshKeywordIndex(services);
+
     postAggregateDelta(ctx);
   }
 }
