@@ -13,8 +13,7 @@ export default tseslint.config(
       '**/node_modules/**',
       '**/*.d.ts',
       '**/*.js',
-      '**/*.map',
-      'demo-mock-data/**'
+      '**/*.map'
     ]
   },
   // ── App (browser SPA) — tsconfig.app.json owns src/app/** ─────────────────
