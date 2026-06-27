@@ -1,0 +1,202 @@
+/** @module */
+
+import type { DagServices } from '../dags/services/DagServices.js';
+import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
+
+import { CampaignEntity } from '../entities/CampaignEntity.js';
+import { ClickEntity } from '../entities/ClickEntity.js';
+import { LeadEntity } from '../entities/LeadEntity.js';
+import { PostbackEntity } from '../entities/PostbackEntity.js';
+import { QualityEntity } from '../entities/QualityEntity.js';
+import { SpendEntity } from '../entities/SpendEntity.js';
+import { EmbeddingText } from '../semantic/EmbeddingText.js';
+import { EmbedInputHash } from '../semantic/EmbedInputHash.js';
+
+// ── Module-private types ─────────────────────────────────────────────────────
+
+type EntitySchema = Record<string, unknown> & { '$id': string };
+
+// ── Module-private schema dispatch ────────────────────────────────────────────
+
+const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+  ['campaign_fact', CampaignEntity.Schema],
+  ['click_fact', ClickEntity.Schema],
+  ['lead_fact', LeadEntity.Schema],
+  ['postback_fact', PostbackEntity.Schema],
+  ['quality_fact', QualityEntity.Schema],
+  ['spend_fact', SpendEntity.Schema]
+]);
+
+function collectRequiredKeys(schema: EntitySchema): string[] {
+  const keys: string[] = [];
+  const allOf = schema['allOf'];
+  if (Array.isArray(allOf)) {
+    for (const block of allOf) {
+      if (typeof block === 'object' && block !== null) {
+        const blockRequired = (block as Record<string, unknown>)['required'];
+        if (Array.isArray(blockRequired)) {
+          for (const k of blockRequired) {
+            if (typeof k === 'string') {
+              keys.push(k);
+            }
+          }
+        }
+      }
+    }
+  }
+  const topRequired = schema['required'];
+  if (Array.isArray(topRequired)) {
+    for (const k of topRequired) {
+      if (typeof k === 'string') {
+        keys.push(k);
+      }
+    }
+  }
+  return keys;
+}
+
+const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
+    return [kind, collectRequiredKeys(schema)] as const;
+  })
+);
+
+class RequiredFields {
+  static build(
+    record: Record<string, unknown>,
+    requiredKeys: readonly string[]
+  ): Record<string, unknown> {
+    const result: Record<string, unknown> = {};
+    for (const key of requiredKeys) {
+      result[key] = record[key];
+    }
+    return result;
+  }
+}
+
+class EmbRecord {
+  static build(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
+    const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
+    return {
+      'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
+      'city': typeof rec['city'] === 'string' ? rec['city'] : null,
+      'country': typeof rec['country'] === 'string' ? rec['country'] : null,
+      'device': typeof rec['device'] === 'string' ? rec['device'] : null,
+      'localHour': typeof rec['localHour'] === 'number' ? rec['localHour'] : null,
+      'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
+      'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
+      'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
+      'recordKind': recordKind,
+      'region': typeof rec['region'] === 'string' ? rec['region'] : null,
+      'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
+      'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
+      'status': typeof rec['status'] === 'string' ? rec['status'] : null
+    };
+  }
+}
+
+// ── Namespace ─────────────────────────────────────────────────────────────────
+
+export namespace EmbedStage {
+
+  export type RunInputType = {
+    'onProgress'(state: { 'processed': number; 'total': number }): void;
+    'batchSize': number;
+    'records': Record<string, unknown>[];
+    'services': DagServices.Interface;
+  };
+
+  export type RunResultType = {
+    'keywordDocs': { 'id': string; 'text': string }[];
+    'vectorCount': number;
+  };
+
+  export async function run(input: RunInputType): Promise<RunResultType> {
+    const { batchSize, onProgress, records, services } = input;
+    const collection = services.config.vectorCollection;
+
+    try {
+      await services.vecStore.connect();
+      await services.vecStore.createCollection(collection, services.embedder.dimensions);
+    } catch {
+      return { 'keywordDocs': [], 'vectorCount': 0 };
+    }
+
+    const hashCache = new Map<string, string>();
+    const allKeywordDocs: { 'id': string; 'text': string }[] = [];
+    let vectorCount = 0;
+
+    const total = records.length;
+    let batchStart = 0;
+
+    while (batchStart < total) {
+      const batchEnd = Math.min(batchStart + batchSize, total);
+      const batch = records.slice(batchStart, batchEnd);
+
+      const batchTexts: string[] = [];
+      const batchIris: string[] = [];
+
+      for (const rec of batch) {
+        const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
+        const schema = SCHEMA_BY_KIND.get(recordKind);
+        if (schema === undefined) {
+          continue;
+        }
+
+        const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
+        const requiredFields = RequiredFields.build(rec, requiredKeys);
+        const recordIri = services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+
+        const embRecord = EmbRecord.build(rec);
+        const embeddingText = EmbeddingText.render({ 'record': embRecord });
+        const hash = EmbedInputHash.of({ 'embeddingText': embeddingText });
+
+        if (hashCache.get(recordIri) === hash) {
+          continue;
+        }
+
+        batchTexts.push(embeddingText);
+        batchIris.push(recordIri);
+        hashCache.set(recordIri, hash);
+      }
+
+      if (batchTexts.length === 0) {
+        onProgress({ 'processed': batchEnd, 'total': total });
+        batchStart = batchEnd;
+        continue;
+      }
+
+      const vectors = await services.embedder.embedBatch(batchTexts);
+      const batchItems: EmbeddedItemType[] = [];
+
+      for (let i = 0; i < batchIris.length; i++) {
+        const iri = batchIris[i];
+        const text = batchTexts[i];
+        const vectorNumbers = vectors[i];
+        if (iri === undefined || text === undefined || vectorNumbers === undefined) {
+          continue;
+        }
+        batchItems.push({
+          'id': iri,
+          'metadata': { 'recordIri': iri },
+          'text': text,
+          'vector': new Float32Array(vectorNumbers)
+        });
+      }
+
+      await services.vecStore.upsert(collection, batchItems);
+
+      for (const item of batchItems) {
+        allKeywordDocs.push({ 'id': item.id, 'text': item.text ?? '' });
+      }
+
+      vectorCount += batchItems.length;
+
+      onProgress({ 'processed': batchEnd, 'total': total });
+      batchStart = batchEnd;
+    }
+
+    return { 'keywordDocs': allKeywordDocs, 'vectorCount': vectorCount };
+  }
+
+}

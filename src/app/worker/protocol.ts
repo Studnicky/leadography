@@ -2,7 +2,8 @@
  * Protocol — typed worker↔UI message protocol (RT-3).
  *
  * Worker → UI: progress | aggregate:delta | reject:row | query:result |
- *              semantic:result | insight:result | insight:catalog | cleared
+ *              semantic:result | insight:result | insight:catalog | cleared |
+ *              reify:progress | reify:complete | embed:progress | embed:complete
  * UI → Worker: upload | remap | query | retune | semantic:query |
  *              insight:query | insight:list | clear | set-cap
  *
@@ -17,6 +18,10 @@
  *   - InsightListMsgType / InsightCatalogMsgType: fetch the preset catalog.
  *   - ClearMsgType / ClearedMsgType: wipe graph + fold + vectors.
  *   - SetCapMsgType: change the FIFO eviction cap at runtime.
+ *
+ * Wave 3 additions:
+ *   - ReifyProgressMsgType / ReifyCompleteMsgType: reify stage progress + completion.
+ *   - EmbedProgressMsgType / EmbedCompleteMsgType: embed stage progress + completion.
  *
  * @module
  */
@@ -187,6 +192,29 @@ export namespace Protocol {
     'sampleCount': number;
   };
 
+  export type EmbedCompleteMsgType = {
+    'kind': 'embed:complete';
+    'vectorCount': number;
+  };
+
+  export type EmbedProgressMsgType = {
+    'kind': 'embed:progress';
+    'processed': number;
+    'total': number;
+  };
+
+  export type ReifyCompleteMsgType = {
+    'entityCount': number;
+    'kind': 'reify:complete';
+    'quadCount': number;
+  };
+
+  export type ReifyProgressMsgType = {
+    'kind': 'reify:progress';
+    'processed': number;
+    'total': number;
+  };
+
   /** Batched pocket deltas — ~10–20 Hz; store patches in-place. */
   export type AggregateDeltaMsgType = {
     'kind': 'aggregate:delta';
@@ -237,12 +265,16 @@ export namespace Protocol {
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | ClearedMsgType
+    | EmbedCompleteMsgType
+    | EmbedProgressMsgType
     | IngestProgressMsgType
     | InsightCatalogMsgType
     | InsightResultMsgType
     | LoadCompleteMsgType
     | LoadProgressMsgType
     | QueryResultMsgType
+    | ReifyCompleteMsgType
+    | ReifyProgressMsgType
     | RejectRowMsgType
     | SemanticResultMsgType;
 

@@ -36,7 +36,9 @@ import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { Insights } from '../insights/Insights.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
+import { EmbedStage } from './EmbedStage.js';
 import { RecordRegistry } from './RecordRegistry.js';
+import { ReifyStage } from './ReifyStage.js';
 import { runIngest } from './runIngest.js';
 import { Services } from './Services.js';
 import { StageConfig } from './StageConfig.js';
@@ -349,6 +351,38 @@ class Upload {
           'uploadId': msg.uploadId
         }
       } satisfies Protocol.RejectRowMsgType);
+    }
+
+    // Deferred REIFY stage: project quads + provenance writes for the capped sample.
+    const reifyResult = await ReifyStage.run({
+      'batchSize': stageConfig.batchSize,
+      'onProgress': ({ processed, total }) => {
+        ctx.postMessage({ 'kind': 'reify:progress', 'processed': processed, 'total': total } satisfies Protocol.ReifyProgressMsgType);
+      },
+      'records': activeSampleRecords,
+      'services': services
+    });
+    ctx.postMessage({
+      'entityCount': reifyResult.entityCount,
+      'kind': 'reify:complete',
+      'quadCount': reifyResult.quadCount
+    } satisfies Protocol.ReifyCompleteMsgType);
+
+    // Deferred EMBED stage: batch embed + vector upsert for the capped sample.
+    const embedResult = await EmbedStage.run({
+      'batchSize': stageConfig.batchSize,
+      'onProgress': ({ processed, total }) => {
+        ctx.postMessage({ 'kind': 'embed:progress', 'processed': processed, 'total': total } satisfies Protocol.EmbedProgressMsgType);
+      },
+      'records': activeSampleRecords,
+      'services': services
+    });
+    ctx.postMessage({ 'kind': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
+
+    // Rebuild keyword index from the embed pass (more efficient than re-querying vecStore).
+    if (embedResult.keywordDocs.length > 0) {
+      keywordIndex.removeAll();
+      keywordIndex.addAll([...embedResult.keywordDocs]);
     }
   }
 }
