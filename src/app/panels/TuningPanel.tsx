@@ -1,145 +1,126 @@
 /**
- * TuningPanel (S6) — operator-adjustable scoring thresholds and dimension
- * weights (calibration knobs — required, not optional; FIU-9 / CLAUDE.md).
+ * TuningPanel — operator-adjustable scoring thresholds and dimension weights.
+ * Reads from machine state; dispatches via FSM events. No props, no sub-components.
  *
  * @module
  */
 
-import { useCallback } from 'react';
+import { useAppState } from '../react/useAppState.js';
+import { useDispatch } from '../react/useDispatch.js';
 
-import type { Protocol } from '../worker/protocol.js';
-
-import { useTuningStore } from '../stores/tuningStore.js';
-
-type TuningPanelPropsType = {
-  'onRetune'?: (thresholds: Protocol.TierThresholdsType, weights: Protocol.DimensionWeightsType) => void;
-};
-
-type SliderPropsType = {
-  'label': string;
-  'max': number;
-  'min': number;
-  'onChange': (value: number) => void;
-  'step': number;
-  'value': number;
-};
-
-function Slider({ label, max, min, onChange, step, value }: SliderPropsType): React.JSX.Element {
+export function TuningPanel(): React.JSX.Element {
+  const state = useAppState();
+  const dispatch = useDispatch();
   return (
-    <label style={{ 'color': '#aaa', 'display': 'block', 'fontSize': '11px', 'margin': '6px 0' }}>
-      <div style={{ 'display': 'flex', 'justifyContent': 'space-between', 'marginBottom': '2px' }}>
-        <span>{label}</span>
-        <span style={{ 'color': '#ccc' }}>{value.toFixed(2)}</span>
-      </div>
-      <input
-        max={max}
-        min={min}
-        step={step}
-        style={{ 'width': '100%' }}
-        type='range'
-        value={value}
-        onChange={(e) => { onChange(Number(e.target.value)); }}
-      />
-    </label>
-  );
-}
-
-export function TuningPanel({ onRetune }: TuningPanelPropsType): React.JSX.Element {
-  const thresholds = useTuningStore((s) => { const result = s.thresholds;
-    return result; });
-  const weights = useTuningStore((s) => { const result = s.weights;
-    return result; });
-  const setThresholds = useTuningStore((s) => { const result = s.setThresholds;
-    return result; });
-  const setWeights = useTuningStore((s) => { const result = s.setWeights;
-    return result; });
-  const reset = useTuningStore((s) => { const result = s.reset;
-    return result; });
-
-  const handleApply = useCallback(() => {
-    onRetune?.(thresholds, weights);
-  }, [onRetune, thresholds, weights]);
-
-  const handleReset = useCallback(() => {
-    reset();
-    const current = useTuningStore.getState();
-    onRetune?.(current.thresholds, current.weights);
-  }, [onRetune, reset]);
-
-  return (
-    <section aria-label='Tuning' style={{ 'padding': '12px' }}>
-      <h3 style={{ 'color': '#ccc', 'fontSize': '12px', 'margin': '0 0 8px', 'textTransform': 'uppercase' }}>
-        Tuning
-      </h3>
-
-      <h4 style={{ 'color': '#888', 'fontSize': '11px', 'margin': '8px 0 4px' }}>Tier Thresholds</h4>
-      <Slider
-        label='Scale floor'
-        max={1}
-        min={0}
-        step={0.01}
-        value={thresholds.scaleFloor}
-        onChange={(v) => { setThresholds({ ...thresholds, 'scaleFloor': v }); }}
-      />
-      <Slider
-        label='Watch floor'
-        max={thresholds.scaleFloor}
-        min={0}
-        step={0.01}
-        value={thresholds.watchFloor}
-        onChange={(v) => { setThresholds({ ...thresholds, 'watchFloor': v }); }}
-      />
-      <Slider
-        label='Poison floor'
-        max={thresholds.watchFloor}
-        min={0}
-        step={0.01}
-        value={thresholds.poisonFloor}
-        onChange={(v) => { setThresholds({ ...thresholds, 'poisonFloor': v }); }}
-      />
-
-      <h4 style={{ 'color': '#888', 'fontSize': '11px', 'margin': '8px 0 4px' }}>Dimension Weights</h4>
-      <Slider label='Geo' max={1} min={0} step={0.05} value={weights.geo} onChange={(v) => { setWeights({ ...weights, 'geo': v }); }} />
-      <Slider label='Source' max={1} min={0} step={0.05} value={weights.source} onChange={(v) => { setWeights({ ...weights, 'source': v }); }} />
-      <Slider label='Offer' max={1} min={0} step={0.05} value={weights.offer} onChange={(v) => { setWeights({ ...weights, 'offer': v }); }} />
-      <Slider label='Page' max={1} min={0} step={0.05} value={weights.page} onChange={(v) => { setWeights({ ...weights, 'page': v }); }} />
-      <Slider label='Device' max={1} min={0} step={0.05} value={weights.device} onChange={(v) => { setWeights({ ...weights, 'device': v }); }} />
-      <Slider label='Time' max={1} min={0} step={0.05} value={weights.time} onChange={(v) => { setWeights({ ...weights, 'time': v }); }} />
-
-      <div style={{ 'display': 'flex', 'gap': '6px', 'marginTop': '10px' }}>
-        <button
-          style={{
-            'background': '#00c864',
-            'border': 'none',
-            'borderRadius': '4px',
-            'color': '#000',
-            'cursor': 'pointer',
-            'flex': 1,
-            'fontSize': '12px',
-            'fontWeight': 600,
-            'padding': '6px'
-          }}
-          type='button'
-          onClick={handleApply}
-        >
-          Apply
-        </button>
-        <button
-          style={{
-            'background': 'transparent',
-            'border': '1px solid #444',
-            'borderRadius': '4px',
-            'color': '#888',
-            'cursor': 'pointer',
-            'fontSize': '12px',
-            'padding': '6px 10px'
-          }}
-          type='button'
-          onClick={handleReset}
-        >
-          Reset
-        </button>
-      </div>
+    <section aria-label='Tuning'>
+      <h3>Tuning</h3>
+      <h4>Tier Thresholds</h4>
+      <label>
+        Scale floor: {state.thresholds.scaleFloor.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.01}
+          type='range'
+          value={state.thresholds.scaleFloor}
+          onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'scaleFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
+        />
+      </label>
+      <label>
+        Watch floor: {state.thresholds.watchFloor.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.01}
+          type='range'
+          value={state.thresholds.watchFloor}
+          onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'watchFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
+        />
+      </label>
+      <label>
+        Poison floor: {state.thresholds.poisonFloor.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.01}
+          type='range'
+          value={state.thresholds.poisonFloor}
+          onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'poisonFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
+        />
+      </label>
+      <h4>Dimension Weights</h4>
+      <label>
+        Geo: {state.weights.geo.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.05}
+          type='range'
+          value={state.weights.geo}
+          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'geo': Number(e.target.value) } }); }}
+        />
+      </label>
+      <label>
+        Source: {state.weights.source.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.05}
+          type='range'
+          value={state.weights.source}
+          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'source': Number(e.target.value) } }); }}
+        />
+      </label>
+      <label>
+        Offer: {state.weights.offer.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.05}
+          type='range'
+          value={state.weights.offer}
+          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'offer': Number(e.target.value) } }); }}
+        />
+      </label>
+      <label>
+        Page: {state.weights.page.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.05}
+          type='range'
+          value={state.weights.page}
+          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'page': Number(e.target.value) } }); }}
+        />
+      </label>
+      <label>
+        Device: {state.weights.device.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.05}
+          type='range'
+          value={state.weights.device}
+          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'device': Number(e.target.value) } }); }}
+        />
+      </label>
+      <label>
+        Time: {state.weights.time.toFixed(2)}
+        <input
+          max={1}
+          min={0}
+          step={0.05}
+          type='range'
+          value={state.weights.time}
+          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'time': Number(e.target.value) } }); }}
+        />
+      </label>
+      <button type='button' onClick={() => { dispatch({ 'type': 'RETUNE' }); }}>Apply</button>
+      <button type='button' onClick={() => {
+        dispatch({ 'thresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 }, 'type': 'SET_THRESHOLDS' });
+        dispatch({ 'type': 'SET_WEIGHTS', 'weights': { 'device': 0.1, 'geo': 0.3, 'offer': 0.2, 'page': 0.15, 'source': 0.2, 'time': 0.05 } });
+        dispatch({ 'type': 'RETUNE' });
+      }}>Reset</button>
     </section>
   );
 }

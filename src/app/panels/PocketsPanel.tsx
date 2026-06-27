@@ -1,149 +1,75 @@
 /**
- * PocketsPanel (S4) — flagged-pockets list + evidence pane.
+ * PocketsPanel — flagged-pockets list + evidence pane.
  *
  * @module
  */
 
+import React from 'react';
+
 import type { Protocol } from '../worker/protocol.js';
 
-import { useAggregateStore } from '../stores/aggregateStore.js';
-import { useEvidenceStore } from '../stores/evidenceStore.js';
-import { useViewStore } from '../stores/viewStore.js';
+import { useAppState } from '../react/useAppState.js';
+import { useDispatch } from '../react/useDispatch.js';
+import { EvidenceView } from './EvidenceView.js';
 
-type PocketsPanelPropsType = {
-  'onEvidenceQuery'?: (pocketId: string, queryId: string) => void;
-};
+type TierCountsType = Record<Protocol.LeadTierType, number>;
 
-const TIER_COLORS: Record<Protocol.LeadTierType, string> = {
-  'poison': '#dc3232',
-  'scale': '#00c864',
-  'uncertain': '#ff8c00',
-  'watchlist': '#ffc800'
-};
+class TierCounts {
+  static compute(pockets: Map<string, Protocol.GeoSegmentMetricsType>): TierCountsType {
+    const counts: TierCountsType = { 'poison': 0, 'scale': 0, 'uncertain': 0, 'watchlist': 0 };
+    for (const pocket of pockets.values()) {
+      counts[pocket.tier] += 1;
+    }
+    return counts;
+  }
+}
 
 type PocketRowPropsType = {
   'isSelected': boolean;
-  'onSelect': (pocketId: string) => void;
   'pocket': Protocol.GeoSegmentMetricsType;
 };
 
-function PocketRow({ isSelected, onSelect, pocket }: PocketRowPropsType): React.JSX.Element {
+function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Element {
+  const dispatch = useDispatch();
   return (
     <li
+      role="option"
       aria-selected={isSelected}
-      role='option'
-      style={{
-        'alignItems': 'center',
-        'background': isSelected ? 'rgba(255,255,255,0.08)' : 'transparent',
-        'borderLeft': `3px solid ${TIER_COLORS[pocket.tier]}`,
-        'cursor': 'pointer',
-        'display': 'flex',
-        'gap': '8px',
-        'justifyContent': 'space-between',
-        'padding': '6px 8px'
+      onClick={() => {
+        dispatch({ 'pocketId': pocket.pocketId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
+        dispatch({ 'groupBy': undefined, 'pocketId': pocket.pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
       }}
-      onClick={() => { onSelect(pocket.pocketId); }}
     >
-      <div>
-        <div style={{ 'color': '#ccc', 'fontSize': '11px' }}>{pocket.h3Cell}</div>
-        <div style={{ 'color': '#666', 'fontSize': '10px' }}>
-          {pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}
-        </div>
-      </div>
-      <div style={{ 'textAlign': 'right' }}>
-        <div style={{ 'color': TIER_COLORS[pocket.tier], 'fontSize': '11px', 'fontWeight': 600 }}>
-          {pocket.tier}
-        </div>
-        <div style={{ 'color': '#888', 'fontSize': '10px' }}>
-          {pocket.count.toLocaleString()} leads
-        </div>
-      </div>
+      <span>{pocket.h3Cell}</span>
+      <span>{pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}</span>
+      <span>{pocket.tier}</span>
+      <span>{pocket.count.toLocaleString()} leads</span>
     </li>
   );
 }
 
-export function PocketsPanel({ onEvidenceQuery }: PocketsPanelPropsType): React.JSX.Element {
-  const pockets = useAggregateStore((s) => { const result = s.pockets;
-    return result; });
-  const tierCounts = useAggregateStore((s) => { const result = s.tierCounts;
-    return result; });
-  const selectedPocketId = useViewStore((s) => { const result = s.selectedPocketId;
-    return result; });
-  const setSelectedPocket = useViewStore((s) => { const result = s.setSelectedPocket;
-    return result; });
-  const evidence = useEvidenceStore((s) => { const result = s.loadState;
-    return result; });
-
-  const sortedPockets = Array.from(pockets.values()).sort((a, b) => { return b.score - a.score; });
-
-  const handleSelect = (pocketId: string): void => {
-    setSelectedPocket(pocketId);
-    if (onEvidenceQuery !== undefined) {
-      const queryId = `q-${String(Date.now())}`;
-      onEvidenceQuery(pocketId, queryId);
-    }
-  };
-
+export function PocketsPanel(): React.JSX.Element {
+  const state = useAppState();
+  const sortedPockets = Array.from(state.pockets.values()).sort((a, b) => {return b.score - a.score;});
+  const tierCounts = TierCounts.compute(state.pockets);
   return (
-    <section aria-label='Pockets' style={{ 'display': 'flex', 'flexDirection': 'column', 'height': '100%' }}>
-      <div style={{ 'borderBottom': '1px solid #222', 'display': 'flex', 'gap': '6px', 'padding': '8px 12px' }}>
-        {(Object.entries(TIER_COLORS) as [Protocol.LeadTierType, string][]).map(([tier, color]) => {
-          return (
-            <span key={tier} style={{ 'color': color, 'fontSize': '11px' }}>
-              {tier[0]!.toUpperCase()} {tierCounts[tier]}
-            </span>
-          );
-        })}
+    <section aria-label="Pockets">
+      <div>
+        <span>P {tierCounts.poison}</span>
+        <span>S {tierCounts.scale}</span>
+        <span>U {tierCounts.uncertain}</span>
+        <span>W {tierCounts.watchlist}</span>
       </div>
-
-      <ul
-        aria-label='Flagged pockets'
-        role='listbox'
-        style={{ 'flex': 1, 'listStyle': 'none', 'margin': 0, 'overflow': 'auto', 'padding': 0 }}
-      >
-        {sortedPockets.map((pocket) => {
-          return (
-            <PocketRow
-              key={pocket.pocketId}
-              isSelected={pocket.pocketId === selectedPocketId}
-              pocket={pocket}
-              onSelect={handleSelect}
-            />
-          );
-        })}
+      <ul role="listbox" aria-label="Flagged pockets">
+        {sortedPockets.map(pocket => {return (
+          <PocketRow
+            key={pocket.pocketId}
+            pocket={pocket}
+            isSelected={pocket.pocketId === state.selectedPocketId}
+          />
+        );})}
       </ul>
-
-      {evidence.status !== 'idle' && (
-        <div style={{ 'borderTop': '1px solid #222', 'maxHeight': '200px', 'overflow': 'auto', 'padding': '8px 12px' }}>
-          <h4 style={{ 'color': '#ccc', 'fontSize': '11px', 'margin': '0 0 6px', 'textTransform': 'uppercase' }}>
-            Evidence
-          </h4>
-          {evidence.status === 'loading' && (
-            <p style={{ 'color': '#555', 'fontSize': '11px', 'margin': 0 }}>Loading…</p>
-          )}
-          {evidence.status === 'error' && (
-            <p style={{ 'color': '#f88', 'fontSize': '11px', 'margin': 0 }}>{evidence.message}</p>
-          )}
-          {evidence.status === 'loaded' && (
-            <dl style={{ 'color': '#aaa', 'fontSize': '11px', 'margin': 0 }}>
-              <dt style={{ 'color': '#888' }}>Tier</dt>
-              <dd style={{ 'color': TIER_COLORS[evidence.evidence.tier], 'marginLeft': '8px' }}>
-                {evidence.evidence.tier}
-              </dd>
-              <dt style={{ 'color': '#888', 'marginTop': '4px' }}>Confidence</dt>
-              <dd style={{ 'marginLeft': '8px' }}>
-                {(evidence.evidence.confidence * 100).toFixed(0)}%
-              </dd>
-              <dt style={{ 'color': '#888', 'marginTop': '4px' }}>Sample</dt>
-              <dd style={{ 'marginLeft': '8px' }}>
-                {evidence.evidence.sampleSize.toLocaleString()} records
-              </dd>
-              <dt style={{ 'color': '#888', 'marginTop': '4px' }}>Threshold</dt>
-              <dd style={{ 'marginLeft': '8px' }}>{evidence.evidence.thresholdCrossed}</dd>
-            </dl>
-          )}
-        </div>
-      )}
+      <EvidenceView />
     </section>
   );
 }

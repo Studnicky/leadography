@@ -1,0 +1,46 @@
+/**
+ * AppEvent — the full discriminated union of FSM inputs.
+ *
+ * Fields that are optionally provided use `T | undefined` (not `?:`) to
+ * satisfy exactOptionalPropertyTypes without conflating absence and undefined.
+ *
+ * @module
+ */
+
+import type { FileFormat } from '../../generators/types/FileFormat.js';
+import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { Protocol } from '../worker/protocol.js';
+
+type GenSelectionType = {
+  'format': FileFormat.Type;
+  'platform': PlatformId.Type;
+  'weightPct': number;
+};
+
+export type AppEventType =
+  // ── UI events ───────────────────────────────────────────────────────────
+  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'type': 'GEN_CONFIG_CHANGE'; }
+  | { 'type': 'GENERATE_DOWNLOAD' }
+  | { 'type': 'GENERATE_INGEST' }
+  | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
+  | { 'pocketId': string; 'queryId': string; 'type': 'SELECT_POCKET'; }
+  | { 'groupBy': string[]; 'type': 'SET_GROUP_BY'; }
+  | { 'groupBy': string[] | undefined; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
+  | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
+  | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
+  | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
+  | { 'type': 'CLEAR' }
+  | { 'cap': number; 'type': 'SET_CAP'; }
+  | { 'thresholds': Protocol.TierThresholdsType; 'type': 'SET_THRESHOLDS'; }
+  | { 'type': 'SET_WEIGHTS'; 'weights': Protocol.DimensionWeightsType; }
+  | { 'type': 'RETUNE'; }
+  // ── Worker reply events ─────────────────────────────────────────────────
+  | { 'progress': Protocol.IngestProgressType; 'type': 'INGEST_PROGRESS'; }
+  | { 'pockets': Protocol.GeoSegmentMetricsType[]; 'type': 'AGGREGATE_DELTA'; }
+  | { 'row': Protocol.RejectedRowType; 'type': 'REJECT_ROW'; }
+  | { 'payload': Protocol.EvidencePayloadType | null; 'queryId': string; 'type': 'EVIDENCE_RESULT'; }
+  | { 'payload': Protocol.DrilldownPayloadType | null; 'queryId': string; 'type': 'DRILLDOWN_RESULT'; }
+  | { 'hits': Protocol.SemanticHitType[]; 'queryId': string; 'type': 'SEMANTIC_RESULT'; }
+  | { 'columns': string[]; 'queryId': string; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
+  | { 'presets': Protocol.PresetSummaryType[]; 'queryId': string; 'type': 'INSIGHT_CATALOG'; }
+  | { 'type': 'CLEARED' };
