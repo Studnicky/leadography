@@ -1,15 +1,12 @@
 import type { Layer } from '@deck.gl/core';
 import type { H3HexagonLayerProps } from '@deck.gl/geo-layers';
 import type { ScatterplotLayerProps } from '@deck.gl/layers';
-import type { AddProtocolAction } from 'maplibre-gl';
 
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { ScatterplotLayer } from '@deck.gl/layers';
 import { MapboxOverlay } from '@deck.gl/mapbox';
-import { DARK, layers } from '@protomaps/basemaps';
-import maplibregl, { addProtocol } from 'maplibre-gl';
-import * as pmtiles from 'pmtiles';
+import maplibregl from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
@@ -17,27 +14,11 @@ import type { Protocol } from '../worker/protocol.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 
-// ── PMTiles registration ──────────────────────────────────────────────────────
-
-const pmtilesInstance = new pmtiles.Protocol();
-addProtocol('pmtiles', pmtilesInstance.tilev4 as unknown as AddProtocolAction);
-
 // ── Basemap style ─────────────────────────────────────────────────────────────
 
-const PMTILES_URL = 'pmtiles://https://tiles.openfreemap.org/planet';
-
-const BASEMAP_STYLE: maplibregl.StyleSpecification = {
-  'glyphs': 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-  'layers': layers('protomaps', DARK),
-  'sources': {
-    'protomaps': {
-      'attribution': '© OpenFreeMap © OpenStreetMap',
-      'type': 'vector',
-      'url': PMTILES_URL
-    }
-  },
-  'version': 8
-};
+// MapLibre's own hosted demo style (maplibre-style-spec v8): a self-contained
+// world basemap served by the MapLibre project — no API key, no third-party tiles.
+const BASEMAP_STYLE = 'https://demotiles.maplibre.org/style.json';
 
 // ── Tier color encoding ───────────────────────────────────────────────────────
 
