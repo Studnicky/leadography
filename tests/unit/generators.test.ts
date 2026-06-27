@@ -422,3 +422,192 @@ test('Finding 3 — lying campaign: Meta lying campaign Results ≥ 3× a genuin
     `lying (${String(lyingTotal)}) ≥ 3× best genuine (${String(genuineTotal)})`
   );
 });
+
+// ── Per-source format override ────────────────────────────────────────────────
+
+test('generateExport format override: Meta as json parses as JSON array', async () => {
+  const result = await Generators.generateExport({
+    'options': { 'count': 10, 'format': 'json', 'platform': 'meta', 'seed': 42 }
+  });
+  assert.equal(result.format, 'json', 'format is json');
+  assert.ok(result.filename.endsWith('.json'), `filename ends with .json: ${result.filename}`);
+  assert.ok(result.text !== null, 'text present');
+  const parsed: unknown = JSON.parse(result.text);
+  assert.ok(Array.isArray(parsed), 'parsed as JSON array');
+  assert.ok((parsed as unknown[]).length > 0, 'array has rows');
+});
+
+test('generateExport format override: Everflow (native csv) as ndjson produces valid ndjson', async () => {
+  const result = await Generators.generateExport({
+    'options': { 'count': 10, 'format': 'ndjson', 'platform': 'everflow', 'seed': 42 }
+  });
+  assert.equal(result.format, 'ndjson');
+  assert.ok(result.filename.endsWith('.ndjson'));
+  assert.ok(result.text !== null);
+  const lines = result.text.split('\n').filter((l) => l.trim().length > 0);
+  assert.ok(lines.length > 0, 'has ndjson lines');
+  JSON.parse(lines[0] ?? '{}'); // must not throw
+});
+
+test('generateExport with no format override uses native platform format', async () => {
+  const result = await Generators.generateExport({
+    'options': { 'count': 5, 'platform': 'redtrack', 'seed': 1 }
+  });
+  assert.equal(result.format, 'ndjson', 'redtrack native format is ndjson');
+});
+
+// ── plan() ────────────────────────────────────────────────────────────────────
+
+test('plan splits 1000 across 3 sources at 50/30/20 → [500,300,200] summing exactly', () => {
+  const result = Generators.plan({
+    'selections': [
+      { 'format': 'csv', 'platform': 'meta', 'weightPct': 50 },
+      { 'format': 'csv', 'platform': 'google', 'weightPct': 30 },
+      { 'format': 'csv', 'platform': 'tiktok', 'weightPct': 20 }
+    ],
+    'totalCount': 1000
+  });
+  assert.equal(result.length, 3);
+  assert.equal(result[0]?.count, 500);
+  assert.equal(result[1]?.count, 300);
+  assert.equal(result[2]?.count, 200);
+  const total = result.reduce((s, r) => s + r.count, 0);
+  assert.equal(total, 1000, 'counts sum exactly to totalCount');
+});
+
+test('plan normalizes weights that do not sum to 100', () => {
+  const result = Generators.plan({
+    'selections': [
+      { 'format': 'csv', 'platform': 'meta', 'weightPct': 2 },
+      { 'format': 'csv', 'platform': 'google', 'weightPct': 3 }
+    ],
+    'totalCount': 100
+  });
+  const total = result.reduce((s, r) => s + r.count, 0);
+  assert.equal(total, 100, 'counts sum exactly to 100');
+});
+
+test('plan with empty selections returns empty array', () => {
+  const result = Generators.plan({ 'selections': [], 'totalCount': 100 });
+  assert.equal(result.length, 0);
+});
+
+// ── stream() ─────────────────────────────────────────────────────────────────
+
+/** Drains a ReadableStream<Uint8Array> to a single concatenated Uint8Array. */
+const drainStream = async (rs: ReadableStream<Uint8Array>): Promise<Uint8Array> => {
+  const chunks: Uint8Array[] = [];
+  const reader = rs.getReader();
+  let done = false;
+  while (!done) {
+    const result = await reader.read();
+    if (result.done) {
+      done = true;
+    } else {
+      chunks.push(result.value);
+    }
+  }
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+};
+
+/** Decompresses a gzip Uint8Array via DecompressionStream. */
+const gunzip = async (bytes: Uint8Array): Promise<string> => {
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  await writer.write(bytes);
+  await writer.close();
+  const chunks: Uint8Array[] = [];
+  const reader = ds.readable.getReader();
+  let done = false;
+  while (!done) {
+    const result = await reader.read();
+    if (result.done) {
+      done = true;
+    } else {
+      chunks.push(result.value);
+    }
+  }
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { buf.set(c, off); off += c.length; }
+  return new TextDecoder().decode(buf);
+};
+
+test('stream csv: drains to valid CSV with header and data rows', async () => {
+  const rs = Generators.stream({
+    'options': { 'chaos': 0, 'count': 5, 'format': 'csv', 'gzip': false, 'platform': 'meta', 'seed': 42 }
+  });
+  const bytes = await drainStream(rs);
+  const text = new TextDecoder().decode(bytes);
+  const lines = text.split('\r\n').filter((l) => l.length > 0);
+  assert.ok(lines.length >= 2, 'at least header + 1 data line');
+  assert.ok(lines[0]?.includes(','), 'header line has commas');
+});
+
+test('stream json: drains to valid JSON array for non-envelope platform (meta)', async () => {
+  const rs = Generators.stream({
+    'options': { 'chaos': 0, 'count': 5, 'format': 'json', 'gzip': false, 'platform': 'meta', 'seed': 42 }
+  });
+  const bytes = await drainStream(rs);
+  const text = new TextDecoder().decode(bytes);
+  const parsed: unknown = JSON.parse(text);
+  assert.ok(Array.isArray(parsed), 'parsed as JSON array');
+  assert.ok((parsed as unknown[]).length > 0, 'array has rows');
+});
+
+test('stream json: taboola produces results envelope', async () => {
+  const rs = Generators.stream({
+    'options': { 'chaos': 0, 'count': 5, 'format': 'json', 'gzip': false, 'platform': 'taboola', 'seed': 42 }
+  });
+  const bytes = await drainStream(rs);
+  const text = new TextDecoder().decode(bytes);
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  assert.ok('results' in parsed, 'has results key');
+  assert.ok(Array.isArray(parsed['results']), 'results is array');
+});
+
+test('stream ndjson: each line is valid JSON', async () => {
+  const rs = Generators.stream({
+    'options': { 'chaos': 0, 'count': 5, 'format': 'ndjson', 'gzip': false, 'platform': 'redtrack', 'seed': 42 }
+  });
+  const bytes = await drainStream(rs);
+  const text = new TextDecoder().decode(bytes);
+  const lines = text.split('\n').filter((l) => l.trim().length > 0);
+  assert.ok(lines.length > 0, 'has ndjson lines');
+  for (const line of lines) {
+    const parsed: unknown = JSON.parse(line);
+    assert.ok(parsed !== null && typeof parsed === 'object', 'each line is an object');
+  }
+});
+
+test('stream gzip=true: output starts with 0x1f 0x8b and decompresses to valid JSON', async () => {
+  const rs = Generators.stream({
+    'options': { 'chaos': 0, 'count': 5, 'format': 'json', 'gzip': true, 'platform': 'meta', 'seed': 42 }
+  });
+  const bytes = await drainStream(rs);
+  assert.equal(bytes[0], 0x1f, 'first byte is 0x1f (gzip magic)');
+  assert.equal(bytes[1], 0x8b, 'second byte is 0x8b (gzip magic)');
+  const text = await gunzip(bytes);
+  const parsed: unknown = JSON.parse(text);
+  assert.ok(Array.isArray(parsed), 'decompressed content parses as JSON array');
+});
+
+test('fileInfo returns correct filename and mimeType for csv non-gzip', () => {
+  const info = Generators.fileInfo({ 'format': 'csv', 'gzip': false, 'platform': 'meta' });
+  assert.ok(info.filename.endsWith('.csv'), `filename: ${info.filename}`);
+  assert.equal(info.mimeType, 'text/csv');
+});
+
+test('fileInfo returns application/gzip mimeType and .gz suffix when gzip=true', () => {
+  const info = Generators.fileInfo({ 'format': 'json', 'gzip': true, 'platform': 'taboola' });
+  assert.ok(info.filename.endsWith('.json.gz'), `filename: ${info.filename}`);
+  assert.equal(info.mimeType, 'application/gzip');
+});

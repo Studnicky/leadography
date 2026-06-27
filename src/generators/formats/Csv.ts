@@ -33,6 +33,41 @@ export namespace Csv {
   };
 
   /**
+   * Returns a single CSV header line for the given columns, without trailing CRLF.
+   * Applies the same quoting logic as serialize.
+   */
+  export const headerLine = (input: {
+    readonly 'headers': readonly string[];
+    readonly 'options'?: { readonly 'delimiter'?: string; readonly 'quoteAll'?: boolean };
+  }): string => {
+    const delimiter = input.options?.delimiter ?? ',';
+    const quoteAll = input.options?.quoteAll ?? false;
+    const line = input.headers.map((h) => {
+      const cell = renderCell(h, delimiter, quoteAll);
+      return cell;
+    }).join(delimiter);
+    return line;
+  };
+
+  /**
+   * Returns a single CSV data line for the given row, without trailing CRLF.
+   * Missing header keys produce empty cells; extra keys are ignored.
+   */
+  export const rowLine = (input: {
+    readonly 'headers': readonly string[];
+    readonly 'options'?: { readonly 'delimiter'?: string; readonly 'quoteAll'?: boolean };
+    readonly 'row': RawRow.Type;
+  }): string => {
+    const delimiter = input.options?.delimiter ?? ',';
+    const quoteAll = input.options?.quoteAll ?? false;
+    const line = input.headers.map((h) => {
+      const cell = renderCell(input.row[h], delimiter, quoteAll);
+      return cell;
+    }).join(delimiter);
+    return line;
+  };
+
+  /**
    * Serializes a list of raw rows to CSV text. Headers are the vendor-native
    * column names (already chaos-mutated if needed). Rows missing a header key
    * emit an empty cell; extra keys not in headers are dropped.

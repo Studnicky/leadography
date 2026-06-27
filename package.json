@@ -84,6 +84,7 @@
     "@studnicky/timing": "latest",
     "@studnicky/types": "^3.0.0",
     "@studnicky/virtual-fs": "latest",
+    "@types/streamsaver": "^2.0.5",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "countries-and-timezones": "^3.9.0",
@@ -97,6 +98,7 @@
     "pmtiles": "^4.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "streamsaver": "^2.0.6",
     "tz-lookup": "^6.1.25",
     "zustand": "^5.0.2"
   }
