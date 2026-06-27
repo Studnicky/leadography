@@ -30,6 +30,7 @@ import { RouteFormatNode } from '../nodes/detection/RouteFormatNode.js';
 import { CurrencyNode } from '../nodes/enrich/CurrencyNode.js';
 import { EnrichGeoNode } from '../nodes/enrich/EnrichGeoNode.js';
 import { EnrichLocalTimeNode } from '../nodes/enrich/EnrichLocalTimeNode.js';
+import { ProjectEnrichmentNode } from '../nodes/enrich/ProjectEnrichmentNode.js';
 import { ResolveJoinKeysNode } from '../nodes/enrich/ResolveJoinKeysNode.js';
 import { RowEnrichState } from '../nodes/enrich/RowEnrichState.js';
 import { EmitDataGraphNode } from '../nodes/graphio/EmitDataGraphNode.js';
@@ -128,7 +129,7 @@ export class IngestDag {
       })
       .embeddedDAG('run-enrich', 'enrich-chain', {
         'error': 'reject-terminal',
-        'success': 'run-graphio'
+        'success': 'project-enrichment'
       }, {
         'inputs': {
           'row.canonicalRecord': 'canonicalRecord',
@@ -147,6 +148,10 @@ export class IngestDag {
           'quads': 'row.quads',
           'recordIri': 'row.recordIri'
         }
+      })
+      .node('project-enrichment', new ProjectEnrichmentNode(), {
+        'projected': 'run-graphio',
+        'skipped': 'run-graphio'
       })
       .embeddedDAG('run-graphio', 'graphio-chain', {
         'error': 'score-record',
@@ -253,6 +258,7 @@ export class IngestDag {
     // ── Enrich nodes ──────────────────────────────────────────────────────────
     engine.registerNode(new EnrichGeoNode(services.geo));
     engine.registerNode(new EnrichLocalTimeNode(services.time));
+    engine.registerNode(new ProjectEnrichmentNode());
     engine.registerNode(new ResolveJoinKeysNode());
     engine.registerNode(new CurrencyNode(services.time));
 
