@@ -137,3 +137,67 @@ test('RETUNE: emits retune worker message with current thresholds and weights', 
   assert.deepEqual(msg.thresholds, init.thresholds);
   assert.deepEqual(msg.weights, init.weights);
 });
+
+test('GENERATE_INGEST: sets stage.phase to loading', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'type': 'GENERATE_INGEST' });
+  assert.equal(result.state.stage.phase, 'loading');
+  assert.equal(result.state.variant, 'ingesting');
+});
+
+test('LOAD_PROGRESS: updates stage.loadProgress with processed and total', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'processed': 5_000, 'total': 12_000, 'type': 'LOAD_PROGRESS' });
+  assert.equal(result.effects.length, 0);
+  assert.ok(result.state.stage.loadProgress !== null);
+  if (result.state.stage.loadProgress === null) { assert.fail('loadProgress should not be null'); }
+  assert.equal(result.state.stage.loadProgress.processed, 5_000);
+  assert.equal(result.state.stage.loadProgress.total, 12_000);
+});
+
+test('LOAD_COMPLETE: advances stage.phase to reifying and clears loadProgress', () => {
+  const init = m.getInitialState();
+  const afterProgress = m.reduce(init, { 'processed': 12_000, 'total': 12_000, 'type': 'LOAD_PROGRESS' });
+  const result = m.reduce(afterProgress.state, { 'recordCount': 11_800, 'sampleCount': 10_000, 'type': 'LOAD_COMPLETE' });
+  assert.equal(result.effects.length, 0);
+  assert.equal(result.state.stage.phase, 'reifying');
+  assert.equal(result.state.stage.loadProgress, null);
+});
+
+test('REIFY_PROGRESS: updates stage.reifyProgress', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'processed': 4, 'total': 8, 'type': 'REIFY_PROGRESS' });
+  assert.equal(result.effects.length, 0);
+  assert.ok(result.state.stage.reifyProgress !== null);
+  if (result.state.stage.reifyProgress === null) { assert.fail('reifyProgress should not be null'); }
+  assert.equal(result.state.stage.reifyProgress.processed, 4);
+  assert.equal(result.state.stage.reifyProgress.total, 8);
+});
+
+test('REIFY_COMPLETE: advances stage.phase to embedding and clears reifyProgress', () => {
+  const init = m.getInitialState();
+  const afterProgress = m.reduce(init, { 'processed': 8, 'total': 8, 'type': 'REIFY_PROGRESS' });
+  const result = m.reduce(afterProgress.state, { 'entityCount': 800, 'quadCount': 4_000, 'type': 'REIFY_COMPLETE' });
+  assert.equal(result.effects.length, 0);
+  assert.equal(result.state.stage.phase, 'embedding');
+  assert.equal(result.state.stage.reifyProgress, null);
+});
+
+test('EMBED_COMPLETE: advances stage.phase to ready and clears embedProgress', () => {
+  const init = m.getInitialState();
+  const afterProgress = m.reduce(init, { 'processed': 800, 'total': 800, 'type': 'EMBED_PROGRESS' });
+  const result = m.reduce(afterProgress.state, { 'type': 'EMBED_COMPLETE', 'vectorCount': 800 });
+  assert.equal(result.effects.length, 0);
+  assert.equal(result.state.stage.phase, 'ready');
+  assert.equal(result.state.stage.embedProgress, null);
+});
+
+test('CLEARED: resets stage to idle', () => {
+  const init = m.getInitialState();
+  const afterEmbed = m.reduce(init, { 'type': 'EMBED_COMPLETE', 'vectorCount': 100 });
+  const result = m.reduce(afterEmbed.state, { 'type': 'CLEARED' });
+  assert.equal(result.state.stage.phase, 'idle');
+  assert.equal(result.state.stage.loadProgress, null);
+  assert.equal(result.state.stage.reifyProgress, null);
+  assert.equal(result.state.stage.embedProgress, null);
+});

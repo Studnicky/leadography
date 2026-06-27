@@ -11,8 +11,11 @@ import type React from 'react';
 
 import { useState } from 'react';
 
+import { StageConfig } from '../../orchestration/StageConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+
+const ADAPTIVE_CLAMP = StageConfig.resolve().recordClamp;
 
 export function DataControlsPanel(): React.JSX.Element {
   const state = useAppState();
@@ -26,14 +29,32 @@ export function DataControlsPanel(): React.JSX.Element {
       <p>{state.recordCount.toLocaleString()} / {state.cap.toLocaleString()} records</p>
 
       <label>
-        Cap: {state.cap.toLocaleString()}
+        Clamp: {state.cap.toLocaleString()}
+        <small> (adaptive default: {ADAPTIVE_CLAMP.toLocaleString()})</small>
         <input
           type="range"
           min={10_000}
-          max={50_000}
+          max={200_000}
           step={1_000}
           value={state.cap}
           onChange={e => { const result = dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); return result; }}
+        />
+      </label>
+
+      <label>
+        Clamp (exact):
+        <input
+          type="number"
+          min={10_000}
+          max={200_000}
+          step={1_000}
+          value={state.cap}
+          onChange={e => {
+            const val = Number(e.target.value);
+            if (val >= 10_000 && val <= 200_000) {
+              dispatch({ 'cap': val, 'type': 'SET_CAP' });
+            }
+          }}
         />
       </label>
 

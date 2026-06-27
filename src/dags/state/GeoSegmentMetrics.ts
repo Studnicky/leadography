@@ -126,4 +126,14 @@ export namespace GeoSegmentMetrics {
    */
   export type FoldAccumulatorType = Record<string, Type>;
 
+  /**
+   * Capped FIFO sample ring of decoded canonical records collected during the
+   * load stage. Bounded to `recordClamp` entries (FIFO eviction on overflow).
+   *
+   * Populated by `SegmentFoldGather.reduce` alongside the fold accumulator.
+   * Consumed by the deferred reify + embed stage (Wave 2) so it can process
+   * canonical records without re-parsing the original file.
+   */
+  export type SampleRecordsType = Record<string, unknown>[];
+
 }

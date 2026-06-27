@@ -1,25 +1,25 @@
 /**
- * SegmentFoldGather — bounded O(1) fold gather strategy (W3-5 segment-fold).
+ * SegmentFoldGather — bounded O(1) fold gather strategy (segment-fold).
  *
  * Registered as `'segment-fold'` via `GatherStrategies.register`. Called by
  * the Dagonizer dispatcher after the `normalize-record` scatter clones complete.
  *
- * For each clone:
- *   1. Read `ScoreContribution.Type` from clone state metadata.
- *   2. Serialize the contribution's `dimensionKey` to a canonical string key.
- *   3. Look up or create the `GeoSegmentMetrics.Type` bucket in the accumulator.
- *   4. Add the contribution's deltas to the bucket's running counters (O(1)).
- *   5. Append clickDelta to the bounded clickSeries for Kalman spike detection.
- *   6. Sample the record IRI into `sampleIris` (capped at `SAMPLE_IRI_CAP`).
- *   7. Recompute the bucket's derived metrics (cpl, approvedLeadRate,
- *      trafficQuality, tier, confidence) from the updated counters and series.
+ * For each clone in the batch the reduce method:
+ *   1. Reads `ScoreContribution.Type` from clone state metadata.
+ *   2. Serialises the contribution's `dimensionKey` to a canonical string key.
+ *   3. Looks up or creates the `GeoSegmentMetrics.Type` bucket in the accumulator.
+ *   4. Adds the contribution's deltas to the bucket's running counters (O(1)).
+ *   5. Appends clickDelta to the bounded clickSeries for Kalman spike detection.
+ *   6. Samples the record IRI into `sampleIris` (capped at `SAMPLE_IRI_CAP`).
+ *   7. Recomputes the bucket's derived metrics from the updated counters and series.
+ *   8. Pushes the clone's decoded canonical record into the capped FIFO sample
+ *      ring in parent state (`sampleRecords`, capped at `recordClamp`).
  *
- * The accumulator is a `GeoSegmentMetrics.FoldAccumulatorType` (plain
- * `Record<string, GeoSegmentMetrics.Type>`) stored in the parent state via
- * `accessor.set(state, ScoreContribution.AGGREGATES_KEY, accumulator)`.
- * The number of buckets is bounded by the cardinality of the dimension space
- * (finite country × daypart × platform × device × geohash × offer × page sets);
- * no per-record arrays are retained beyond the bounded SERIES_CAP window.
+ * The accumulator is a `GeoSegmentMetrics.FoldAccumulatorType` stored in
+ * parent state under `ScoreContribution.AGGREGATES_KEY` via the accessor.
+ * The sample ring is a `GeoSegmentMetrics.SampleRecordsType` stored under
+ * `'sampleRecords'` in parent state. Both accumulators are bounded O(1) in
+ * memory regardless of row count — no graph or SPARQL involved.
  *
  * @module
  */
@@ -47,6 +47,9 @@ const SERIES_CAP = 48;
 /** Minimum total records for full sample-size confidence score. */
 const MIN_CONFIDENCE_SAMPLE = 30;
 
+/** Default recordClamp when not provided by StageConfig. */
+const DEFAULT_RECORD_CLAMP = 25_000;
+
 // ── StateAccessor structural type (StateAccessorInterface is not re-exported) ──
 
 type StateAccessorType = {
@@ -61,16 +64,17 @@ export class SegmentFoldGather extends GatherStrategy {
   override readonly name = 'segment-fold';
 
   readonly #scoring: DagServices.ScoringServiceInterface;
+  readonly #recordClamp: number;
 
-  constructor(scoring: DagServices.ScoringServiceInterface) {
+  constructor(scoring: DagServices.ScoringServiceInterface, recordClamp: number = DEFAULT_RECORD_CLAMP) {
     super();
     this.#scoring = scoring;
+    this.#recordClamp = recordClamp;
   }
 
   /**
-   * Initialise an empty fold accumulator in the parent state before any clones
-   * run. The accumulator starts with zero buckets; buckets are created lazily
-   * on first encounter of a dimension key during `reduce`.
+   * Initialise empty fold accumulator and sample ring in the parent state
+   * before any clones run. Both are reset per scatter (per upload).
    */
   override initial(
     _config: GatherConfigType,
@@ -79,12 +83,14 @@ export class SegmentFoldGather extends GatherStrategy {
   ): void {
     const empty: GeoSegmentMetrics.FoldAccumulatorType = {};
     accessor.set(state, ScoreContribution.AGGREGATES_KEY, empty);
+    accessor.set(state, 'sampleRecords', []);
   }
 
   /**
-   * Fold a batch of clone results into the parent state accumulator.
-   * Called once per clone (batch.size === 1) as it completes.
-   * O(1) per record: constant work per bucket key lookup and counter update.
+   * Fold a batch of clone results into the parent state accumulator and
+   * sample ring. Called once per clone (batch.size === 1) as it completes.
+   * O(1) per record: constant work per bucket key lookup, counter update,
+   * and sample ring push.
    */
   override reduce(
     _config: GatherConfigType,
@@ -145,6 +151,22 @@ export class SegmentFoldGather extends GatherStrategy {
       bucket.updatedAt = Date.now();
 
       SegmentFoldGather.recomputeMetrics(bucket, this.#scoring);
+
+      // Push canonical record into the capped FIFO sample ring. The ring is
+      // bounded to recordClamp regardless of row count: oldest records are
+      // evicted (shift) when the cap is exceeded. No graph or SPARQL involved.
+      const rawCanonical = accessor.get(record.cloneState, 'canonicalRecord');
+      if (rawCanonical !== null && typeof rawCanonical === 'object' && !Array.isArray(rawCanonical)) {
+        const rawRing = accessor.get(state, 'sampleRecords');
+        const ring: GeoSegmentMetrics.SampleRecordsType = Array.isArray(rawRing)
+          ? rawRing as GeoSegmentMetrics.SampleRecordsType
+          : [];
+        ring.push(rawCanonical as Record<string, unknown>);
+        if (ring.length > this.#recordClamp) {
+          ring.shift();
+        }
+        accessor.set(state, 'sampleRecords', ring);
+      }
     }
 
     accessor.set(state, ScoreContribution.AGGREGATES_KEY, accumulator);
@@ -203,7 +225,7 @@ export class SegmentFoldGather extends GatherStrategy {
    * CPL is always updated and appended to the bounded cplSeries.
    * Kalman spike detection runs over the clickSeries to detect anomalous click
    * bursts and contribute a contamination boost.
-   * PatternOfLife CPL deviation is computed when ≥ 2 CPL observations exist.
+   * PatternOfLife CPL deviation is computed when >= 2 CPL observations exist.
    * `approvedLeadRate`, `trafficQuality`, and `tier` are only computed when
    * at least one quality signal (postback or lead) is present — a pure spend
    * bucket stays at null to avoid spurious `poison` classification.
@@ -246,7 +268,7 @@ export class SegmentFoldGather extends GatherStrategy {
         ? Math.min(0.5, (absSpike - 2) * 0.05)
         : null;
 
-    // PatternOfLife CPL deviation — requires ≥ 2 historical observations
+    // PatternOfLife CPL deviation — requires >= 2 historical observations
     let cplDeviation: number | null = null;
     if (cplSeries.length >= 2 && currentCpl !== null) {
       const b = PatternOfLife.baseline(cplSeries);

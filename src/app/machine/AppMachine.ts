@@ -40,6 +40,7 @@ class InitialState {
       'rejects': [],
       'selectedPocketId': null,
       'selections': [],
+      'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 },
       'variant': 'empty',
       'weights': { 'device': 0.1, 'geo': 0.3, 'offer': 0.2, 'page': 0.15, 'source': 0.2, 'time': 0.05 }
@@ -97,6 +98,7 @@ const REDUCERS: ReducerMapType = {
       'gzip': state.gzip,
       'insightCatalog': state.insightCatalog,
       'selections': state.selections,
+      'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': state.thresholds,
       'weights': state.weights
     }
@@ -112,6 +114,16 @@ const REDUCERS: ReducerMapType = {
       'state': { ...state, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
     };
   },
+
+  'EMBED_COMPLETE': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
+  };},
+
+  'EMBED_PROGRESS': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': { 'processed': event.processed, 'total': event.total } } }
+  };},
 
   'EVIDENCE_RESULT': (state, event) => {
     const payload = event.payload;
@@ -133,7 +145,7 @@ const REDUCERS: ReducerMapType = {
 
   'GENERATE_INGEST': (state) => {return {
     'effects': [{ 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'variant': 'generateAndIngest' }],
-    'state': { ...state, 'variant': 'ingesting' }
+    'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
   };},
 
   'INGEST_PROGRESS': (state, event) => {
@@ -158,6 +170,26 @@ const REDUCERS: ReducerMapType = {
         'rows': event.rows
       }
     }
+  };},
+
+  'LOAD_COMPLETE': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'loadProgress': null, 'phase': 'reifying' } }
+  };},
+
+  'LOAD_PROGRESS': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'loadProgress': { 'processed': event.processed, 'total': event.total } } }
+  };},
+
+  'REIFY_COMPLETE': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'phase': 'embedding', 'reifyProgress': null } }
+  };},
+
+  'REIFY_PROGRESS': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'reifyProgress': { 'processed': event.processed, 'total': event.total } } }
   };},
 
   'REJECT_ROW': (state, event) => {return {
@@ -238,7 +270,7 @@ const REDUCERS: ReducerMapType = {
     });
     return {
       'effects': [{ 'message': { 'file': event.file, 'kind': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
-      'state': { ...state, 'ingestProgress': nextProgress, 'variant': 'ingesting' }
+      'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
     };
   }
 

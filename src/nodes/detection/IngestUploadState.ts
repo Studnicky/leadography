@@ -42,6 +42,12 @@ export class IngestUploadState extends NodeStateBase {
    */
   geoSegments: GeoSegmentMetrics.FoldAccumulatorType = {};
   /**
+   * Capped FIFO sample ring of decoded canonical records written by the
+   * `segment-fold` gather strategy alongside the fold accumulator. Bounded
+   * to `recordClamp` entries; consumed by the deferred reify stage (Wave 2).
+   */
+  sampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
+  /**
    * Flat parsed rows accumulated by `ParseCsvNode`, `ParseJsonNode`, and
    * `ParseNdjsonNode`. Each row is a vendor-shaped `Record<string, string>`
    * with column names as keys; all values are raw strings.
@@ -70,6 +76,7 @@ export class IngestUploadState extends NodeStateBase {
     cloned.payload = this.payload;
     cloned.rejects = [...this.rejects];
     cloned.resolvedBlob = this.resolvedBlob;
+    cloned.sampleRecords = [...this.sampleRecords];
     return cloned;
   }
 }

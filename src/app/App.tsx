@@ -7,6 +7,7 @@ import { DemoDataPanel } from './panels/DemoDataPanel.js';
 import { DrilldownPanel } from './panels/DrilldownPanel.js';
 import { PocketsPanel } from './panels/PocketsPanel.js';
 import { RejectPanel } from './panels/RejectPanel.js';
+import { StageStatus } from './panels/StageStatus.js';
 import { TuningPanel } from './panels/TuningPanel.js';
 import { UploadPanel } from './panels/UploadPanel.js';
 import { MachineProvider } from './react/MachineProvider.js';
@@ -26,6 +27,7 @@ function AppShell(): React.JSX.Element {
   return (
     <main>
       <aside>
+        <StageStatus />
         <UploadPanel />
         <DemoDataPanel />
         <TuningPanel />

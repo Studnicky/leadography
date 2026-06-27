@@ -21,6 +21,8 @@ import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { CountryCentroid } from '../../src/geo/CountryCentroid.js';
+import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
+import { Services } from '../../src/orchestration/Services.js';
 import { StubEmbedder } from '../../src/orchestration/StubEmbedder.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { HybridSearch } from '../../src/semantic/HybridSearch.js';
@@ -43,7 +45,19 @@ test('ingest e2e — quads, metrics, rejects from generateBundle', async () => {
     };
   });
 
-  const { graphStore, metrics, rejects } = await runIngest({ 'sources': sources });
+  const services = Services.build();
+  const { graphStore, metrics, rejects, sampleRecords } = await runIngest({
+    'graph': false,
+    'services': services,
+    'sources': sources
+  });
+
+  await ReifyStage.run({
+    'batchSize': 500,
+    'onProgress': () => {},
+    'records': sampleRecords,
+    'services': services
+  });
 
   // ── (a) Graph store has quads ──────────────────────────────────────────────
   const nquads = await graphStore.serializeHotToNQuads();
