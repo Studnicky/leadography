@@ -30,6 +30,7 @@
  * @module
  */
 
+import { ConsoleTransport, Logger } from '@studnicky/logger';
 import MiniSearch from 'minisearch';
 
 import type { Protocol } from '../app/worker/protocol.js';
@@ -43,11 +44,19 @@ import { Insights } from '../insights/Insights.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { EmbedStage } from './EmbedStage.js';
+import { Log } from './Log.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
 import { runIngest } from './runIngest.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
+
+// ── Module-level shared logger ────────────────────────────────────────────────
+
+const logger = Logger.create({
+  'level': 'debug',
+  'transports': [ConsoleTransport.create({ 'level': 'debug' })]
+});
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
@@ -310,8 +319,15 @@ class DrilldownSerializer {
 
 class Upload {
   static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
+    logger.info(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': msg.uploadId },
+      'message': `upload received uploadId=${msg.uploadId}`,
+      'operation': 'upload'
+    }));
+
     // Acquire or create the persistent service container.
-    activeContainer ??= new ServiceContainer({ 'forBrowser': true });
+    activeContainer ??= new ServiceContainer({ 'forBrowser': true, 'logger': logger });
     const container = activeContainer;
 
     // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
@@ -342,12 +358,25 @@ class Upload {
 
     // Run the LOAD-only path: no RDF quad projection, no graphio chain, no SPARQL.
     // The in-memory fold accumulator + capped sample ring are the source of truth.
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': msg.uploadId },
+      'message': `run-ingest begin uploadId=${msg.uploadId}`,
+      'operation': 'run-ingest-begin'
+    }));
     const { metrics, rejects, sampleRecords } = await runIngest({
       'graph': false,
+      'logger': logger,
       'services': services,
       'sources': [source],
       'stageConfig': stageConfig
     });
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': msg.uploadId },
+      'message': `run-ingest after uploadId=${msg.uploadId}`,
+      'operation': 'run-ingest-after'
+    }));
 
     // Merge this upload's fold deltas into the persistent accumulator.
     FoldAccumulator.merge(activeMetrics, metrics);
@@ -408,15 +437,27 @@ class Upload {
     }
 
     // Deferred REIFY stage: project quads + provenance writes for the capped sample.
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'message': 'reify-stage begin',
+      'operation': 'reify-begin'
+    }));
     const reifyServices = container.services();
     const reifyResult = await ReifyStage.run({
       'batchSize': stageConfig.batchSize,
+      'logger': logger,
       'onProgress': ({ processed, total }) => {
         ctx.postMessage({ 'kind': 'reify:progress', 'processed': processed, 'total': total } satisfies Protocol.ReifyProgressMsgType);
       },
       'records': activeSampleRecords,
       'services': reifyServices
     });
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'entityCount': reifyResult.entityCount, 'quadCount': reifyResult.quadCount },
+      'message': `reify-stage after entities=${reifyResult.entityCount} quads=${reifyResult.quadCount}`,
+      'operation': 'reify-after'
+    }));
     ctx.postMessage({
       'entityCount': reifyResult.entityCount,
       'kind': 'reify:complete',
@@ -435,15 +476,27 @@ class Upload {
     }
 
     // Deferred EMBED stage: batch embed + vector upsert for the capped sample.
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'message': 'embed-stage begin',
+      'operation': 'embed-begin'
+    }));
     const embedServices = container.services();
     const embedResult = await EmbedStage.run({
       'batchSize': stageConfig.batchSize,
+      'logger': logger,
       'onProgress': ({ processed, total }) => {
         ctx.postMessage({ 'kind': 'embed:progress', 'processed': processed, 'total': total } satisfies Protocol.EmbedProgressMsgType);
       },
       'records': activeSampleRecords,
       'services': embedServices
     });
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'vectorCount': embedResult.vectorCount },
+      'message': `embed-stage after vectors=${embedResult.vectorCount}`,
+      'operation': 'embed-after'
+    }));
     ctx.postMessage({ 'kind': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
     // Rebuild keyword index from the embed pass (more efficient than re-querying vecStore).
@@ -726,6 +779,11 @@ class InsightList {
 
 class Clear {
   static async handle(_msg: Protocol.ClearMsgType, ctx: WorkerContextType): Promise<void> {
+    logger.info(Log.entry({
+      'component': 'worker',
+      'message': 'clear received',
+      'operation': 'clear'
+    }));
     // Dispose all services and drop the container; the next upload creates fresh ones.
     if (activeContainer !== null) {
       await activeContainer.disposeAll();
@@ -827,6 +885,13 @@ class Remap {
 
 workerContext.addEventListener('message', (event: MessageEvent) => {
   const msg = event.data as Protocol.UiToWorkerMsgType;
+
+  logger.debug(Log.entry({
+    'component': 'worker',
+    'context': { 'kind': msg.kind },
+    'message': `message received kind=${msg.kind}`,
+    'operation': 'dispatch'
+  }));
 
   if (msg.kind === 'upload') {
     void Upload.handle(msg, workerContext);

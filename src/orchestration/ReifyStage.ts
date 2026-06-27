@@ -1,6 +1,7 @@
 /** @module */
 
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
+import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
@@ -14,6 +15,7 @@ import { SpendEntity } from '../entities/SpendEntity.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
+import { Log } from './Log.js';
 
 // ── Module-private types ─────────────────────────────────────────────────────
 
@@ -112,6 +114,7 @@ export namespace ReifyStage {
   export type RunInputType = {
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
+    'logger'?: Logger;
     'records': Record<string, unknown>[];
     'services': DagServices.Interface;
   };
@@ -122,7 +125,7 @@ export namespace ReifyStage {
   };
 
   export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, onProgress, records, services } = input;
+    const { batchSize, logger, onProgress, records, services } = input;
 
     const shapes = LeadographyRegistry.toShacl();
     let entityCount = 0;
@@ -134,6 +137,12 @@ export namespace ReifyStage {
 
     while (batchStart < total) {
       const batchEnd = Math.min(batchStart + batchSize, total);
+      logger?.debug(Log.entry({
+        'component': 'reify-stage',
+        'context': { 'batchEnd': batchEnd, 'batchStart': batchStart, 'total': total },
+        'message': `reify batch ${batchStart}-${batchEnd} / ${total}`,
+        'operation': 'batch'
+      }));
       const batch = records.slice(batchStart, batchEnd);
 
       const batchDataTriples: RdfTripleType[] = [];
@@ -209,6 +218,12 @@ export namespace ReifyStage {
     }
 
     void totalSkipped;
+    logger?.info(Log.entry({
+      'component': 'reify-stage',
+      'context': { 'entityCount': entityCount, 'quadCount': quadCount },
+      'message': `reify done entities=${entityCount} quads=${quadCount}`,
+      'operation': 'complete'
+    }));
     return { 'entityCount': entityCount, 'quadCount': quadCount };
   }
 
