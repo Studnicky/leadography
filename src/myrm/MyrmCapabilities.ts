@@ -1,0 +1,473 @@
+/**
+ * MyrmCapabilities — unified capability registry for the Myrm ReAct agent.
+ *
+ * Each entry describes one capability the agent may invoke: its name, whether
+ * it reads data (query) or dispatches a UI event (command), a description for
+ * the agent prompt, and a JSON-Schema for its args.
+ *
+ * Query capabilities read data into Myrm's scratchpad so it can reason before
+ * deciding what to do. Command capabilities dispatch AppEvents that update the
+ * application UI for the user. Myrm is non-destructive: it never clears,
+ * uploads, or caps data.
+ *
+ * @module
+ */
+
+export namespace MyrmCapabilities {
+
+  /** Discriminates whether a capability reads data or dispatches UI events. */
+  export type CapabilityKindType = 'command' | 'query';
+
+  export type CapabilityType = {
+    'argsSchema': Record<string, unknown> & { '$id': string };
+    'description': string;
+    'name': string;
+    'type': CapabilityKindType;
+  };
+
+  export const registry: readonly CapabilityType[] = [
+
+    // ── Queries (read data into scratchpad) ─────────────────────────────────
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:evidence',
+        'additionalProperties': false,
+        'description': 'Args for the evidence query capability.',
+        'examples': [{ 'pocketId': 'geo:us:ca:los-angeles' }],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier to fetch scored lead evidence for.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks why a pocket has a particular score or tier. Fetches the scored evidence records for the given pocket and returns them to the scratchpad for reasoning. Prefer this over navigate when the user wants an explanation, not just navigation.',
+      'name': 'evidence',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:drilldown',
+        'additionalProperties': false,
+        'description': 'Args for the drilldown query capability.',
+        'examples': [
+          { 'pocketId': 'geo:us:ca:los-angeles' },
+          { 'groupBy': ['source', 'device'], 'pocketId': 'geo:us:tx:dallas' }
+        ],
+        'properties': {
+          'groupBy': {
+            'description': 'Optional list of dimension names (e.g. source, device, page) to group the drilldown rows by. Omit to use the default grouping.',
+            'items': { 'type': 'string' },
+            'type': 'array'
+          },
+          'pocketId': {
+            'description': 'The pocket identifier to break down by dimension.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to see a record-level breakdown of a pocket grouped by source, device, page, or other dimensions. Returns the grouped row tree to the scratchpad. Use open-drilldown instead if the user wants the breakdown panel shown on screen.',
+      'name': 'drilldown',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:provenance',
+        'additionalProperties': false,
+        'description': 'Args for the provenance query capability.',
+        'examples': [{ 'pocketId': 'geo:us:fl:miami' }],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier to retrieve provenance metadata for.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to know where a pocket\'s data came from: which upload sessions, vendor tags, or ingestion timestamps contributed. Returns provenance metadata to the scratchpad.',
+      'name': 'provenance',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:semantic-search',
+        'additionalProperties': false,
+        'description': 'Args for the semantic-search query capability.',
+        'examples': [
+          { 'queryText': 'roofing leads with high approval rate' },
+          { 'queryText': 'mobile sources in Texas', 'topK': 20 }
+        ],
+        'properties': {
+          'queryText': {
+            'description': 'Natural-language description of the lead profile or pocket to search for.',
+            'type': 'string'
+          },
+          'topK': {
+            'description': 'Maximum number of nearest-neighbour results to return. Defaults to the worker\'s configured top-K when omitted.',
+            'type': 'number'
+          }
+        },
+        'required': ['queryText'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to find pockets or records matching a natural-language description via vector similarity. Returns the top-K semantic hits to the scratchpad for reasoning. Use show-search instead if the user wants the search panel shown on screen.',
+      'name': 'semantic-search',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:insight-rows',
+        'additionalProperties': false,
+        'description': 'Args for the insight-rows query capability.',
+        'examples': [
+          { 'preset': 'rotten-publishers' },
+          { 'params': { 'minLeads': 100 }, 'preset': 'top-sources' }
+        ],
+        'properties': {
+          'params': {
+            'additionalProperties': { 'type': ['number', 'string'] },
+            'description': 'Optional key-value parameters for the insight preset. Each value must be a number or string. Omit when the preset takes no parameters.',
+            'type': 'object'
+          },
+          'preset': {
+            'description': 'The named SPARQL insight preset to run (e.g. rotten-publishers, top-sources). Use list-insights to discover available presets.',
+            'type': 'string'
+          }
+        },
+        'required': ['preset'],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks an analytical question that maps to a named insight preset. Runs the preset and returns its result rows to the scratchpad for reasoning and summarisation. Use show-insight instead if the user wants the insight panel shown on screen.',
+      'name': 'insight-rows',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:list-insights',
+        'additionalProperties': false,
+        'description': 'Args for the list-insights query capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks what analytical presets or reports are available. Returns the insight preset catalog to the scratchpad so Myrm can suggest or invoke the appropriate preset.',
+      'name': 'list-insights',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:list-pockets',
+        'additionalProperties': false,
+        'description': 'Args for the list-pockets query capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks which pockets are loaded or visible, or before navigating to a pocket by name. Returns all currently loaded pocket IDs and summary metrics to the scratchpad.',
+      'name': 'list-pockets',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:describe-schema',
+        'additionalProperties': false,
+        'description': 'Args for the describe-schema query capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks about the data model, available dimensions, or field meanings. Returns the graph schema and field glossary to the scratchpad for answering structural questions.',
+      'name': 'describe-schema',
+      'type': 'query'
+    },
+
+    // ── Commands (dispatch AppEvents that update the UI) ─────────────────────
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:navigate',
+        'additionalProperties': false,
+        'description': 'Args for the navigate command capability.',
+        'examples': [{ 'pocketId': 'geo:us:ca:los-angeles' }],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier to select and fly to on the map.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to go to or focus on a specific pocket on the map. Selects the pocket and flies the camera to its coordinates. Use select instead if the user only wants to select without camera movement.',
+      'name': 'navigate',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:select',
+        'additionalProperties': false,
+        'description': 'Args for the select command capability.',
+        'examples': [{ 'pocketId': 'geo:us:tx:dallas' }],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier to select without moving the camera.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to select a pocket (highlight it, load its detail panel) without flying the camera to it. Use navigate if camera movement is also desired.',
+      'name': 'select',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:open-drilldown',
+        'additionalProperties': false,
+        'description': 'Args for the open-drilldown command capability.',
+        'examples': [
+          { 'pocketId': 'geo:us:ca:los-angeles' },
+          { 'groupBy': ['source'], 'pocketId': 'geo:us:fl:miami' }
+        ],
+        'properties': {
+          'groupBy': {
+            'description': 'Optional list of dimension names (source, device, page, etc.) to group the drilldown rows by. Omit to use the default grouping.',
+            'items': { 'type': 'string' },
+            'type': 'array'
+          },
+          'pocketId': {
+            'description': 'The pocket identifier whose record-level breakdown panel to open.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to open the drilldown panel for a pocket so they can see its records grouped by dimension on screen. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without showing them.',
+      'name': 'open-drilldown',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-group-by',
+        'additionalProperties': false,
+        'description': 'Args for the set-group-by command capability.',
+        'examples': [{ 'groupBy': ['source', 'device'] }],
+        'properties': {
+          'groupBy': {
+            'description': 'Non-empty ordered list of dimension names to group aggregate data by. Valid dimensions include source, device, page, offer, daypart.',
+            'items': { 'type': 'string' },
+            'type': 'array'
+          }
+        },
+        'required': ['groupBy'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to change the grouping dimensions for the aggregate map view (e.g. group by source, by device). Dispatches the new grouping to the app.',
+      'name': 'set-group-by',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-map-mode',
+        'additionalProperties': false,
+        'description': 'Args for the set-map-mode command capability.',
+        'examples': [{ 'mode': '3d' }, { 'mode': '2d' }],
+        'properties': {
+          'mode': {
+            'description': 'Map display mode: 2d for flat top-down view, 3d for perspective globe view.',
+            'enum': ['2d', '3d'],
+            'type': 'string'
+          }
+        },
+        'required': ['mode'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to switch the map between flat (2D) and perspective globe (3D) view. Pass mode 2d or 3d.',
+      'name': 'set-map-mode',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-insight',
+        'additionalProperties': false,
+        'description': 'Args for the show-insight command capability.',
+        'examples': [
+          { 'preset': 'rotten-publishers' },
+          { 'params': { 'minLeads': 50 }, 'preset': 'top-sources' }
+        ],
+        'properties': {
+          'params': {
+            'additionalProperties': { 'type': ['number', 'string'] },
+            'description': 'Optional key-value parameters for the insight preset. Each value must be a number or string.',
+            'type': 'object'
+          },
+          'preset': {
+            'description': 'The named SPARQL insight preset to run and display in the insight panel (e.g. rotten-publishers, top-sources).',
+            'type': 'string'
+          }
+        },
+        'required': ['preset'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants the insight panel populated with a named preset result. Dispatches the insight query so the results appear on screen. Use insight-rows instead if Myrm only needs to read the rows without showing them.',
+      'name': 'show-insight',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-search',
+        'additionalProperties': false,
+        'description': 'Args for the show-search command capability.',
+        'examples': [
+          { 'queryText': 'roofing leads with high approval rate' },
+          { 'queryText': 'mobile sources Florida', 'topK': 10 }
+        ],
+        'properties': {
+          'queryText': {
+            'description': 'Natural-language description of the lead profile or pocket to search for.',
+            'type': 'string'
+          },
+          'topK': {
+            'description': 'Maximum number of nearest-neighbour results to show. Defaults to the worker\'s configured top-K when omitted.',
+            'type': 'number'
+          }
+        },
+        'required': ['queryText'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants the semantic search panel populated with results for a natural-language query. Dispatches the search so results appear on screen. Use semantic-search instead if Myrm only needs the hits for reasoning.',
+      'name': 'show-search',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:tune-config',
+        'additionalProperties': false,
+        'description': 'Args for the tune-config command capability.',
+        'examples': [
+          { 'config': { 'tierThresholds': { 'scaleFloor': 0.8 } } },
+          { 'config': { 'llm': { 'llmConfidenceThreshold': 0.85 }, 'signals': { 'cadence': { 'enabled': false, 'weight': 0 }, 'contamination': { 'enabled': true, 'weight': 0.25 }, 'delayedValue': { 'enabled': true, 'weight': 0.1 }, 'monetization': { 'enabled': true, 'weight': 0.3 }, 'platformTruth': { 'enabled': true, 'weight': 0.2 }, 'suppression': { 'enabled': true, 'weight': 0.15 }, 'validity': { 'enabled': true, 'weight': 0.3 } } } }
+        ],
+        'properties': {
+          'config': {
+            'description': 'Deep-partial config patch. Supply only the groups and fields to override; omitted fields remain unchanged. Allowed top-level keys: identity (corefAmbiguousMin, corefAutoThreshold), llm (llmConfidenceThreshold), performance (batchSizeMin, batchSizeMax, recordClampMin, recordClampMax), signals (each of the 7 signals: cadence, contamination, delayedValue, monetization, platformTruth, suppression, validity — each has enabled:boolean and weight:number[0,1]), sourceEval (bucketMs, bucketCount, cvThreshold, driftSigma, etc.), tierThresholds (poisonFloor, watchFloor, scaleFloor — all numbers in [0,1]), vectorCollection (string).',
+            'type': 'object'
+          }
+        },
+        'required': ['config'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to adjust scoring thresholds, signal weights, LLM confidence gates, or other tuning knobs. Pass a deep-partial config object with only the groups and fields to override. The executor validates and merges the patch.',
+      'name': 'tune-config',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-thresholds',
+        'additionalProperties': false,
+        'description': 'Args for the set-thresholds command capability.',
+        'examples': [{ 'thresholds': { 'poisonFloor': 0.2, 'scaleFloor': 0.8, 'watchFloor': 0.5 } }],
+        'properties': {
+          'thresholds': {
+            'additionalProperties': false,
+            'description': 'Tier threshold floors as numbers in [0, 1]. poisonFloor: records below this score are excluded. watchFloor: records between poison and watch are flagged for review. scaleFloor: records at or above this are recommended for scale.',
+            'properties': {
+              'poisonFloor': {
+                'description': 'Score floor for the poison tier. Records below this are excluded.',
+                'maximum': 1,
+                'minimum': 0,
+                'type': 'number'
+              },
+              'scaleFloor': {
+                'description': 'Score floor for the scale tier. Records at or above this are recommended for spending scale.',
+                'maximum': 1,
+                'minimum': 0,
+                'type': 'number'
+              },
+              'watchFloor': {
+                'description': 'Score floor for the watch tier. Records between poisonFloor and watchFloor are flagged for review.',
+                'maximum': 1,
+                'minimum': 0,
+                'type': 'number'
+              }
+            },
+            'required': ['poisonFloor', 'scaleFloor', 'watchFloor'],
+            'type': 'object'
+          }
+        },
+        'required': ['thresholds'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to adjust only the tier threshold floors (poison, watch, scale) without touching other config groups. More targeted than tune-config when only thresholds need changing.',
+      'name': 'set-thresholds',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:retune',
+        'additionalProperties': false,
+        'description': 'Args for the retune command capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to trigger a full re-score of all loaded data using the current config. Dispatches RETUNE to the worker. Use after tune-config or set-thresholds to apply the new settings.',
+      'name': 'retune',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:export-download',
+        'additionalProperties': false,
+        'description': 'Args for the export-download command capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to download the current scored dataset. Dispatches GENERATE_DOWNLOAD so the app prepares and offers the file. Myrm does not modify or filter the data before export.',
+      'name': 'export-download',
+      'type': 'command'
+    }
+
+  ] as const satisfies CapabilityType[];
+
+  /** Stable list of capability names in registry order. */
+  export const names: readonly string[] = registry.map((c) => { const result = c.name; return result; });
+
+  /** Look up a capability by name. Returns undefined when the name is not registered. */
+  export function byName(name: string): CapabilityType | undefined {
+    const result = registry.find((c) => {return c.name === name;});
+    return result;
+  }
+
+}

@@ -42,15 +42,19 @@
 without re-ingest (`RT-7`). All config fields, entity fields, derived-analysis schemas,
 and LLM schemas carry `description`/`examples`.
 
-### Conversational agent — Myrm (in progress)
+### Conversational agent — Myrm (delivered)
 
-- **[FE-MYRM-1] Myrm surface.** `src/myrm/` + `src/app/myrm/` implement the ReAct
-  loop (`MyrmStep`: thought → action → observe) over `MyrmCapabilities` (query
-  capabilities: evidence, drilldown, provenance, semantic-search, insight-rows,
-  list-pockets, describe-schema; command capabilities: navigate, select, set-config,
-  …) mapped to `AppEvents` via `MyrmActions`. Non-destructive. Modules are in
-  progress; completion + lint-clean is the remaining work. See [STATUS](./STATUS.md)
-  T3.2.
+- **[FE-MYRM-1] Myrm surface.** `MyrmPanel` (`src/app/panels/MyrmPanel.tsx`) hosts a
+  multi-turn chat that runs the `MyrmAgent` bounded ReAct loop (`src/app/myrm/`;
+  `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (8 query capabilities:
+  evidence, drilldown, provenance, semantic-search, insight-rows, list-insights,
+  list-pockets, describe-schema; 11 command capabilities: navigate, select,
+  open-drilldown, set-group-by, set-map-mode, show-insight, show-search, tune-config,
+  set-thresholds, retune, export-download) mapped to `AppEvents` via `MyrmActions` and
+  dispatched through the runtime. Non-destructive (never clears, uploads, generates, or
+  caps). The agent reads worker data via `WorkerQueryClient` (exposed by `AppRuntime`)
+  and resolves its LLM from `LlmProvider`, degrading to a deterministic top-pocket
+  summary with no backend. See [STATUS](./STATUS.md) T3.2.
 
 ### Provenance & confidence
 

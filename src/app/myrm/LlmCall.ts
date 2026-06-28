@@ -1,10 +1,10 @@
 /**
- * LlmCall — forced-schema LLM call helper for the explainer agent.
+ * LlmCall — forced-schema LLM call helper for the Myrm agent.
  *
- * `LlmCall.structured` is the single chat+decode primitive used by all
- * three LLM nodes in the explainer pipeline. It builds a ChatRequestType
- * with structured-output enforcement, calls llm.chat(), extracts text
- * content from the response discriminated union, and JSON-parses into T.
+ * `LlmCall.structured` is the single chat+decode primitive used by the
+ * Myrm ReAct step node. It builds a ChatRequestType with structured-output
+ * enforcement, calls llm.chat(), extracts text content from the response
+ * discriminated union, and JSON-parses into T.
  * Returns null on empty content or parse failure — never throws on bad LLM output.
  *
  * @module

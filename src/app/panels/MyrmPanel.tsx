@@ -1,0 +1,136 @@
+/**
+ * MyrmPanel — multi-turn chat with the Myrm ant-seer agent.
+ *
+ * Reads pockets and config from AppState via useAppState. Dispatches agent
+ * emitted events via useDispatch. Agent queries the worker via useQueryClient.
+ * No callback props.
+ *
+ * @module
+ */
+
+import type React from 'react';
+
+import { useRef, useState } from 'react';
+
+import type { MyrmStep } from '../../myrm/MyrmStep.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+
+import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
+import { LlmProvider } from '../../llm/providers/LlmProvider.js';
+import { MyrmAgent } from '../myrm/MyrmAgent.js';
+import { useAppState } from '../react/useAppState.js';
+import { useDispatch } from '../react/useDispatch.js';
+import { useQueryClient } from '../react/useQueryClient.js';
+
+// ── View model ────────────────────────────────────────────────────────────────
+
+type ChatEntryType = {
+  'transcript': MyrmStep.Type[];
+  'turn': MyrmTurnType;
+};
+
+// ── MyrmPanel ─────────────────────────────────────────────────────────────────
+
+export function MyrmPanel(): React.JSX.Element {
+  const state = useAppState();
+  const dispatch = useDispatch();
+  const queryClient = useQueryClient();
+  const agentRef = useRef<MyrmAgent | null>(null);
+  const [entries, setEntries] = useState<ChatEntryType[]>([]);
+  const [input, setInput] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function _handleSubmit(trimmed: string): Promise<void> {
+    const userTurn: MyrmTurnType = { 'role': 'user', 'text': trimmed, 'ts': Date.now() };
+    const userEntry: ChatEntryType = { 'transcript': [], 'turn': userTurn };
+    const withUser = [...entries, userEntry];
+    setEntries(withUser);
+    setInput('');
+    setPending(true);
+    setError(null);
+
+    try {
+      if (agentRef.current === null) {
+        let llm;
+        try {
+          llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
+        } catch {
+          llm = new NoopLlmClient();
+        }
+        agentRef.current = MyrmAgent.build({ 'llm': llm, 'queryClient': queryClient });
+      }
+      const agent = agentRef.current;
+      const conversation = withUser.map((e) => { const result = e.turn; return result; });
+      const result = await agent.run({
+        'config': state.config,
+        'conversation': conversation,
+        'pockets': Array.from(state.pockets.values()),
+        'question': trimmed
+      });
+      for (const event of result.events) {
+        dispatch(event);
+      }
+      const assistantTurn: MyrmTurnType = { 'role': 'assistant', 'text': result.answer, 'ts': Date.now() };
+      const assistantEntry: ChatEntryType = { 'transcript': result.transcript, 'turn': assistantTurn };
+      setEntries((prev) => { const updated = [...prev, assistantEntry]; return updated; });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'An error occurred';
+      setError(message);
+      const failTurn: MyrmTurnType = { 'role': 'assistant', 'text': 'Sorry, something went wrong.', 'ts': Date.now() };
+      const failEntry: ChatEntryType = { 'transcript': [], 'turn': failTurn };
+      setEntries((prev) => { const updated = [...prev, failEntry]; return updated; });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section aria-label="Ask Myrm">
+      <h3>Ask Myrm</h3>
+
+      <ul aria-label="Conversation">
+        {entries.map((entry, i) => {
+          return (
+            <li key={String(i)}>
+              <strong>{entry.turn.role === 'user' ? 'You' : 'Myrm'}</strong>
+              {': '}
+              {entry.turn.text}
+              {entry.turn.role === 'assistant' && entry.transcript.length > 0 && (
+                <details>
+                  <summary>{"Myrm's reasoning"}</summary>
+                  {entry.transcript.map((step, j) => {
+                    return (
+                      <div key={String(j)}>
+                        <p>{step.thought}</p>
+                        {step.action !== null && <p>{'→ '}{step.action.capability}</p>}
+                      </div>
+                    );
+                  })}
+                </details>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {pending && <p>Myrm is thinking…</p>}
+
+      {error !== null && <p role="alert">{error}</p>}
+
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        if (input.trim() === '' || pending) { return; }
+        void _handleSubmit(input.trim());
+      }}>
+        <input
+          type="text"
+          value={input}
+          placeholder="Ask Myrm about your traffic…"
+          onChange={(e) => { const result = setInput(e.target.value); return result; }}
+        />
+        <button type="submit" disabled={input.trim() === '' || pending}>Send</button>
+      </form>
+    </section>
+  );
+}

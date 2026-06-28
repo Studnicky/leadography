@@ -24,6 +24,7 @@ import { AppMachine } from '../machine/AppMachine.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
+import { WorkerQueryClient } from './WorkerQueryClient.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
 
@@ -83,6 +84,7 @@ export class AppRuntime {
 
   private readonly _bus: LoggingEventBus<AppBusTopicMapType>;
   private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
+  private readonly _queryClient: WorkerQueryClient;
   private readonly _worker: WorkerClient;
   private _started: boolean;
 
@@ -91,6 +93,7 @@ export class AppRuntime {
     const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
     this._bus = new LoggingEventBus<AppBusTopicMapType>(logger);
     this._worker = new WorkerClient();
+    this._queryClient = new WorkerQueryClient(this._worker);
     const machine = new AppMachine();
     this._interpreter = LoggingInterpreter.loggingBuilder<AppStateType, AppEventType, AppEffectType>(logger)
       .withMachine(machine)
@@ -147,6 +150,10 @@ export class AppRuntime {
   getState(): AppStateType {
     const result = this._interpreter.getState();
     return result;
+  }
+
+  get queryClient(): WorkerQueryClient {
+    return this._queryClient;
   }
 
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {

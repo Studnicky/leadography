@@ -1,0 +1,59 @@
+/**
+ * MyrmState — Dagonizer DAG state for the Myrm ReAct agent loop.
+ *
+ * Initialized with the current question, conversation history, pocket snapshot,
+ * and active config. The scratchpad accumulates capability observations;
+ * the transcript records every LLM step for the UI; emittedEvents collects
+ * AppEvents from command capabilities for the panel to dispatch after run().
+ *
+ * @module
+ */
+
+import { NodeStateBase } from '@studnicky/dagonizer';
+
+import type { MyrmStep } from '../../myrm/MyrmStep.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+import type { AppEventType } from '../machine/AppEvent.js';
+import type { Protocol } from '../worker/protocol.js';
+
+import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
+type InitType = {
+  readonly 'config': ConfigEntity.Type;
+  readonly 'conversation': readonly MyrmTurnType[];
+  readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
+  readonly 'question': string;
+};
+
+export class MyrmState extends NodeStateBase {
+  /** The current user question. */
+  question = '';
+  /** Prior conversation turns, most recent last. */
+  conversation: readonly MyrmTurnType[] = [];
+  /** Pocket snapshot for grounding and coordinate lookup. */
+  pockets: readonly Protocol.GeoSegmentMetricsType[] = [];
+  /** Active pipeline config for grounding tool suggestions and tune-config previews. */
+  config: ConfigEntity.Type = ConfigEntity.CONFIG_DEFAULTS;
+  /** Accumulated observations from query capability calls. */
+  scratchpad: string[] = [];
+  /** Every step the LLM emitted, in order. Surfaced to the UI as debug transcript. */
+  transcript: MyrmStep.Type[] = [];
+  /** AppEvents emitted by command capabilities. Dispatched by the panel after run(). */
+  emittedEvents: AppEventType[] = [];
+  /** Number of LLM calls made in this run. Incremented before each call. */
+  stepCount = 0;
+  /** Maximum number of LLM calls before the loop is force-terminated. */
+  maxSteps = 6;
+  /** Final answer to return to the user. Set by the step node on termination. */
+  finalAnswer: string | null = null;
+
+  /** Produce a fresh MyrmState from the request inputs. */
+  static create(init: InitType): MyrmState {
+    const state = new MyrmState();
+    state.config = init.config;
+    state.conversation = init.conversation;
+    state.pockets = init.pockets;
+    state.question = init.question;
+    return state;
+  }
+}

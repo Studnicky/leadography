@@ -49,15 +49,19 @@
 
 ## Track 3 — Conversational agent (Myrm)
 
-- **T3.2 — Finish and lint-clean the Myrm modules.** `src/myrm/` + `src/app/myrm/` are
-  in progress. Myrm is a ReAct loop (`MyrmStep`: thought → action → observe) over a
-  capability registry (`MyrmCapabilities`) of query capabilities (evidence, drilldown,
-  provenance, semantic-search, insight-rows, list-pockets, describe-schema) and command
-  capabilities (navigate, select, set-config, …) that map to `AppEvents` via
-  `MyrmActions`. It is non-destructive (never clears/uploads/caps). Complete the module,
-  wire the FE surface, and bring it lint-clean. **AC:** a plain-language question about a
-  pocket or setting returns a grounded response; with no LLM backend the capability
-  registry describes-schema verbatim.
+- **T3.2 — Myrm conversational agent (delivered).** `src/myrm/` (DOM-free contracts) +
+  `src/app/myrm/` (the agent) + `MyrmPanel` (the chat surface) are built and lint-clean.
+  Myrm is a bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
+  registry (`MyrmCapabilities`) of 8 query capabilities (evidence, drilldown, provenance,
+  semantic-search, insight-rows, list-insights, list-pockets, describe-schema) and 11
+  command capabilities (navigate, select, open-drilldown, set-group-by, set-map-mode,
+  show-insight, show-search, tune-config, set-thresholds, retune, export-download) that
+  map to `AppEvents` via `MyrmActions`. It is non-destructive (never clears, uploads,
+  generates, or caps). `MyrmAgent` runs on the main thread, reads worker data through
+  `WorkerQueryClient`, resolves its LLM from `LlmProvider`, and dispatches command events
+  through the runtime. **AC:** a plain-language question about a pocket or setting returns
+  a grounded response; with no LLM backend the agent degrades to a deterministic
+  top-pocket summary.
 
 ## Track 4 — Remaining functional gaps (content/behavior, not layout)
 
