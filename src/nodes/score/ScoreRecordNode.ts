@@ -99,17 +99,28 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
       : null;
 
     const contribution: ScoreContribution.Type = {
+      'approvalLatencyCountDelta': deltas.approvalLatencyCountDelta,
+      'approvalLatencyMsDelta': deltas.approvalLatencyMsDelta,
       'approvedDelta': deltas.approvedDelta,
       'clickDelta': deltas.clickDelta,
+      'complaintDelta': deltas.complaintDelta,
       'dimensionKey': dimensionKey,
+      'duplicateDelta': deltas.duplicateDelta,
       'leadDelta': deltas.leadDelta,
+      'payoutDelta': deltas.payoutDelta,
       'perRecordComposite': qualityEval !== null ? qualityEval.composite : null,
       'perRecordTier': qualityEval !== null ? qualityEval.tier : null,
       'postbackDelta': deltas.postbackDelta,
       'recordIri': recordIri,
+      'refundValueDelta': deltas.refundValueDelta,
       'rejectedDelta': deltas.rejectedDelta,
+      'reportedConversionsDelta': deltas.reportedConversionsDelta,
+      'revenueDelta': deltas.revenueDelta,
+      'saleValueDelta': deltas.saleValueDelta,
       'spendDelta': deltas.spendDelta,
-      'totalDelta': 1
+      'totalDelta': 1,
+      'unsubscribeDelta': deltas.unsubscribeDelta,
+      'validContactDelta': deltas.validContactDelta
     };
 
     state.setMetadata(ScoreContribution.METADATA_KEY, contribution);
@@ -160,7 +171,8 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
 
   /**
    * Compute additive counter deltas from the canonical record and its record type.
-   * All deltas are non-negative integers; spend is a non-negative number.
+   * All deltas are non-negative integers or non-negative numbers; spend is
+   * a non-negative number.
    */
   private static computeDeltas(
     canonicalRecord: Record<string, unknown>,
@@ -169,6 +181,26 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const rawClicks = canonicalRecord['clicks'];
     const rawSpend = canonicalRecord['spend'];
     const rawStatus = canonicalRecord['status'];
+
+    // postback_fact monetary fields
+    const rawRevenue = canonicalRecord['revenue'];
+    const rawPayout = canonicalRecord['payout'];
+    const rawApprovedAt = canonicalRecord['approvedAt'];
+    const rawOccurredAt = canonicalRecord['occurredAt'];
+
+    // quality_fact fields
+    const rawSaleValue = canonicalRecord['saleValue'];
+    const rawRefundValue = canonicalRecord['refundValue'];
+    const rawUnsubscribe = canonicalRecord['unsubscribe'];
+    const rawComplaint = canonicalRecord['complaint'];
+
+    // lead_fact fields
+    const rawEmailValid = canonicalRecord['emailValid'];
+    const rawPhoneValid = canonicalRecord['phoneValid'];
+    const rawDuplicateFlag = canonicalRecord['duplicateFlag'];
+
+    // spend_fact fields
+    const rawReportedConversions = canonicalRecord['reportedConversions'];
 
     const clicks = typeof rawClicks === 'number' && rawClicks > 0 ? rawClicks : 0;
     const spend = typeof rawSpend === 'number' && rawSpend > 0 ? rawSpend : 0;
@@ -197,13 +229,56 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const rejectedDelta = (isPostbackFact || isQualityFact) && isRejected ? 1 : 0;
     const spendDelta = isSpendFact ? spend : 0;
 
+    // New: monetary and signal deltas
+    const revenueDelta = isPostbackFact && typeof rawRevenue === 'number' && rawRevenue > 0
+      ? rawRevenue
+      : 0;
+    const payoutDelta = isPostbackFact && typeof rawPayout === 'number' && rawPayout > 0
+      ? rawPayout
+      : 0;
+    const saleValueDelta = isQualityFact && typeof rawSaleValue === 'number' && rawSaleValue > 0
+      ? rawSaleValue
+      : 0;
+    const refundValueDelta = isQualityFact && typeof rawRefundValue === 'number' && rawRefundValue > 0
+      ? rawRefundValue
+      : 0;
+    const reportedConversionsDelta = isSpendFact
+      && typeof rawReportedConversions === 'number'
+      && rawReportedConversions > 0
+      ? Math.floor(rawReportedConversions)
+      : 0;
+    const validContactDelta = isLeadFact && (rawEmailValid === true || rawPhoneValid === true) ? 1 : 0;
+    const duplicateDelta = isLeadFact && rawDuplicateFlag === true ? 1 : 0;
+    const unsubscribeDelta = isQualityFact && rawUnsubscribe === true ? 1 : 0;
+    const complaintDelta = isQualityFact && rawComplaint === true ? 1 : 0;
+
+    // Approval latency: only valid when both timestamps are numbers and result >= 0
+    const latencyMs = isPostbackFact
+      && typeof rawApprovedAt === 'number'
+      && typeof rawOccurredAt === 'number'
+      ? rawApprovedAt - rawOccurredAt
+      : -1;
+    const approvalLatencyMsDelta = latencyMs >= 0 ? latencyMs : 0;
+    const approvalLatencyCountDelta = latencyMs >= 0 ? 1 : 0;
+
     return {
+      'approvalLatencyCountDelta': approvalLatencyCountDelta,
+      'approvalLatencyMsDelta': approvalLatencyMsDelta,
       'approvedDelta': approvedDelta,
       'clickDelta': clickDelta,
+      'complaintDelta': complaintDelta,
+      'duplicateDelta': duplicateDelta,
       'leadDelta': leadDelta,
+      'payoutDelta': payoutDelta,
       'postbackDelta': postbackDelta,
+      'refundValueDelta': refundValueDelta,
       'rejectedDelta': rejectedDelta,
-      'spendDelta': spendDelta
+      'reportedConversionsDelta': reportedConversionsDelta,
+      'revenueDelta': revenueDelta,
+      'saleValueDelta': saleValueDelta,
+      'spendDelta': spendDelta,
+      'unsubscribeDelta': unsubscribeDelta,
+      'validContactDelta': validContactDelta
     };
   }
 

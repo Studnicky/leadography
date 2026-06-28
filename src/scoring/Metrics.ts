@@ -11,6 +11,9 @@
  * alphabetized per project style.
  */
 
+/** Reference window for delayed-value normalization (24 hours in ms). */
+const DELAY_REFERENCE_MS = 86_400_000;
+
 export namespace Metrics {
   // ────────────────────────────────────────────────────────────────────────────
   // Options types (alphabetized keys; one type per function)
@@ -21,6 +24,14 @@ export namespace Metrics {
     /** Count of approved (converted) leads. */
     'approved': number
     /** Total leads evaluated. */
+    'total': number
+  };
+
+  /** Options for {@link Metrics.complaintRisk}. */
+  export type ComplaintRiskOptionsType = {
+    /** Count of complaint events. */
+    'complaints': number
+    /** Total records evaluated. */
     'total': number
   };
 
@@ -40,6 +51,14 @@ export namespace Metrics {
     'leads': number
     /** Total ad spend. */
     'spend': number
+  };
+
+  /** Options for {@link Metrics.delayedValueRatio}. */
+  export type DelayedValueRatioOptionsType = {
+    /** Count of postback records with a valid latency observation. */
+    'latencyCount': number
+    /** Sum of approval latencies in milliseconds across postback records. */
+    'latencyMsSum': number
   };
 
   /** Options for {@link Metrics.margin}. */
@@ -100,6 +119,19 @@ export namespace Metrics {
   }
 
   /**
+   * Complaint risk rate: complaints / total.
+   *
+   * Returns null when total = 0.
+   */
+  export function complaintRisk(opts: ComplaintRiskOptionsType): number | null {
+    const { complaints, total } = opts;
+    if (total === 0) {
+      return null;
+    }
+    return complaints / total;
+  }
+
+  /**
    * Contamination score: (rejected + duplicate) / total.
    *
    * Measures the proportion of bad records in a batch. A score of 1 means
@@ -125,6 +157,21 @@ export namespace Metrics {
       return null;
     }
     return spend / leads;
+  }
+
+  /**
+   * Delayed value ratio: (latencyMsSum / latencyCount) / 86_400_000.
+   *
+   * Normalizes mean approval latency to a 24-hour reference window.
+   * A value of 0 means instant approval; 1.0 means 24-hour average latency;
+   * > 1.0 means longer. Returns null when latencyCount = 0.
+   */
+  export function delayedValueRatio(opts: DelayedValueRatioOptionsType): number | null {
+    const { latencyCount, latencyMsSum } = opts;
+    if (latencyCount === 0) {
+      return null;
+    }
+    return (latencyMsSum / latencyCount) / DELAY_REFERENCE_MS;
   }
 
   /**

@@ -136,6 +136,18 @@ export class SegmentFoldGather extends GatherStrategy {
       bucket.counters.spend += contribution.spendDelta;
       bucket.counters.totalCount += contribution.totalDelta;
 
+      bucket.counters.approvalLatencyCount += contribution.approvalLatencyCountDelta;
+      bucket.counters.approvalLatencyMsSum += contribution.approvalLatencyMsDelta;
+      bucket.counters.complaintCount += contribution.complaintDelta;
+      bucket.counters.duplicateCount += contribution.duplicateDelta;
+      bucket.counters.payout += contribution.payoutDelta;
+      bucket.counters.refundValue += contribution.refundValueDelta;
+      bucket.counters.reportedConversions += contribution.reportedConversionsDelta;
+      bucket.counters.revenue += contribution.revenueDelta;
+      bucket.counters.saleValue += contribution.saleValueDelta;
+      bucket.counters.unsubscribeCount += contribution.unsubscribeDelta;
+      bucket.counters.validContactCount += contribution.validContactDelta;
+
       // Maintain bounded click-delta series for Kalman spike detection
       bucket.clickSeries.push(contribution.clickDelta);
       if (bucket.clickSeries.length > SERIES_CAP) {
@@ -182,13 +194,24 @@ export class SegmentFoldGather extends GatherStrategy {
     return {
       'clickSeries': [],
       'counters': {
+        'approvalLatencyCount': 0,
+        'approvalLatencyMsSum': 0,
         'approvedCount': 0,
         'clickCount': 0,
+        'complaintCount': 0,
+        'duplicateCount': 0,
         'leadCount': 0,
+        'payout': 0,
         'postbackCount': 0,
+        'refundValue': 0,
         'rejectedCount': 0,
+        'reportedConversions': 0,
+        'revenue': 0,
+        'saleValue': 0,
         'spend': 0,
-        'totalCount': 0
+        'totalCount': 0,
+        'unsubscribeCount': 0,
+        'validContactCount': 0
       },
       'cplSeries': [],
       'dimensionKey': dimensionKey,

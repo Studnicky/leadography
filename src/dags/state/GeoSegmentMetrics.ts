@@ -55,20 +55,42 @@ export namespace GeoSegmentMetrics {
    * Additive raw count accumulators. Updated in O(1) per row; never negative.
    */
   export type CountersType = {
+    /** Count of postbacks with valid approval latency (for mean computation). */
+    'approvalLatencyCount': number;
+    /** Σ(approvedAt − occurredAt) ms for postback_fact where approvedAt present. */
+    'approvalLatencyMsSum': number;
     /** Count of downstream-approved canonical records (postback approved). */
     'approvedCount': number;
     /** Count of click_fact records. */
     'clickCount': number;
+    /** Count of quality_fact records with complaint === true. */
+    'complaintCount': number;
+    /** Count of lead_fact records with duplicateFlag === true. */
+    'duplicateCount': number;
     /** Count of lead_fact records. */
     'leadCount': number;
+    /** Σ PostbackEntity.payout (null → 0). */
+    'payout': number;
     /** Count of postback_fact records. */
     'postbackCount': number;
+    /** Σ QualityEntity.refundValue (null → 0). */
+    'refundValue': number;
     /** Count of rejected / disqualified records. */
     'rejectedCount': number;
+    /** Σ SpendEntity.reportedConversions (null → 0). */
+    'reportedConversions': number;
+    /** Σ PostbackEntity.revenue (null → 0). */
+    'revenue': number;
+    /** Σ QualityEntity.saleValue (null → 0). */
+    'saleValue': number;
     /** Cumulative ad spend in the bucket's native currency (USD assumed). */
     'spend': number;
     /** Total records folded into this bucket (all record types). */
     'totalCount': number;
+    /** Count of quality_fact records with unsubscribe === true. */
+    'unsubscribeCount': number;
+    /** Count of lead_fact records where emailValid === true OR phoneValid === true. */
+    'validContactCount': number;
   };
 
   /**
