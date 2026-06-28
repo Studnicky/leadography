@@ -94,11 +94,12 @@ A single hosted, map-first web app. The contest demo must show the system can:
 
 ### Layout
 
-- **center** — map with geo aggregation and pocket overlays. The current renderer
-  uses `ScatterplotLayer` (scored points) and `ArcLayer` (proximity arcs between
-  pockets). Planned layers: `HeatmapLayer` for scale-vs-poison density,
-  `H3HexagonLayer` for hex pockets coloured by score, and `TripsLayer` for
-  click-and-lead flow animation.
+- **center** — map with geo aggregation and pocket overlays. The renderer uses
+  `ScatterplotLayer` (scored points), `ArcLayer` (proximity arcs between pockets),
+  and two `HeatmapLayer` passes for scale-vs-poison density (scale pockets green,
+  poison pockets red, both weighted by score). Future layers: `H3HexagonLayer`
+  for hex pockets coloured by score, and `TripsLayer` for click-and-lead flow
+  animation.
 - **left rail** — upload, schema mapping, filters
 - **right rail** — flagged pockets, evidence, recommendations
 - **bottom panel** — drilldown table for campaigns, creatives, pages, offers
@@ -160,8 +161,9 @@ Explain → Visualize`
 
 ## Outputs
 
-- map-first scored-point view of profitable vs toxic traffic (current renderer:
-  `ScatterplotLayer` + `ArcLayer`; heat/hex/trips overlays are planned)
+- map-first scored-point view of profitable vs toxic traffic (renderer:
+  `ScatterplotLayer` + `ArcLayer` + dual `HeatmapLayer` for scale-vs-poison
+  density; `H3HexagonLayer` and `TripsLayer` are future)
 - time-of-day overlays adjusted to local timezone
 - "scale pockets" list and "poison pockets" list
 - drilldown table for campaigns, creatives, pages, and offers

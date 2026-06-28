@@ -47,6 +47,7 @@ import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
+import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { EmbedStage } from './EmbedStage.js';
 import { Log } from './Log.js';
 import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
@@ -419,7 +420,9 @@ class Upload {
       'message': `run-ingest begin uploadId=${msg.uploadId}`,
       'operation': 'run-ingest-begin'
     }));
+    const checkpointStore = await openCheckpointStore();
     const { metrics, rejects, sampleRecords } = await runIngest({
+      'checkpointStore': checkpointStore,
       'graph': false,
       'logger': logger,
       'services': services,

@@ -18,6 +18,9 @@
  * @module
  */
 
+import type { StateFieldsType } from '@studnicky/dagonizer';
+import type { JsonObjectType } from '@studnicky/dagonizer/entities';
+
 import { NodeStateBase } from '@studnicky/dagonizer';
 
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
@@ -25,6 +28,19 @@ import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 
 export class IngestUploadState extends NodeStateBase {
+  /**
+   * Serializable fields captured in checkpoint snapshots (REQ-DAG-2).
+   * `payload` and `resolvedBlob` are excluded — both carry a `Blob` which
+   * is not JSON-serializable.
+   */
+  private static readonly FIELDS: StateFieldsType = {
+    'detectedCompression': 'string',
+    'detectedContentType': 'string',
+    'geoSegments': 'object',
+    'parsedRows': 'array',
+    'rejects': 'array',
+    'sampleRecords': 'array'
+  };
   /**
    * Compression wrapper detected by `IdentifyFormatNode` from magic bytes,
    * MIME type, and file extension. `'none'` means the file bytes are the
@@ -77,6 +93,15 @@ export class IngestUploadState extends NodeStateBase {
    * field.
    */
   resolvedBlob: Blob | null = null;
+
+  protected override snapshotData(): JsonObjectType {
+    const result = NodeStateBase.snapshotFields(this, IngestUploadState.FIELDS);
+    return result;
+  }
+
+  protected override restoreData(snap: JsonObjectType): void {
+    NodeStateBase.restoreFields(this, snap, IngestUploadState.FIELDS);
+  }
 
   override clone(): this {
     const cloned = super.clone();

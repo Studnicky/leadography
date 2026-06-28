@@ -165,15 +165,17 @@ tests pass, eslint clean.
 - **P6** — compression × content-type split; gz re-sniffs inner type; zip rejected clearly.
 - **P7** — durable `PersistenceStore` (fold + graph N-Quads + vector index + keyword
   index) with IndexedDB / in-memory degradation, hydrate-on-boot, clear-wipes-store.
-  **Deferred (P7-D2):** DAG checkpoint-resume via `IndexedDbCheckpointStore` — the store
-  is available; wiring `Checkpoint.capture/recall` + `dispatcher.resume` is the remaining
-  step (ingest is fast at demo scale, so resume is low-priority).
+  **P7-D2 delivered:** DAG checkpoint-resume via `IndexedDbCheckpointStore`
+  (`MemoryCheckpointStore` headless) — `runIngest` recalls a checkpoint by `runId`,
+  resumes from the cursor via `Dagonizer.resume`, captures on interrupt, deletes on
+  completion. `IngestUploadState` snapshots its serializable fields (Blob excluded).
+- **F1** — declared the genuinely-used `@deck.gl/react` + `@types/topojson-specification`;
+  removed unused `@deck.gl/geo-layers`; adopted `@deck.gl/aggregation-layers` as a dual
+  `HeatmapLayer` (scale-density / poison-density) in the live renderer per the plan.
 - **P8** — `TrafficJoinRecord` schema + tests.
 - **P9** — INGEST-PIPELINE §9.2 rewritten to the authoritative topology (all 21 nodes;
   invented `route-record-kind` + outer scatter removed).
 - **P10** — FRONTEND/PRD/PITCH/README reframed: unbuilt UI is future-tense.
 
 **Follow-ups (not in this remediation):** wire `ResilientLlmClient` into the composition
-root when a real ingest LLM client replaces `NoopLlmClient` (T4.4); P7-D2 checkpoint-resume;
-pre-existing `litany deps usage` findings (`@deck.gl/react` missing, `@deck.gl/aggregation-layers`
-unused, `topojson-specification` missing) — unrelated to this work.
+root when a real ingest LLM client replaces `NoopLlmClient` (T4.4).

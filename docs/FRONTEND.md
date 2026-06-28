@@ -83,6 +83,10 @@ and LLM schemas carry `description`/`examples`.
 
 - **[MAP-2] Inferred-geo distinct (delivered)** — `geoType` drives the faint rendering
   of inferred-centroid pockets.
+- **[MAP-HEAT] Scale-vs-poison density (delivered)** — two `HeatmapLayer` passes
+  beneath the scatter nodes: scale pockets in green, poison pockets in red, both
+  weighted by pocket score. Renders kernel-density concentration for the two
+  decisive tiers; uncertain/watchlist pockets are excluded from the heat layer.
 - **[MAP-3] Local-time scrubber** — operate in each pocket's local time; scrubbing a
   daypart re-aggregates pockets by local hour.
 - **[MAP-TRIPS] Click→lead motion** — `TripsLayer` for click→lead flow (future — MAP-TRIPS).

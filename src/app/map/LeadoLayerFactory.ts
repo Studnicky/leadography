@@ -2,6 +2,7 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core';
 import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
+import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type { Protocol } from '../worker/protocol.js';
@@ -57,6 +58,20 @@ const OCEAN_POLYGON: [number, number][] = [
   [-180, -89.9], [180, -89.9], [180, 89.9], [-180, 89.9]
 ];
 
+// Heatmap color ramps: transparent → vivid, 3-stop. Low-weight pixels stay
+// fully transparent so the basemap shows through; only dense clusters glow.
+const HEAT_SCALE_COLORS: Color[] = [
+  [0, 200, 120, 0],
+  [0, 200, 120, 140],
+  [0, 220, 140, 230]
+];
+const HEAT_POISON_COLORS: Color[] = [
+  [220, 50, 50, 0],
+  [220, 50, 50, 140],
+  [240, 70, 70, 230]
+];
+const HEAT_RADIUS_PX = 40;
+
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
 export class LeadoLayerFactory {
@@ -66,6 +81,8 @@ export class LeadoLayerFactory {
     'selectedPocketId': string | null;
   }): Layer[] {
     const layers: Layer[] = LeadoLayerFactory.basemap(args.countries);
+    // Heat layers render beneath arc + node overlays so points remain readable.
+    layers.push(...LeadoLayerFactory.heatmap(args.pockets));
     layers.push(LeadoLayerFactory.arcs(args.pockets));
     layers.push(LeadoLayerFactory.nodes(args.pockets));
     if (args.selectedPocketId !== null) {
@@ -97,6 +114,41 @@ export class LeadoLayerFactory {
       'stroked': true
     });
     return [ocean, land];
+  }
+
+  /**
+   * Scale-vs-poison density heatmaps. Two kernel-density layers — one per
+   * extreme tier — weighted by pocket score. Renders beneath nodes so point
+   * picking is unaffected. Pockets of other tiers (uncertain/watchlist) are
+   * intentionally excluded: the heat map is a density signal for the two
+   * decisive tiers only.
+   */
+  static heatmap(pockets: PocketType[]): Layer[] {
+    const scale = pockets.filter((p) => { return p.tier === 'scale'; });
+    const poison = pockets.filter((p) => { return p.tier === 'poison'; });
+
+    return [
+      new HeatmapLayer<PocketType>({
+        'colorRange': HEAT_SCALE_COLORS,
+        'data': scale,
+        'getPosition': (d) => { return [d.lng, d.lat]; },
+        'getWeight': (d) => { const result = d.score;
+          return result; },
+        'id': 'heat-scale',
+        'pickable': false,
+        'radiusPixels': HEAT_RADIUS_PX
+      }),
+      new HeatmapLayer<PocketType>({
+        'colorRange': HEAT_POISON_COLORS,
+        'data': poison,
+        'getPosition': (d) => { return [d.lng, d.lat]; },
+        'getWeight': (d) => { const result = d.score;
+          return result; },
+        'id': 'heat-poison',
+        'pickable': false,
+        'radiusPixels': HEAT_RADIUS_PX
+      })
+    ];
   }
 
   /**

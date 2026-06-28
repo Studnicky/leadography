@@ -2,13 +2,15 @@
 
 > Ticket board for work **not yet done**. Completed work is removed from this file —
 > git history is the record. The substrate (ontology, schemas, entities, 12 adapters,
-> the §9 ingest DAG, streaming scatter/gather/bounded fold, 7-signal intelligence
-> scoring model, `oneTier` graph + provenance + correlation,
+> the §9 ingest DAG, streaming scatter/gather/bounded fold, DAG checkpoint-resume
+> (an aborted ingest captures a checkpoint at the interrupted cursor and resumes
+> from it on the next run — IndexedDB-backed in the worker, in-memory headless),
+> 7-signal intelligence scoring model, `oneTier` graph + provenance + correlation,
 > `InMemoryVecStore` + real `TransformersEmbedder` + `HybridSearch`, the 6 LLM
 > tool-call schemas, the pure-FSM front end driving a real worker, the deck.gl map
 > with MapView/\_GlobeView and LOD-clamped ScatterplotLayer nodes, and the end-to-end
 > browser ingest) is built and green: `tsc` 0 (node + app configs), eslint clean,
-> 688 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
+> 692 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
 > visible LOD nodes, load → reify → embed → map populates).
 >
 > **Contents and settings are delivered.** Every algorithm knob is sourced from the
