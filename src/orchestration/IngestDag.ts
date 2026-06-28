@@ -28,6 +28,7 @@
  */
 
 import type { DAGType } from '@studnicky/dagonizer';
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
@@ -130,7 +131,7 @@ export class IngestDag {
 
   // ── normalize-record (load-only: no project-quads, no graphio) ──────────────
 
-  static #buildNormalizeRecordLoad(services: DagServices.Interface): DAGType {
+  static #buildNormalizeRecordLoad(services: DagServices.Interface, llmClient: LlmClientInterface): DAGType {
     const llmThreshold = services.config.llmConfidenceThreshold;
     return new DAGBuilder('normalize-record', '1.0.0')
       .entrypoint('seed-row')
@@ -141,7 +142,7 @@ export class IngestDag {
         'fallback': 'model-detect-classify',
         'hit': 'decode-edge-guard'
       })
-      .node('model-detect-classify', new ModelDetectClassifyNode(new NoopLlmClient(), llmThreshold), {
+      .node('model-detect-classify', new ModelDetectClassifyNode(llmClient, llmThreshold), {
         'fallback': 'reject-terminal',
         'hit': 'decode-edge-guard',
         'reject': 'reject-terminal'
@@ -185,7 +186,7 @@ export class IngestDag {
 
   // ── normalize-record (full: project-quads + graphio-chain) ──────────────────
 
-  static #buildNormalizeRecordFull(services: DagServices.Interface): DAGType {
+  static #buildNormalizeRecordFull(services: DagServices.Interface, llmClient: LlmClientInterface): DAGType {
     const llmThreshold = services.config.llmConfidenceThreshold;
     return new DAGBuilder('normalize-record', '1.0.0')
       .entrypoint('seed-row')
@@ -196,7 +197,7 @@ export class IngestDag {
         'fallback': 'model-detect-classify',
         'hit': 'decode-edge-guard'
       })
-      .node('model-detect-classify', new ModelDetectClassifyNode(new NoopLlmClient(), llmThreshold), {
+      .node('model-detect-classify', new ModelDetectClassifyNode(llmClient, llmThreshold), {
         'fallback': 'reject-terminal',
         'hit': 'decode-edge-guard',
         'reject': 'reject-terminal'
@@ -361,13 +362,18 @@ export class IngestDag {
    *   backward compatibility (used by tests and the Wave 2 graphio stage).
    * @param opts.stageConfig - Pre-resolved adaptive knobs (concurrency,
    *   batchSize, recordClamp). Derived from `StageConfig.resolve()` when absent.
+   * @param opts.llmClient - Live LLM client for `ModelDetectClassifyNode`.
+   *   Falls back to `NoopLlmClient` when absent (headless / no configured
+   *   backend). The caller is responsible for wrapping with `ResilientLlmClient`
+   *   when retry / circuit-breaker semantics are needed.
    */
   static build(
     services: DagServices.Interface,
-    opts: { 'graph'?: boolean; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
+    opts: { 'graph'?: boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
   ): Dagonizer<IngestUploadState> {
     const config = opts.stageConfig ?? StageConfig.resolve();
     const withGraph = opts.graph !== false;
+    const llmClient = opts.llmClient ?? new NoopLlmClient();
 
     // Register the segment-fold gather strategy idempotently.
     GatherStrategies.replace(new SegmentFoldGather(services.scoring, config.recordClamp));
@@ -391,7 +397,7 @@ export class IngestDag {
     // ── Normalize nodes ──────────────────────────────────────────────────────
     engine.registerNode(new SeedRowNode());
     engine.registerNode(new DetectModelNode(services.adapters));
-    engine.registerNode(new ModelDetectClassifyNode(new NoopLlmClient(), services.config.llmConfidenceThreshold));
+    engine.registerNode(new ModelDetectClassifyNode(llmClient, services.config.llmConfidenceThreshold));
     engine.registerNode(new DecodeEdgeGuardNode(services.adapters));
 
     // ── Enrich nodes ─────────────────────────────────────────────────────────
@@ -432,9 +438,9 @@ export class IngestDag {
 
     if (withGraph) {
       engine.registerDAG(IngestDag.#buildGraphioChain(services), () => { return new GraphioRowState(); });
-      engine.registerDAG(IngestDag.#buildNormalizeRecordFull(services), () => { return new NormalizeFlowState(); });
+      engine.registerDAG(IngestDag.#buildNormalizeRecordFull(services, llmClient), () => { return new NormalizeFlowState(); });
     } else {
-      engine.registerDAG(IngestDag.#buildNormalizeRecordLoad(services), () => { return new NormalizeFlowState(); });
+      engine.registerDAG(IngestDag.#buildNormalizeRecordLoad(services, llmClient), () => { return new NormalizeFlowState(); });
     }
 
     engine.registerDAG(IngestDag.#buildIngestUpload(config, withGraph), () => { return new IngestUploadState(); });

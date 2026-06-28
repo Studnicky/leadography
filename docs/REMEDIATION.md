@@ -177,5 +177,8 @@ tests pass, eslint clean.
   invented `route-record-kind` + outer scatter removed).
 - **P10** — FRONTEND/PRD/PITCH/README reframed: unbuilt UI is future-tense.
 
-**Follow-ups (not in this remediation):** wire `ResilientLlmClient` into the composition
-root when a real ingest LLM client replaces `NoopLlmClient` (T4.4).
+- **T4.4 delivered:** the ingest DAG resolves a real LLM client — `LlmProvider.resolveConfig`
+  passes the chosen provider + keys + model across the worker boundary; the worker
+  instantiates the adapter via `ProviderInstantiator`, wraps it in `ResilientLlmClient`, and
+  injects it into `ModelDetectClassifyNode` (all three sites). Degrades to `NoopLlmClient`
+  when no backend is configured or the adapter can't run in the worker (e.g. gemini-nano).

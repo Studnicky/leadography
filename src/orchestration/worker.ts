@@ -31,18 +31,23 @@
  */
 
 import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
+import { CircuitBreaker } from '@studnicky/resilience';
 import MiniSearch from 'minisearch';
 
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { GroupNodeType } from '../drilldown/types/index.js';
+import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
 import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
 
 import { Geohash } from '../dimensions/geohash.js';
 import { HierarchicalGrouper } from '../drilldown/modules/HierarchicalGrouper.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { Insights } from '../insights/Insights.js';
+import { NoopLlmClient } from '../llm/NoopLlmClient.js';
+import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
+import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
 import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
@@ -198,6 +203,56 @@ class PersistenceStoreBoot {
   }
 }
 let persistenceStore: PersistenceStoreInterface | null = null;
+
+// ── LLM config (received from the main thread) ────────────────────────────────
+
+/**
+ * Latest LLM backend config forwarded from the main thread via `set-llm-config`.
+ * Null until the first `set-llm-config` message arrives.
+ *
+ * The main thread resolves `LlmProvider.resolveConfig()` (which reads
+ * localStorage) before each upload and posts the serialisable descriptor here
+ * so the worker can instantiate a real adapter without touching localStorage.
+ */
+let activeLlmConfig: LlmWorkerConfigType | null = null;
+
+/**
+ * Constructs a live `LlmClientInterface` from the worker's active LLM config.
+ *
+ * On success: returns `ProviderInstantiator.instantiate(...)` wrapped in
+ * `ResilientLlmClient` (retry + circuit-breaker).
+ *
+ * Degradation paths:
+ *   - config is null → NoopLlmClient (no backend configured / headless).
+ *   - instantiate throws → NoopLlmClient.
+ *     Common causes: `gemini-nano` requires `window.ai` which is absent in a
+ *     Web Worker; `web-llm` requires WebGPU / DOM APIs unavailable in workers.
+ *     Both degrade gracefully rather than crashing the pipeline.
+ */
+class WorkerLlmFactory {
+  static create(config: LlmWorkerConfigType | null): NoopLlmClient | ResilientLlmClient {
+    if (config === null) {
+      return new NoopLlmClient();
+    }
+    try {
+      const adapter = ProviderInstantiator.instantiate(config.providerId, {
+        'apiKeys': config.apiKeys,
+        ...(config.model !== undefined ? { 'model': config.model } : {})
+      });
+      const circuit = CircuitBreaker.builder()
+        .withFailureThreshold(5)
+        .withResetTimeoutMs(60_000)
+        .build();
+      return new ResilientLlmClient(adapter, circuit, {
+        'baseBackoffMs': 200,
+        'maxAttempts': 3,
+        'maxBackoffMs': 5_000
+      });
+    } catch {
+      return new NoopLlmClient();
+    }
+  }
+}
 
 // ── Active services accessor ──────────────────────────────────────────────────
 
@@ -420,10 +475,15 @@ class Upload {
       'message': `run-ingest begin uploadId=${msg.uploadId}`,
       'operation': 'run-ingest-begin'
     }));
+    // Construct an LLM client from the latest config received from the main
+    // thread. Degrades to NoopLlmClient when no config is present or when
+    // instantiation throws (e.g. gemini-nano / web-llm require main-thread APIs).
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
     const checkpointStore = await openCheckpointStore();
     const { metrics, rejects, sampleRecords } = await runIngest({
       'checkpointStore': checkpointStore,
       'graph': false,
+      'llmClient': llmClient,
       'logger': logger,
       'services': services,
       'sources': [source],
@@ -1019,6 +1079,12 @@ class SetConfig {
   }
 }
 
+class SetLlmConfig {
+  static handle(msg: Protocol.SetLlmConfigMsgType): void {
+    activeLlmConfig = msg.config;
+  }
+}
+
 class Remap {
   static handle(_msg: Protocol.RemapMsgType, _ctx: WorkerContextType): void {
     // Full re-ingest requires retaining the original File reference.
@@ -1140,6 +1206,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'remap') {
     Remap.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'set-llm-config') {
+    SetLlmConfig.handle(msg);
     return;
   }
 });

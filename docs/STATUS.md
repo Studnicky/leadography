@@ -75,10 +75,6 @@
 - **MAP-3 — Local-time scrubber + TripsLayer.** Local-time scrubber re-aggregating by
   pocket-local hour (MAP-3); `TripsLayer` click→lead motion. Behavior only — styling
   deferred. **AC:** scrubbing a daypart re-aggregates; click→lead arcs animate.
-- **T4.4 — Real in-browser LLM classify client + retry.** Replace `NoopLlmClient` with a
-  real in-browser classify client (or keep noop with documented graceful degradation); wrap
-  LLM nodes in the `BackoffWaitNode`/`RetryPolicyRegistry` loop (REQ-LLM-11). **AC:** an
-  unknown-model upload routes to a real classify attempt; malformed tool output retries.
 - **Deploy.** No git remote is configured; a live URL requires remote + push + Pages
   enable — the owner's action. The `.github/workflows/pages.yml` + `base` + `404.html`
   + `.nojekyll` assets exist and the local build is green; deploy is blocked on pushing

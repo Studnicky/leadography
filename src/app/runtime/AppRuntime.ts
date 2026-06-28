@@ -19,6 +19,7 @@ import type { AppStateType } from '../machine/AppState.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { Generators } from '../../generators/index.js';
+import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
@@ -130,6 +131,14 @@ export class AppRuntime {
 
     // Request the insight catalog on startup (direct worker send, not an FSM event)
     this._worker.send({ 'queryId': `catalog-${Date.now()}`, 'type': 'insight:list' });
+
+    // Resolve the active LLM backend and forward a serialisable config to the
+    // worker so the ingest pipeline has a real client on the first upload.
+    void LlmProvider.resolveConfig().then((llmConfig) => {
+      if (llmConfig !== null) {
+        this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+      }
+    });
   }
 
   stop(): void {
@@ -159,6 +168,9 @@ export class AppRuntime {
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
     return {
       'generateAndIngest': async (effect) => {
+        // Re-resolve the active LLM backend before the upload batch so the
+        // worker has the freshest config (handles key rotation mid-session).
+        const llmConfig = await LlmProvider.resolveConfig();
         const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
         for (const item of plan) {
           const exp = await Generators.generateExport({
@@ -166,10 +178,21 @@ export class AppRuntime {
           });
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
+          if (llmConfig !== null) {
+            this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+          }
           this._worker.send({ 'file': file, 'type': 'upload', 'uploadId': uploadId });
         }
       },
-      'sendWorker': (effect) => {
+      'sendWorker': async (effect) => {
+        // Re-send the LLM config before each file upload so the worker always
+        // has a fresh backend descriptor (handles key rotation mid-session).
+        if (effect.message.type === 'upload') {
+          const llmConfig = await LlmProvider.resolveConfig();
+          if (llmConfig !== null) {
+            this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+          }
+        }
         this._worker.send(effect.message);
       },
       'streamDownload': async (effect) => {

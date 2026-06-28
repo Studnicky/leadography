@@ -23,6 +23,7 @@
 
 import type { ExecutionResultType } from '@studnicky/dagonizer';
 import type { CheckpointStoreInterface, ExecuteOptionsType } from '@studnicky/dagonizer/contracts';
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
@@ -71,6 +72,11 @@ export async function runIngest(
      * no graphio chain. Defaults to `true` for backward compatibility.
      */
     'graph'?: boolean;
+    /**
+     * LLM client for `ModelDetectClassifyNode`. Falls back to `NoopLlmClient`
+     * when absent (headless / no configured backend).
+     */
+    'llmClient'?: LlmClientInterface;
     /** Optional logger for pipeline observability. */
     'logger'?: Logger;
     /** Shared services instance. Created via `Services.build()` when absent. */
@@ -90,10 +96,13 @@ export async function runIngest(
 ): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
   const config = options.stageConfig ?? StageConfig.resolve();
-  const dagOpts: { 'graph': boolean; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
+  const dagOpts: { 'graph': boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
     'graph': options.graph !== false,
     'stageConfig': config
   };
+  if (options.llmClient !== undefined) {
+    dagOpts.llmClient = options.llmClient;
+  }
   if (options.logger !== undefined) {
     dagOpts.logger = options.logger;
   }

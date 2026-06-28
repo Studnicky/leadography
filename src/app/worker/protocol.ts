@@ -31,6 +31,7 @@
  * @module
  */
 
+import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
 export namespace Protocol {
@@ -396,6 +397,21 @@ export namespace Protocol {
   };
 
   /**
+   * Pass a serialisable LLM backend config from the main thread to the worker
+   * so the ingest pipeline can use a real adapter for model-detection /
+   * column-mapping. The worker stores the latest config and applies it on the
+   * next upload.
+   *
+   * Sent by the main thread before each `upload` message and once on startup
+   * so the worker always has a fresh config. When no backend is runnable the
+   * message is omitted and the worker falls back to `NoopLlmClient`.
+   */
+  export type SetLlmConfigMsgType = {
+    'config': LlmWorkerConfigType;
+    'type': 'set-llm-config';
+  };
+
+  /**
    * Update the FIFO eviction cap at runtime. If the current record count
    * exceeds the new cap, the worker immediately evicts the oldest records
    * and re-derives the fold, then posts an updated `aggregate:delta`.
@@ -416,6 +432,7 @@ export namespace Protocol {
     | SemanticQueryMsgType
     | SetCapMsgType
     | SetConfigMsgType
+    | SetLlmConfigMsgType
     | UploadMsgType;
 
 }
