@@ -1,10 +1,8 @@
-import type { Color, Layer } from '@deck.gl/core';
-import type { H3HexagonLayerProps } from '@deck.gl/geo-layers';
+import type { Color, Layer, PickingInfo } from '@deck.gl/core';
 import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
+import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
-import { HeatmapLayer } from '@deck.gl/aggregation-layers';
-import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { ArcLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type { Protocol } from '../worker/protocol.js';
 
@@ -16,195 +14,160 @@ type ArcDatumType = {
   'tier': Protocol.LeadTierType;
 };
 
-type HeatPointType = {
-  'position': [number, number];
-  'weight': number;
-};
-
-type HexDatumType = Protocol.GeoSegmentMetricsType;
-
-type PointDatumType = Protocol.GeoSegmentMetricsType & { 'geoType': 'provided' };
+type PocketType = Protocol.GeoSegmentMetricsType;
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const ARC_CANDIDATE_LIMIT = 30;
-
-// Squared degrees (~5° radius ≈ 500 km). Arcs are drawn only between nearby pockets
-// to represent genuine spatial cohesion, not fabricated cross-continental links.
+// Squared degrees (~5° radius). Arcs only between nearby pockets — genuine spatial
+// cohesion, never fabricated cross-continental links.
 const ARC_MAX_DIST_SQ = 25;
 
-const ELEVATION_SCALE = 50;
+// Level-of-detail sizing. radiusUnits 'meters' means the node scales with zoom;
+// the min/max pixel clamp keeps it visible when zoomed far out and capped when
+// zoomed in — the inverse-proportionate LOD the map needs at every zoom.
+const NODE_MIN_PIXELS = 3;
+const NODE_MAX_PIXELS = 42;
+const NODE_RADIUS_METERS_PER_SQRT = 9000;
 
-// Inferred-geo pockets are drawn flat and translucent so a country/region-centroid
-// guess is never presented as a precise, confident pocket (MAP-2 / REQ-PROV P4).
-const INFERRED_OPACITY = 0.28;
-const INFERRED_ALPHA = 90;
+const HIGHLIGHT_MIN_PIXELS = 10;
+
+// Dark operator basemap (worldmonitor look).
+const OCEAN_COLOR: Color = [6, 12, 22, 255];
+const LAND_COLOR: Color = [17, 26, 41, 255];
+const LAND_LINE_COLOR: Color = [42, 58, 84, 160];
 
 const TIER_COLORS: Record<Protocol.LeadTierType, Color> = {
-  'poison': [220, 50, 50, 200],
-  'scale': [0, 200, 100, 200],
-  'uncertain': [255, 140, 0, 200],
-  'watchlist': [255, 200, 0, 200]
+  'poison': [220, 50, 50],
+  'scale': [0, 200, 120],
+  'uncertain': [255, 150, 40],
+  'watchlist': [255, 205, 60]
 };
 
-/** Same tier hue at reduced alpha — the visual signal for inferred (low-fidelity) geo. */
-function translucentTier(tier: Protocol.LeadTierType): Color {
-  const base = TIER_COLORS[tier];
-  return [base[0], base[1], base[2], INFERRED_ALPHA];
+/** Tier color at an alpha that encodes geo fidelity — inferred reads fainter. */
+function nodeFill(pocket: PocketType): Color {
+  const base = TIER_COLORS[pocket.tier];
+  const alpha = pocket.geoType === 'inferred' ? 110 : 235;
+  return [base[0], base[1], base[2], alpha];
 }
+
+// Whole-earth quad → a dark sphere/ocean fill under the land on the globe, and a
+// dark backdrop in 2D.
+const OCEAN_POLYGON: [number, number][] = [
+  [-180, -89.9], [180, -89.9], [180, 89.9], [-180, 89.9]
+];
 
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
 export class LeadoLayerFactory {
-  static arcs(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
+  static build(args: {
+    'countries': FeatureCollection<Geometry> | null;
+    'pockets': PocketType[];
+    'selectedPocketId': string | null;
+  }): Layer[] {
+    const layers: Layer[] = LeadoLayerFactory.basemap(args.countries);
+    layers.push(LeadoLayerFactory.arcs(args.pockets));
+    layers.push(LeadoLayerFactory.nodes(args.pockets));
+    if (args.selectedPocketId !== null) {
+      layers.push(LeadoLayerFactory.highlight(args.pockets, args.selectedPocketId));
+    }
+    return layers;
+  }
+
+  /** Dark ocean sphere + country landmasses — the worldmonitor-style backdrop. */
+  static basemap(countries: FeatureCollection<Geometry> | null): Layer[] {
+    const ocean = new SolidPolygonLayer<{ 'polygon': [number, number][] }>({
+      'data': [{ 'polygon': OCEAN_POLYGON }],
+      'getFillColor': OCEAN_COLOR,
+      'getPolygon': (d) => { const result = d.polygon; return result; },
+      'id': 'basemap-ocean',
+      'pickable': false
+    });
+    if (countries === null) {
+      return [ocean];
+    }
+    const land = new GeoJsonLayer<Feature<Geometry>>({
+      'data': countries,
+      'getFillColor': LAND_COLOR,
+      'getLineColor': LAND_LINE_COLOR,
+      'getLineWidth': 1,
+      'id': 'basemap-land',
+      'lineWidthMinPixels': 0.5,
+      'pickable': false,
+      'stroked': true
+    });
+    return [ocean, land];
+  }
+
+  /**
+   * Pocket nodes with pixel-clamped LOD. radiusUnits 'meters' + min/max pixels:
+   * always visible when zoomed out, scaling up as the user zooms in. Inferred
+   * geo is fainter and ring-outlined so it never reads as a precise pocket.
+   */
+  static nodes(pockets: PocketType[]): Layer {
+    const props: ScatterplotLayerProps<PocketType> = {
+      'data': pockets,
+      'getFillColor': (d: PocketType) => { const result = nodeFill(d); return result; },
+      'getLineColor': [255, 255, 255, 90],
+      'getPosition': (d: PocketType) => { return [d.lng, d.lat, 0]; },
+      'getRadius': (d: PocketType) => { return Math.sqrt(Math.max(1, d.count)) * NODE_RADIUS_METERS_PER_SQRT; },
+      'id': 'pocket-nodes',
+      'lineWidthMinPixels': 1,
+      'pickable': true,
+      'radiusMaxPixels': NODE_MAX_PIXELS,
+      'radiusMinPixels': NODE_MIN_PIXELS,
+      'radiusUnits': 'meters',
+      'stroked': true
+    };
+    return new ScatterplotLayer(props);
+  }
+
+  static arcs(pockets: PocketType[]): Layer {
     const data = LeadoLayerFactory.arcData(pockets);
     const props: ArcLayerProps<ArcDatumType> = {
       'data': data,
-      'getSourceColor': (d: ArcDatumType) => { const result = TIER_COLORS[d.tier];
-        return result; },
-      'getSourcePosition': (d: ArcDatumType) => { const result = d.sourcePosition;
-        return result; },
-      'getTargetColor': (d: ArcDatumType) => { const result = TIER_COLORS[d.tier];
-        return result; },
-      'getTargetPosition': (d: ArcDatumType) => { const result = d.targetPosition;
-        return result; },
+      'getSourceColor': (d: ArcDatumType) => { const c = TIER_COLORS[d.tier]; return [c[0], c[1], c[2], 70]; },
+      'getSourcePosition': (d: ArcDatumType) => { const result = d.sourcePosition; return result; },
+      'getTargetColor': (d: ArcDatumType) => { const c = TIER_COLORS[d.tier]; return [c[0], c[1], c[2], 70]; },
+      'getTargetPosition': (d: ArcDatumType) => { const result = d.targetPosition; return result; },
       'getWidth': 1,
       'id': 'pocket-arcs',
-      'opacity': 0.25,
       'pickable': false
     };
     return new ArcLayer(props);
   }
 
-  static build(pockets: Protocol.GeoSegmentMetricsType[], is3D: boolean, selectedPocketId?: string | null): Layer[] {
-    const layers: Layer[] = [
-      LeadoLayerFactory.heatmap(pockets),
-      LeadoLayerFactory.hex(pockets, is3D),
-      LeadoLayerFactory.hexInferred(pockets),
-      LeadoLayerFactory.scatter(pockets),
-      LeadoLayerFactory.arcs(pockets)
-    ];
-    if (selectedPocketId !== null && selectedPocketId !== undefined) {
-      layers.push(LeadoLayerFactory.highlight(pockets, selectedPocketId));
-    }
-    return layers;
-  }
-
-  static highlight(pockets: Protocol.GeoSegmentMetricsType[], selectedPocketId: string): Layer {
+  /** White ring around the selected pocket. */
+  static highlight(pockets: PocketType[], selectedPocketId: string): Layer {
     const selected = pockets.filter((p) => { return p.pocketId === selectedPocketId; });
-    return new H3HexagonLayer<HexDatumType>({
-      'coverage': 0.92,
+    const props: ScatterplotLayerProps<PocketType> = {
       'data': selected,
-      'extruded': false,
-      'getFillColor': [0, 0, 0, 0],
-      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell;
-        return result; },
-      'getLineColor': [255, 255, 255, 220],
+      'filled': false,
+      'getLineColor': [255, 255, 255, 230],
+      'getPosition': (d: PocketType) => { return [d.lng, d.lat, 0]; },
+      'getRadius': (d: PocketType) => { return Math.sqrt(Math.max(1, d.count)) * NODE_RADIUS_METERS_PER_SQRT; },
       'id': 'pocket-highlight',
       'lineWidthMinPixels': 2,
-      'opacity': 1,
       'pickable': false,
+      'radiusMaxPixels': NODE_MAX_PIXELS + 6,
+      'radiusMinPixels': HIGHLIGHT_MIN_PIXELS,
+      'radiusUnits': 'meters',
       'stroked': true
-    });
-  }
-
-  static heatmap(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const data: HeatPointType[] = pockets.map((p) => {
-      return { 'position': [p.lng, p.lat], 'weight': p.score };
-    });
-    return new HeatmapLayer({
-      'colorRange': [
-        [0, 0, 255, 180],
-        [0, 200, 100, 180],
-        [255, 140, 0, 180],
-        [255, 200, 0, 180],
-        [220, 50, 50, 200]
-      ],
-      'data': data,
-      'getPosition': (d: HeatPointType) => { const result = d.position;
-        return result; },
-      'getWeight': (d: HeatPointType) => { const result = d.weight;
-        return result; },
-      'id': 'score-heatmap',
-      'radiusPixels': 60
-    });
-  }
-
-  /** Confident pockets (provided/derived geo) — solid, extruded in 3D. */
-  static hex(pockets: Protocol.GeoSegmentMetricsType[], extruded: boolean): Layer {
-    const confident = pockets.filter((p) => { return p.geoType !== 'inferred'; });
-    if (extruded) {
-      return new H3HexagonLayer<HexDatumType>({
-        'coverage': 0.9,
-        'data': confident,
-        'elevationScale': ELEVATION_SCALE,
-        'extruded': true,
-        'getElevation': (d: HexDatumType) => { const result = d.count;
-          return result; },
-        'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier];
-          return result; },
-        'getHexagon': (d: HexDatumType) => { const result = d.h3Cell;
-          return result; },
-        'id': 'pocket-hex',
-        'opacity': 0.7,
-        'pickable': true
-      });
-    }
-    const props: H3HexagonLayerProps<HexDatumType> = {
-      'coverage': 0.9,
-      'data': confident,
-      'extruded': false,
-      'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier];
-        return result; },
-      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell;
-        return result; },
-      'id': 'pocket-hex',
-      'opacity': 0.7,
-      'pickable': true
-    };
-    return new H3HexagonLayer(props);
-  }
-
-  /**
-   * Inferred-geo pockets — always flat (never extruded) and translucent, so a
-   * country/region-centroid inference reads as approximate, not a precise pocket
-   * (MAP-2). Rendered as its own layer beneath the confident hexes.
-   */
-  static hexInferred(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const inferred = pockets.filter((p) => { return p.geoType === 'inferred'; });
-    const props: H3HexagonLayerProps<HexDatumType> = {
-      'coverage': 0.98,
-      'data': inferred,
-      'extruded': false,
-      'getFillColor': (d: HexDatumType) => { const result = translucentTier(d.tier);
-        return result; },
-      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell;
-        return result; },
-      'id': 'pocket-hex-inferred',
-      'opacity': INFERRED_OPACITY,
-      'pickable': true,
-      'stroked': true
-    };
-    return new H3HexagonLayer(props);
-  }
-
-  static scatter(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const provided = pockets.filter((p): p is PointDatumType => { return p.geoType === 'provided'; });
-    const props: ScatterplotLayerProps<PointDatumType> = {
-      'data': provided,
-      'getFillColor': (d: PointDatumType) => { const result = TIER_COLORS[d.tier];
-        return result; },
-      'getPosition': (d: PointDatumType) => { return [d.lng, d.lat, 0]; },
-      'getRadius': 500,
-      'id': 'provided-points',
-      'opacity': 0.8,
-      'pickable': true,
-      'radiusUnits': 'meters'
     };
     return new ScatterplotLayer(props);
   }
 
-  private static arcData(pockets: Protocol.GeoSegmentMetricsType[]): ArcDatumType[] {
+  /** Pocket id under a click, or null. */
+  static pickedPocketId(info: PickingInfo): string | null {
+    const object: unknown = info.object;
+    if (object !== null && typeof object === 'object' && 'pocketId' in object) {
+      const id = (object).pocketId;
+      return typeof id === 'string' ? id : null;
+    }
+    return null;
+  }
+
+  private static arcData(pockets: PocketType[]): ArcDatumType[] {
     if (pockets.length < 2) {
       return [];
     }
@@ -218,8 +181,7 @@ export class LeadoLayerFactory {
       }
       const dx = nearest.lng - source.lng;
       const dy = nearest.lat - source.lat;
-      const distSq = dx * dx + dy * dy;
-      if (distSq >= ARC_MAX_DIST_SQ) {
+      if (dx * dx + dy * dy >= ARC_MAX_DIST_SQ) {
         return;
       }
       arcs.push({
@@ -231,12 +193,9 @@ export class LeadoLayerFactory {
     return arcs;
   }
 
-  private static findNearest(
-    source: Protocol.GeoSegmentMetricsType,
-    pockets: Protocol.GeoSegmentMetricsType[]
-  ): Protocol.GeoSegmentMetricsType | null {
+  private static findNearest(source: PocketType, pockets: PocketType[]): PocketType | null {
     let minDist = Infinity;
-    let nearest: Protocol.GeoSegmentMetricsType | null = null;
+    let nearest: PocketType | null = null;
     pockets.forEach((candidate) => {
       if (candidate.pocketId === source.pocketId) {
         return;

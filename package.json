@@ -22,11 +22,13 @@
     "@faker-js/faker": "^10.5.0",
     "@studnicky/eslint-config": "latest",
     "@stylistic/eslint-plugin": "^5.10.0",
+    "@types/geojson": "^7946.0.16",
     "@types/n3": "^1.26.1",
     "@types/node": "^26.0.1",
     "@types/papaparse": "^5.3.15",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
+    "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "^4.3.4",
     "eslint": "^10.5.0",
     "eslint-plugin-import-x": "^4.17.0",
@@ -76,6 +78,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "streamsaver": "^2.0.6",
-    "tz-lookup": "^6.1.25"
+    "topojson-client": "^3.1.0",
+    "tz-lookup": "^6.1.25",
+    "world-atlas": "^2.0.2"
   }
 }

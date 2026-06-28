@@ -1,20 +1,29 @@
-import { MapboxOverlay } from '@deck.gl/mapbox';
-import maplibregl from 'maplibre-gl';
-import { useEffect, useRef } from 'react';
+import type { GlobeViewState, MapViewState, PickingInfo } from '@deck.gl/core';
+
+import { _GlobeView, FlyToInterpolator, MapView } from '@deck.gl/core';
+import { DeckGL } from '@deck.gl/react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
-import { DarkBasemapStyle } from './DarkBasemapStyle.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
-import { MapCamera } from './MapCamera.js';
+import { WORLD_COUNTRIES } from './worldCountries.js';
 
-// MapLibre's own hosted demo style — a self-contained world basemap served by
-// the MapLibre project: no API key, no third-party tiles.
-const BASEMAP_STYLE = 'https://demotiles.maplibre.org/style.json';
+// ── View state ──────────────────────────────────────────────────────────────
+// One view state drives both views: MapView (2D mercator) and _GlobeView (3D
+// globe). The globe ignores pitch/bearing; the transition fields drive FLY_TO.
 
-// ── Button style ──────────────────────────────────────────────────────────────
-// Inline style object kept stable outside the component to avoid recreating
-// it on every render (V8 hidden-class stability).
+type ViewStateType = GlobeViewState | MapViewState;
+
+const INITIAL_VIEW_STATE: ViewStateType = {
+  'bearing': 0,
+  'latitude': 20,
+  'longitude': 0,
+  'pitch': 0,
+  'zoom': 1.2
+};
+
+// ── Toggle button style (stable reference) ────────────────────────────────────
 
 const TOGGLE_STYLE: React.CSSProperties = {
   'background': 'rgba(4, 8, 15, 0.85)',
@@ -34,106 +43,95 @@ const TOGGLE_STYLE: React.CSSProperties = {
   'zIndex': 10
 };
 
+const CONTAINER_STYLE: React.CSSProperties = {
+  'background': '#04080f',
+  // Concrete height so the deck.gl canvas has a size to render into (the app
+  // shell has no fixed layout yet); viewport-relative keeps it large and stable.
+  'height': '72vh',
+  'minHeight': '480px',
+  'position': 'relative',
+  'width': '100%'
+};
+
 // ── LeadoMap ──────────────────────────────────────────────────────────────────
+// deck.gl renderer (the architecture worldmonitor uses): MapView for 2D, the
+// experimental _GlobeView for 3D. The basemap and data are all deck layers, so
+// the overlays project correctly on the globe and scale with zoom (LOD).
 
 export function LeadoMap(): React.JSX.Element {
   const state = useAppState();
   const dispatch = useDispatch();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const overlayRef = useRef<MapboxOverlay | null>(null);
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
 
+  const [viewState, setViewState] = useState<ViewStateType>(INITIAL_VIEW_STATE);
   const is3D = state.mapMode === '3d';
+  const pockets = Array.from(state.pockets.values());
+  const pocketsRef = useRef(pockets);
+  pocketsRef.current = pockets;
 
-  // Map init — runs once on mount.
+  // Camera fly-to when FLY_TO sets a target (e.g. a semantic-search hit).
   useEffect(() => {
-    if (containerRef.current === null) {
-      return undefined;
-    }
-    const map = new maplibregl.Map({
-      'center': [-98.35, 39.5],
-      'container': containerRef.current,
-      'pitch': 0,
-      'style': BASEMAP_STYLE,
-      'zoom': 3
-    });
-    const overlay = new MapboxOverlay({ 'interleaved': false, 'layers': [] });
-    map.addControl(overlay);
-    mapRef.current = map;
-    overlayRef.current = overlay;
-
-    // External map lifecycle → FSM bus. The style being loaded is an async event;
-    // forward it as MAP_READY so the projection effect runs in deterministic order
-    // (never before the style is ready), rather than via an ad-hoc map callback.
-    map.on('load', () => {
-      DarkBasemapStyle.apply(map);
-      dispatchRef.current({ 'type': 'MAP_READY' });
-    });
-
-    map.on('click', (e) => {
-      const features = map.queryRenderedFeatures(e.point);
-      const feature = features[0];
-      const rawId: unknown = feature?.properties?.['pocketId'];
-      if (typeof rawId === 'string') {
-        dispatchRef.current({ 'pocketId': rawId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-        dispatchRef.current({ 'groupBy': undefined, 'pocketId': rawId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
-      }
-    });
-
-    return () => {
-      overlay.finalize();
-      map.remove();
-      mapRef.current = null;
-      overlayRef.current = null;
-    };
-  }, []);
-
-  // Rebuild deck.gl layers when pockets, 3D mode, or selected pocket changes.
-  useEffect(() => {
-    const overlay = overlayRef.current;
-    if (overlay === null) {
-      return;
-    }
-    const pocketArray = Array.from(state.pockets.values());
-    overlay.setProps({ 'layers': LeadoLayerFactory.build(pocketArray, is3D, state.selectedPocketId) });
-  }, [state.pockets, is3D, state.selectedPocketId]);
-
-  // Globe projection + camera transition when mode changes — gated on mapReady
-  // (set by MAP_READY) so setProjection never runs before the style has loaded.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (map === null || !state.mapReady) {
-      return;
-    }
-    if (is3D) {
-      MapCamera.to3D(map);
-    } else {
-      MapCamera.to2D(map);
-    }
-  }, [is3D, state.mapReady]);
-
-  // Fly camera to cameraTarget when set via FLY_TO dispatch.
-  useEffect(() => {
-    const map = mapRef.current;
     const target = state.cameraTarget;
-    if (map === null || target === null) {
+    if (target === null) {
       return;
     }
-    map.flyTo({ 'center': [target.lng, target.lat], 'duration': 1500, 'zoom': target.zoom });
+    setViewState((prev) => {
+      return {
+        ...prev,
+        'latitude': target.lat,
+        'longitude': target.lng,
+        'transitionDuration': 1500,
+        'transitionInterpolator': new FlyToInterpolator(),
+        'zoom': target.zoom
+      };
+    });
   }, [state.cameraTarget]);
 
+  // Globe and mercator use different zoom scales — reframe on mode change. On the
+  // globe, center on the data's centroid so the nodes face front; the flat map
+  // shows the whole world.
+  useEffect(() => {
+    setViewState((prev) => {
+      if (!is3D) {
+        return { ...prev, 'transitionDuration': 600, 'zoom': 1.2 };
+      }
+      const ps = pocketsRef.current;
+      const lat = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lat; }, 0) / ps.length : prev.latitude;
+      const lng = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lng; }, 0) / ps.length : prev.longitude;
+      return { ...prev, 'latitude': lat, 'longitude': lng, 'transitionDuration': 600, 'zoom': 0.4 };
+    });
+  }, [is3D]);
+
+  const layers = LeadoLayerFactory.build({
+    'countries': WORLD_COUNTRIES,
+    'pockets': pockets,
+    'selectedPocketId': state.selectedPocketId
+  });
+  const view = is3D ? new _GlobeView({ 'id': 'globe' }) : new MapView({ 'id': 'map' });
+
   return (
-    <div style={{ 'height': '100%', 'position': 'relative', 'width': '100%' }}>
-      <div ref={containerRef} style={{ 'height': '100%', 'position': 'absolute', 'width': '100%' }} />
-      <button
-        type='button'
-        style={TOGGLE_STYLE}
-        onClick={() => {
-          const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' });
-          return result;
+    <div style={CONTAINER_STYLE}>
+      <DeckGL
+        controller={true}
+        layers={layers}
+        onClick={(info: PickingInfo) => {
+          const id = LeadoLayerFactory.pickedPocketId(info);
+          if (id !== null) {
+            dispatchRef.current({ 'pocketId': id, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
+            dispatchRef.current({ 'groupBy': undefined, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+          }
         }}
+        onLoad={() => { dispatchRef.current({ 'type': 'MAP_READY' }); }}
+        onViewStateChange={(params) => { setViewState(params.viewState); }}
+        viewState={viewState}
+        views={view}
+      />
+      <button
+        onClick={() => { const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' });
+          return result; }}
+        style={TOGGLE_STYLE}
+        type='button'
       >
         {is3D ? '2D' : '3D'}
       </button>

@@ -118,17 +118,25 @@ class Geohash4 {
 
 // ── Pocket coordinate resolution ─────────────────────────────────────────────
 
+type PocketCoordType = { 'geoType': Protocol.GeoType; 'lat': number; 'lng': number };
+
 class PocketCoord {
-  static resolve(country: string, geohash: string): { 'lat': number; 'lng': number } {
+  static resolve(country: string, geohash: string): PocketCoordType {
+    // A real geohash-4 cell (not the '0000' no-geo sentinel) comes from the
+    // record's own coordinates → derived geo at cell precision. Prefer it over
+    // the coarser country centroid.
+    if (geohash !== '0000') {
+      const gh4 = Geohash4.decode(geohash);
+      if (gh4 !== null) {
+        return { 'geoType': 'derived', 'lat': gh4.lat, 'lng': gh4.lng };
+      }
+    }
+    // No usable cell: fall back to the country centroid — inferred, country-level.
     const centroid = CountryCentroid.lookup({ 'country': country });
     if (centroid !== null) {
-      return centroid;
+      return { 'geoType': 'inferred', 'lat': centroid.lat, 'lng': centroid.lng };
     }
-    const gh4 = Geohash4.decode(geohash);
-    if (gh4 !== null) {
-      return gh4;
-    }
-    return { 'lat': -87.978515625, 'lng': -174.462890625 };
+    return { 'geoType': 'inferred', 'lat': -87.978515625, 'lng': -174.462890625 };
   }
 }
 
@@ -201,7 +209,7 @@ function bucketToPocket(
     'count': bucket.counters.totalCount,
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
     'device': bucket.dimensionKey.device,
-    'geoType': 'inferred',
+    'geoType': coord.geoType,
     'h3Cell': bucket.dimensionKey.geohash,
     'lat': coord.lat,
     'lng': coord.lng,
@@ -905,7 +913,7 @@ class Recalc {
         'count': bucket.counters.totalCount,
         'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
         'device': bucket.dimensionKey.device,
-        'geoType': 'inferred',
+        'geoType': coord.geoType,
         'h3Cell': bucket.dimensionKey.geohash,
         'lat': coord.lat,
         'lng': coord.lng,
