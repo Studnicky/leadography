@@ -70,10 +70,12 @@ export function LeadoMap(): React.JSX.Element {
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
 
-  // Camera fly-to when FLY_TO sets a target (e.g. a semantic-search hit).
+  // Camera fly-to when FLY_TO sets a target (e.g. a semantic-search hit). Gated
+  // on mapReady (deck onLoad → MAP_READY): a fly-to that arrives before the map
+  // is ready waits, then fires once MAP_READY flips mapReady true.
   useEffect(() => {
     const target = state.cameraTarget;
-    if (target === null) {
+    if (target === null || !state.mapReady) {
       return;
     }
     setViewState((prev) => {
@@ -86,7 +88,7 @@ export function LeadoMap(): React.JSX.Element {
         'zoom': target.zoom
       };
     });
-  }, [state.cameraTarget]);
+  }, [state.cameraTarget, state.mapReady]);
 
   // Globe and mercator use different zoom scales — reframe on mode change. On the
   // globe, center on the data's centroid so the nodes face front; the flat map
