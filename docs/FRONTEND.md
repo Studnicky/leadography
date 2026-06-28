@@ -1,13 +1,13 @@
 # Leadography — Front-End (remaining)
 
-> The shell, the pure-FSM runtime, the worker bridge, the map with tier-coloured
-> pockets, and the S1/S2/S5/S6/S7 surfaces are built — git records them. What remains
-> here is the binding runtime constraints that still govern, and the FE work not yet
-> done. Open tickets: [STATUS](./STATUS.md); execution DAG: [PARALLEL-WORK](./PARALLEL-WORK.md).
+> The shell, the pure-FSM runtime, the worker bridge, the deck.gl map (MapView/\_GlobeView)
+> with tier-coloured LOD-clamped pockets, the 7-signal `TuningPanel` driven by
+> `SchemaIntrospect.configFields()`, and the S1/S2/S5/S6/S7 surfaces are built — git
+> records them. What remains here is the binding runtime constraints that still govern,
+> and the FE work not yet done. Open tickets: [STATUS](./STATUS.md); execution DAG:
+> [PARALLEL-WORK](./PARALLEL-WORK.md).
 >
-> **Layout, CSS, and visual design are deferred.** Current focus is contents and
-> settings: make the algorithm config FE-exposed and recalculated through the FSM, and
-> make every field self-describing from its schema.
+> **Layout, CSS, and visual design are deferred.**
 
 ## Binding runtime constraints (still govern all FE work)
 
@@ -27,40 +27,48 @@
   presentation layer over already-computed evidence; the product never depends on it and
   never calls an origin. No `SharedArrayBuffer` (no COOP/COEP) — standard Web Workers.
 - **[RT-6] Browser build.** `tsconfig.app.json` (`dom` lib, `react-jsx`). No `node:fs` in
-  any browser-reachable module — uploads stream from `File`/`Blob`. Basemap is MapLibre's
-  hosted style (no API key, no third-party tiles).
+  any browser-reachable module — uploads stream from `File`/`Blob`. Basemap is a deck.gl
+  `GeoJsonLayer` of bundled `world-atlas` country polygons over a `SolidPolygonLayer` dark
+  ocean — no maplibre, no tile server, no API key.
 - **[RT-7] Recalc from stored data.** A settings change re-derives outputs from the
   worker's already-stored fold/graph — never a re-ingest.
 
 ## Remaining FE requirements
 
-### Settings & self-description (current focus)
+### Settings & self-description (delivered)
 
-- **[FE-CFG-1] Schema-driven controls.** Settings controls are generated from the config
-  schema ([STATUS](./STATUS.md) T1.1/T2.4): each knob's label, range, default, and help
-  text come from its json-schema `description` — never hardcoded — so UI and code never
-  drift. A knob change dispatches `SET_CONFIG` (FSM) → worker recalc ([RT-7]).
-- **[FE-CFG-2] Field help from schema.** Any entity/config field can show its
-  schema-sourced `description` (and `examples` for LLM-facing schemas) as an inline
-  explanation. This is the "understand in 5 minutes" surface.
-- **[FE-CFG-3] Explainer.** A surface that answers "what does this setting/tool do?" via
-  the in-browser explainer ([STATUS](./STATUS.md) T3), grounded in the schema
-  descriptions and the code; degrades to the raw description with no backend.
+`TuningPanel` generates its controls and help text from `SchemaIntrospect.configFields()`
+(`FE-CFG-1`/`FE-CFG-2`). Every knob change dispatches `SET_CONFIG` → worker recalc
+without re-ingest (`RT-7`). All config fields, entity fields, derived-analysis schemas,
+and LLM schemas carry `description`/`examples`.
+
+### Conversational agent — Myrm (in progress)
+
+- **[FE-MYRM-1] Myrm surface.** `src/myrm/` + `src/app/myrm/` implement the ReAct
+  loop (`MyrmStep`: thought → action → observe) over `MyrmCapabilities` (query
+  capabilities: evidence, drilldown, provenance, semantic-search, insight-rows,
+  list-pockets, describe-schema; command capabilities: navigate, select, set-config,
+  …) mapped to `AppEvents` via `MyrmActions`. Non-destructive. Modules are in
+  progress; completion + lint-clean is the remaining work. See [STATUS](./STATUS.md)
+  T3.2.
 
 ### Provenance & confidence
 
 - **[PROV-UI-1] Provenance affordances.** Every enriched field reports provided /
   derived / inferred (from the provenance graph); inferred values are never presented as
   hard fact.
-- **[PROV-UI-2] Inferred geo at its fidelity.** Inferred-centroid records aggregate to a
-  country/region cell, rendered distinctly — not as a precise pin (MAP-2).
+- **[PROV-UI-2] Inferred geo at its fidelity (delivered).** Pockets carry a real
+  `geoType` (`provided`/`derived`/`inferred`); `PocketCoord` prefers the record's actual
+  geohash-4 cell over the coarse country centroid; inferred-geo pockets render distinctly
+  (fainter) so inference is never shown as precise.
 - **[PROV-UI-3] Data-gap warnings.** Missing surfaces (e.g. no postback file) and
   low-sample-size pockets are labelled prominently, never silently dropped.
+  See [STATUS](./STATUS.md) T4.2.
 
 ### Map content (behavior, not styling)
 
-- **[MAP-2] Inferred-geo distinct** — aggregate inferred geo to region cells, visually
-  separable from provided geo.
+- **[MAP-2] Inferred-geo distinct (delivered)** — `geoType` drives the faint rendering
+  of inferred-centroid pockets.
 - **[MAP-3] Local-time scrubber** — operate in each pocket's local time; scrubbing a
   daypart re-aggregates pockets by local hour.
 - **[MAP-TRIPS] Click→lead motion** — `TripsLayer` for click→lead flow.

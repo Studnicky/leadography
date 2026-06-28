@@ -90,9 +90,14 @@ Four logical graphs, plus per-upload partitions:
 
 All reads are bounded and on-demand — never in a render loop.
 
-- **[READ-1] Drilldown** — given a selected pocket (a filter over the aggregate
-  dimensions), `sparqlSelect` the constituent records from the data graph, then group
-  them client-side with `HierarchicalGrouper` for the bottom table.
+- **[READ-1] Drilldown** — given a selected pocket, `Query.drilldownFromGraph` issues a
+  per-dimension SPARQL query keyed on the pocket's primary dimension (platform); every
+  record is then refined client-side to the exact dimension values (country → `'ZZ'`,
+  daypart via `localHour`, device/offer/region, exact geohash-4 cell) mirroring the
+  fold's key construction. The query returns every record in the pocket — no bounded
+  sample grouping. `HierarchicalGrouper` builds the tree from those records (default
+  order platform → campaign → offer → device; `groupBy` overrides). One
+  `src/dimensions/Geohash.encode` encoder is shared by the fold and the drilldown.
 - **[READ-2] Evidence** — given a flagged pocket, `sparqlConstruct` its sample records
   + their scores' deterministic inputs (sample size, metric values, threshold crossed)
   for the evidence pane. The aggregate's back-reference IRIs scope the query.

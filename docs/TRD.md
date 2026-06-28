@@ -17,7 +17,7 @@ in [ARCHITECTURE.md](./ARCHITECTURE.md); the ingestion model is in
 
 The contest stack stays simple and ships in a browser:
 
-- **frontend** — map-first web app (`deck.gl` over `maplibre-gl`)
+- **frontend** — map-first web app (deck.gl `MapView`/`_GlobeView`, no maplibre)
 - **ingestion** — drag-and-drop; CSV day-0, JSON/NDJSON first-class internally;
   streamed through a Dagonizer scatter-gather pipeline that yields partial results
 - **orchestration** — Dagonizer DAGs for the import → score → explain flow, with
@@ -325,23 +325,25 @@ by a single LLM adapter (`dagonizer-adapter-anthropic`, or
 phrases the evidence in operator language; it is never the system of record for a
 score. (See ARCHITECTURE §7.)
 
-### 10. Visualization — deck.gl over maplibre (worldmonitor as reference)
+### 10. Visualization — deck.gl MapView/\_GlobeView (worldmonitor as reference)
 
 `worldmonitor` is a visual/interaction reference, **not a code donor** — it is
-**AGPL-3.0**, so no worldmonitor code is copied (and its `DeckGLMap.ts` is coupled to
-60+ geopolitical domain types besides). Reproduce its look on the same permissive
-library stack with a fresh `LeadoMap` component (~150 lines):
+**AGPL-3.0**, so no worldmonitor code is copied. Leadography reproduces the look on
+the permissive library stack with a fresh `LeadoMap` component:
 
-- install `deck.gl ^9.2` + `@deck.gl/aggregation-layers` + `@deck.gl/geo-layers` +
-  `@deck.gl/mapbox` + `maplibre-gl ^5` + `@protomaps/basemaps`
-- `maplibre-gl` base canvas + `MapboxOverlay` to bridge deck.gl layers
-- `HeatmapLayer` (score gradient), `H3HexagonLayer` (pocket hexagons coloured by
-  scale/poison score), `ScatterplotLayer` (individual records), `TripsLayer`
-  (click→lead flow/motion)
-- wire the PMTiles dark basemap from `maplibre-gl` + `@protomaps/basemaps` + `pmtiles`
-  **directly** via their own APIs (register the pmtiles protocol, build a style, point
-  at OpenFreeMap or CARTO dark-matter for a no-API-key demo) — reimplemented from the
-  library docs, not copied from worldmonitor
+- `@deck.gl/react` `<DeckGL>` with `MapView` (2D mercator) and the experimental
+  `_GlobeView` (3D globe), toggled via the `views` prop on `SET_MAP_MODE`
+- Basemap: `GeoJsonLayer` of bundled `world-atlas` country polygons over a dark-ocean
+  `SolidPolygonLayer` — **no maplibre-gl, no `@deck.gl/mapbox`, no PMTiles, no tile
+  server**
+- `ScatterplotLayer` nodes with pixel-clamped LOD (`radiusUnits:'meters'` +
+  `radiusMinPixels`/`radiusMaxPixels`, radius ∝ √count) so nodes stay visible at any
+  zoom; `ArcLayer` flows; highlight ring for the selected pocket
+- `MAP_READY` fires from deck's `onLoad`; `FLY_TO` is gated on `mapReady`; the globe
+  reframes onto the data centroid on 3D toggle
+- Map files: `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`
+- Retired: `maplibre-gl`, `@deck.gl/mapbox`, `MapCamera`, `DarkBasemapStyle`,
+  protomaps/PMTiles basemap
 
 ## Leadography domain model
 
@@ -372,29 +374,39 @@ contamination risk, sample-size confidence, variance/stability, threshold-band
 classification. LLM second — summarize why a pocket matters in operator language,
 never the system of record for the score.
 
-### Traffic-quality dimensions (remapped from shortslop source-eval)
+### 7-signal intelligence model (`ConfigEntity.signals`)
 
-| shortslop dimension | Leadography dimension       | Signal                                                                      |
-| ------------------- | --------------------------- | --------------------------------------------------------------------------- |
-| competence          | lead-validity               | valid-contact rate × approved-lead rate                                     |
-| trustworthiness     | monetization-consistency    | RPL/RPC stability vs the pocket's own baseline (`1 −                        | cplDeviation | `) |
-| manipulation        | contamination / burst-fraud | click/impression bursts via `Trend.bucketize` + Kalman `spikeScore` |
-| authenticity        | cadence-realism             | near-zero inter-click CV (bot signal) + unsubscribe/complaint anomaly       |
+Each signal is `{ weight, enabled }` in the canonical config, so operators can tune
+or disable any signal without code changes. Computed in `src/nodes/score/EvaluateBucket.ts`
+from the fold's counters + click/CPL series. `GeoSegmentMetrics.MetricsType.signals`
+carries the per-signal breakdown.
 
-Composite (same shape as shortslop's `reliabilityScore`):
+**Positive signals (boost score):**
+
+| Signal | Measures |
+| --- | --- |
+| `validity` | valid-contact rate × approved-lead rate |
+| `monetization` | real ROAS / margin (revenue-per-lead − cost-per-lead) |
+| `platformTruth` | reported conversions vs real postback conversions |
+| `cadence` | click-interval authenticity (inter-click CV realism) |
+
+**Penalty signals (reduce score):**
+
+| Signal | Measures |
+| --- | --- |
+| `contamination` | reject + dup rate + Kalman burst `spikeScore` |
+| `suppression` | unsubscribe + complaint anomaly |
+| `delayedValue` | approval latency (value arrives late or not at all) |
+
+Composite:
 
 ```
-pocketScore = wValidity·(validContactRate·approvedLeadRate)
-            + wMonetization·(1 − |cplDeviation|)
-            + wCadence·authenticityScore
-            − wContamination·contaminationScore
+pocketScore = Σ(enabled positive · w) / Σw  −  Σ(enabled penalty · w)
 ```
 
-`scoreBandTier` (4-tier extension) maps `pocketScore` to scale / watchlist /
-uncertain / poison; the Admiralty grade gives a secondary label. Greenfield
-media-buying metrics (CPL, RPC, revenue-per-lead, delayed-value ratio, estimated
-margin) do not exist anywhere in the workspace and are authored natively as
-calculation nodes that feed these dimensions.
+`scoreBandTier` (4-tier) maps `pocketScore` to scale / watchlist / uncertain / poison;
+the Admiralty grade gives a secondary label. `margin` and `revenuePerLead` are real
+values computed from the fold's counters — not placeholders.
 
 ## Geo-timezone extraction & post-contest packaging
 

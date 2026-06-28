@@ -46,5 +46,6 @@ src/
   dags/            # DAG state types + service bag (graphStore, vecStore, llm, embedder, config)
   orchestration/   # composition root: Dagonizer instance, registration, worker entry, runner, recalc
   generators/      # chaotic mock generators + stream download
-  app/             # React SPA — machine/ (FSM) · runtime/ · worker/ · map/ · react/
+  myrm/            # ReAct loop (MyrmStep) + capability registry (MyrmCapabilities) + MyrmActions
+  app/             # React SPA — machine/ (FSM) · runtime/ · worker/ · map/ · myrm/ · react/
 ```

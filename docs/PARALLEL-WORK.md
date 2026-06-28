@@ -6,9 +6,9 @@
 > review first". The open tickets are in [STATUS](./STATUS.md); requirements are in
 > [PRD](./PRD.md), [TRD](./TRD.md), [FRONTEND](./FRONTEND.md).
 >
-> Current theme: **contents and settings, not layout.** Make every algorithm configurable
-> and FE-exposed, recalculated through the FSM against stored data, and self-describing via
-> json-schema `description`/`examples`.
+> Waves A–D are **complete**. Wave E (Myrm conversational agent) is in progress.
+> Remaining open work: T3.2 Myrm completion, T4.2 data-gap warnings, MAP-3 scrubber +
+> TripsLayer, T4.4 real LLM client, deploy.
 
 ## The loop
 
@@ -31,72 +31,59 @@ A node passes review only when **all** hold (in addition to its node-specific ac
 ## DAG
 
 ```
-Wave A (parallel, disjoint)        Wave B (shared core)     Wave C (parallel)         Wave D (parallel, disjoint)         Wave E
-─────────────────────────         ──────────────────       ─────────────────         ───────────────────────────         ──────
-A1 annotate-entities ─┐                                  ┌─ C1 fsm-recalc ─┐
-A2 annotate-llm-schemas├─────────► B1 config-schema ─────┤                 ├────────► D1..D6 functional gaps ──────────► E1 explainer-llm
-                       │                                  └─ C2 schema-introspect ┘
-                       └──────────────────────────────────────────────────┘
+Wave A (done)       Wave B (done)        Wave C (done)          Wave D (done)           Wave E (in progress)
+─────────────      ──────────────       ──────────────         ─────────────────        ────────────────────
+A1 annotate ─┐                        ┌─ C1 fsm-recalc ─┐
+A2 llm-annot ├────► B1 config-schema ─┤                 ├────► D1..D6 gaps ──────────► E1 myrm
+             │                        └─ C2 schema-intr ┘
+             └────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Wave A — annotation (parallel; disjoint files)
+## Wave A — annotation (done)
 
-- **A1 annotate-entities** — owns `src/entities/**`, `src/schemas/blocks.ts`, and the
-  derived/analysis schemas. Add per-schema + per-field `description` to
-  `Spend/Click/Lead/Postback/Quality/Campaign` and to `TrafficSegment`,
-  `TrafficPocketScore`, `Recommendation`, `DataGap`. Descriptions explain the field to a
-  media buyer. (T2.1, T2.2) **AC:** every property of every entity/derived schema has a
-  `description`; entity-level `description` present; tests assert presence.
-- **A2 annotate-llm-schemas** — owns `src/llm/schemas/**`. Add per-schema + per-field
-  `description` **and** json-schema `examples` to the six forced-tool schemas. (T2.3)
-  **AC:** each schema has a schema-level description, every field described, ≥1 `examples`
-  entry; each round-trips through `jt.instantiate`.
+- **A1 annotate-entities** — all entity/derived-analysis schemas carry per-field
+  `description`. `Spend/Click/Lead/Postback/Quality/Campaign`, `TrafficSegment`,
+  `TrafficPocketScore`, `Recommendation`, `DataGap` — fully annotated.
+- **A2 annotate-llm-schemas** — six forced-tool schemas carry `description` and
+  `examples`; each round-trips through `jt.instantiate`.
 
-## Wave B — config schema (shared core; single agent, sequential)
+## Wave B — config schema (done)
 
-- **B1 config-schema** — owns `src/schemas/config/**` (new `ConfigEntity`) and updates
-  the algorithm sites to source knobs from it (`StageConfig`, scoring nodes,
-  `SegmentFoldGather`, coreference bands, `llmConfidenceThreshold`). One json-schema with
-  named-primitive ranges, defaults equal to current behavior, and a `description` per
-  field. (T1.1) **AC:** no algorithm reads a hardcoded constant not sourced from config;
-  defaults preserve current output; gate green. Shared core — **one agent**, not parallel.
+- **B1 config-schema** — `ConfigEntity` is the single knob authority (`signals`,
+  `tierThresholds`, `sourceEval`, identity/coref, llm, performance, `vectorCollection`),
+  each field `description`-annotated. `StageConfig`, scoring nodes, and
+  `SegmentFoldGather` source all knobs from live config.
 
-## Wave C — wiring (parallel after B1; disjoint)
+## Wave C — wiring (done)
 
-- **C1 fsm-recalc** — owns `src/app/machine/**` and the worker recalc handler. Add a
-  `SET_CONFIG` event path (superseding the narrow `SET_WEIGHTS`/`RETUNE`) that flows
-  config deltas to the worker, which re-derives outputs **from stored data without
-  re-ingest** (re-score / re-tier / re-rank; re-fold from graph only when required). Pure
-  FSM dispatch, no callbacks. (T1.2, T1.3) **AC:** any knob change updates
-  map/pockets/insights from stored state; no re-read; logger shows the recalc.
-- **C2 schema-introspect** — owns a new introspection utility + its FE read. Expose each
-  entity/config field's label + `description` (+ `examples`) sourced from the registered
-  schemas at runtime. (T2.4) **AC:** the FE can list any field's schema-sourced
-  description; depends on A + B1.
+- **C1 fsm-recalc** — `SET_CONFIG` flows config deltas through the FSM to the worker,
+  which re-derives outputs from already-stored data without re-ingest.
+- **C2 schema-introspect** — `SchemaIntrospect.configFields()` exposes each field's
+  label, `description`, and `examples` at runtime; `TuningPanel` generates controls from
+  it.
 
-## Wave D — functional gaps (parallel; disjoint; content/behavior, not layout)
+## Wave D — functional gaps (done / partially done)
 
-- **D1 provenance-affordances** — worker query + FE read of provided/derived/inferred per
-  field from the provenance graph. (T4.1)
-- **D2 data-gap-warnings** — low-sample-size flags + missing-surface warnings (e.g. no
-  postback file). (T4.2)
-- **D3 map-content** — `src/app/map/**`: inferred-geo rendered distinctly (MAP-2),
-  local-time scrubber (MAP-3), `TripsLayer` click→lead motion. Behavior only; styling
-  deferred. (T4.3)
-- **D4 llm-client-retry** — `src/orchestration/IngestDag.ts` + `src/llm/**`: real
-  in-browser classify client (or documented noop degradation) + `BackoffWaitNode`/
-  `RetryPolicyRegistry` retry loop (REQ-LLM-11). (T4.4)
-- **D5 readme** — add *why this problem* + *next-stage vision*. (T4.5)
-- **D6 deploy-verify** — confirm the Pages workflow is green and the hosted URL serves the
-  current app. (T4.6)
+- **D1 provenance-affordances (done)** — `geoType` (`provided`/`derived`/`inferred`) is
+  real; `PocketCoord` prefers geohash-4 cell over country centroid; inferred pockets
+  render distinctly.
+- **D2 data-gap-warnings (open)** — `DataGap` schema exists; worker emission + FE
+  render remain. See [STATUS](./STATUS.md) T4.2.
+- **D3 map-content (partially done)** — MAP-2 (inferred-geo distinct) is delivered;
+  MAP-3 (local-time scrubber) and `TripsLayer` remain. See [STATUS](./STATUS.md) MAP-3.
+- **D4 llm-client-retry (open)** — `NoopLlmClient` placeholder; real classify client +
+  retry loop remain. See [STATUS](./STATUS.md) T4.4.
+- **D5 readme (done)** — all three CHALLENGE sections present.
+- **D6 deploy (blocked)** — Pages assets exist and local build is green; deploy is
+  blocked on git remote.
 
-## Wave E — explainer LLM
+## Wave E — Myrm conversational agent (in progress)
 
-- **E1 explainer-llm** — study `Dagonizer/examples/the-archivist` (T3.1), then wire an
-  in-browser explainer that answers "what does this setting/tool do?" from the schema
-  descriptions/examples (Wave A + C2) and the code itself, degrading to raw descriptions
-  with no backend. (T3.2) **AC:** with a backend, a setting question returns an
-  explanation grounded in its `description`; with none, the description shows verbatim.
+- **E1 myrm** — `src/myrm/` + `src/app/myrm/` implement the ReAct loop over
+  `MyrmCapabilities` (query + command capabilities → `MyrmActions` → `AppEvents`).
+  Finish the modules, wire the FE surface, and lint-clean. (T3.2) **AC:** a
+  plain-language question about a pocket or setting returns a grounded response;
+  with no LLM backend the capability registry returns raw schema descriptions.
 
 ## Shared contracts (bind to these; change only by agreement)
 

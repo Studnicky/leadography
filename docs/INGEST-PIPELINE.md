@@ -12,11 +12,13 @@
 
 Live build status for the whole project lives in [STATUS](./STATUS.md). For this pipeline:
 
-- Tooling (§1) is **applied and verified**; the tree type-checks clean.
+- Tooling (§1) is **applied and verified**; the tree type-checks clean (`tsc` 0).
 - The foundation (§5 ontology, §6 schemas) and the mock generators (§3) are **built**.
 - The §7–§10 pipeline — vendor adapters, the §9 DAG nodes, enrichment, and dual-graph
   emission — is **built and merged**. The live path is `src/orchestration/` + `src/nodes/`;
-  `src/ingestion/` is deleted; 335 tests pass including the e2e ingest regression.
+  `src/ingestion/` is deleted; 694 unit tests pass including the e2e ingest regression.
+- Kalman / PatternOfLife / cadence math is **active** in the 7-signal scoring composite.
+- `SET_CONFIG` recalc from stored data is **wired** — no re-ingest on knob change.
 
 ---
 
@@ -422,16 +424,16 @@ identify-format          (magic bytes / ext / MIME -> csv | json | ndjson | gz |
 - **[REQ-GRAPH-4]** Storage via `TieredGraphStore` — `oneTier` (N3, browser) for the
   demo; `threeTier` for production. Same adapter interface.
 
-## 11. Next steps
+## 11. Outstanding work
 
-Waves 1–4 are built and merged; 335 tests pass; the tree type-checks clean. See
-[STATUS](./STATUS.md) for the authoritative register. The outstanding work (Wave 5):
+Waves 1–4 are built and merged; 694 unit tests pass; the tree type-checks clean.
+See [STATUS](./STATUS.md) for the authoritative ticket register. Remaining:
 
-- Replace the mock `WorkerBridge` with the real `src/orchestration/worker.ts`; wire live
-  evidence and ask-your-data through the worker protocol.
-- Activate Kalman / cplDeviation signals in the scoring composite.
-- Real in-browser LLM / embedder adapter (replace the headless stub).
-- `BackoffWaitNode` / `RetryPolicyRegistry` retry loops around LLM nodes.
-- Deploy to GitHub Pages.
-- `TieredGraphStore.threeTier` persistence path.
-- Remaining module test runners.
+- Finish and lint-clean the Myrm conversational agent (`src/myrm/` + `src/app/myrm/`).
+- Real in-browser LLM classify client + `BackoffWaitNode`/`RetryPolicyRegistry` retry
+  loops around LLM nodes (currently `NoopLlmClient`).
+- Wire the worker to emit `DataGap` events; render gap warnings in the FE.
+- `MAP-3` local-time scrubber + `TripsLayer` click→lead motion.
+- Deploy to GitHub Pages (blocked on git remote).
+- `TieredGraphStore.threeTier` persistence path (post-contest).
+- Remaining module test runners (geo, dimensions, drilldown, graph, ontology/entities).

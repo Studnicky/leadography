@@ -2,75 +2,89 @@
 
 > Ticket board for work **not yet done**. Completed work is removed from this file —
 > git history is the record. The substrate (ontology, schemas, entities, 12 adapters,
-> the §9 ingest DAG, streaming scatter/gather/bounded fold, scoring with active
-> `spikeScore`/`cplDeviation` signals, `oneTier` graph + provenance + correlation,
+> the §9 ingest DAG, streaming scatter/gather/bounded fold, 7-signal intelligence
+> scoring model, `oneTier` graph + provenance + correlation,
 > `InMemoryVecStore` + real `TransformersEmbedder` + `HybridSearch`, the 6 LLM
-> tool-call schemas, the pure-FSM front end driving a real worker, and the end-to-end
-> browser ingest) is built and green: `tsc` 0, eslint clean, 581 tests, `vite build`
-> green, demo runs in-browser (load → reify → embed → map populates).
+> tool-call schemas, the pure-FSM front end driving a real worker, the deck.gl map
+> with MapView/\_GlobeView and LOD-clamped ScatterplotLayer nodes, and the end-to-end
+> browser ingest) is built and green: `tsc` 0 (node + app configs), eslint clean,
+> 694 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
+> visible LOD nodes, load → reify → embed → map populates).
 >
 > **Contents and settings are delivered.** Every algorithm knob is sourced from the
-> canonical `ConfigEntity` schema; `SET_CONFIG` flows deltas through the FSM to the worker,
-> which re-derives outputs from already-stored data without re-ingesting; `StageConfig`
-> and the scoring nodes read live config, not module constants. Entities, the derived
-> analysis schemas (`TrafficSegment`/`TrafficPocketScore`/`Recommendation`/`DataGap`), and
-> the six LLM tool-call schemas are fully `description`-annotated (LLM schemas also carry
+> canonical `ConfigEntity` schema (`signals`, `tierThresholds`, `sourceEval`,
+> identity/coref, llm, performance, `vectorCollection`); `SET_CONFIG` flows deltas
+> through the FSM to the worker, which re-derives outputs from already-stored data
+> without re-ingesting; `StageConfig` and the scoring nodes read live config, not
+> module constants. Entities, the derived analysis schemas
+> (`TrafficSegment`/`TrafficPocketScore`/`Recommendation`/`DataGap`), and the six LLM
+> tool-call schemas are fully `description`-annotated (LLM schemas also carry
 > `examples`); the `TuningPanel` generates its controls and help text from
 > `SchemaIntrospect.configFields()`, so the settings UI never drifts from the schema.
 >
+> **Map renderer is deck.gl.** `<DeckGL>` with `MapView` (2D mercator) and
+> `_GlobeView` (3D globe) toggled via the `views` prop on `SET_MAP_MODE`. Basemap:
+> `GeoJsonLayer` of bundled `world-atlas` country polygons over a dark-ocean
+> `SolidPolygonLayer` — no maplibre, no PMTiles, no tile server. Data layers:
+> `ScatterplotLayer` with pixel-clamped LOD; `ArcLayer` flows; highlight ring for
+> selected pocket. `MAP_READY` fires from deck's `onLoad`.
+>
+> **Exhaustive drilldown.** `Query.drilldownFromGraph` issues a per-dimension SPARQL
+> query keyed on the pocket's dimension and returns every record in the pocket;
+> `HierarchicalGrouper` builds the tree. One `Geohash.encode` encoder is shared by
+> the fold and the drilldown.
+>
+> **Geo provenance.** Pockets carry a real `geoType` (`provided`/`derived`/`inferred`);
+> `PocketCoord` prefers the record's actual geohash-4 cell over the coarse country
+> centroid; inferred-geo pockets render distinctly (fainter).
+>
 > Plan set: [PRD](./PRD.md) · [TRD](./TRD.md) · [ARCHITECTURE](./ARCHITECTURE.md) ·
 > [INGEST-PIPELINE](./INGEST-PIPELINE.md) · [GRAPH-STORE](./GRAPH-STORE.md) ·
-> [FRONTEND](./FRONTEND.md) · [ARCHIVIST-FINDING](./ARCHIVIST-FINDING.md) (explainer wiring) ·
-> [PARALLEL-WORK](./PARALLEL-WORK.md) (execution DAG) · [FUTURE](./FUTURE.md) (deferred).
+> [FRONTEND](./FRONTEND.md) · [PARALLEL-WORK](./PARALLEL-WORK.md) (execution DAG) ·
+> [FUTURE](./FUTURE.md) (deferred).
 
-**Not in scope yet: layout, CSS, visual design.** Prove the contents and settings work
-first.
+**Not in scope yet: layout, CSS, visual design.**
 
 ---
 
-## Track 3 — Explainer LLM integration
+## Track 3 — Conversational agent (Myrm)
 
-- **T3.2 — Wire the in-browser explainer.** Add `ExplainResultNode` after `score-record`
-  in the ingest DAG (per [ARCHIVIST-FINDING](./ARCHIVIST-FINDING.md)): a forced-schema
-  `ExplainResult` (headline + findings + recommendation), an `explainResult(context,
-  signal?)` method on `DagServices.LlmServiceInterface`, and a `src/llm/explainerPrompts.ts`
-  directive module. The node feeds the LLM the run's `GeoSegmentMetrics` plus
-  `SchemaIntrospect.fields()`-derived descriptions so prose stays synced to the schema;
-  it posts an `explain:result` worker message. In-browser only, degrades gracefully to the
-  raw schema descriptions when no LLM backend is present. **AC:** with a backend, asking
-  about a setting or a result returns an explanation grounded in its `description`; with
-  none, the description is shown verbatim.
+- **T3.2 — Finish and lint-clean the Myrm modules.** `src/myrm/` + `src/app/myrm/` are
+  in progress. Myrm is a ReAct loop (`MyrmStep`: thought → action → observe) over a
+  capability registry (`MyrmCapabilities`) of query capabilities (evidence, drilldown,
+  provenance, semantic-search, insight-rows, list-pockets, describe-schema) and command
+  capabilities (navigate, select, set-config, …) that map to `AppEvents` via
+  `MyrmActions`. It is non-destructive (never clears/uploads/caps). Complete the module,
+  wire the FE surface, and bring it lint-clean. **AC:** a plain-language question about a
+  pocket or setting returns a grounded response; with no LLM backend the capability
+  registry describes-schema verbatim.
 
 ## Track 4 — Remaining functional gaps (content/behavior, not layout)
 
-- **T4.1 — Provenance affordances.** Surface provided/derived/inferred per field from
-  the provenance graph (data is emitted; the FE doesn't read it yet). **AC:** a record's
-  enriched fields report their provenance category via a worker query.
 - **T4.2 — Data-gap warnings.** Low-sample-size pockets labelled (not hidden);
   missing-surface warnings (e.g. no postback file uploaded). The `DataGap` schema exists;
   wire the worker to emit gaps against it and the FE to render them. **AC:** ingesting only
   ad data raises an explicit "no downstream value data" gap; low-confidence pockets carry a
   confidence flag.
-- **T4.3 — Map content gaps.** Inferred-geo rendered distinctly from precise geo
-  (MAP-2); local-time scrubber re-aggregating by pocket-local hour (MAP-3); `TripsLayer`
-  click→lead motion. Content/behavior only — styling deferred. **AC:** inferred-centroid
-  pockets are visually distinguishable; scrubbing a daypart re-aggregates.
-- **T4.4 — LLM fallback client + retry.** Replace `NoopLlmClient` with a real in-browser
-  classify client (or keep noop with documented graceful degradation); wrap LLM nodes in
-  the `BackoffWaitNode`/`RetryPolicyRegistry` loop (REQ-LLM-11). **AC:** an
+- **MAP-3 — Local-time scrubber + TripsLayer.** Local-time scrubber re-aggregating by
+  pocket-local hour (MAP-3); `TripsLayer` click→lead motion. Behavior only — styling
+  deferred. **AC:** scrubbing a daypart re-aggregates; click→lead arcs animate.
+- **T4.4 — Real in-browser LLM classify client + retry.** Replace `NoopLlmClient` with a
+  real in-browser classify client (or keep noop with documented graceful degradation); wrap
+  LLM nodes in the `BackoffWaitNode`/`RetryPolicyRegistry` loop (REQ-LLM-11). **AC:** an
   unknown-model upload routes to a real classify attempt; malformed tool output retries.
-- **T4.5 — README.** Add the two missing CHALLENGE-required sections: *why this problem*
-  and *next-stage vision* (the *what* and demo sections exist). **AC:** README addresses
-  all three.
-- **T4.6 — Verify the live deploy.** `.github/workflows/pages.yml` + `base` + `404.html`
-  + `.nojekyll` exist; confirm the Pages build is green and the hosted URL serves the
-  current app. **AC:** a working public demo URL.
+- **Deploy.** No git remote is configured; a live URL requires remote + push + Pages
+  enable — the owner's action. The `.github/workflows/pages.yml` + `base` + `404.html`
+  + `.nojekyll` assets exist and the local build is green; deploy is blocked on pushing
+  to a remote.
 
 ---
 
-## Post-contest (deferred — see [FUTURE](./FUTURE.md))
+## Optional / post-contest (deferred — see [FUTURE](./FUTURE.md))
 
 `TieredGraphStore.threeTier`; persistent `sqlite-vec`; direct platform/postback
 connectors; anomaly alerting + Slack/Discord; XLSX import; live FX; resumable
 large-import HITL; multi-session persistence; behavioral test runners for the remaining
-ported modules (geo, dimensions, drilldown, graph, ontology/entities).
+ported modules (geo, dimensions, drilldown, graph, ontology/entities). Drilldown perf:
+the exhaustive query keys on platform then refines client-side — fine at demo scale;
+add country/region to the SPARQL key if volumes grow.

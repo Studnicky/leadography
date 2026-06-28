@@ -161,11 +161,17 @@ pure and liftable.
   `Kalman` (`spikeScore > 2`) for adaptive daypart burst detection;
   `Trend` (`bucketize`, `velocity`, `acceleration`) for rolling pocket
   windows.
-- **Reliability composite** — `SourceEvaluator`'s four-dimension weighted score,
-  Admiralty bucket mapping, and cold-start guard, **remapped** from source
-  reliability to traffic quality: lead-validity, monetization-consistency,
-  contamination/burst, cadence-realism (full mapping and formula in
-  [TRD.md](./TRD.md) §"Scoring design").
+- **Signal-intelligence composite** — seven configurable signals, each `{ weight,
+  enabled }` in `ConfigEntity.signals`: positive signals — `validity`
+  (valid-contact × approved-lead rate), `monetization` (real ROAS/margin),
+  `platformTruth` (reported vs real conversions), `cadence` (click-interval
+  authenticity); penalty signals — `contamination` (reject + dup + Kalman burst),
+  `suppression` (unsubscribe + complaint), `delayedValue` (approval latency).
+  Composite = Σ(enabled positive · w) / Σw − Σ(enabled penalty · w), tier-banded.
+  Computed in `src/nodes/score/EvaluateBucket.ts` from the fold's counters + click/CPL
+  series; the Kalman/PatternOfLife/cadence math is active. `GeoSegmentMetrics.MetricsType.signals`
+  carries the per-signal breakdown; `margin`/`revenuePerLead` are real values, not
+  placeholders (full mapping and formula in [TRD.md](./TRD.md) §"Scoring design").
 - **Banding** — `scoreBandTier`, extended from 3 bands to Leadography's 4 tiers
   (scale / watchlist / uncertain / poison).
 - **Greenfield media metrics** — CPL, RPC, revenue-per-lead, delayed-value ratio,
@@ -187,12 +193,29 @@ the confidence, and the threshold it crossed.
   rephrases the deterministic findings in operator language. The model is never
   the system of record for a score; with no evidence, it has nothing to say.
 - **Map UI.** The terminus is a WebGL map. `worldmonitor` is a **visual/interaction
-  reference only** — it is AGPL-3.0, so no code is ported (and its `DeckGLMap.ts` is too
-  domain-coupled to import besides); Leadography reproduces the look with a fresh
-  `LeadoMap` on the permissive stack: `maplibre-gl` base canvas + `MapboxOverlay`
-  bridging `deck.gl` layers — `HeatmapLayer` (score gradient), `H3HexagonLayer` (pocket
-  hexagons by score), `ScatterplotLayer` (records), `TripsLayer` (click→lead motion) —
-  with a PMTiles basemap wired from `@protomaps/basemaps` + `pmtiles` directly.
+  reference only** — it is AGPL-3.0, so no code is ported; Leadography reproduces the
+  look with a fresh `LeadoMap` (MIT stack only): `@deck.gl/react` `<DeckGL>` with
+  `MapView` (2D mercator) and the experimental `_GlobeView` (3D globe), toggled via the
+  `views` prop on `SET_MAP_MODE`. Basemap: deck.gl `GeoJsonLayer` of bundled
+  `world-atlas` country polygons over a dark-ocean `SolidPolygonLayer` — no maplibre,
+  no PMTiles, no tile server. Data layers: `ScatterplotLayer` nodes with pixel-clamped
+  LOD (`radiusUnits:'meters'` + `radiusMinPixels`/`radiusMaxPixels`, radius ∝ √count)
+  so nodes stay visible at any zoom; `ArcLayer` flows; highlight ring for the selected
+  pocket. `MAP_READY` fires from deck's `onLoad`; `FLY_TO` is gated on `mapReady`; the
+  globe reframes onto the data centroid on 3D toggle. Map files:
+  `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`.
+- **Conversational agent — Myrm.** `src/myrm/` + `src/app/myrm/`.
+  A bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
+  registry (`MyrmCapabilities`) of query capabilities (evidence, drilldown,
+  provenance, semantic-search, insight-rows, list-insights, list-pockets,
+  describe-schema) and command capabilities (navigate, select, open-drilldown,
+  set-group-by, set-map-mode, show-insight, show-search, tune-config,
+  set-thresholds, retune, export-download) that map to `AppEvents` via
+  `MyrmActions`. Non-destructive — never clears, uploads, generates, or caps state.
+  The chat surface is `MyrmPanel`; the agent runs on the main thread, reads worker
+  data through `WorkerQueryClient`, and dispatches its command events through the
+  runtime. With no LLM backend present it degrades to a deterministic top-pocket
+  summary.
 - **Operator shell.** Map-first canvas framed by dense, readable panels: left
   (upload / schema map / filters), right (flagged pockets / evidence /
   recommendations), bottom (drilldown table). Progressive disclosure on zoom;
@@ -206,9 +229,9 @@ clean seams for the roadmap — the "extensible architecture" the contest reward
 
 **Ships for the contest (core):** Dagonizer ingest DAG · `@studnicky/json-tology`
 canonical records · browser-safe geo/timezone enrich · key-based join · `oneTier` graph ·
-ported deterministic scoring · evidence blocks · in-browser LLM (forced-tool
+7-signal configurable deterministic scoring · evidence blocks · in-browser LLM (forced-tool
 classification + explanation) · real-time in-browser embedding + semantic "ask-your-data"
-search · deck.gl map + panels · sample-dataset loader.
+search · deck.gl `MapView`/`_GlobeView` map (no maplibre) + panels · sample-dataset loader.
 
 **Left open by the architecture (roadmap):**
 
