@@ -200,13 +200,33 @@ export namespace SchemaIntrospect {
         const groupFields: FieldDescriptorType[] = [];
         Object.entries(nestedProps).forEach(([fieldKey, fieldDef]: [string, unknown]): void => {
           const fieldRec = _asRecord(fieldDef);
-          const description = _asString(fieldRec?.['description']) ?? '';
-          groupFields.push({
-            'control': _resolvePropertyControl(fieldDef),
-            'description': description,
-            'label': _humanizeKey(fieldKey),
-            'path': `${groupKey}.${fieldKey}`
-          });
+          // Two-level nesting: when the field itself is an object with sub-properties
+          // (e.g. signals.validity → { enabled, weight }), iterate one level deeper.
+          if (
+            fieldRec !== undefined
+            && _asRecord(fieldRec['properties']) !== undefined
+            && _asString(fieldRec['type']) === 'object'
+          ) {
+            const subProps = _asRecord(fieldRec['properties'])!;
+            Object.entries(subProps).forEach(([subKey, subDef]: [string, unknown]): void => {
+              const subRec = _asRecord(subDef);
+              const description = _asString(subRec?.['description']) ?? '';
+              groupFields.push({
+                'control': _resolvePropertyControl(subDef),
+                'description': description,
+                'label': _humanizeKey(`${fieldKey} ${subKey}`),
+                'path': `${groupKey}.${fieldKey}.${subKey}`
+              });
+            });
+          } else {
+            const description = _asString(fieldRec?.['description']) ?? '';
+            groupFields.push({
+              'control': _resolvePropertyControl(fieldDef),
+              'description': description,
+              'label': _humanizeKey(fieldKey),
+              'path': `${groupKey}.${fieldKey}`
+            });
+          }
         });
         groups.push({ 'fields': groupFields, 'group': groupKey, 'groupDescription': groupDesc });
       } else {

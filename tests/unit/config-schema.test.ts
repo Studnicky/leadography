@@ -89,28 +89,40 @@ describe('ConfigEntity.CONFIG_DEFAULTS — regression lock', () => {
     assert.equal(ConfigEntity.CONFIG_DEFAULTS.tierThresholds.scaleFloor, 0.75);
   });
 
-  it('scoringWeights.geo === 0.3', () => {
-    assert.equal(ConfigEntity.CONFIG_DEFAULTS.scoringWeights.geo, 0.3);
+  it('signals.validity.weight === 0.30', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.validity.weight, 0.30);
   });
 
-  it('scoringWeights.source === 0.2', () => {
-    assert.equal(ConfigEntity.CONFIG_DEFAULTS.scoringWeights.source, 0.2);
+  it('signals.monetization.weight === 0.30', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.monetization.weight, 0.30);
   });
 
-  it('scoringWeights.offer === 0.2', () => {
-    assert.equal(ConfigEntity.CONFIG_DEFAULTS.scoringWeights.offer, 0.2);
+  it('signals.platformTruth.weight === 0.20', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.platformTruth.weight, 0.20);
   });
 
-  it('scoringWeights.page === 0.15', () => {
-    assert.equal(ConfigEntity.CONFIG_DEFAULTS.scoringWeights.page, 0.15);
+  it('signals.cadence.weight === 0.20', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.cadence.weight, 0.20);
   });
 
-  it('scoringWeights.device === 0.1', () => {
-    assert.equal(ConfigEntity.CONFIG_DEFAULTS.scoringWeights.device, 0.1);
+  it('signals.contamination.weight === 0.25', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.contamination.weight, 0.25);
   });
 
-  it('scoringWeights.time === 0.05', () => {
-    assert.equal(ConfigEntity.CONFIG_DEFAULTS.scoringWeights.time, 0.05);
+  it('signals.suppression.weight === 0.15', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.suppression.weight, 0.15);
+  });
+
+  it('signals.delayedValue.weight === 0.10', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.signals.delayedValue.weight, 0.10);
+  });
+
+  it('all signals are enabled by default', () => {
+    const signals = ConfigEntity.CONFIG_DEFAULTS.signals;
+    const keys = ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity'] as const;
+    for (const key of keys) {
+      assert.equal(signals[key].enabled, true, `signals.${key}.enabled should be true`);
+    }
   });
 
   it('sourceEval.bucketCount === 288', () => {
@@ -184,12 +196,12 @@ describe('ConfigEntity.validate — range checks', () => {
     assert.equal(ConfigEntity.validate(invalid), false);
   });
 
-  it('rejects scoringWeights.geo = -0.1 (out of range)', () => {
+  it('rejects signals.validity.weight = -0.1 (out of range)', () => {
     const invalid = {
       ...ConfigEntity.CONFIG_DEFAULTS,
-      'scoringWeights': {
-        ...ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-        'geo': -0.1
+      'signals': {
+        ...ConfigEntity.CONFIG_DEFAULTS.signals,
+        'validity': { 'enabled': true, 'weight': -0.1 }
       }
     };
     assert.equal(ConfigEntity.validate(invalid), false);

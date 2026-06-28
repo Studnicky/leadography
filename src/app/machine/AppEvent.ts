@@ -21,7 +21,7 @@ type ConfigPatchType = {
   'identity'?: Partial<ConfigEntity.Type['identity']>;
   'llm'?: Partial<ConfigEntity.Type['llm']>;
   'performance'?: Partial<ConfigEntity.Type['performance']>;
-  'scoringWeights'?: Partial<ConfigEntity.Type['scoringWeights']>;
+  'signals'?: ConfigEntity.Type['signals'];
   'sourceEval'?: Partial<ConfigEntity.Type['sourceEval']>;
   'tierThresholds'?: Partial<ConfigEntity.Type['tierThresholds']>;
   'vectorCollection'?: string;
@@ -49,7 +49,6 @@ export type AppEventType =
   | { 'cap': number; 'type': 'SET_CAP'; }
   | { 'config': ConfigPatchType; 'type': 'SET_CONFIG'; }
   | { 'thresholds': Protocol.TierThresholdsType; 'type': 'SET_THRESHOLDS'; }
-  | { 'type': 'SET_WEIGHTS'; 'weights': Protocol.DimensionWeightsType; }
   | { 'type': 'RETUNE'; }
   // ── Worker reply events ─────────────────────────────────────────────────
   | { 'progress': Protocol.IngestProgressType; 'type': 'INGEST_PROGRESS'; }

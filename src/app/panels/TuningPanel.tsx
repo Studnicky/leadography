@@ -1,16 +1,60 @@
 /**
- * TuningPanel — operator-adjustable scoring thresholds and dimension weights.
+ * TuningPanel — operator-adjustable scoring thresholds and signal weights.
  * Reads from machine state; dispatches via FSM events. No props, no sub-components.
  *
  * @module
  */
 
+import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+
+const SIGNAL_KEYS = ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity'] as const;
+
+type SignalKeyType = typeof SIGNAL_KEYS[number];
+
+type SignalsPatcherType = (signals: ConfigEntity.Type['signals'], value: number) => ConfigEntity.Type['signals'];
+type SignalsEnabledPatcherType = (signals: ConfigEntity.Type['signals'], enabled: boolean) => ConfigEntity.Type['signals'];
+
+const WEIGHT_PATCHERS: Record<SignalKeyType, SignalsPatcherType> = {
+  'cadence': (s, v) => { return { ...s, 'cadence': { ...s.cadence, 'weight': v } }; },
+  'contamination': (s, v) => { return { ...s, 'contamination': { ...s.contamination, 'weight': v } }; },
+  'delayedValue': (s, v) => { return { ...s, 'delayedValue': { ...s.delayedValue, 'weight': v } }; },
+  'monetization': (s, v) => { return { ...s, 'monetization': { ...s.monetization, 'weight': v } }; },
+  'platformTruth': (s, v) => { return { ...s, 'platformTruth': { ...s.platformTruth, 'weight': v } }; },
+  'suppression': (s, v) => { return { ...s, 'suppression': { ...s.suppression, 'weight': v } }; },
+  'validity': (s, v) => { return { ...s, 'validity': { ...s.validity, 'weight': v } }; }
+};
+
+const ENABLED_PATCHERS: Record<SignalKeyType, SignalsEnabledPatcherType> = {
+  'cadence': (s, e) => { return { ...s, 'cadence': { ...s.cadence, 'enabled': e } }; },
+  'contamination': (s, e) => { return { ...s, 'contamination': { ...s.contamination, 'enabled': e } }; },
+  'delayedValue': (s, e) => { return { ...s, 'delayedValue': { ...s.delayedValue, 'enabled': e } }; },
+  'monetization': (s, e) => { return { ...s, 'monetization': { ...s.monetization, 'enabled': e } }; },
+  'platformTruth': (s, e) => { return { ...s, 'platformTruth': { ...s.platformTruth, 'enabled': e } }; },
+  'suppression': (s, e) => { return { ...s, 'suppression': { ...s.suppression, 'enabled': e } }; },
+  'validity': (s, e) => { return { ...s, 'validity': { ...s.validity, 'enabled': e } }; }
+};
 
 export function TuningPanel(): React.JSX.Element {
   const state = useAppState();
   const dispatch = useDispatch();
+  const signals = state.config.signals;
+
+  function setSignalWeight(name: SignalKeyType, weight: number): void {
+    dispatch({
+      'config': { 'signals': WEIGHT_PATCHERS[name](signals, weight) },
+      'type': 'SET_CONFIG'
+    });
+  }
+
+  function setSignalEnabled(name: SignalKeyType, enabled: boolean): void {
+    dispatch({
+      'config': { 'signals': ENABLED_PATCHERS[name](signals, enabled) },
+      'type': 'SET_CONFIG'
+    });
+  }
+
   return (
     <section aria-label='Tuning'>
       <h3>Tuning</h3>
@@ -48,77 +92,44 @@ export function TuningPanel(): React.JSX.Element {
           onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'poisonFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
         />
       </label>
-      <h4>Dimension Weights</h4>
-      <label>
-        Geo: {state.weights.geo.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.05}
-          type='range'
-          value={state.weights.geo}
-          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'geo': Number(e.target.value) } }); }}
-        />
-      </label>
-      <label>
-        Source: {state.weights.source.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.05}
-          type='range'
-          value={state.weights.source}
-          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'source': Number(e.target.value) } }); }}
-        />
-      </label>
-      <label>
-        Offer: {state.weights.offer.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.05}
-          type='range'
-          value={state.weights.offer}
-          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'offer': Number(e.target.value) } }); }}
-        />
-      </label>
-      <label>
-        Page: {state.weights.page.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.05}
-          type='range'
-          value={state.weights.page}
-          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'page': Number(e.target.value) } }); }}
-        />
-      </label>
-      <label>
-        Device: {state.weights.device.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.05}
-          type='range'
-          value={state.weights.device}
-          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'device': Number(e.target.value) } }); }}
-        />
-      </label>
-      <label>
-        Time: {state.weights.time.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.05}
-          type='range'
-          value={state.weights.time}
-          onChange={(e) => { dispatch({ 'type': 'SET_WEIGHTS', 'weights': { ...state.weights, 'time': Number(e.target.value) } }); }}
-        />
-      </label>
+      <h4>Signal Weights</h4>
+      {SIGNAL_KEYS.map((name) => {
+        const sig = signals[name];
+        return (
+          <fieldset key={name}>
+            <legend>{name}</legend>
+            <label>
+              <input
+                checked={sig.enabled}
+                type='checkbox'
+                onChange={(e) => { setSignalEnabled(name, e.target.checked); }}
+              />
+              {' '}Enabled
+            </label>
+            <label>
+              Weight: {sig.weight.toFixed(2)}
+              <input
+                disabled={!sig.enabled}
+                max={1}
+                min={0}
+                step={0.05}
+                type='range'
+                value={sig.weight}
+                onChange={(e) => { setSignalWeight(name, Number(e.target.value)); }}
+              />
+            </label>
+          </fieldset>
+        );
+      })}
       <button type='button' onClick={() => { dispatch({ 'type': 'RETUNE' }); }}>Apply</button>
       <button type='button' onClick={() => {
-        dispatch({ 'thresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 }, 'type': 'SET_THRESHOLDS' });
-        dispatch({ 'type': 'SET_WEIGHTS', 'weights': { 'device': 0.1, 'geo': 0.3, 'offer': 0.2, 'page': 0.15, 'source': 0.2, 'time': 0.05 } });
+        dispatch({
+          'config': {
+            'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+            'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
+          },
+          'type': 'SET_CONFIG'
+        });
         dispatch({ 'type': 'RETUNE' });
       }}>Reset</button>
     </section>

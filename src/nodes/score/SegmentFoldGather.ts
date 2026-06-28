@@ -61,12 +61,10 @@ export class SegmentFoldGather extends GatherStrategy {
 
   override readonly name = 'segment-fold';
 
-  readonly #scoring: DagServices.ScoringServiceInterface;
   readonly #recordClamp: number;
 
-  constructor(scoring: DagServices.ScoringServiceInterface, recordClamp: number = DEFAULT_RECORD_CLAMP) {
+  constructor(_scoring: DagServices.ScoringServiceInterface, recordClamp: number = DEFAULT_RECORD_CLAMP) {
     super();
-    this.#scoring = scoring;
     this.#recordClamp = recordClamp;
   }
 
@@ -160,7 +158,7 @@ export class SegmentFoldGather extends GatherStrategy {
 
       bucket.updatedAt = Date.now();
 
-      SegmentFoldGather.recomputeMetrics(bucket, this.#scoring);
+      SegmentFoldGather.recomputeMetrics(bucket);
 
       // Push canonical record into the capped FIFO sample ring. The ring is
       // bounded to recordClamp regardless of row count: oldest records are
@@ -221,6 +219,7 @@ export class SegmentFoldGather extends GatherStrategy {
         'cpl': null,
         'margin': null,
         'revenuePerLead': null,
+        'signals': null,
         'tier': null,
         'trafficQuality': null
       },
@@ -245,15 +244,12 @@ export class SegmentFoldGather extends GatherStrategy {
    *
    * Appends the current CPL to the bounded `cplSeries` (the accumulation step),
    * then delegates the full metric derivation to {@link EvaluateBucket.evaluate}.
-   * Ingest scoring uses `CONFIG_DEFAULTS` weights/sourceEval and the
-   * `TrafficQuality` default thresholds, keeping fold-time behaviour identical
-   * to the historical path. Live config changes are applied without re-ingest
-   * via the worker's recalc path, which calls the same `EvaluateBucket.evaluate`.
+   * Ingest scoring uses `CONFIG_DEFAULTS` signals and default tier thresholds,
+   * keeping fold-time behaviour byte-identical across config reloads. Live config
+   * changes are applied without re-ingest via the worker's recalc path, which
+   * calls the same `EvaluateBucket.evaluate`.
    */
-  private static recomputeMetrics(
-    bucket: GeoSegmentMetrics.Type,
-    scoring: DagServices.ScoringServiceInterface
-  ): void {
+  private static recomputeMetrics(bucket: GeoSegmentMetrics.Type): void {
     const { counters, cplSeries } = bucket;
 
     // CPL accumulation: append the current value to the bounded series so the
@@ -270,9 +266,7 @@ export class SegmentFoldGather extends GatherStrategy {
       'clickSeries': bucket.clickSeries,
       'counters': counters,
       'cplSeries': cplSeries,
-      'evaluate': scoring.evaluate,
-      'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-      'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+      'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
       'tierThresholds': TrafficQuality.DEFAULT_THRESHOLDS
     });
   }

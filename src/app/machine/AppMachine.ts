@@ -45,8 +45,7 @@ class InitialState {
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
-      'variant': 'empty',
-      'weights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights
+      'variant': 'empty'
     };
   }
 }
@@ -103,8 +102,7 @@ const REDUCERS: ReducerMapType = {
       'insightCatalog': state.insightCatalog,
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
-      'thresholds': state.thresholds,
-      'weights': state.weights
+      'thresholds': state.thresholds
     }
   };},
 
@@ -202,7 +200,7 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'RETUNE': (state) => {return {
-    'effects': [{ 'message': { 'thresholds': state.thresholds, 'type': 'retune', 'weights': state.weights }, 'variant': 'sendWorker' }],
+    'effects': [{ 'message': { 'signals': state.config.signals, 'thresholds': state.thresholds, 'type': 'retune' }, 'variant': 'sendWorker' }],
     'state': state
   };},
 
@@ -256,9 +254,7 @@ const REDUCERS: ReducerMapType = {
       'performance': patch.performance !== undefined
         ? { ...state.config.performance, ...patch.performance }
         : state.config.performance,
-      'scoringWeights': patch.scoringWeights !== undefined
-        ? { ...state.config.scoringWeights, ...patch.scoringWeights }
-        : state.config.scoringWeights,
+      'signals': patch.signals ?? state.config.signals,
       'sourceEval': patch.sourceEval !== undefined
         ? { ...state.config.sourceEval, ...patch.sourceEval }
         : state.config.sourceEval,
@@ -272,9 +268,8 @@ const REDUCERS: ReducerMapType = {
       'state': {
         ...state,
         'config': merged,
-        // Keep convenience sub-views in sync.
-        'thresholds': merged.tierThresholds,
-        'weights': merged.scoringWeights
+        // Keep thresholds sub-view in sync.
+        'thresholds': merged.tierThresholds
       }
     };
   },
@@ -295,15 +290,6 @@ const REDUCERS: ReducerMapType = {
       ...state,
       'config': { ...state.config, 'tierThresholds': event.thresholds },
       'thresholds': event.thresholds
-    }
-  };},
-
-  'SET_WEIGHTS': (state, event) => {return {
-    'effects': [],
-    'state': {
-      ...state,
-      'config': { ...state.config, 'scoringWeights': event.weights },
-      'weights': event.weights
     }
   };},
 

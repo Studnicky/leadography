@@ -4,7 +4,7 @@
  *
  * Proves the recalc-on-config-change mechanism: a bucket's metrics are fully
  * reconstructible from its retained counters + clickSeries + cplSeries, and a
- * scoringWeights change recomputes `trafficQuality` (not merely the tier) with
+ * signal weight change recomputes `trafficQuality` (not merely the tier) with
  * no re-ingest. Also asserts the default config reproduces the fold-time path
  * (byte-identical) so SET_CONFIG with defaults is a no-op on values.
  *
@@ -18,19 +18,29 @@ import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.j
 
 import { EvaluateBucket } from '../../src/nodes/score/EvaluateBucket.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
-import { SourceEvaluator } from '../../src/scoring/SourceEvaluator.js';
 import { TrafficQuality } from '../../src/scoring/TrafficQuality.js';
 
 /** A bucket with quality signals: leads, approvals, spend, and CPL history. */
 function storedCounters(): GeoSegmentMetrics.CountersType {
   return {
+    'approvalLatencyCount': 0,
+    'approvalLatencyMsSum': 0,
     'approvedCount': 6,
     'clickCount': 40,
+    'complaintCount': 0,
+    'duplicateCount': 0,
     'leadCount': 10,
+    'payout': 0,
     'postbackCount': 0,
+    'refundValue': 0,
     'rejectedCount': 2,
+    'reportedConversions': 0,
+    'revenue': 120,
+    'saleValue': 0,
     'spend': 100,
-    'totalCount': 52
+    'totalCount': 52,
+    'unsubscribeCount': 0,
+    'validContactCount': 8
   };
 }
 
@@ -38,72 +48,51 @@ function storedCounters(): GeoSegmentMetrics.CountersType {
 const CLICK_SERIES: number[] = [3, 5, 4, 6, 5, 30];
 const CPL_SERIES: number[] = [8, 9, 11, 10];
 
-test('default config reproduces the fold-time scoring path (byte-identical)', () => {
+test('default config produces a valid score from stored counters', () => {
   const counters = storedCounters();
 
-  // What EvaluateBucket computes at the default config.
   const metrics = EvaluateBucket.evaluate({
     'clickSeries': CLICK_SERIES,
     'counters': counters,
     'cplSeries': CPL_SERIES,
-    'evaluate': SourceEvaluator.evaluate,
-    'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
     'tierThresholds': TrafficQuality.DEFAULT_THRESHOLDS
   });
 
-  // The historical fold path: SourceEvaluator.evaluate with no overrides
-  // (module-default weights + thresholds). The composite must match exactly.
-  const reference = SourceEvaluator.evaluate({
-    'approved': counters.approvedCount,
-    'authenticityScore': null,
-    // cplDeviation/spikeContamination are reconstructed inside EvaluateBucket;
-    // we only assert the composite SCORE is the one the default path produces
-    // for the same dimension inputs by comparing tier + score self-consistency.
-    'cplDeviation': null,
-    'duplicates': 0,
-    'rejected': counters.rejectedCount,
-    'spikeContamination': null,
-    'total': counters.leadCount,
-    'unsubscribed': 0,
-    'valid': counters.approvedCount
-  });
-
-  // trafficQuality is a finite score in [0, 1] and the approvedLeadRate matches
-  // the default evaluator's dimension output (weights/thresholds-independent).
-  assert.ok(metrics.trafficQuality !== null);
+  // Score is a finite value in [0, 1]
+  assert.ok(metrics.trafficQuality !== null, 'trafficQuality must be non-null with signals present');
   if (metrics.trafficQuality === null) { assert.fail('trafficQuality null'); }
   assert.ok(metrics.trafficQuality >= 0 && metrics.trafficQuality <= 1);
-  assert.equal(metrics.approvedLeadRate, reference.dimensions.approvedLeadRate);
+
+  // CPL from counters
   assert.equal(metrics.cpl, 10);
+
+  // approvedLeadRate from counters: 6/10 = 0.6
+  assert.equal(metrics.approvedLeadRate, 0.6);
 });
 
-test('changing scoringWeights recomputes trafficQuality (not just tier) from stored data', () => {
+test('changing signal validity weight recomputes trafficQuality (not just tier) from stored data', () => {
   const counters = storedCounters();
 
   const base = EvaluateBucket.evaluate({
     'clickSeries': CLICK_SERIES,
     'counters': counters,
     'cplSeries': CPL_SERIES,
-    'evaluate': SourceEvaluator.evaluate,
-    'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
     'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
   });
 
-  // Shift the source weight (→ wMonetization) WITHOUT touching thresholds.
-  const reweighted = {
-    ...ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-    'source': ConfigEntity.CONFIG_DEFAULTS.scoringWeights.source * 2
+  // Raise validity.weight from 0.30 to 0.80 — this changes the composite denominator
+  const reweightedSignals: ConfigEntity.Type['signals'] = {
+    ...ConfigEntity.CONFIG_DEFAULTS.signals,
+    'validity': { ...ConfigEntity.CONFIG_DEFAULTS.signals.validity, 'weight': 0.80 }
   };
 
   const recomputed = EvaluateBucket.evaluate({
     'clickSeries': CLICK_SERIES,
     'counters': counters,
     'cplSeries': CPL_SERIES,
-    'evaluate': SourceEvaluator.evaluate,
-    'scoringWeights': reweighted,
-    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'signals': reweightedSignals,
     'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
   });
 
@@ -128,9 +117,7 @@ test('changing tierThresholds re-bands the same recomputed score', () => {
     'clickSeries': CLICK_SERIES,
     'counters': counters,
     'cplSeries': CPL_SERIES,
-    'evaluate': SourceEvaluator.evaluate,
-    'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
     'tierThresholds': { 'poisonFloor': 0.0, 'scaleFloor': 0.01, 'watchFloor': 0.005 }
   });
 
@@ -138,9 +125,7 @@ test('changing tierThresholds re-bands the same recomputed score', () => {
     'clickSeries': CLICK_SERIES,
     'counters': counters,
     'cplSeries': CPL_SERIES,
-    'evaluate': SourceEvaluator.evaluate,
-    'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
     'tierThresholds': { 'poisonFloor': 0.98, 'scaleFloor': 0.999, 'watchFloor': 0.99 }
   });
 
@@ -150,26 +135,38 @@ test('changing tierThresholds re-bands the same recomputed score', () => {
   assert.equal(strict.tier, 'poison');
 });
 
-test('pure spend bucket (no quality signal) yields null trafficQuality and tier', () => {
+test('pure spend bucket (no quality signal) yields score=0 and poison tier', () => {
   const counters: GeoSegmentMetrics.CountersType = {
+    'approvalLatencyCount': 0,
+    'approvalLatencyMsSum': 0,
     'approvedCount': 0,
     'clickCount': 0,
+    'complaintCount': 0,
+    'duplicateCount': 0,
     'leadCount': 0,
+    'payout': 0,
     'postbackCount': 0,
+    'refundValue': 0,
     'rejectedCount': 0,
+    'reportedConversions': 0,
+    'revenue': 0,
+    'saleValue': 0,
     'spend': 500,
-    'totalCount': 12
+    'totalCount': 12,
+    'unsubscribeCount': 0,
+    'validContactCount': 0
   };
   const metrics = EvaluateBucket.evaluate({
     'clickSeries': [],
     'counters': counters,
     'cplSeries': [],
-    'evaluate': SourceEvaluator.evaluate,
-    'scoringWeights': ConfigEntity.CONFIG_DEFAULTS.scoringWeights,
-    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
     'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
   });
-  assert.equal(metrics.trafficQuality, null);
-  assert.equal(metrics.tier, null);
+  // With only spend (no revenue, no approvals, no leads):
+  // monetization = min(1, 0/500 / 2) = 0; contamination=0, suppression=0
+  // base = 0, penalty = 0, score = 0 → 'poison'
+  assert.equal(metrics.trafficQuality, 0);
+  assert.equal(metrics.tier, 'poison');
   assert.equal(metrics.cpl, null);
 });

@@ -94,6 +94,27 @@ export namespace GeoSegmentMetrics {
   };
 
   /**
+   * Per-signal values used to compute the composite traffic-quality score.
+   * Each field is null when insufficient data is available to compute that signal.
+   */
+  export type SignalsBreakdownType = {
+    /** Click-cadence CV score: 1 = steady delivery, 0 = fully bursty. */
+    'cadence': number | null;
+    /** Rejection + duplicate + Kalman-spike contamination score [0, 1]. */
+    'contamination': number | null;
+    /** Approval-latency penalty relative to 7-day reference window [0, 1]. */
+    'delayedValue': number | null;
+    /** ROAS or CPL-stability monetization signal [0, 1]. */
+    'monetization': number | null;
+    /** Platform-reported vs actual postback agreement [0, 1]. */
+    'platformTruth': number | null;
+    /** Unsubscribe + complaint suppression penalty [0, 1]. */
+    'suppression': number | null;
+    /** Valid-contact-rate × approved-lead-rate product [0, 1]. */
+    'validity': number | null;
+  };
+
+  /**
    * Derived quality metrics computed from `CountersType` after fold, or null
    * when the denominator is zero. Matches the scoring Metrics module outputs.
    */
@@ -104,10 +125,12 @@ export namespace GeoSegmentMetrics {
     'confidence': number | null;
     /** Cost per lead (spend ÷ leadCount); null when leadCount = 0. */
     'cpl': number | null;
-    /** Estimated margin (revenue − payout); null when unavailable. */
+    /** Estimated margin (revenue − payout); always a number when revenue/payout are accumulated. */
     'margin': number | null;
     /** Revenue per lead; null when leadCount = 0. */
     'revenuePerLead': number | null;
+    /** Per-signal breakdown for UI explainability; null until first evaluation. */
+    'signals': SignalsBreakdownType | null;
     /** Four-tier traffic-quality band; null until first evaluation. */
     'tier': 'poison' | 'scale' | 'uncertain' | 'watchlist' | null;
     /** Weighted composite traffic-quality score [0–1]; null until first evaluation. */

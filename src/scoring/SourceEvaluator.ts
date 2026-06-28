@@ -4,20 +4,23 @@
  * Per-source traffic-quality evaluation.
  *
  * Implements the shortslop SourceEvaluator pattern:
- *   raw counts → dimension scores (Metrics) → weighted composite (TrafficQuality) → tier band.
+ *   raw counts → signal values (Metrics) → composite (TrafficQuality) → tier band.
  *
- * Dimension mapping:
- *   approvedLeadRate        ← Metrics.approvedLeadRate({approved, total})
- *   contaminationScore      ← Metrics.contaminationScore({duplicate, rejected, total})
- *                             merged with caller-supplied spikeContamination (Kalman boost)
- *   validContactRate        ← Metrics.validContactRate({total, valid})
- *   authenticityScore       ← caller-supplied behavioral signal (PatternOfLife / Trend)
- *   cplDeviation            ← caller-supplied CPL z-score deviation (PatternOfLife baseline)
+ * Signal mapping from EvaluateOptionsType inputs:
+ *   validity        = validContactRate × approvedLeadRate (null if either null)
+ *   monetization    = max(0, 1 − min(1, |cplDeviation|)) (null if cplDeviation null)
+ *   platformTruth   = null (not available from these inputs)
+ *   cadence         = authenticityScore (pass-through)
+ *   contamination   = min(1, base + spike)  where base = (rejected+duplicates)/total,
+ *                     spike = spikeContamination ?? 0
+ *   suppression     = unsubscribed / total (null if total = 0)
+ *   delayedValue    = null (not available from these inputs)
  *
- * The computed unsubscribeRate is included in the returned dimensions for
- * downstream DAG consumers (segment-fold) but does not currently enter the
- * composite (no weight assigned).
+ * The `dimensions` field preserves the historical output shape for downstream
+ * DAG consumers (segment-fold, tests) — field names unchanged.
  */
+
+import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
 import { Metrics } from './Metrics.js';
 import { TrafficQuality } from './TrafficQuality.js';
@@ -34,13 +37,13 @@ export namespace SourceEvaluator {
     /**
      * Behavioral authenticity/cadence score in [0, 1], or null if unavailable.
      * Derived externally from PatternOfLife or Trend analysis.
-     * Weight in composite: wCadence.
+     * Maps to the cadence signal.
      */
     'authenticityScore': number | null
     /**
      * CPL z-score deviation from baseline, or null if unavailable.
      * Derived externally from PatternOfLife baseline analysis.
-     * Weight in composite: wMonetization (via monetization term).
+     * Maps to the monetization signal: max(0, 1 − |cplDeviation|).
      */
     'cplDeviation': number | null
     /** Count of duplicate records in the batch. */
@@ -88,14 +91,13 @@ export namespace SourceEvaluator {
 
   /**
    * Optional composite overrides for {@link SourceEvaluator.evaluate}.
-   * When omitted, {@link TrafficQuality.composite} uses its module defaults
-   * (byte-identical to the historical behaviour).
+   * When omitted, {@link TrafficQuality.composite} uses its module defaults.
    */
   export type EvaluateOverridesType = {
+    /** Per-signal weight + enable config override. When omitted, defaults are used. */
+    'signalsConfig'?: ConfigEntity.Type['signals']
     /** Tier-band threshold overrides. */
     'thresholds'?: TrafficQuality.ThresholdsType
-    /** Named composite weight overrides. */
-    'weights'?: TrafficQuality.WeightsType
   };
 
   /** Callable shape of {@link SourceEvaluator.evaluate} for dependency injection. */
@@ -108,14 +110,26 @@ export namespace SourceEvaluator {
   // evaluate
   // ────────────────────────────────────────────────────────────────────────────
 
+  /** Default per-signal config used when no override is supplied. */
+  const _DEFAULT_SIGNALS_CONFIG: ConfigEntity.Type['signals'] = {
+    'cadence': { 'enabled': true, 'weight': 0.20 },
+    'contamination': { 'enabled': true, 'weight': 0.25 },
+    'delayedValue': { 'enabled': true, 'weight': 0.10 },
+    'monetization': { 'enabled': true, 'weight': 0.30 },
+    'platformTruth': { 'enabled': true, 'weight': 0.20 },
+    'suppression': { 'enabled': true, 'weight': 0.15 },
+    'validity': { 'enabled': true, 'weight': 0.30 }
+  };
+
   /**
    * Evaluate a traffic source from raw lead-quality counts.
    *
-   * Computes dimension scores, merges spikeContamination with batch contamination,
-   * feeds them into TrafficQuality.composite, and returns the composite score,
-   * tier, and all intermediate dimensions.
+   * Computes dimension scores, maps them to signal values, calls
+   * TrafficQuality.composite, and returns the composite score, tier, and all
+   * intermediate dimensions.
    *
    * @param opts - raw counts and optional behavioral signals
+   * @param overrides - optional signalsConfig and threshold overrides
    * @returns composite score, four-tier classification, and dimension breakdown
    */
   export function evaluate(opts: EvaluateOptionsType, overrides?: EvaluateOverridesType): EvaluateResultType {
@@ -153,7 +167,6 @@ export namespace SourceEvaluator {
     });
 
     // Merge Kalman spike boost with batch contamination.
-    // Non-null when either signal is present; clamped to [0, 1].
     const spike = spikeContamination ?? 0;
     const base = computedContaminationRate ?? 0;
     const effectiveContaminationScore: number | null =
@@ -161,19 +174,33 @@ export namespace SourceEvaluator {
         ? Math.min(1, base + spike)
         : null;
 
-    const compositeOpts: TrafficQuality.CompositeOptionsType = {
-      'approvedLeadRate': computedApprovedLeadRate,
-      'authenticityScore': authenticityScore,
-      'contaminationScore': effectiveContaminationScore,
-      'cplDeviation': cplDeviation,
-      'validContactRate': computedValidContactRate
+    // Map inputs to 7 signal values.
+    const validitySignal: number | null =
+      computedValidContactRate !== null && computedApprovedLeadRate !== null
+        ? computedValidContactRate * computedApprovedLeadRate
+        : null;
+
+    const monetizationSignal: number | null =
+      cplDeviation !== null
+        ? Math.max(0, 1 - Math.min(1, Math.abs(cplDeviation)))
+        : null;
+
+    const signalValues: TrafficQuality.SignalValuesType = {
+      'cadence': authenticityScore,
+      'contamination': effectiveContaminationScore,
+      'delayedValue': null,
+      'monetization': monetizationSignal,
+      'platformTruth': null,
+      'suppression': computedUnsubscribeRate,
+      'validity': validitySignal
     };
-    if (overrides?.thresholds !== undefined) {
-      compositeOpts.thresholds = overrides.thresholds;
-    }
-    if (overrides?.weights !== undefined) {
-      compositeOpts.weights = overrides.weights;
-    }
+
+    const signalsConfig = overrides?.signalsConfig ?? _DEFAULT_SIGNALS_CONFIG;
+    const compositeOpts: TrafficQuality.CompositeOptionsType = {
+      'signals': signalValues,
+      'signalsConfig': signalsConfig,
+      ...(overrides?.thresholds !== undefined ? { 'thresholds': overrides.thresholds } : {})
+    };
     const result = TrafficQuality.composite(compositeOpts);
 
     const dimensions: EvaluateDimensionsType = {

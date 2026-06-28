@@ -70,16 +70,6 @@ export namespace Protocol {
     'watchFloor': number;
   };
 
-  /** Per-dimension scoring weights — operator-tunable. */
-  export type DimensionWeightsType = {
-    'device': number;
-    'geo': number;
-    'offer': number;
-    'page': number;
-    'source': number;
-    'time': number;
-  };
-
   /** Per-upload ingest progress snapshot emitted by the worker. */
   export type IngestProgressType = {
     'acceptedCount': number;
@@ -353,9 +343,9 @@ export namespace Protocol {
   };
 
   export type RetuneMsgType = {
+    'signals': ConfigEntity.Type['signals'];
     'thresholds': TierThresholdsType;
     'type': 'retune';
-    'weights': DimensionWeightsType;
   };
 
   /**

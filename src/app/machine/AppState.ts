@@ -84,6 +84,4 @@ export type AppStateType = {
   'thresholds': Protocol.TierThresholdsType;
 
   'variant': 'empty' | 'ingesting' | 'ready';
-
-  'weights': Protocol.DimensionWeightsType;
 };

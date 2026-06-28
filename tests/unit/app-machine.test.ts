@@ -93,7 +93,6 @@ test('CLEARED: resets pockets and rejects, preserves cap and thresholds', () => 
   assert.equal(result.state.rejects.length, 0);
   assert.equal(result.state.cap, init.cap);
   assert.deepEqual(result.state.thresholds, init.thresholds);
-  assert.deepEqual(result.state.weights, init.weights);
 });
 
 test('SET_CAP: updates cap and emits set-cap worker message', () => {
@@ -118,14 +117,7 @@ test('SET_THRESHOLDS: updates thresholds in state, no effects', () => {
   assert.equal(result.state.thresholds.poisonFloor, 0.1);
 });
 
-test('SET_WEIGHTS: updates weights in state, no effects', () => {
-  const init = m.getInitialState();
-  const result = m.reduce(init, { 'type': 'SET_WEIGHTS', 'weights': { 'device': 0.2, 'geo': 0.4, 'offer': 0.1, 'page': 0.1, 'source': 0.1, 'time': 0.1 } });
-  assert.equal(result.effects.length, 0);
-  assert.equal(result.state.weights.geo, 0.4);
-});
-
-test('RETUNE: emits retune worker message with current thresholds and weights', () => {
+test('RETUNE: emits retune worker message with current signals and thresholds', () => {
   const init = m.getInitialState();
   const result = m.reduce(init, { 'type': 'RETUNE' });
   assert.equal(result.effects.length, 1);
@@ -136,7 +128,7 @@ test('RETUNE: emits retune worker message with current thresholds and weights', 
   const msg = effect.message;
   if (msg.type !== 'retune') { assert.fail('expected retune type'); }
   assert.deepEqual(msg.thresholds, init.thresholds);
-  assert.deepEqual(msg.weights, init.weights);
+  assert.deepEqual(msg.signals, init.config.signals);
 });
 
 test('GENERATE_INGEST: sets stage.phase to loading', () => {
@@ -223,12 +215,11 @@ test('SET_CONFIG: patches config, keeps unaffected groups unchanged, emits set-c
   assert.equal(result.state.config.tierThresholds.watchFloor, ConfigEntity.CONFIG_DEFAULTS.tierThresholds.watchFloor);
 
   // Unpatched groups are preserved
-  assert.deepEqual(result.state.config.scoringWeights, ConfigEntity.CONFIG_DEFAULTS.scoringWeights);
+  assert.deepEqual(result.state.config.signals, ConfigEntity.CONFIG_DEFAULTS.signals);
   assert.deepEqual(result.state.config.identity, ConfigEntity.CONFIG_DEFAULTS.identity);
 
-  // Convenience sub-views kept in sync
+  // Convenience sub-view kept in sync
   assert.equal(result.state.thresholds.scaleFloor, 0.8);
-  assert.deepEqual(result.state.weights, ConfigEntity.CONFIG_DEFAULTS.scoringWeights);
 
   // Effect: one sendWorker effect carrying the full merged config
   assert.equal(result.effects.length, 1);
@@ -241,18 +232,20 @@ test('SET_CONFIG: patches config, keeps unaffected groups unchanged, emits set-c
   assert.equal(msg.config.tierThresholds.scaleFloor, 0.8);
 });
 
-test('SET_CONFIG: patching scoringWeights updates config.scoringWeights and weights sub-view', () => {
+test('SET_CONFIG: patching signals.validity weight updates config.signals', () => {
   const init = m.getInitialState();
+  const newSignals = {
+    ...ConfigEntity.CONFIG_DEFAULTS.signals,
+    'validity': { 'enabled': true, 'weight': 0.5 }
+  };
   const result = m.reduce(init, {
-    'config': { 'scoringWeights': { 'geo': 0.5 } },
+    'config': { 'signals': newSignals },
     'type': 'SET_CONFIG'
   });
 
-  assert.equal(result.state.config.scoringWeights.geo, 0.5);
-  // Other weight dimensions preserved
-  assert.equal(result.state.config.scoringWeights.source, ConfigEntity.CONFIG_DEFAULTS.scoringWeights.source);
-  // Convenience view in sync
-  assert.equal(result.state.weights.geo, 0.5);
+  assert.equal(result.state.config.signals.validity.weight, 0.5);
+  // Other signal dimensions preserved
+  assert.equal(result.state.config.signals.monetization.weight, ConfigEntity.CONFIG_DEFAULTS.signals.monetization.weight);
 });
 
 test('SET_CONFIG: multiple sequential patches accumulate', () => {
@@ -284,16 +277,7 @@ test('SET_THRESHOLDS: keeps config.tierThresholds in sync', () => {
   const result = m.reduce(init, { 'thresholds': thresholds, 'type': 'SET_THRESHOLDS' });
   assert.deepEqual(result.state.config.tierThresholds, thresholds);
   // Other config groups untouched
-  assert.deepEqual(result.state.config.scoringWeights, ConfigEntity.CONFIG_DEFAULTS.scoringWeights);
-});
-
-test('SET_WEIGHTS: keeps config.scoringWeights in sync', () => {
-  const init = m.getInitialState();
-  const weights: Protocol.DimensionWeightsType = { 'device': 0.2, 'geo': 0.4, 'offer': 0.1, 'page': 0.1, 'source': 0.1, 'time': 0.1 };
-  const result = m.reduce(init, { 'type': 'SET_WEIGHTS', 'weights': weights });
-  assert.deepEqual(result.state.config.scoringWeights, weights);
-  // Other config groups untouched
-  assert.deepEqual(result.state.config.tierThresholds, ConfigEntity.CONFIG_DEFAULTS.tierThresholds);
+  assert.deepEqual(result.state.config.signals, ConfigEntity.CONFIG_DEFAULTS.signals);
 });
 
 test('CLEARED: preserves config across clear', () => {

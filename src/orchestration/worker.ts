@@ -44,7 +44,6 @@ import { Insights } from '../insights/Insights.js';
 import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
-import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { EmbedStage } from './EmbedStage.js';
 import { Log } from './Log.js';
@@ -228,13 +227,24 @@ class FoldAccumulator {
       if (existing === undefined) {
         target[key] = { ...bucket, 'sampleIris': [...bucket.sampleIris] };
       } else {
+        existing.counters.approvalLatencyCount += bucket.counters.approvalLatencyCount;
+        existing.counters.approvalLatencyMsSum += bucket.counters.approvalLatencyMsSum;
         existing.counters.approvedCount += bucket.counters.approvedCount;
         existing.counters.clickCount += bucket.counters.clickCount;
+        existing.counters.complaintCount += bucket.counters.complaintCount;
+        existing.counters.duplicateCount += bucket.counters.duplicateCount;
         existing.counters.leadCount += bucket.counters.leadCount;
+        existing.counters.payout += bucket.counters.payout;
         existing.counters.postbackCount += bucket.counters.postbackCount;
+        existing.counters.refundValue += bucket.counters.refundValue;
         existing.counters.rejectedCount += bucket.counters.rejectedCount;
+        existing.counters.reportedConversions += bucket.counters.reportedConversions;
+        existing.counters.revenue += bucket.counters.revenue;
+        existing.counters.saleValue += bucket.counters.saleValue;
         existing.counters.spend += bucket.counters.spend;
         existing.counters.totalCount += bucket.counters.totalCount;
+        existing.counters.unsubscribeCount += bucket.counters.unsubscribeCount;
+        existing.counters.validContactCount += bucket.counters.validContactCount;
         const remaining = 20 - existing.sampleIris.length;
         if (remaining > 0) {
           existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
@@ -882,9 +892,7 @@ class Recalc {
         'clickSeries': bucket.clickSeries,
         'counters': bucket.counters,
         'cplSeries': bucket.cplSeries,
-        'evaluate': SourceEvaluator.evaluate,
-        'scoringWeights': config.scoringWeights,
-        'sourceEval': config.sourceEval,
+        'signals': config.signals,
         'tierThresholds': config.tierThresholds
       });
 
@@ -923,7 +931,7 @@ class Retune {
     // groups from defaults (they are not used by Recalc.fromConfig).
     const config: ConfigEntity.Type = {
       ...ConfigEntity.CONFIG_DEFAULTS,
-      'scoringWeights': msg.weights,
+      'signals': msg.signals,
       'tierThresholds': msg.thresholds
     };
     Recalc.fromConfig(config, ctx);

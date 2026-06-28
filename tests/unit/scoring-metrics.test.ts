@@ -3,7 +3,7 @@
  *
  * Covers: Metrics (all eight functions), TrafficQuality.composite, and
  * SourceEvaluator.evaluate. Tests happy paths, divide-by-zero → null,
- * null-dimension handling in composite, and clean vs. poisoned ranking.
+ * null-signal handling in composite, and clean vs. poisoned ranking.
  *
  * Run: npx tsx --test tests/unit/scoring-metrics.test.ts
  */
@@ -11,9 +11,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import { Metrics } from '../../src/scoring/Metrics.js';
 import { SourceEvaluator } from '../../src/scoring/SourceEvaluator.js';
 import { TrafficQuality } from '../../src/scoring/TrafficQuality.js';
+
+// ── Shared signal config ───────────────────────────────────────────────────────
+
+const DEFAULT_SIGNALS = ConfigEntity.CONFIG_DEFAULTS.signals;
+
+/** Null signal values baseline (override individual signals per test). */
+const NULL_SIGNALS: TrafficQuality.SignalValuesType = {
+  'cadence': null,
+  'contamination': null,
+  'delayedValue': null,
+  'monetization': null,
+  'platformTruth': null,
+  'suppression': null,
+  'validity': null
+};
 
 // ── Metrics.cpl ───────────────────────────────────────────────────────────────
 
@@ -115,20 +131,28 @@ test('Metrics.contaminationScore is 0 when no duplicates or rejects', () => {
 // ── TrafficQuality.composite ──────────────────────────────────────────────────
 
 test('TrafficQuality.composite scores a clean source higher than a poisoned source', () => {
+  // Clean: validity=0.95×0.92=0.874, monetization=0.9, cadence=0.80, contamination=0.02
   const clean = TrafficQuality.composite({
-    'approvedLeadRate': 0.92,
-    'authenticityScore': 0.80,
-    'contaminationScore': 0.02,
-    'cplDeviation': 0.1,
-    'validContactRate': 0.95
+    'signals': {
+      ...NULL_SIGNALS,
+      'cadence': 0.80,
+      'contamination': 0.02,
+      'monetization': 0.90,
+      'validity': 0.95 * 0.92
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
+  // Poisoned: validity=0.12×0.08, monetization=0, cadence=0.15, contamination=0.75
   const poisoned = TrafficQuality.composite({
-    'approvedLeadRate': 0.08,
-    'authenticityScore': 0.15,
-    'contaminationScore': 0.75,
-    'cplDeviation': 2.5,
-    'validContactRate': 0.12
+    'signals': {
+      ...NULL_SIGNALS,
+      'cadence': 0.15,
+      'contamination': 0.75,
+      'monetization': 0,
+      'validity': 0.12 * 0.08
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
   assert.ok(clean.score > poisoned.score, `clean.score (${String(clean.score)}) must exceed poisoned.score (${String(poisoned.score)})`);
@@ -136,11 +160,14 @@ test('TrafficQuality.composite scores a clean source higher than a poisoned sour
 
 test('TrafficQuality.composite tier for a poisoned source is poison', () => {
   const result = TrafficQuality.composite({
-    'approvedLeadRate': 0.08,
-    'authenticityScore': 0.15,
-    'contaminationScore': 0.75,
-    'cplDeviation': 2.5,
-    'validContactRate': 0.12
+    'signals': {
+      ...NULL_SIGNALS,
+      'cadence': 0.15,
+      'contamination': 0.75,
+      'monetization': 0,
+      'validity': 0.12 * 0.08
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
   assert.strictEqual(result.tier, 'poison');
@@ -148,59 +175,61 @@ test('TrafficQuality.composite tier for a poisoned source is poison', () => {
 
 test('TrafficQuality.composite tier for a clean source is scale', () => {
   const result = TrafficQuality.composite({
-    'approvedLeadRate': 0.92,
-    'authenticityScore': 0.80,
-    'contaminationScore': 0.02,
-    'cplDeviation': 0.1,
-    'validContactRate': 0.95
+    'signals': {
+      ...NULL_SIGNALS,
+      'cadence': 0.80,
+      'contamination': 0.02,
+      'monetization': 0.90,
+      'validity': 0.95 * 0.92
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
   assert.strictEqual(result.tier, 'scale');
 });
 
-test('TrafficQuality.composite score is in [0, 1] for all-null dimensions', () => {
+test('TrafficQuality.composite score is in [0, 1] for all-null signals', () => {
   const result = TrafficQuality.composite({
-    'approvedLeadRate': null,
-    'authenticityScore': null,
-    'contaminationScore': null,
-    'cplDeviation': null,
-    'validContactRate': null
+    'signals': NULL_SIGNALS,
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
   assert.strictEqual(result.score, 0);
   assert.strictEqual(result.tier, 'poison');
 });
 
-test('TrafficQuality.composite renormalizes when some dimensions are null', () => {
+test('TrafficQuality.composite renormalizes when some signals are null', () => {
+  // Only validity signal present: validity = 1×1 = 1 → base = 1.0
   const withNulls = TrafficQuality.composite({
-    'approvedLeadRate': 1,
-    'authenticityScore': null,
-    'contaminationScore': null,
-    'cplDeviation': null,
-    'validContactRate': 1
+    'signals': {
+      ...NULL_SIGNALS,
+      'validity': 1.0
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
-  // validityTerm (1×1=1) contributes with weight wValidity=0.45; renormalized score = 1.0.
   assert.strictEqual(withNulls.score, 1);
 });
 
 test('TrafficQuality.composite contamination penalty reduces score', () => {
-  // Base: validity signals present, zero contamination
+  // Base: validity=0.90×0.80=0.72, zero contamination
   const noContamination = TrafficQuality.composite({
-    'approvedLeadRate': 0.80,
-    'authenticityScore': null,
-    'contaminationScore': 0,
-    'cplDeviation': null,
-    'validContactRate': 0.90
+    'signals': {
+      ...NULL_SIGNALS,
+      'contamination': 0,
+      'validity': 0.90 * 0.80
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
-  // Same validity signals, heavy contamination penalty
+  // Same validity signal, heavy contamination penalty
   const withContamination = TrafficQuality.composite({
-    'approvedLeadRate': 0.80,
-    'authenticityScore': null,
-    'contaminationScore': 0.80,
-    'cplDeviation': null,
-    'validContactRate': 0.90
+    'signals': {
+      ...NULL_SIGNALS,
+      'contamination': 0.80,
+      'validity': 0.90 * 0.80
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
 
   assert.ok(
@@ -209,43 +238,36 @@ test('TrafficQuality.composite contamination penalty reduces score', () => {
   );
 });
 
-// ── NEW: TRD formula verification ────────────────────────────────────────────
+// ── Signal formula verification ───────────────────────────────────────────────
 
-test('TrafficQuality.composite uses product validity term (validContactRate × approvedLeadRate)', () => {
-  // Product: 0.5 × 0.5 = 0.25; additive average would be (0.5 + 0.5) / 2 = 0.5.
-  // The result must reflect the product, not the additive average.
+test('TrafficQuality.composite uses product validity (vcr × alr): 0.5×0.5=0.25', () => {
+  // With only validity signal, base = validity / 1 = 0.25, not additive 0.5.
   const result = TrafficQuality.composite({
-    'approvedLeadRate': 0.5,
-    'authenticityScore': null,
-    'contaminationScore': null,
-    'cplDeviation': null,
-    'validContactRate': 0.5
+    'signals': {
+      ...NULL_SIGNALS,
+      'validity': 0.5 * 0.5
+    },
+    'signalsConfig': DEFAULT_SIGNALS
   });
-  // Only validityTerm (0.25) contributes; renormalized → score = 0.25.
   assert.strictEqual(result.score, 0.25, 'validity product 0.5×0.5=0.25, not additive 0.5');
   assert.ok(result.score < 0.5, 'product must be below additive average');
 });
 
-test('TrafficQuality.composite high cplDeviation lowers monetization score', () => {
-  const lowDev = TrafficQuality.composite({
-    'approvedLeadRate': null,
-    'authenticityScore': null,
-    'contaminationScore': null,
-    'cplDeviation': 0.1,
-    'validContactRate': null
+test('TrafficQuality.composite high monetization signal scores higher than low', () => {
+  const lowMonetization = TrafficQuality.composite({
+    'signals': { ...NULL_SIGNALS, 'monetization': 0.1 },
+    'signalsConfig': DEFAULT_SIGNALS
   });
-  const highDev = TrafficQuality.composite({
-    'approvedLeadRate': null,
-    'authenticityScore': null,
-    'contaminationScore': null,
-    'cplDeviation': 2.0,
-    'validContactRate': null
+  const highMonetization = TrafficQuality.composite({
+    'signals': { ...NULL_SIGNALS, 'monetization': 0.9 },
+    'signalsConfig': DEFAULT_SIGNALS
   });
   assert.ok(
-    lowDev.score > highDev.score,
-    `low cplDeviation (${String(lowDev.score)}) must score higher than high cplDeviation (${String(highDev.score)})`
+    highMonetization.score > lowMonetization.score,
+    `high monetization (${String(highMonetization.score)}) must score higher than low (${String(lowMonetization.score)})`
   );
-  assert.strictEqual(highDev.score, 0, 'cplDeviation ≥ 1 drives monetization term to 0');
+  assert.ok(Math.abs(lowMonetization.score - 0.1) < 1e-9, `lowMonetization.score ≈ 0.1, got ${String(lowMonetization.score)}`);
+  assert.ok(Math.abs(highMonetization.score - 0.9) < 1e-9, `highMonetization.score ≈ 0.9, got ${String(highMonetization.score)}`);
 });
 
 // ── SourceEvaluator.evaluate ──────────────────────────────────────────────────

@@ -55,16 +55,25 @@ describe('SchemaIntrospect.configFields', () => {
     assert.equal(ctrl.max, 100000);
   });
 
-  it('scoringWeights.device has control.type === number, min 0, max 1', () => {
+  it('signals group exists and signals.validity.weight has control.type === number, min 0, max 1', () => {
     const groups = SchemaIntrospect.configFields();
-    const sw = groups.find((g) => { return g.group === 'scoringWeights'; });
-    assert.ok(sw !== undefined, 'scoringWeights group not found');
-    const field = sw.fields.find((f) => { return f.path === 'scoringWeights.device'; });
-    assert.ok(field !== undefined, 'scoringWeights.device field not found');
+    const sig = groups.find((g) => { return g.group === 'signals'; });
+    assert.ok(sig !== undefined, 'signals group not found');
+    const field = sig.fields.find((f) => { return f.path === 'signals.validity.weight'; });
+    assert.ok(field !== undefined, 'signals.validity.weight field not found');
     assert.equal(field.control.type, 'number');
     const ctrl = field.control as Extract<SchemaIntrospect.ControlType, { 'type': 'number' }>;
     assert.equal(ctrl.min, 0);
     assert.equal(ctrl.max, 1);
+  });
+
+  it('signals.contamination.enabled has control.type === boolean', () => {
+    const groups = SchemaIntrospect.configFields();
+    const sig = groups.find((g) => { return g.group === 'signals'; });
+    assert.ok(sig !== undefined, 'signals group not found');
+    const field = sig.fields.find((f) => { return f.path === 'signals.contamination.enabled'; });
+    assert.ok(field !== undefined, 'signals.contamination.enabled field not found');
+    assert.equal(field.control.type, 'boolean');
   });
 
   it('vectorCollection group exists with control.type === string', () => {

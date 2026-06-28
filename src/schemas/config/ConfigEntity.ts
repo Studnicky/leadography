@@ -19,6 +19,27 @@ import type { FromSchema } from '../FromSchema.js';
 
 const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
+// ── Signal entry sub-schema (reused for all 7 signals) ───────────────────────
+
+const _signalEntry = (label: string, description: string, weightDefault: string) => {return {
+  'additionalProperties': false,
+  'description': description,
+  'properties': {
+    'enabled': {
+      'description': `Whether the ${label} signal participates in scoring. Disable to exclude it entirely from composite computation.`,
+      'type': 'boolean' as const
+    },
+    'weight': {
+      'description': `Relative importance of the ${label} signal in the composite score. ${weightDefault} Range [0, 1].`,
+      'maximum': 1,
+      'minimum': 0,
+      'type': 'number' as const
+    }
+  },
+  'required': ['enabled', 'weight'] as const,
+  'type': 'object' as const
+};};
+
 // ── Namespace ────────────────────────────────────────────────────────────────
 
 export namespace ConfigEntity {
@@ -98,48 +119,47 @@ export namespace ConfigEntity {
         'required': ['batchSizeMax', 'batchSizeMin', 'recordClampMax', 'recordClampMin'],
         'type': 'object'
       },
-      'scoringWeights': {
+      'signals': {
         'additionalProperties': false,
-        'description': 'Dimension weights summing to 1.0 for the composite lead-quality score.',
+        'description': 'Per-signal weights and enable toggles for the 7-signal composite lead-quality model. Each signal has an independent weight and can be disabled individually.',
         'properties': {
-          'device': {
-            'description': 'Weight for the device dimension in the composite quality score. Mobile vs desktop vs tablet patterns affect lead quality. Range [0, 1].',
-            'maximum': 1,
-            'minimum': 0,
-            'type': 'number'
-          },
-          'geo': {
-            'description': 'Weight for the geographic dimension. Geographic concentration and tier-1 vs tier-3 country mix influence quality. Raise to penalise suspicious geo patterns more. Range [0, 1].',
-            'maximum': 1,
-            'minimum': 0,
-            'type': 'number'
-          },
-          'offer': {
-            'description': 'Weight for the offer dimension. Offer-level historical conversion rates factor here. Raise to bias the composite toward offer quality signals. Range [0, 1].',
-            'maximum': 1,
-            'minimum': 0,
-            'type': 'number'
-          },
-          'page': {
-            'description': 'Weight for the landing-page dimension. Page-level quality signals contribute here. Range [0, 1].',
-            'maximum': 1,
-            'minimum': 0,
-            'type': 'number'
-          },
-          'source': {
-            'description': 'Weight for the traffic-source dimension. Source cadence regularity, burst detection, and drift feed into this. Raise to weight source quality more. Range [0, 1].',
-            'maximum': 1,
-            'minimum': 0,
-            'type': 'number'
-          },
-          'time': {
-            'description': 'Weight for the temporal dimension. Time-of-day and weekday anomalies are scored here. Range [0, 1].',
-            'maximum': 1,
-            'minimum': 0,
-            'type': 'number'
-          }
+          'cadence': _signalEntry(
+            'cadence',
+            'Click-cadence stability signal: rewards consistent, human-like click delivery patterns. High CV (bursty) sources score low; steady delivery scores high.',
+            'Higher values amplify the cadence penalty for erratic traffic.'
+          ),
+          'contamination': _signalEntry(
+            'contamination',
+            'Contamination penalty: subtracted from the composite for rejected records and Kalman-detected click spikes. Higher means more aggressive fraud penalization.',
+            'Raise to penalise rejection and spike contamination more heavily.'
+          ),
+          'delayedValue': _signalEntry(
+            'delayedValue',
+            'Delayed-value penalty: subtracted for slow approval latency relative to a 7-day reference window. Sources with fast approvals score better.',
+            'Raise to penalise long approval latency more heavily.'
+          ),
+          'monetization': _signalEntry(
+            'monetization',
+            'Monetization signal: rewards sources with strong ROAS (revenue/spend) or stable CPL relative to baseline. Null when no spend or revenue data is available.',
+            'Raise to weight revenue quality more in the composite.'
+          ),
+          'platformTruth': _signalEntry(
+            'platformTruth',
+            'Platform-truth signal: measures agreement between platform-reported conversions and actual postback count. Low values indicate the platform over- or under-reports conversions.',
+            'Raise to weight platform data integrity more in the composite.'
+          ),
+          'suppression': _signalEntry(
+            'suppression',
+            'Suppression penalty: subtracted for high unsubscribe and complaint rates. Sources generating downstream engagement problems score lower.',
+            'Raise to penalise unsubscribes and complaints more heavily.'
+          ),
+          'validity': _signalEntry(
+            'validity',
+            'Validity signal: product of valid-contact-rate and approved-lead-rate. High when contacts are deliverable and approvals are strong. Null when no lead data is available.',
+            'Raise to weight contact quality and approval rate more in the composite.'
+          )
         },
-        'required': ['device', 'geo', 'offer', 'page', 'source', 'time'],
+        'required': ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity'],
         'type': 'object'
       },
       'sourceEval': {
@@ -218,7 +238,7 @@ export namespace ConfigEntity {
         'type': 'string'
       }
     },
-    'required': ['identity', 'llm', 'performance', 'scoringWeights', 'sourceEval', 'tierThresholds', 'vectorCollection'],
+    'required': ['identity', 'llm', 'performance', 'signals', 'sourceEval', 'tierThresholds', 'vectorCollection'],
     'title': 'Config',
     'type': 'object'
   } as const;
@@ -237,7 +257,15 @@ export namespace ConfigEntity {
     'identity': { 'corefAmbiguousMin': 0.6, 'corefAutoThreshold': 0.9 },
     'llm': { 'llmConfidenceThreshold': 0.7 },
     'performance': { 'batchSizeMax': 2000, 'batchSizeMin': 250, 'recordClampMax': 200_000, 'recordClampMin': 10_000 },
-    'scoringWeights': { 'device': 0.1, 'geo': 0.3, 'offer': 0.2, 'page': 0.15, 'source': 0.2, 'time': 0.05 },
+    'signals': {
+      'cadence': { 'enabled': true, 'weight': 0.20 },
+      'contamination': { 'enabled': true, 'weight': 0.25 },
+      'delayedValue': { 'enabled': true, 'weight': 0.10 },
+      'monetization': { 'enabled': true, 'weight': 0.30 },
+      'platformTruth': { 'enabled': true, 'weight': 0.20 },
+      'suppression': { 'enabled': true, 'weight': 0.15 },
+      'validity': { 'enabled': true, 'weight': 0.30 }
+    },
     'sourceEval': { 'baselineMax': 50, 'bucketCount': 288, 'bucketMs': 300_000, 'cvThreshold': 0.5, 'driftSigma': 2.0, 'minBaselineSamples': 5 },
     'tierThresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 },
     'vectorCollection': 'leadography-records'
