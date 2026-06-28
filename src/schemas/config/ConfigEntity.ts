@@ -201,9 +201,21 @@ export namespace ConfigEntity {
             'maximum': 1000,
             'minimum': 1,
             'type': 'integer'
+          },
+          'spikeContaminationMax': {
+            'description': 'Maximum contamination boost contributed by a single Kalman spike. Caps the penalty any one spike can apply to the composite score. Raise to allow spikes to impose a heavier contamination penalty; lower to limit their impact. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'spikeContaminationSlope': {
+            'description': 'Contamination boost per unit of spike magnitude beyond the sigma cutoff. Controls how steeply additional spike severity translates into contamination. Raise to penalise large spikes more aggressively; lower to soften the gradient. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
           }
         },
-        'required': ['baselineMax', 'bucketCount', 'bucketMs', 'cvThreshold', 'driftSigma', 'minBaselineSamples'],
+        'required': ['baselineMax', 'bucketCount', 'bucketMs', 'cvThreshold', 'driftSigma', 'minBaselineSamples', 'spikeContaminationMax', 'spikeContaminationSlope'],
         'type': 'object'
       },
       'tierThresholds': {
@@ -266,7 +278,7 @@ export namespace ConfigEntity {
       'suppression': { 'enabled': true, 'weight': 0.15 },
       'validity': { 'enabled': true, 'weight': 0.30 }
     },
-    'sourceEval': { 'baselineMax': 50, 'bucketCount': 288, 'bucketMs': 300_000, 'cvThreshold': 0.5, 'driftSigma': 2.0, 'minBaselineSamples': 5 },
+    'sourceEval': { 'baselineMax': 50, 'bucketCount': 288, 'bucketMs': 300_000, 'cvThreshold': 0.5, 'driftSigma': 2.0, 'minBaselineSamples': 5, 'spikeContaminationMax': 0.5, 'spikeContaminationSlope': 0.05 },
     'tierThresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 },
     'vectorCollection': 'leadography-records'
   };

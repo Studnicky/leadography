@@ -1,0 +1,62 @@
+/**
+ * DataGap — JSON-schema for a missing quality signal within a traffic pocket.
+ *
+ * Derived from `GeoSegmentMetrics.SignalsBreakdownType` — when a signal field
+ * is null, the system cannot compute that quality dimension due to insufficient
+ * data (e.g. no spend data → monetization is null; no lead records → validity
+ * is null). A DataGap record names the affected pocket, the specific signal
+ * that is missing, and the reason it could not be computed. Media buyers use
+ * DataGap records to understand which quality signals are blind spots for a
+ * given source and to decide whether to treat the partial score with caution.
+ *
+ * @module
+ */
+
+import { Ajv } from 'ajv';
+
+import type { FromSchema } from '../FromSchema.js';
+
+// ── Module-level AJV instance (one compile per module) ───────────────────────
+
+const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+
+// ── Namespace ────────────────────────────────────────────────────────────────
+
+export namespace DataGap {
+
+  export const Schema = {
+    '$id': 'urn:leadography:analysis:data-gap',
+    'additionalProperties': false,
+    'description': 'A single missing quality signal for a traffic pocket. Emitted when one of the seven composite-score dimensions cannot be computed because the required source data is absent or the sample size is too small. A pocket accumulating several DataGap records should be treated with lower confidence — its composite score reflects only the signals that were computable, and the true quality could be higher or lower than the partial score suggests.',
+    'properties': {
+      'pocketId': {
+        'description': 'Stable identifier of the traffic pocket that has the data gap. Use to join with the corresponding TrafficSegment and TrafficPocketScore records. A single pocket may have multiple DataGap records — one per missing signal.',
+        'minLength': 1,
+        'type': 'string'
+      },
+      'reason': {
+        'description': 'Human-readable explanation of why this signal could not be computed for the pocket (e.g. "no spend or revenue data available", "leadCount is zero", "fewer than minBaselineSamples observations"). Helps the media buyer understand what additional data feed would close the gap.',
+        'minLength': 1,
+        'type': 'string'
+      },
+      'signal': {
+        'description': 'The specific quality signal that is missing. One of the seven dimensions in the composite score: "cadence" (click-delivery regularity), "contamination" (fraud and rejection rate), "delayedValue" (approval latency penalty), "monetization" (ROAS or CPL stability), "platformTruth" (platform vs postback agreement), "suppression" (unsubscribe and complaint rate), or "validity" (contact deliverability × approval rate).',
+        'enum': ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity']
+      }
+    },
+    'required': ['pocketId', 'reason', 'signal'],
+    'title': 'Data Gap',
+    'type': 'object'
+  } as const;
+
+  export type Type = FromSchema<typeof Schema>;
+
+  const _validateFn = _ajv.compile(Schema);
+
+  /** Type-guard — returns true when `value` is a valid `DataGap.Type`. */
+  export function validate(value: unknown): value is Type {
+    const result = _validateFn(value);
+    return result;
+  }
+
+}

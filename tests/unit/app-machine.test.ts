@@ -280,6 +280,24 @@ test('SET_THRESHOLDS: keeps config.tierThresholds in sync', () => {
   assert.deepEqual(result.state.config.signals, ConfigEntity.CONFIG_DEFAULTS.signals);
 });
 
+test('FLY_TO: sets cameraTarget to the given lat/lng/zoom', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'lat': 37.77, 'lng': -122.41, 'type': 'FLY_TO', 'zoom': 10 });
+  assert.equal(result.effects.length, 0);
+  assert.ok(result.state.cameraTarget !== null);
+  if (result.state.cameraTarget === null) { assert.fail('cameraTarget should not be null'); }
+  assert.equal(result.state.cameraTarget.lat, 37.77);
+  assert.equal(result.state.cameraTarget.lng, -122.41);
+  assert.equal(result.state.cameraTarget.zoom, 10);
+});
+
+test('CLEARED: resets cameraTarget to null', () => {
+  const init = m.getInitialState();
+  const afterFlyTo = m.reduce(init, { 'lat': 37.77, 'lng': -122.41, 'type': 'FLY_TO', 'zoom': 10 });
+  const result = m.reduce(afterFlyTo.state, { 'type': 'CLEARED' });
+  assert.equal(result.state.cameraTarget, null);
+});
+
 test('CLEARED: preserves config across clear', () => {
   const init = m.getInitialState();
   const afterConfig = m.reduce(init, {

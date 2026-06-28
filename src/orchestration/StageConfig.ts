@@ -37,14 +37,15 @@ export namespace StageConfig {
    * - `recordClamp` = clamp(round(totalMb × 4), 10_000, 200_000)
    *   K=4 → ~32k on 8 GB, ~64k on 16 GB machines; always ≥ 10k, ≤ 200k.
    *
-   * Overrides win over all computed values.
+   * Overrides win over all computed values. Supply `performance` to use live
+   * config bounds instead of the module defaults.
    */
-  export function resolve(input?: { 'overrides'?: OverridesType }): ResolvedType {
+  export function resolve(input?: { 'overrides'?: OverridesType; 'performance'?: ConfigEntity.Type['performance'] }): ResolvedType {
     const overrides = input?.overrides;
 
     const concurrency = overrides?.concurrency ?? System.optimalWorkerCount;
 
-    const { 'batchSizeMax': batchMax, 'batchSizeMin': batchMin, 'recordClampMax': clampMax, 'recordClampMin': clampMin } = ConfigEntity.CONFIG_DEFAULTS.performance;
+    const { 'batchSizeMax': batchMax, 'batchSizeMin': batchMin, 'recordClampMax': clampMax, 'recordClampMin': clampMin } = input?.performance ?? ConfigEntity.CONFIG_DEFAULTS.performance;
 
     const rawBatch = System.logicalCpuCount * batchMin;
     const batchSize = overrides?.batchSize

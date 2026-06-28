@@ -149,6 +149,14 @@ describe('ConfigEntity.CONFIG_DEFAULTS — regression lock', () => {
     assert.equal(ConfigEntity.CONFIG_DEFAULTS.sourceEval.baselineMax, 50);
   });
 
+  it('sourceEval.spikeContaminationMax === 0.5', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.sourceEval.spikeContaminationMax, 0.5);
+  });
+
+  it('sourceEval.spikeContaminationSlope === 0.05', () => {
+    assert.equal(ConfigEntity.CONFIG_DEFAULTS.sourceEval.spikeContaminationSlope, 0.05);
+  });
+
   it('identity.corefAutoThreshold === 0.9', () => {
     assert.equal(ConfigEntity.CONFIG_DEFAULTS.identity.corefAutoThreshold, 0.9);
   });
@@ -179,6 +187,20 @@ describe('ConfigEntity.CONFIG_DEFAULTS — regression lock', () => {
 
   it('performance.recordClampMax === 200_000', () => {
     assert.equal(ConfigEntity.CONFIG_DEFAULTS.performance.recordClampMax, 200_000);
+  });
+
+});
+
+describe('ConfigEntity.Schema — spikeContamination properties', () => {
+
+  it('spikeContaminationMax has a non-empty description', () => {
+    const desc = ConfigEntity.Schema.properties.sourceEval.properties.spikeContaminationMax.description;
+    assert.ok(typeof desc === 'string' && desc.trim().length > 0, 'spikeContaminationMax.description must be non-empty');
+  });
+
+  it('spikeContaminationSlope has a non-empty description', () => {
+    const desc = ConfigEntity.Schema.properties.sourceEval.properties.spikeContaminationSlope.description;
+    assert.ok(typeof desc === 'string' && desc.trim().length > 0, 'spikeContaminationSlope.description must be non-empty');
   });
 
 });

@@ -893,6 +893,7 @@ class Recalc {
         'counters': bucket.counters,
         'cplSeries': bucket.cplSeries,
         'signals': config.signals,
+        'sourceEval': config.sourceEval,
         'tierThresholds': config.tierThresholds
       });
 

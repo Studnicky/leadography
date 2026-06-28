@@ -64,8 +64,12 @@ export function LeadoMap(): React.JSX.Element {
     mapRef.current = map;
     overlayRef.current = overlay;
 
+    // External map lifecycle → FSM bus. The style being loaded is an async event;
+    // forward it as MAP_READY so the projection effect runs in deterministic order
+    // (never before the style is ready), rather than via an ad-hoc map callback.
     map.on('load', () => {
       DarkBasemapStyle.apply(map);
+      dispatchRef.current({ 'type': 'MAP_READY' });
     });
 
     map.on('click', (e) => {
@@ -86,20 +90,21 @@ export function LeadoMap(): React.JSX.Element {
     };
   }, []);
 
-  // Rebuild deck.gl layers when pockets or 3D mode changes.
+  // Rebuild deck.gl layers when pockets, 3D mode, or selected pocket changes.
   useEffect(() => {
     const overlay = overlayRef.current;
     if (overlay === null) {
       return;
     }
     const pocketArray = Array.from(state.pockets.values());
-    overlay.setProps({ 'layers': LeadoLayerFactory.build(pocketArray, is3D) });
-  }, [state.pockets, is3D]);
+    overlay.setProps({ 'layers': LeadoLayerFactory.build(pocketArray, is3D, state.selectedPocketId) });
+  }, [state.pockets, is3D, state.selectedPocketId]);
 
-  // Globe projection + camera transition when mode changes.
+  // Globe projection + camera transition when mode changes — gated on mapReady
+  // (set by MAP_READY) so setProjection never runs before the style has loaded.
   useEffect(() => {
     const map = mapRef.current;
-    if (map === null) {
+    if (map === null || !state.mapReady) {
       return;
     }
     if (is3D) {
@@ -107,7 +112,17 @@ export function LeadoMap(): React.JSX.Element {
     } else {
       MapCamera.to2D(map);
     }
-  }, [is3D]);
+  }, [is3D, state.mapReady]);
+
+  // Fly camera to cameraTarget when set via FLY_TO dispatch.
+  useEffect(() => {
+    const map = mapRef.current;
+    const target = state.cameraTarget;
+    if (map === null || target === null) {
+      return;
+    }
+    map.flyTo({ 'center': [target.lng, target.lat], 'duration': 1500, 'zoom': target.zoom });
+  }, [state.cameraTarget]);
 
   return (
     <div style={{ 'height': '100%', 'position': 'relative', 'width': '100%' }}>

@@ -56,6 +56,7 @@ test('default config produces a valid score from stored counters', () => {
     'counters': counters,
     'cplSeries': CPL_SERIES,
     'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
     'tierThresholds': TrafficQuality.DEFAULT_THRESHOLDS
   });
 
@@ -79,6 +80,7 @@ test('changing signal validity weight recomputes trafficQuality (not just tier) 
     'counters': counters,
     'cplSeries': CPL_SERIES,
     'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
     'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
   });
 
@@ -93,6 +95,7 @@ test('changing signal validity weight recomputes trafficQuality (not just tier) 
     'counters': counters,
     'cplSeries': CPL_SERIES,
     'signals': reweightedSignals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
     'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
   });
 
@@ -118,6 +121,7 @@ test('changing tierThresholds re-bands the same recomputed score', () => {
     'counters': counters,
     'cplSeries': CPL_SERIES,
     'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
     'tierThresholds': { 'poisonFloor': 0.0, 'scaleFloor': 0.01, 'watchFloor': 0.005 }
   });
 
@@ -126,6 +130,7 @@ test('changing tierThresholds re-bands the same recomputed score', () => {
     'counters': counters,
     'cplSeries': CPL_SERIES,
     'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
     'tierThresholds': { 'poisonFloor': 0.98, 'scaleFloor': 0.999, 'watchFloor': 0.99 }
   });
 
@@ -161,6 +166,7 @@ test('pure spend bucket (no quality signal) yields score=0 and poison tier', () 
     'counters': counters,
     'cplSeries': [],
     'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
     'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
   });
   // With only spend (no revenue, no approvals, no leads):
@@ -169,4 +175,42 @@ test('pure spend bucket (no quality signal) yields score=0 and poison tier', () 
   assert.equal(metrics.trafficQuality, 0);
   assert.equal(metrics.tier, 'poison');
   assert.equal(metrics.cpl, null);
+});
+
+test('live sourceEval.cvThreshold knob changes cadenceSignal value', () => {
+  // Use a click series with moderate CV so the cadence signal is non-null and
+  // sits between 0 and 1 — sensitive to cvThreshold changes.
+  const counters = storedCounters();
+  const clickSeries = [3, 5, 4, 6, 5, 4]; // non-zero, ≥3 entries, moderate CV
+
+  // Default cvThreshold = 0.5: cadence = min(1, cv / 1.0)
+  const withDefault = EvaluateBucket.evaluate({
+    'clickSeries': clickSeries,
+    'counters': counters,
+    'cplSeries': CPL_SERIES,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
+  });
+
+  // Raise cvThreshold to 1.0: cadence = min(1, cv / 2.0) — half the cadence signal
+  const tightSourceEval: ConfigEntity.Type['sourceEval'] = {
+    ...ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+    'cvThreshold': 1.0
+  };
+  const withTight = EvaluateBucket.evaluate({
+    'clickSeries': clickSeries,
+    'counters': counters,
+    'cplSeries': CPL_SERIES,
+    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+    'sourceEval': tightSourceEval,
+    'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
+  });
+
+  // Same stored counters and series — only sourceEval.cvThreshold changed.
+  // The cadence component of the composite must differ, so trafficQuality moves.
+  assert.ok(withDefault.trafficQuality !== null && withTight.trafficQuality !== null,
+    'trafficQuality must be non-null for both inputs');
+  assert.notEqual(withDefault.trafficQuality, withTight.trafficQuality,
+    'trafficQuality must differ when cvThreshold changes (knob threads through)');
 });

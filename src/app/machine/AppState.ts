@@ -40,6 +40,9 @@ export type AppStateType = {
   // Semantic ask
   'askHits': Protocol.SemanticHitType[];
 
+  // Camera navigation
+  'cameraTarget': { 'lat': number; 'lng': number; 'zoom': number } | null;
+
   'cap': number;
 
   /** Full pipeline config. `thresholds` and `weights` are convenience sub-views kept in sync. */
@@ -65,6 +68,9 @@ export type AppStateType = {
 
   // Map mode
   'mapMode': '2d' | '3d';
+  // True once the basemap style has loaded (style.load → MAP_READY); gates
+  // projection/camera changes so they never run before the style is ready.
+  'mapReady': boolean;
 
   // Aggregate data
   'pockets': Map<string, Protocol.GeoSegmentMetricsType>;

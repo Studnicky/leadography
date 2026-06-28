@@ -267,6 +267,7 @@ export class SegmentFoldGather extends GatherStrategy {
       'counters': counters,
       'cplSeries': cplSeries,
       'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+      'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
       'tierThresholds': TrafficQuality.DEFAULT_THRESHOLDS
     });
   }

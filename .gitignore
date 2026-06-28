@@ -11,3 +11,6 @@ src/**/*.d.ts.map
 
 # Agent worktrees / local session state
 .claude/
+
+# codebase-memory-mcp local index (re-index locally; do not commit)
+.codebase-memory/

@@ -76,14 +76,36 @@ export class LeadoLayerFactory {
     return new ArcLayer(props);
   }
 
-  static build(pockets: Protocol.GeoSegmentMetricsType[], is3D: boolean): Layer[] {
-    return [
+  static build(pockets: Protocol.GeoSegmentMetricsType[], is3D: boolean, selectedPocketId?: string | null): Layer[] {
+    const layers: Layer[] = [
       LeadoLayerFactory.heatmap(pockets),
       LeadoLayerFactory.hex(pockets, is3D),
       LeadoLayerFactory.hexInferred(pockets),
       LeadoLayerFactory.scatter(pockets),
       LeadoLayerFactory.arcs(pockets)
     ];
+    if (selectedPocketId !== null && selectedPocketId !== undefined) {
+      layers.push(LeadoLayerFactory.highlight(pockets, selectedPocketId));
+    }
+    return layers;
+  }
+
+  static highlight(pockets: Protocol.GeoSegmentMetricsType[], selectedPocketId: string): Layer {
+    const selected = pockets.filter((p) => { return p.pocketId === selectedPocketId; });
+    return new H3HexagonLayer<HexDatumType>({
+      'coverage': 0.92,
+      'data': selected,
+      'extruded': false,
+      'getFillColor': [0, 0, 0, 0],
+      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell;
+        return result; },
+      'getLineColor': [255, 255, 255, 220],
+      'id': 'pocket-highlight',
+      'lineWidthMinPixels': 2,
+      'opacity': 1,
+      'pickable': false,
+      'stroked': true
+    });
   }
 
   static heatmap(pockets: Protocol.GeoSegmentMetricsType[]): Layer {

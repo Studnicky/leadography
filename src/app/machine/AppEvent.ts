@@ -45,6 +45,8 @@ export type AppEventType =
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
+  | { 'type': 'MAP_READY' }
+  | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
   | { 'type': 'CLEAR' }
   | { 'cap': number; 'type': 'SET_CAP'; }
   | { 'config': ConfigPatchType; 'type': 'SET_CONFIG'; }

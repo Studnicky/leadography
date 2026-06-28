@@ -11,6 +11,9 @@ const TRANSITION_MS = 1200;
 // Manages MapLibre projection switching and smooth camera easeTo transitions
 // between 2D (mercator, top-down) and 3D (globe, pitched) modes.
 
+// Callers must only invoke these once the map style has loaded — the FSM gates
+// them on `mapReady` (set by the MAP_READY event), so setProjection never runs
+// before the style is ready.
 export class MapCamera {
   static to2D(map: MapLibreMap): void {
     map.setProjection({ 'type': 'mercator' });

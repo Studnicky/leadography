@@ -3,8 +3,8 @@
  *
  * Reconstructs a `GeoSegmentMetrics.MetricsType` from a bucket's stored raw
  * inputs (counters + bounded click/CPL series) and a config slice
- * (`signals`, `tierThresholds`). No mutation, no I/O — deterministic for a
- * given input.
+ * (`signals`, `tierThresholds`, `sourceEval`). No mutation, no I/O —
+ * deterministic for a given input.
  *
  * This is the single source of per-bucket scoring shared by two callers:
  *   - `SegmentFoldGather.recomputeMetrics` at fold time (with `CONFIG_DEFAULTS`
@@ -51,20 +51,8 @@ import { TrafficQuality } from '../../scoring/TrafficQuality.js';
 /** Minimum total records for full sample-size confidence score. */
 const MIN_CONFIDENCE_SAMPLE = 30;
 
-/** Maximum contamination boost contributed by a Kalman spike. */
-const SPIKE_CONTAMINATION_MAX = 0.5;
-
-/** Contamination boost per unit of spike magnitude beyond the sigma cutoff. */
-const SPIKE_CONTAMINATION_SLOPE = 0.05;
-
-/** z-score sigma cutoff for Kalman spike → contamination gate. */
-const DRIFT_SIGMA = 2.0;
-
 /** Minimum observations for cadence CV computation or CPL deviation. */
 const MIN_CV_OBSERVATIONS = 3;
-
-/** CV threshold above which cadence = 0 (bursty). */
-const CV_THRESHOLD = 0.5;
 
 /** Target ROAS for monetization normalization: ROAS=2 → monetization=1.0. */
 const ROAS_TARGET = 2;
@@ -89,6 +77,8 @@ export namespace EvaluateBucket {
     'cplSeries': number[];
     /** Per-signal weight + enable configuration. */
     'signals': ConfigEntity.Type['signals'];
+    /** Source-evaluation detection thresholds (cadence, drift, spike). */
+    'sourceEval': ConfigEntity.Type['sourceEval'];
     /** Tier-band threshold floors. */
     'tierThresholds': ConfigEntity.Type['tierThresholds'];
   };
@@ -98,7 +88,7 @@ export namespace EvaluateBucket {
    * series under the supplied config. Pure: no inputs are mutated.
    */
   export function evaluate(input: InputType): GeoSegmentMetrics.MetricsType {
-    const { clickSeries, counters, cplSeries, 'signals': signalsConfig, tierThresholds } = input;
+    const { clickSeries, counters, cplSeries, 'signals': signalsConfig, 'sourceEval': sourceEval, tierThresholds } = input;
 
     // ── CPL ────────────────────────────────────────────────────────────────────
 
@@ -122,8 +112,8 @@ export namespace EvaluateBucket {
     }
     const absSpike = spikeScore ?? 0;
     const spikeBoost: number =
-      absSpike > DRIFT_SIGMA
-        ? Math.min(SPIKE_CONTAMINATION_MAX, (absSpike - DRIFT_SIGMA) * SPIKE_CONTAMINATION_SLOPE)
+      absSpike > sourceEval.driftSigma
+        ? Math.min(sourceEval.spikeContaminationMax, (absSpike - sourceEval.driftSigma) * sourceEval.spikeContaminationSlope)
         : 0;
 
     // ── Signal: validity ───────────────────────────────────────────────────────
@@ -181,7 +171,7 @@ export namespace EvaluateBucket {
         const variance = nonZeroClicks.reduce((s, v) => {return s + (v - mean) ** 2;}, 0) / nonZeroClicks.length;
         const std = Math.sqrt(variance);
         const cv = std / mean;
-        cadenceSignal = Math.min(1, cv / (2 * CV_THRESHOLD));
+        cadenceSignal = Math.min(1, cv / (2 * sourceEval.cvThreshold));
       } else {
         // All clicks are 0 but passed the filter — shouldn't happen; treat as null.
         cadenceSignal = null;

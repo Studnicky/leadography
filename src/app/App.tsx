@@ -5,6 +5,7 @@ import { AskPanel } from './panels/AskPanel.js';
 import { DataControlsPanel } from './panels/DataControlsPanel.js';
 import { DemoDataPanel } from './panels/DemoDataPanel.js';
 import { DrilldownPanel } from './panels/DrilldownPanel.js';
+import { LlmSettingsPanel } from './panels/LlmSettingsPanel.js';
 import { PocketsPanel } from './panels/PocketsPanel.js';
 import { RejectPanel } from './panels/RejectPanel.js';
 import { StageStatus } from './panels/StageStatus.js';
@@ -32,6 +33,7 @@ function AppShell(): React.JSX.Element {
         <DemoDataPanel />
         <TuningPanel />
         <DataControlsPanel />
+        <LlmSettingsPanel />
       </aside>
       <section>
         <LeadoMap />

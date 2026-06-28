@@ -25,6 +25,7 @@ class InitialState {
   static make(): AppStateType {
     return {
       'askHits': [],
+      'cameraTarget': null,
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'count': 10_000,
@@ -38,6 +39,7 @@ class InitialState {
       'insightPendingPreset': null,
       'insightResult': null,
       'mapMode': '2d',
+      'mapReady': false,
       'pockets': new Map(),
       'recordCount': 0,
       'rejects': [],
@@ -88,7 +90,7 @@ const REDUCERS: ReducerMapType = {
 
   'CLEAR': (state) => {return {
     'effects': [{ 'message': { 'type': 'clear' }, 'variant': 'sendWorker' }],
-    'state': state
+    'state': { ...state, 'cameraTarget': null }
   };},
 
   'CLEARED': (state) => {return {
@@ -100,6 +102,8 @@ const REDUCERS: ReducerMapType = {
       'count': state.count,
       'gzip': state.gzip,
       'insightCatalog': state.insightCatalog,
+      'mapMode': state.mapMode,
+      'mapReady': state.mapReady,
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': state.thresholds
@@ -134,6 +138,11 @@ const REDUCERS: ReducerMapType = {
       : { 'evidence': payload, 'status': 'loaded' as const };
     return { 'effects': [], 'state': { ...state, 'evidence': evidence } };
   },
+
+  'FLY_TO': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'cameraTarget': { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom } }
+  };},
 
   'GEN_CONFIG_CHANGE': (state, event) => {return {
     'effects': [],
@@ -182,6 +191,11 @@ const REDUCERS: ReducerMapType = {
   'LOAD_PROGRESS': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'stage': { ...state.stage, 'loadProgress': { 'processed': event.processed, 'total': event.total } } }
+  };},
+
+  'MAP_READY': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'mapReady': true }
   };},
 
   'REIFY_COMPLETE': (state) => {return {

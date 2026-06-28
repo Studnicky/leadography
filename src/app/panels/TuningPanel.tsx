@@ -2,136 +2,262 @@
  * TuningPanel — operator-adjustable scoring thresholds and signal weights.
  * Reads from machine state; dispatches via FSM events. No props, no sub-components.
  *
+ * All controls and labels derive from SchemaIntrospect.configFields() at module
+ * load. Adding a knob to ConfigEntity auto-surfaces it here with zero edits here.
+ *
  * @module
  */
 
+import type React from 'react';
+
+import type { AppEventType } from '../machine/AppEvent.js';
+
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 
-const SIGNAL_KEYS = ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity'] as const;
+// Computed once at module load — pure, synchronous, browser-safe.
+const CONFIG_GROUPS = SchemaIntrospect.configFields();
 
-type SignalKeyType = typeof SIGNAL_KEYS[number];
+// ── Pure helpers ──────────────────────────────────────────────────────────────
 
-type SignalsPatcherType = (signals: ConfigEntity.Type['signals'], value: number) => ConfigEntity.Type['signals'];
-type SignalsEnabledPatcherType = (signals: ConfigEntity.Type['signals'], enabled: boolean) => ConfigEntity.Type['signals'];
+/** Capitalise the first letter of a camelCase group key for use as a heading. */
+function _humanizeGroupKey(key: string): string {
+  if (key.length === 0) { return key; }
+  return `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+}
 
-const WEIGHT_PATCHERS: Record<SignalKeyType, SignalsPatcherType> = {
-  'cadence': (s, v) => { return { ...s, 'cadence': { ...s.cadence, 'weight': v } }; },
-  'contamination': (s, v) => { return { ...s, 'contamination': { ...s.contamination, 'weight': v } }; },
-  'delayedValue': (s, v) => { return { ...s, 'delayedValue': { ...s.delayedValue, 'weight': v } }; },
-  'monetization': (s, v) => { return { ...s, 'monetization': { ...s.monetization, 'weight': v } }; },
-  'platformTruth': (s, v) => { return { ...s, 'platformTruth': { ...s.platformTruth, 'weight': v } }; },
-  'suppression': (s, v) => { return { ...s, 'suppression': { ...s.suppression, 'weight': v } }; },
-  'validity': (s, v) => { return { ...s, 'validity': { ...s.validity, 'weight': v } }; }
-};
+/** Read a typed value from config by dot-separated path. */
+function _getConfigValue(config: ConfigEntity.Type, path: string): boolean | number | string {
+  const segments = path.split('.');
+  let curr: unknown = config;
+  for (const seg of segments) {
+    if (curr === null || typeof curr !== 'object') { return ''; }
+    curr = (curr as Record<string, unknown>)[seg];
+  }
+  if (typeof curr === 'number' || typeof curr === 'boolean' || typeof curr === 'string') {
+    return curr;
+  }
+  return '';
+}
 
-const ENABLED_PATCHERS: Record<SignalKeyType, SignalsEnabledPatcherType> = {
-  'cadence': (s, e) => { return { ...s, 'cadence': { ...s.cadence, 'enabled': e } }; },
-  'contamination': (s, e) => { return { ...s, 'contamination': { ...s.contamination, 'enabled': e } }; },
-  'delayedValue': (s, e) => { return { ...s, 'delayedValue': { ...s.delayedValue, 'enabled': e } }; },
-  'monetization': (s, e) => { return { ...s, 'monetization': { ...s.monetization, 'enabled': e } }; },
-  'platformTruth': (s, e) => { return { ...s, 'platformTruth': { ...s.platformTruth, 'enabled': e } }; },
-  'suppression': (s, e) => { return { ...s, 'suppression': { ...s.suppression, 'enabled': e } }; },
-  'validity': (s, e) => { return { ...s, 'validity': { ...s.validity, 'enabled': e } }; }
-};
+/**
+ * Produce a fully-typed signals object with one sub-field updated.
+ * SET_CONFIG takes the whole signals value (not Partial), so the full spread is required.
+ */
+function _patchSignal(
+  signals: ConfigEntity.Type['signals'],
+  signalKey: keyof ConfigEntity.Type['signals'],
+  subKey: 'enabled' | 'weight',
+  value: boolean | number
+): ConfigEntity.Type['signals'] {
+  const current = signals[signalKey];
+  const updated = subKey === 'enabled'
+    ? { 'enabled': value as boolean, 'weight': current.weight }
+    : { 'enabled': current.enabled, 'weight': value as number };
+  // Spread first, then assign via bracket notation to avoid a computed
+  // property literal which would break V8 hidden classes.
+  const result: ConfigEntity.Type['signals'] = { ...signals };
+  result[signalKey] = updated;
+  return result;
+}
+
+/**
+ * Build a SET_CONFIG event from a dot-path and a coerced value.
+ *
+ * Path shapes handled:
+ *   3 segments → signals group (the only 3-level nesting in ConfigEntity).
+ *                Full signals object required by ConfigPatchType.
+ *   1 segment  → vectorCollection top-level scalar.
+ *   2 segments → all other groups; partial group patch suffices.
+ *
+ * The `as` on the 2-segment branch is safe: path segments originate in
+ * ConfigEntity.Schema.properties, the same source from which ConfigPatchType
+ * is derived, so the constructed object always conforms at runtime.
+ */
+function _buildSetConfig(
+  path: string,
+  value: boolean | number | string,
+  currentConfig: ConfigEntity.Type
+): Extract<AppEventType, { 'type': 'SET_CONFIG' }> {
+  const segments = path.split('.');
+
+  if (segments.length === 3) {
+    const signalKey = segments[1] as keyof ConfigEntity.Type['signals'];
+    const subKey = segments[2] as 'enabled' | 'weight';
+    return {
+      'config': { 'signals': _patchSignal(currentConfig.signals, signalKey, subKey, value as boolean | number) },
+      'type': 'SET_CONFIG'
+    };
+  }
+
+  if (segments.length === 1) {
+    return { 'config': { 'vectorCollection': value as string }, 'type': 'SET_CONFIG' };
+  }
+
+  // 2-segment: group.field for identity, llm, performance, sourceEval, tierThresholds.
+  // Path segments come from ConfigEntity.Schema so the object satisfies ConfigPatchType.
+  // Bracket assignment (not computed literal) avoids V8 hidden-class disruption.
+  const groupKey = segments[0] ?? '';
+  const fieldKey = segments[1] ?? '';
+  const fieldPatch: Record<string, boolean | number | string> = {};
+  fieldPatch[fieldKey] = value;
+  const configPatch: Record<string, Record<string, boolean | number | string>> = {};
+  configPatch[groupKey] = fieldPatch;
+  return {
+    'config': configPatch,
+    'type': 'SET_CONFIG'
+  };
+}
+
+/** Derive a sensible range step from a numeric control descriptor. */
+function _numStep(ctrl: Extract<SchemaIntrospect.ControlType, { 'type': 'number' }>): number {
+  if (ctrl.step !== undefined) { return ctrl.step; }
+  return ctrl.max !== undefined && ctrl.max <= 1 ? 0.01 : 1;
+}
+
+/** Render a single schema field as an appropriately typed control. */
+function _renderField(
+  field: SchemaIntrospect.FieldDescriptorType,
+  config: ConfigEntity.Type,
+  dispatch: (event: AppEventType) => void
+): React.JSX.Element {
+  const value = _getConfigValue(config, field.path);
+  const ctrl = field.control;
+
+  if (ctrl.type === 'boolean') {
+    return (
+      <label key={field.path} title={field.description}>
+        <input
+          checked={value as boolean}
+          type='checkbox'
+          onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.checked, config)); }}
+        />
+        {' '}{field.label}
+      </label>
+    );
+  }
+
+  if (ctrl.type === 'number') {
+    const step = _numStep(ctrl);
+    const useSlider = ctrl.max !== undefined && ctrl.max <= 1;
+    return (
+      <label key={field.path} title={field.description}>
+        {field.label}: {(value as number).toFixed(step < 1 ? 2 : 0)}
+        <input
+          max={ctrl.max}
+          min={ctrl.min}
+          step={step}
+          type={useSlider ? 'range' : 'number'}
+          value={value as number}
+          onChange={(e) => { dispatch(_buildSetConfig(field.path, Number(e.target.value), config)); }}
+        />
+      </label>
+    );
+  }
+
+  if (ctrl.type === 'enum') {
+    return (
+      <label key={field.path} title={field.description}>
+        {field.label}:
+        <select
+          value={value as string}
+          onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, config)); }}
+        >
+          {ctrl.options.map((opt) => { return <option key={opt} value={opt}>{opt}</option>; })}
+        </select>
+      </label>
+    );
+  }
+
+  // string
+  return (
+    <label key={field.path} title={field.description}>
+      {field.label}:
+      <input
+        type='text'
+        value={value as string}
+        onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, config)); }}
+      />
+    </label>
+  );
+}
+
+/**
+ * Render a group whose fields have 3-segment paths (e.g. signals), collecting
+ * sub-fields into per-signal fieldsets. Signal keys are not hardcoded here —
+ * they are the middle segments of the schema-derived paths.
+ */
+function _renderSubGrouped(
+  fields: SchemaIntrospect.FieldDescriptorType[],
+  config: ConfigEntity.Type,
+  dispatch: (event: AppEventType) => void
+): React.JSX.Element[] {
+  const order: string[] = [];
+  const byMid = new Map<string, SchemaIntrospect.FieldDescriptorType[]>();
+  for (const field of fields) {
+    const mid = field.path.split('.')[1] ?? field.path;
+    if (!byMid.has(mid)) {
+      order.push(mid);
+      byMid.set(mid, []);
+    }
+    byMid.get(mid)?.push(field);
+  }
+  return order.map((mid) => {
+    const subFields = byMid.get(mid) ?? [];
+    return (
+      <fieldset key={mid}>
+        <legend>{mid}</legend>
+        {subFields.map((f) => { const result = _renderField(f, config, dispatch);
+          return result; })}
+      </fieldset>
+    );
+  });
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
 
 export function TuningPanel(): React.JSX.Element {
   const state = useAppState();
   const dispatch = useDispatch();
-  const signals = state.config.signals;
-
-  function setSignalWeight(name: SignalKeyType, weight: number): void {
-    dispatch({
-      'config': { 'signals': WEIGHT_PATCHERS[name](signals, weight) },
-      'type': 'SET_CONFIG'
-    });
-  }
-
-  function setSignalEnabled(name: SignalKeyType, enabled: boolean): void {
-    dispatch({
-      'config': { 'signals': ENABLED_PATCHERS[name](signals, enabled) },
-      'type': 'SET_CONFIG'
-    });
-  }
 
   return (
     <section aria-label='Tuning'>
       <h3>Tuning</h3>
-      <h4>Tier Thresholds</h4>
-      <label>
-        Scale floor: {state.thresholds.scaleFloor.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.01}
-          type='range'
-          value={state.thresholds.scaleFloor}
-          onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'scaleFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
-        />
-      </label>
-      <label>
-        Watch floor: {state.thresholds.watchFloor.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.01}
-          type='range'
-          value={state.thresholds.watchFloor}
-          onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'watchFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
-        />
-      </label>
-      <label>
-        Poison floor: {state.thresholds.poisonFloor.toFixed(2)}
-        <input
-          max={1}
-          min={0}
-          step={0.01}
-          type='range'
-          value={state.thresholds.poisonFloor}
-          onChange={(e) => { dispatch({ 'thresholds': { ...state.thresholds, 'poisonFloor': Number(e.target.value) }, 'type': 'SET_THRESHOLDS' }); }}
-        />
-      </label>
-      <h4>Signal Weights</h4>
-      {SIGNAL_KEYS.map((name) => {
-        const sig = signals[name];
+      {CONFIG_GROUPS.map((group) => {
+        const hasSubGroups = group.fields.length > 0
+          && group.fields.every((f) => { return f.path.split('.').length === 3; });
         return (
-          <fieldset key={name}>
-            <legend>{name}</legend>
-            <label>
-              <input
-                checked={sig.enabled}
-                type='checkbox'
-                onChange={(e) => { setSignalEnabled(name, e.target.checked); }}
-              />
-              {' '}Enabled
-            </label>
-            <label>
-              Weight: {sig.weight.toFixed(2)}
-              <input
-                disabled={!sig.enabled}
-                max={1}
-                min={0}
-                step={0.05}
-                type='range'
-                value={sig.weight}
-                onChange={(e) => { setSignalWeight(name, Number(e.target.value)); }}
-              />
-            </label>
-          </fieldset>
+          <section aria-label={_humanizeGroupKey(group.group)} key={group.group} title={group.groupDescription}>
+            <h4>{_humanizeGroupKey(group.group)}</h4>
+            {hasSubGroups
+              ? _renderSubGrouped(group.fields, state.config, dispatch)
+              : group.fields.map((f) => { const result = _renderField(f, state.config, dispatch);
+                return result; })
+            }
+          </section>
         );
       })}
       <button type='button' onClick={() => { dispatch({ 'type': 'RETUNE' }); }}>Apply</button>
-      <button type='button' onClick={() => {
-        dispatch({
-          'config': {
-            'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
-            'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
-          },
-          'type': 'SET_CONFIG'
-        });
-        dispatch({ 'type': 'RETUNE' });
-      }}>Reset</button>
+      <button
+        type='button'
+        onClick={() => {
+          dispatch({
+            'config': {
+              'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
+              'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
+              'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
+              'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+              'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+              'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+              'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
+            },
+            'type': 'SET_CONFIG'
+          });
+          dispatch({ 'type': 'RETUNE' });
+        }}
+      >Reset</button>
     </section>
   );
 }
