@@ -35,12 +35,23 @@ const ARC_MAX_DIST_SQ = 25;
 
 const ELEVATION_SCALE = 50;
 
+// Inferred-geo pockets are drawn flat and translucent so a country/region-centroid
+// guess is never presented as a precise, confident pocket (MAP-2 / REQ-PROV P4).
+const INFERRED_OPACITY = 0.28;
+const INFERRED_ALPHA = 90;
+
 const TIER_COLORS: Record<Protocol.LeadTierType, Color> = {
   'poison': [220, 50, 50, 200],
   'scale': [0, 200, 100, 200],
   'uncertain': [255, 140, 0, 200],
   'watchlist': [255, 200, 0, 200]
 };
+
+/** Same tier hue at reduced alpha — the visual signal for inferred (low-fidelity) geo. */
+function translucentTier(tier: Protocol.LeadTierType): Color {
+  const base = TIER_COLORS[tier];
+  return [base[0], base[1], base[2], INFERRED_ALPHA];
+}
 
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
@@ -69,6 +80,7 @@ export class LeadoLayerFactory {
     return [
       LeadoLayerFactory.heatmap(pockets),
       LeadoLayerFactory.hex(pockets, is3D),
+      LeadoLayerFactory.hexInferred(pockets),
       LeadoLayerFactory.scatter(pockets),
       LeadoLayerFactory.arcs(pockets)
     ];
@@ -96,11 +108,13 @@ export class LeadoLayerFactory {
     });
   }
 
+  /** Confident pockets (provided/derived geo) — solid, extruded in 3D. */
   static hex(pockets: Protocol.GeoSegmentMetricsType[], extruded: boolean): Layer {
+    const confident = pockets.filter((p) => { return p.geoType !== 'inferred'; });
     if (extruded) {
       return new H3HexagonLayer<HexDatumType>({
         'coverage': 0.9,
-        'data': pockets,
+        'data': confident,
         'elevationScale': ELEVATION_SCALE,
         'extruded': true,
         'getElevation': (d: HexDatumType) => { const result = d.count;
@@ -116,7 +130,7 @@ export class LeadoLayerFactory {
     }
     const props: H3HexagonLayerProps<HexDatumType> = {
       'coverage': 0.9,
-      'data': pockets,
+      'data': confident,
       'extruded': false,
       'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier];
         return result; },
@@ -125,6 +139,29 @@ export class LeadoLayerFactory {
       'id': 'pocket-hex',
       'opacity': 0.7,
       'pickable': true
+    };
+    return new H3HexagonLayer(props);
+  }
+
+  /**
+   * Inferred-geo pockets — always flat (never extruded) and translucent, so a
+   * country/region-centroid inference reads as approximate, not a precise pocket
+   * (MAP-2). Rendered as its own layer beneath the confident hexes.
+   */
+  static hexInferred(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
+    const inferred = pockets.filter((p) => { return p.geoType === 'inferred'; });
+    const props: H3HexagonLayerProps<HexDatumType> = {
+      'coverage': 0.98,
+      'data': inferred,
+      'extruded': false,
+      'getFillColor': (d: HexDatumType) => { const result = translucentTier(d.tier);
+        return result; },
+      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell;
+        return result; },
+      'id': 'pocket-hex-inferred',
+      'opacity': INFERRED_OPACITY,
+      'pickable': true,
+      'stroked': true
     };
     return new H3HexagonLayer(props);
   }
