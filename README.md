@@ -4,6 +4,16 @@ Leadography turns a media buyer's scattered ad, postback, and CRM exports into a
 
 The first target is the It's Today Media build contest. The build is intentionally contest-useful and owner-useful: CSV-first, evidence-heavy, and reusable outside a single client.
 
+## Why this problem
+
+Performance media buyers steer on platform-reported metrics. Every ad platform counts a "conversion" the moment a form is submitted and reports it as cost-per-lead. But the real outcome lands elsewhere and later: the affiliate network's postback says approved or rejected; the CRM records whether the contact was valid, duplicated, or junk; the ESP records whether the new subscriber unsubscribed or filed a complaint the next morning; revenue closes hours or days after the click in a system with a different ID scheme. The platform never sees any of that, so its metrics never update.
+
+Two failure modes follow. Poison pockets are traffic segments with an attractive CPL that collapse downstream — junk leads, validation failures, fraud bursts, elevated unsubscribes. Buyers scale them because they look cheap. Starved scale pockets are segments with an ugly CPL that monetize well once postbacks and CRM outcomes are joined in. Buyers cut them because the platform never sees the back half. Both failures are invisible in any single vendor's dashboard, and both compound over time as budget flows toward what looks good and away from what actually works.
+
+The problem is spatial and temporal, not just segmental. The same campaign behaves differently by DMA and by local hour. A 2 a.m. traffic spike in Phoenix is not a 2 a.m. spike in London — but most buyers report on UTC and aggregate to campaign level, which buries the pocket-level signal entirely.
+
+Existing tools do not close this gap. Attribution platforms demand warehouse prep and still answer to platform-reported metrics upstream. Reporting copilots summarize the wrong numbers back with better prose. Neither joins ad-buy rows to real postback and CRM outcomes, and neither makes the result spatial and local-time-aware. Leadography is built from the ground up to do exactly that: ingest the messy bundle of vendor exports, join them on the strongest available key, resolve each record to its local timezone and geo cell, score every pocket with deterministic math, and render the result as a weather map of profitable and toxic traffic.
+
 ## Run / deploy
 
 ```bash
@@ -57,3 +67,15 @@ The default bundle (seed 1337, 500 rows) is engineered so three findings emerge 
 **A campaign whose platform-reported conversions don't survive downstream.** One Meta campaign reports several times more conversions than comparable campaigns of similar click volume. Its CRM records are mostly unqualified duplicates and its affiliate network postbacks are predominantly rejected — the discrepancy is only visible by joining the Meta `Campaign ID` to the downstream files via shared click IDs.
 
 These findings demonstrate the core value of the pipeline: messy, siloed vendor exports produce a cross-platform, local-time-resolved picture that no single source can provide.
+
+## Next-stage vision
+
+The contest build establishes the canonical data model, ingest DAG, scoring engine, and map-first UI. The post-contest roadmap extends each layer.
+
+**Connectors replace CSV upload.** The current build is CSV/JSON-first by design — it runs on real exports without any integration work. The next stage adds direct API connectors to Meta, Google, TikTok, and Taboola for spend and click data, and to Everflow, TUNE, and similar networks for postback streams. The `ripperoni` HTTP/DAG stack is the fit. This removes the manual export-upload cycle and makes the pipeline a standing live layer rather than a per-session analysis.
+
+**Production graph and persistent vectors.** The contest ships an in-browser single-tier graph (N3.js) and an in-memory cosine vector index. Post-contest, the graph tier expands to a three-tier architecture — N3 hot for the current session, Oxigraph warm for the working dataset, Fuseki cold for historical cross-session queries — supporting multi-user and multi-session use. The vector store moves to `sqlite-vec` via wa-sqlite for persistent embeddings that survive page refreshes and accumulate over time.
+
+**Alerting and automated experimentation.** Anomaly alerting (sudden shifts in postback approval rate, unsubscribe spike, CPL inversion) with Slack and Discord delivery. Automated holdout and retest suggestions when a pocket crosses a confidence threshold — the system proposes a test budget and tracks the result. Creative-angle and landing-page change correlation, attributing performance shifts to observable upstream changes rather than requiring the buyer to notice them manually.
+
+**Persistence and sharing.** The current build stores session state in memory; OPFS snapshot support exists as an optional MVP affordance. Post-contest: persistent multi-session accounts, shareable view states, and multi-device sync so a team can annotate and act on the same traffic map.
