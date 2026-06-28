@@ -38,6 +38,7 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { GroupNodeType } from '../drilldown/types/index.js';
 
+import { Geohash } from '../dimensions/geohash.js';
 import { HierarchicalGrouper } from '../drilldown/modules/HierarchicalGrouper.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { Insights } from '../insights/Insights.js';
@@ -620,26 +621,26 @@ class Query {
     bucket: GeoSegmentMetrics.Type
   ): Promise<Protocol.DrilldownGroupNodeType | null> {
     const services = ActiveServices.get();
-    if (services === null || bucket.sampleIris.length === 0) {
+    if (services === null) {
       return null;
     }
+    const dk = bucket.dimensionKey;
+    const escStr = (s: string): string => { const result = s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      return result; };
 
-    // Build VALUES clause from the bucket's sample IRIs
-    const iriTerms: string[] = [];
-    for (const iri of bucket.sampleIris) {
-      iriTerms.push(`<${iri}>`);
-    }
-    const valuesClause = iriTerms.join('\n    ');
-
+    // Exhaustive query keyed on the pocket's dimension — NOT the bounded sample
+    // ring. This is a data-insights tool: it returns EVERY record in the pocket.
+    // The query keys on platform; the remaining dimensions (country / region /
+    // device / offer / daypart) and the exact geohash-4 cell are matched
+    // client-side against the fold's own defaults (country→'ZZ', localHour→0,
+    // no-geo→'0000', page is vestigial/null) so the set is exact, not coarse.
     const sparql = `
 SELECT ?record ?recordType ?platform ?country ?device ?offerId ?status ?spend ?localHour ?region ?campaignId ?lat ?lng
 WHERE {
-  VALUES ?record {
-    ${valuesClause}
-  }
   GRAPH <${LeadographyIris.dataGraph}> {
+    ?record <${LeadographyIris.platformPred}> ?platform .
+    FILTER(STR(?platform) = "${escStr(dk.platform)}")
     OPTIONAL { ?record <${LeadographyIris.recordTypePred}> ?recordType }
-    OPTIONAL { ?record <${LeadographyIris.platformPred}> ?platform }
     OPTIONAL { ?record <${LeadographyIris.countryPred}> ?country }
     OPTIONAL { ?record <${LeadographyIris.devicePred}> ?device }
     OPTIONAL { ?record <${LeadographyIris.offerIdPred}> ?offerId }
@@ -688,7 +689,27 @@ WHERE {
       }
     }
 
-    const records = [...recordMap.values()];
+    // Refine to the EXACT pocket dimension + geohash cell, mirroring the fold's
+    // own key construction (so the membership is identical to what was scored).
+    const dimMatch = (recVal: unknown, keyVal: string | null): boolean => {
+      if (keyVal === null) { return recVal === undefined || recVal === null; }
+      return recVal !== undefined && String(recVal) === keyVal;
+    };
+    const records: Record<string, unknown>[] = [];
+    for (const rec of recordMap.values()) {
+      const country = rec['country'] !== undefined ? String(rec['country']) : 'ZZ';
+      if (country !== dk.country) { continue; }
+      const hour = rec['localHour'] !== undefined ? Number(rec['localHour']) : 0;
+      if (hour !== dk.daypart) { continue; }
+      if (!dimMatch(rec['device'], dk.device)) { continue; }
+      if (!dimMatch(rec['offerId'], dk.offerId)) { continue; }
+      if (!dimMatch(rec['region'], dk.region)) { continue; }
+      const lat = Number(rec['lat']);
+      const lng = Number(rec['lng']);
+      const geohash = Number.isFinite(lat) && Number.isFinite(lng) ? Geohash.encode(lat, lng, 4) : '0000';
+      if (geohash !== dk.geohash) { continue; }
+      records.push(rec);
+    }
     if (records.length === 0) {
       return null;
     }

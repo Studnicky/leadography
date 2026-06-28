@@ -23,15 +23,12 @@ import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
+import { Geohash } from '../../dimensions/geohash.js';
 import { ScoreContribution } from './ScoreContribution.js';
 
 // ── Output ports ──────────────────────────────────────────────────────────────
 
 type Output = 'error' | 'scored' | 'skip';
-
-// ── Geohash-4 constants ───────────────────────────────────────────────────────
-
-const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 
 // ── Node ──────────────────────────────────────────────────────────────────────
 
@@ -151,7 +148,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
 
     const device = typeof rawDevice === 'string' && rawDevice.length > 0 ? rawDevice : null;
     const geohash = lat !== null && lng !== null
-      ? ScoreRecordNode.encodeGeohash4(lat, lng)
+      ? Geohash.encode(lat, lng, 4)
       : '0000';
     const offerId = typeof rawOfferId === 'string' && rawOfferId.length > 0 ? rawOfferId : null;
     const page = typeof rawPage === 'string' && rawPage.length > 0 ? rawPage : null;
@@ -280,58 +277,6 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
       'unsubscribeDelta': unsubscribeDelta,
       'validContactDelta': validContactDelta
     };
-  }
-
-  /**
-   * Encode WGS-84 coordinates to a geohash-4 string using the standard
-   * Niemeyer bit-interleaving algorithm over the base-32 charset.
-   * Produces a 4-character code covering approximately 39km × 20km cells.
-   */
-  private static encodeGeohash4(lat: number, lng: number): string {
-    const chars: string[] = [];
-    let bits = 0;
-    let bitsTotal = 0;
-    let hashValue = 0;
-    let maxLat = 90;
-    let maxLng = 180;
-    let minLat = -90;
-    let minLng = -180;
-
-    while (chars.length < 4) {
-      const isEven = bitsTotal % 2 === 0;
-      if (isEven) {
-        const mid = (minLng + maxLng) / 2;
-        if (lng >= mid) {
-          hashValue = (hashValue << 1) | 1;
-          minLng = mid;
-        } else {
-          hashValue <<= 1;
-          maxLng = mid;
-        }
-      } else {
-        const mid = (minLat + maxLat) / 2;
-        if (lat >= mid) {
-          hashValue = (hashValue << 1) | 1;
-          minLat = mid;
-        } else {
-          hashValue <<= 1;
-          maxLat = mid;
-        }
-      }
-      bitsTotal += 1;
-      bits += 1;
-
-      if (bits === 5) {
-        const ch = BASE32[hashValue];
-        if (ch !== undefined) {
-          chars.push(ch);
-        }
-        bits = 0;
-        hashValue = 0;
-      }
-    }
-
-    return chars.join('');
   }
 
 }
