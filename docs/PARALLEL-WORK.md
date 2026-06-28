@@ -6,8 +6,8 @@
 > review first". The open tickets are in [STATUS](./STATUS.md); requirements are in
 > [PRD](./PRD.md), [TRD](./TRD.md), [FRONTEND](./FRONTEND.md).
 >
-> Waves A–D are **complete**. Wave E (Myrm conversational agent) is in progress.
-> Remaining open work: T3.2 Myrm completion, T4.2 data-gap warnings, MAP-3 scrubber +
+> Waves A–E are **complete**. Wave E (Myrm conversational agent) is complete.
+> Remaining open work: T4.2 data-gap warnings, MAP-3 scrubber +
 > TripsLayer, T4.4 real LLM client, deploy.
 
 ## The loop
@@ -31,7 +31,7 @@ A node passes review only when **all** hold (in addition to its node-specific ac
 ## DAG
 
 ```
-Wave A (done)       Wave B (done)        Wave C (done)          Wave D (done)           Wave E (in progress)
+Wave A (done)       Wave B (done)        Wave C (done)          Wave D (done)           Wave E (done)
 ─────────────      ──────────────       ──────────────         ─────────────────        ────────────────────
 A1 annotate ─┐                        ┌─ C1 fsm-recalc ─┐
 A2 llm-annot ├────► B1 config-schema ─┤                 ├────► D1..D6 gaps ──────────► E1 myrm
@@ -64,7 +64,7 @@ A2 llm-annot ├────► B1 config-schema ─┤                 ├─�
 
 ## Wave D — functional gaps (done / partially done)
 
-- **D1 provenance-affordances (done)** — `geoType` (`provided`/`derived`/`inferred`) is
+- **D1 provenance-affordances (done)** — `geoType` (`derived`/`inferred`) is
   real; `PocketCoord` prefers geohash-4 cell over country centroid; inferred pockets
   render distinctly.
 - **D2 data-gap-warnings (open)** — `DataGap` schema exists; worker emission + FE
@@ -77,13 +77,14 @@ A2 llm-annot ├────► B1 config-schema ─┤                 ├─�
 - **D6 deploy (blocked)** — Pages assets exist and local build is green; deploy is
   blocked on git remote.
 
-## Wave E — Myrm conversational agent (in progress)
+## Wave E — Myrm conversational agent (done)
 
-- **E1 myrm** — `src/myrm/` + `src/app/myrm/` implement the ReAct loop over
-  `MyrmCapabilities` (query + command capabilities → `MyrmActions` → `AppEvents`).
-  Finish the modules, wire the FE surface, and lint-clean. (T3.2) **AC:** a
-  plain-language question about a pocket or setting returns a grounded response;
-  with no LLM backend the capability registry returns raw schema descriptions.
+- **E1 myrm (delivered)** — `src/myrm/` + `src/app/myrm/` implement the bounded ReAct
+  loop (`MyrmStep`: thought → action → observe) over `MyrmCapabilities` (8 query + 11
+  command capabilities → `MyrmActions` → `AppEvents`). `MyrmPanel` is the chat surface;
+  the agent is built and lint-clean. **AC:** a plain-language question about a pocket or
+  setting returns a grounded response; with no LLM backend the agent degrades to a
+  deterministic top-pocket summary.
 
 ## Shared contracts (bind to these; change only by agreement)
 

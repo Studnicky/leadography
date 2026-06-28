@@ -60,13 +60,14 @@ Four logical graphs, plus per-upload partitions:
   lighter n3-store + targeted-query pattern and swap Comunica in only when a query needs
   it. Not a blocking risk.
 - **Production — `TieredGraphStore.threeTier(config, log)`**: N3 hot + Oxigraph warm +
-  Fuseki cold, same `GraphStoreAdapterInterface`, so the swap is configuration, not a
-  rewrite.
+  Fuseki cold — **DEFERRED** (post-contest; not yet implemented). Same
+  `GraphStoreAdapterInterface` when built.
 - **Rejected:** Torreya `TorColdStore` — different dependency lineage
   (`@pokemontology/graph`), would split the `OperationResult` types. Mirror only its
   `fromEnv()` factory pattern for a production composition root.
-- **Query builder:** `@noocodec/bot-sparql` (`SparqlBuilder`) for parameterized
-  drilldown/evidence queries rather than string concatenation.
+- **Query builder:** `SparqlBuilder` for parameterized drilldown/evidence queries
+  rather than string concatenation; to be ported into `src/graph/` from the unpublished
+  `@noocodec/bot-sparql` package (REMEDIATION P3; not yet a dependency).
 
 ## 4. Write path
 
@@ -138,8 +139,9 @@ All reads are bounded and on-demand — never in a render loop.
   in-memory N3 store reset per session is the simplest correct behavior.
 - **[PERSIST-2] Optional snapshot.** `serializeHotToNQuads()` → OPFS (or IndexedDB)
   gives reload-survival and shareable/persisted view state (PRD "shareable view
-  state"). Pair with the Dagonizer `IndexedDbCheckpointStore` already used for DAG
-  resume.
+  state"). Pair with the Dagonizer `IndexedDbCheckpointStore` from
+  `@studnicky/dagonizer-store-indexeddb` (planned — REMEDIATION P7; not yet a
+  dependency) for DAG resume.
 - **[PERSIST-3] Snapshot is a user action**, not automatic — consistent with "the user
   uploads to see it run."
 

@@ -8,7 +8,7 @@
 > tool-call schemas, the pure-FSM front end driving a real worker, the deck.gl map
 > with MapView/\_GlobeView and LOD-clamped ScatterplotLayer nodes, and the end-to-end
 > browser ingest) is built and green: `tsc` 0 (node + app configs), eslint clean,
-> 694 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
+> 688 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
 > visible LOD nodes, load → reify → embed → map populates).
 >
 > **Contents and settings are delivered.** Every algorithm knob is sourced from the
@@ -34,7 +34,7 @@
 > `HierarchicalGrouper` builds the tree. One `Geohash.encode` encoder is shared by
 > the fold and the drilldown.
 >
-> **Geo provenance.** Pockets carry a real `geoType` (`provided`/`derived`/`inferred`);
+> **Geo provenance.** Pockets carry a real `geoType` (`derived`/`inferred`);
 > `PocketCoord` prefers the record's actual geohash-4 cell over the coarse country
 > centroid; inferred-geo pockets render distinctly (fainter).
 >

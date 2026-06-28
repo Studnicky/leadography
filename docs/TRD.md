@@ -26,7 +26,7 @@ The contest stack stays simple and ships in a browser:
   validation/coercion
 - **geo + time** — the browser-safe geo decoder from Dagonizer's Cartographer
 - **storage** — graph backend (`TieredGraphStore`) for cross-upload join edges and
-  reification; `oneTier` (in-memory N3) for the demo, `threeTier` for production
+  reification; `oneTier` (in-memory N3) for the demo; `threeTier` is **DEFERRED** (post-contest)
 - **analysis** — deterministic scoring first (ported `shortslop` stimulus math),
   LLM explanation second
 - **primitives** — `@studnicky/*` substrate before reaching into app-specific code
@@ -40,14 +40,14 @@ flagged pocket.
 
 For implementation decisions, in order:
 
-1. `@studnicky/*` substrate for generic primitives (already dependencies)
+1. `@studnicky/*` substrate for generic primitives (`@studnicky/errors` and `@studnicky/json` are present; others planned — see REMEDIATION P1/P2)
 2. **Dagonizer** for orchestration **and** the browser-safe geo decoder
 3. `@studnicky/json-tology` for canonical schemas, validation, and coercion
 4. **quadrascope** `Geohash.encode` / `H3.encode` (ported) internals for pocket bucketing
 5. **shortslop** stimulus math (ported) for traffic-quality scoring
 6. **leftovers** drilldown modules for the bottom-panel grouping
 7. **squashage** induction for unknown-CSV schema proposal
-8. `@noocodec/bot-graph` `TieredGraphStore` for join-edge storage
+8. `TieredGraphStore` for join-edge storage (local `src/graph/` implementation; `@noocodec/bot-graph` is unpublished and not a dependency)
 9. **worldmonitor** for map-UI interaction patterns only (AGPL — visual reference,
    no code copied; see below)
 
@@ -105,15 +105,15 @@ Copy as pattern:
 - `services/EventStreamSource.ts` — the resumable `AsyncIterable<Record>` producer,
   for streaming large CSVs rather than materializing them.
 
-Install and subclass from `@studnicky/dagonizer-patterns-flow`:
+To be adopted from `@studnicky/dagonizer-patterns-flow` (REMEDIATION P4; not yet a dependency):
 
 - `PredicateGateNode` — gate scale-vs-poison routing.
 - `ReduceNode`, `DedupeByKeyNode`, `GroupByFieldNode` — the aggregation step.
 
-Checkpointing (Leadography runs in the browser): use
-`IndexedDbCheckpointStore` from `@studnicky/dagonizer-store-indexeddb` as the
-durable default (HITL/resume-ready); `OpfsCheckpointStore` where OPFS is
-available; `MemoryCheckpointStore` for the in-memory demo. `SqliteStore` is
+Checkpointing (Leadography runs in the browser): planned (REMEDIATION P7) —
+`IndexedDbCheckpointStore` from `@studnicky/dagonizer-store-indexeddb` (not yet
+a dependency) as the browser-durable default (HITL/resume-ready); `OpfsCheckpointStore`
+where OPFS is available; `MemoryCheckpointStore` for the in-memory demo. `SqliteStore` is
 Node-only — skip for the web build.
 
 Skip for MVP: the LLM adapter/embedder packages except one explanation adapter
@@ -155,7 +155,7 @@ Lift the pure bucket-key generators (zero external deps) from
 
 - `Geohash.encode(lat, lon, precision)` — geohash cell key for coarse regional heat.
 - `H3.encode(lat, lon, resolution)` — H3 hexagon key for pocket display
-  (pairs directly with deck.gl's `H3HexagonLayer`).
+  (pairs with deck.gl's `H3HexagonLayer` — future layer).
 
 For the time axis, the ported `Time.isoToDay` (ISO → `YYYY-MM-DD`) and
 `Time.isoToHourBin` cover daypart keys. The full
@@ -168,11 +168,13 @@ out of scope.
 ### 4. Canonical schema, validation, coercion — json-tology
 
 `@studnicky/json-tology` is already a dependency. Its native schema pattern is a
-plain `as const` JSON-Schema object plus `InferType<typeof Schema>`; Leadography
+plain `as const` JSON-Schema object plus `FromSchema<typeof Schema>`; Leadography
 wraps each in a `namespace` for a single import surface
 (`src/entities/SpendEntity.ts`):
 
 ```ts
+import type { FromSchema } from '../schemas/FromSchema.js';
+
 export namespace SpendEntity {
   export const Schema = {
     $id: 'urn:leadography:entity:spend',
@@ -180,7 +182,7 @@ export namespace SpendEntity {
     properties: { campaignId: { $ref: ... }, date: { $ref: ... }, spend: { $ref: ... } },
     required: ['campaignId', 'date', 'spend'],
   } as const;
-  export type Type = InferType<typeof Schema>;
+  export type Type = FromSchema<typeof Schema>;
 }
 ```
 
@@ -237,13 +239,15 @@ LLM `detect-model` fallback covers the still-ambiguous case. Skip `EntityIndex.b
 
 ### 6. Join & storage — TieredGraphStore
 
-Leadography already depends on `@noocodec/bot-graph` and uses
-`TieredGraphStore.oneTier()` in its demo. Use it as the join-edge and reification
-store:
+The graph store is a LOCAL implementation in `src/graph/`
+(`TieredGraphStore.oneTier()`); `@noocodec/bot-graph` is not a dependency
+(unpublished; future packaging planned). Use `TieredGraphStore.oneTier()` as the
+join-edge and reification store for the demo:
 
 - `oneTier(log?)` — N3-only, in-process, browser/dev/test. The demo default.
-- `threeTier(config, log?)` — N3 hot + Oxigraph warm + Fuseki cold, for
-  production. Same `GraphStoreAdapterInterface`.
+- `threeTier(config, log?)` — N3 hot + Oxigraph warm + Fuseki cold —
+  **DEFERRED** (post-contest; not yet implemented). Same `GraphStoreAdapterInterface`
+  when built.
 - Key methods: `connect` / `disconnect`, `addTriples(triples, { graph })`,
   `getTriples(pattern)`, `sparqlSelect` / `sparqlConstruct` / `sparqlUpdate`,
   `coldLoadNamedGraph`, `serializeHotToNQuads` (browser hydration).
@@ -320,10 +324,11 @@ directly into Leadography.
 ### 9. Explanation — Dagonizer LLM adapter
 
 Deterministic evidence blocks are composed into a fixed template, then summarized
-by a single LLM adapter (`dagonizer-adapter-anthropic`, or
-`dagonizer-adapter-gemini-nano` / `web-llm` for an in-browser option). The model
-phrases the evidence in operator language; it is never the system of record for a
-score. (See ARCHITECTURE §7.)
+via `LlmProvider`, which resolves the backend through a 9-provider BackendMatrix
+priority chain: gemini-nano → web-llm → groq → cerebras → gemini-api → anthropic →
+mistral → openrouter → ollama; the first available backend wins. The model phrases
+the evidence in operator language; it is never the system of record for a score.
+(See ARCHITECTURE §7.)
 
 ### 10. Visualization — deck.gl MapView/\_GlobeView (worldmonitor as reference)
 

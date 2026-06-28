@@ -1,6 +1,9 @@
 /** @module */
 
 import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
+
+import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
@@ -108,6 +111,7 @@ export namespace EmbedStage {
     'logger'?: Logger;
     'records': Record<string, unknown>[];
     'services': DagServices.Interface;
+    'timing'?: TimingInterface;
   };
 
   export type RunResultType = {
@@ -116,15 +120,18 @@ export namespace EmbedStage {
   };
 
   export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, logger, onProgress, records, services } = input;
+    const { batchSize, logger, onProgress, records, services, 'timing': timingOpt } = input;
+    const timing = timingOpt ?? NoOpTiming.create();
     const collection = services.config.vectorCollection;
 
+    timing.event(TimingEvent.create().component('embed-stage').operation('connect').status(TIMING_STATUS.START).build());
     try {
       await services.vecStore.connect();
       await services.vecStore.createCollection(collection, services.embedder.dimensions);
     } catch {
       return { 'keywordDocs': [], 'vectorCount': 0 };
     }
+    timing.event(TimingEvent.create().component('embed-stage').operation('connect').status(TIMING_STATUS.COMPLETE).build());
 
     const hashCache = new Map<string, string>();
     const allKeywordDocs: { 'id': string; 'text': string }[] = [];
@@ -135,6 +142,7 @@ export namespace EmbedStage {
 
     while (batchStart < total) {
       const batchEnd = Math.min(batchStart + batchSize, total);
+      timing.event(TimingEvent.create().component('embed-stage').operation('batch').status(TIMING_STATUS.START).build());
       logger?.debug(Log.entry({
         'component': 'embed-stage',
         'context': { 'batchEnd': batchEnd, 'batchStart': batchStart, 'total': total },
@@ -176,7 +184,9 @@ export namespace EmbedStage {
         continue;
       }
 
+      timing.event(TimingEvent.create().component('embed-stage').operation('embed').status(TIMING_STATUS.START).build());
       const vectors = await services.embedder.embedBatch(batchTexts);
+      timing.event(TimingEvent.create().component('embed-stage').operation('embed').status(TIMING_STATUS.COMPLETE).build());
       const batchItems: EmbeddedItemType[] = [];
 
       for (let i = 0; i < batchIris.length; i++) {
@@ -194,7 +204,10 @@ export namespace EmbedStage {
         });
       }
 
+      timing.event(TimingEvent.create().component('embed-stage').operation('upsert').status(TIMING_STATUS.START).build());
       await services.vecStore.upsert(collection, batchItems);
+      timing.event(TimingEvent.create().component('embed-stage').operation('upsert').status(TIMING_STATUS.COMPLETE).build());
+      timing.event(TimingEvent.create().component('embed-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
 
       for (const item of batchItems) {
         allKeywordDocs.push({ 'id': item.id, 'text': item.text ?? '' });
@@ -208,7 +221,7 @@ export namespace EmbedStage {
 
     logger?.info(Log.entry({
       'component': 'embed-stage',
-      'context': { 'vectorCount': vectorCount },
+      'context': { 'spans': timing.getEvents(), 'vectorCount': vectorCount },
       'message': `embed done vectors=${vectorCount}`,
       'operation': 'complete'
     }));

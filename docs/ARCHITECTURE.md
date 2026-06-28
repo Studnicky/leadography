@@ -51,14 +51,14 @@ flowchart LR
 
 ## 2. Operational substrate
 
-The execution spine outside the DAG layer uses `@studnicky/*` substrate
-(already dependencies): `@studnicky/errors` and `@studnicky/timing` for typed
-errors and high-resolution metrics; `@studnicky/context`
-(`AsyncLocalStorage`-backed) to preserve trace IDs across async graph boundaries;
+The execution spine outside the DAG layer uses `@studnicky/*` substrate.
+Present: `@studnicky/errors` (typed errors) and `@studnicky/json` (codec and
+schema-validation primitives).
+To be adopted (REMEDIATION P1/P2): `@studnicky/timing` (high-resolution metrics);
+`@studnicky/context` (`AsyncLocalStorage`-backed trace-ID propagation);
 `@studnicky/concurrency` and `@studnicky/resilience` (semaphore, circuit breaker,
-token bucket) for bounded, protected execution; `@studnicky/json` and
-`@studnicky/types` for codec and schema-validation primitives;
-`@studnicky/sample-buffer` for bounded rolling-window metrics.
+token bucket) for bounded, protected execution; `@studnicky/types`;
+`@studnicky/sample-buffer` (bounded rolling-window metrics).
 
 ## 3. Orchestration & resilient ingestion — Dagonizer
 
@@ -79,11 +79,11 @@ exact topology.
   per-record results into bounded parent accumulators (`GeoSegmentMetrics`,
   source×daypart accumulators, a capped sample ring). This is what makes the map
   update live and keeps memory flat regardless of upload size.
-- **Flow nodes** (`@studnicky/dagonizer-patterns-flow`): `PredicateGateNode`
-  (scale-vs-poison routing), `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode`
-  (aggregation).
-- **Checkpointing**: `IndexedDbCheckpointStore`
-  (`@studnicky/dagonizer-store-indexeddb`) as the browser-durable default, with
+- **Flow nodes** (to be adopted from `@studnicky/dagonizer-patterns-flow` —
+  REMEDIATION P4): `PredicateGateNode` (scale-vs-poison routing),
+  `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode` (aggregation).
+- **Checkpointing** (to be added: `@studnicky/dagonizer-store-indexeddb` —
+  REMEDIATION P7): `IndexedDbCheckpointStore` as the browser-durable default, with
   resume after abort; `MemoryCheckpointStore` for the demo. `EventStreamSource`'s
   resumable producer covers large streamed CSVs.
 
@@ -128,7 +128,7 @@ in Leadography (`src/entities`, `src/domain`); the field lists are in
 - **Spatial/temporal bucketing** lifts the pure internals from
   `quadrascope/packages/dimensions` — `Geohash.encode(lat, lon, precision)` for
   coarse regional heat keys and `H3.encode(lat, lon, resolution)` for hexagonal
-  pocket keys (which feed deck.gl's `H3HexagonLayer` directly), plus the
+  pocket keys (future: will feed deck.gl's `H3HexagonLayer`), plus the
   ISO→`YYYY-MM-DD` and hour-bin patterns for the time axis.
 
 ## 6. Join, identity & storage — TieredGraphStore
@@ -137,11 +137,11 @@ Joining spend → click → lead → postback across files is an identity proble
 Leadography resolves the strongest available key (`transaction_id`, `click_id`,
 `gclid`, `subid`, `lead_id`; second-tier `fbclid` / `ttclid` / `offer_id` /
 landing-page; fallback campaign×geo×local-time-bucket) and records the edges in
-`TieredGraphStore` (`@noocodec/bot-graph`, already a dependency).
+`TieredGraphStore` (local `src/graph/` implementation; `@noocodec/bot-graph` is unpublished and not a dependency).
 
 - **`oneTier()`** — in-process N3, browser/dev/demo. The MVP default.
-- **`threeTier()`** — N3 hot + Oxigraph warm + Fuseki cold, for production. Same
-  `GraphStoreAdapterInterface`, so the swap is configuration, not a rewrite.
+- **`threeTier()`** — N3 hot + Oxigraph warm + Fuseki cold — **DEFERRED**
+  (post-contest; not yet implemented). Same `GraphStoreAdapterInterface` when built.
 - Named graphs partition by upload/platform; reification quads carry the join
   edges; `sparqlSelect` / `sparqlConstruct` serve join and aggregation queries;
   `serializeHotToNQuads` hydrates a browser session.
@@ -188,10 +188,11 @@ the confidence, and the threshold it crossed.
 ## 8. Presentation & LLM explanation
 
 - **Strict interpolation.** Evidence blocks are locked into a fixed template before
-  reaching the model. A single Dagonizer LLM adapter
-  (`dagonizer-adapter-anthropic`, or `gemini-nano` / `web-llm` for in-browser)
-  rephrases the deterministic findings in operator language. The model is never
-  the system of record for a score; with no evidence, it has nothing to say.
+  reaching the model. `LlmProvider` resolves the backend through a 9-provider
+  BackendMatrix priority chain: gemini-nano → web-llm → groq → cerebras →
+  gemini-api → anthropic → mistral → openrouter → ollama; the first available
+  backend wins. The model rephrases the deterministic findings in operator language;
+  it is never the system of record for a score; with no evidence, it has nothing to say.
 - **Map UI.** The terminus is a WebGL map. `worldmonitor` is a **visual/interaction
   reference only** — it is AGPL-3.0, so no code is ported; Leadography reproduces the
   look with a fresh `LeadoMap` (MIT stack only): `@deck.gl/react` `<DeckGL>` with

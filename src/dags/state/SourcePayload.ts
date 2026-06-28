@@ -14,8 +14,18 @@
 
 export namespace SourcePayload {
 
-  /** Caller-supplied or inferred serialization format hint. */
-  export type FormatHintType = 'csv' | 'gz' | 'json' | 'ndjson' | 'unknown' | 'zip';
+  /**
+   * Compression wrapper applied to an uploaded file.
+   * Orthogonal to content type: a gz file wraps a content type.
+   */
+  export type CompressionType = 'gz' | 'none' | 'zip';
+
+  /**
+   * Detected serialization format of the raw (possibly decompressed) content.
+   * Does not include compression wrappers — those are represented by
+   * `CompressionType`.
+   */
+  export type FormatHintType = 'csv' | 'json' | 'ndjson' | 'unknown';
 
   /**
    * One uploaded file descriptor: everything the detection stage receives.

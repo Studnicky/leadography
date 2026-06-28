@@ -29,6 +29,7 @@
 
 import type { DAGType } from '@studnicky/dagonizer';
 import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
 
 import { DAGBuilder, Dagonizer, GatherStrategies } from '@studnicky/dagonizer';
 
@@ -277,11 +278,10 @@ export class IngestDag {
     const sharedParse = new DAGBuilder('ingest-upload', '1.0.0')
       .entrypoint('identify-format')
       .node('identify-format', new IdentifyFormatNode(), {
-        'csv': 'decompress-or-skip',
-        'gz': 'decompress-or-skip',
-        'json': 'decompress-or-skip',
-        'ndjson': 'decompress-or-skip',
-        'unknown': 'decompress-or-skip'
+        // Compressed (gz/zip) → decompress-or-skip for decompression + re-sniff.
+        // Uncompressed → route-format directly (detectedContentType already set).
+        'compressed': 'decompress-or-skip',
+        'uncompressed': 'route-format'
       })
       .node('decompress-or-skip', new DecompressOrSkipNode(), {
         'continue': 'route-format',
@@ -364,7 +364,7 @@ export class IngestDag {
    */
   static build(
     services: DagServices.Interface,
-    opts: { 'graph'?: boolean; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType } = {}
+    opts: { 'graph'?: boolean; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
   ): Dagonizer<IngestUploadState> {
     const config = opts.stageConfig ?? StageConfig.resolve();
     const withGraph = opts.graph !== false;
@@ -373,7 +373,10 @@ export class IngestDag {
     GatherStrategies.replace(new SegmentFoldGather(services.scoring, config.recordClamp));
 
     const observers = opts.logger !== undefined
-      ? [PipelineObserver.create({ 'logger': opts.logger })]
+      ? [PipelineObserver.create({
+        'logger': opts.logger,
+        ...(opts.timing !== undefined ? { 'timing': opts.timing } : {})
+      })]
       : [];
     const engine = new Dagonizer<IngestUploadState>({ 'observers': observers });
 

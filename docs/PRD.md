@@ -94,9 +94,11 @@ A single hosted, map-first web app. The contest demo must show the system can:
 
 ### Layout
 
-- **center** — map with geo aggregation and pocket overlays (heat for
-  scale-vs-poison density; hex pockets coloured by score; points/motion for
-  click-and-lead flow)
+- **center** — map with geo aggregation and pocket overlays. The current renderer
+  uses `ScatterplotLayer` (scored points) and `ArcLayer` (proximity arcs between
+  pockets). Planned layers: `HeatmapLayer` for scale-vs-poison density,
+  `H3HexagonLayer` for hex pockets coloured by score, and `TripsLayer` for
+  click-and-lead flow animation.
 - **left rail** — upload, schema mapping, filters
 - **right rail** — flagged pockets, evidence, recommendations
 - **bottom panel** — drilldown table for campaigns, creatives, pages, offers
@@ -142,7 +144,9 @@ in [INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
 Explain → Visualize`
 
 1. Import files (drag-and-drop; multiple sources stream concurrently).
-2. Fingerprint likely source type; propose a column mapping; let the user confirm.
+2. Fingerprint likely source type; propose a column mapping. A user-facing
+   confirm step for the proposed mapping is planned; the current build applies
+   the detected mapping automatically via `ModelDetectClassifyNode`.
 3. Validate and coerce rows into canonical records, retaining row-level
    provenance.
 4. Normalize timestamps to UTC plus the pocket's local-market timezone.
@@ -156,12 +160,15 @@ Explain → Visualize`
 
 ## Outputs
 
-- map-first heat view of profitable vs toxic traffic
+- map-first scored-point view of profitable vs toxic traffic (current renderer:
+  `ScatterplotLayer` + `ArcLayer`; heat/hex/trips overlays are planned)
 - time-of-day overlays adjusted to local timezone
 - "scale pockets" list and "poison pockets" list
 - drilldown table for campaigns, creatives, pages, and offers
-- evidence pane explaining why a pocket is flagged
-- data-gap warnings when confidence is low
+- evidence pane explaining why a pocket is flagged (tier, confidence, sample size,
+  and threshold — per-signal detail view is planned)
+- data-gap warnings when confidence is low (planned — `DataGap` schema is defined;
+  rendering surface is not yet built; see [REMEDIATION.md](./REMEDIATION.md) P10)
 - a plain-language "ask your data" query that flies the map to, and highlights, the
   matching pocket or record
 
@@ -200,9 +207,10 @@ of the product, not a presentation flourish.
 ### Confidence and data gaps
 
 Every pocket carries a confidence score driven by sample size and metric
-completeness. Low-confidence pockets are labelled, not hidden; missing surfaces
-(e.g. no postback file uploaded) raise explicit data-gap warnings rather than
-fabricating certainty.
+completeness. The `DataGap` schema is defined and populated by the pipeline.
+Low-confidence pockets will be labelled, not hidden; missing surfaces (e.g. no
+postback file uploaded) will raise explicit data-gap warnings rather than
+fabricating certainty. The rendering surface for these warnings is planned.
 
 ### Read like a weather map, ask like a meteorologist
 

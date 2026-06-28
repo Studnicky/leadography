@@ -37,6 +37,7 @@ import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { GroupNodeType } from '../drilldown/types/index.js';
+import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
 
 import { Geohash } from '../dimensions/geohash.js';
 import { HierarchicalGrouper } from '../drilldown/modules/HierarchicalGrouper.js';
@@ -48,6 +49,9 @@ import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { EmbedStage } from './EmbedStage.js';
 import { Log } from './Log.js';
+import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
+import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore.js';
+import { WorkerPersistence } from './persistence/WorkerPersistence.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
 import { runIngest } from './runIngest.js';
@@ -176,6 +180,23 @@ let keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
 
 /** FIFO record IRI registry for cap-based eviction. Default cap: 10 000. */
 const registry = new RecordRegistry();
+
+// ── Persistence store ─────────────────────────────────────────────────────────
+
+class PersistenceStoreBoot {
+  static async open(): Promise<PersistenceStoreInterface> {
+    try {
+      const store = IndexedDbPersistenceStore.open();
+      await store.connect();
+      return store;
+    } catch {
+      const store = new InMemoryPersistenceStore();
+      await store.connect();
+      return store;
+    }
+  }
+}
+let persistenceStore: PersistenceStoreInterface | null = null;
 
 // ── Active services accessor ──────────────────────────────────────────────────
 
@@ -541,6 +562,24 @@ class Upload {
 
     // Graph and vector stores remain alive for drilldown/ask queries.
     // disposeAll() is called only on clear (not between phases).
+
+    // Persist durable state after each successful upload.
+    if (persistenceStore !== null) {
+      const graphStoreForPersist = container.graphStoreInstance();
+      const vecStoreForPersist = container.vecStoreInstance();
+      if (graphStoreForPersist !== null && vecStoreForPersist !== null) {
+        const graphNQuads = await graphStoreForPersist.serializeHotToNQuads();
+        const vecSnapshot = vecStoreForPersist.serialize();
+        const keywordJson = JSON.stringify(keywordIndex.toJSON());
+        await WorkerPersistence.persist(
+          persistenceStore,
+          activeMetrics,
+          graphNQuads,
+          vecSnapshot,
+          keywordJson
+        );
+      }
+    }
   }
 }
 
@@ -853,6 +892,9 @@ class Clear {
     });
     ctx.postMessage({ 'type': 'cleared' } satisfies Protocol.ClearedMsgType);
     ctx.postMessage({ 'pockets': [], 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
+    if (persistenceStore !== null) {
+      await WorkerPersistence.clear(persistenceStore);
+    }
   }
 }
 
@@ -984,6 +1026,67 @@ class Remap {
   }
 }
 
+// ── Boot hydration ────────────────────────────────────────────────────────────
+
+class Hydrate {
+  static async boot(ctx: typeof workerContext): Promise<void> {
+    persistenceStore = await PersistenceStoreBoot.open();
+    const result = await WorkerPersistence.hydrate(persistenceStore);
+    if (result === null) {
+      return;
+    }
+    logger.info(Log.entry({
+      'component': 'worker',
+      'message': 'hydrating persisted state',
+      'operation': 'hydrate'
+    }));
+    // Restore fold accumulator.
+    activeMetrics = result.metrics;
+    // Restore graph + vec when there is content in the snapshot.
+    if (result.graphNQuads.length > 0) {
+      activeContainer ??= new ServiceContainer({ 'forBrowser': true, 'logger': logger });
+      await activeContainer.prepareLoad();
+      await activeContainer.prepareReify();
+      // Load N-Quads into graph store.
+      const graphStore = activeContainer.graphStoreInstance();
+      if (graphStore !== null) {
+        await graphStore.loadNQuads(result.graphNQuads);
+      }
+      // Prepare embed phase, then populate the live vec store from snapshot.
+      await activeContainer.prepareEmbed();
+      const liveVec = activeContainer.vecStoreInstance();
+      if (liveVec !== null) {
+        for (const [colName, colSnap] of Object.entries(result.vecSnapshot.collections)) {
+          await liveVec.createCollection(colName, colSnap.dimensions);
+          const embeddedItems = colSnap.items.map((snap) => {
+            return {
+              'id': snap.id,
+              'vector': new Float32Array(snap.vector),
+              ...(snap.text !== undefined ? { 'text': snap.text } : {}),
+              ...(snap.metadata !== undefined ? { 'metadata': snap.metadata } : {})
+            };
+          });
+          if (embeddedItems.length > 0) {
+            await liveVec.upsert(colName, embeddedItems);
+          }
+        }
+      }
+    }
+    // Restore keyword index from persisted JSON.
+    if (result.keywordJson !== '{}') {
+      try {
+        keywordIndex = MiniSearch.loadJSON<{ 'id': string; 'text': string }>(result.keywordJson, {
+          'fields': ['text'],
+          'idField': 'id',
+          'storeFields': ['id', 'text']
+        });
+      } catch { /* ignore corrupt index — start fresh */ }
+    }
+    // Re-post the aggregate so the UI reflects persisted state immediately.
+    postAggregateDelta(ctx);
+  }
+}
+
 // ── Message dispatcher ───────────────────────────────────────────────────────
 
 workerContext.addEventListener('message', (event: MessageEvent) => {
@@ -1037,3 +1140,5 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     return;
   }
 });
+
+void Hydrate.boot(workerContext);

@@ -4,12 +4,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { Logger, MemoryTransport } from '@studnicky/logger';
+import { Timing } from '@studnicky/timing';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
+import { EmbedStage } from '../../src/orchestration/EmbedStage.js';
 import { Log } from '../../src/orchestration/Log.js';
 import { PipelineObserver } from '../../src/orchestration/PipelineObserver.js';
 import { ServiceContainer } from '../../src/orchestration/ServiceContainer.js';
+import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 
 // ── Test 1: PipelineObserver emits flow-start, node timings, flow-end ────────
@@ -102,4 +105,60 @@ test('PipelineObserver.create returns callable observer', () => {
   assert.equal(typeof observer.onError, 'function');
   assert.equal(typeof observer.onPhaseEnter, 'function');
   assert.equal(typeof observer.onPhaseExit, 'function');
+});
+
+// ── Test 5: PipelineObserver records flow spans in injected Timing ────────────
+
+test('PipelineObserver records flow-start and flow-complete spans in injected Timing', async () => {
+  const memory = MemoryTransport.create();
+  const testLogger = Logger.create({ 'level': 'debug', 'transports': [memory] });
+  const timing = Timing.builder().build();
+
+  const csvContent = 'platform,country,device,status,spend\nfacebook,US,desktop,approved,1.5';
+  const source: SourcePayload.Type = {
+    'fileId': 'timing-injection-test',
+    'fileName': 'test.csv',
+    'formatHint': 'csv',
+    'mimeType': 'text/csv',
+    'sizeBytes': csvContent.length,
+    'source': new Blob([csvContent]),
+    'uploadedAt': Date.now()
+  };
+
+  await runIngest({
+    'graph': false,
+    'logger': testLogger,
+    'sources': [source],
+    'timing': timing
+  });
+
+  const events = timing.getEvents();
+  assert.ok('pipeline.ingest-upload.start' in events, `expected flow-start span; got keys: ${Object.keys(events).join(', ')}`);
+  assert.ok('pipeline.ingest-upload.complete' in events, `expected flow-complete span; got keys: ${Object.keys(events).join(', ')}`);
+  const elapsed = (events['pipeline.ingest-upload.complete'] ?? 0) - (events['pipeline.ingest-upload.start'] ?? 0);
+  assert.ok(elapsed >= 0, `elapsed should be non-negative, got ${elapsed}`);
+});
+
+// ── Test 6: EmbedStage records batch spans in injected Timing ────────────────
+
+test('EmbedStage records batch spans in injected Timing', async () => {
+  const timing = Timing.builder().build();
+  const services = Services.build();
+
+  const records: Record<string, unknown>[] = [
+    { 'recordType': 'lead_fact', 'platform': 'test', 'country': 'US', 'status': 'approved', 'spend': 1 },
+    { 'recordType': 'lead_fact', 'platform': 'test', 'country': 'US', 'status': 'approved', 'spend': 2 }
+  ];
+
+  await EmbedStage.run({
+    'batchSize': 10,
+    'onProgress': () => { /* no-op */ },
+    'records': records,
+    'services': services,
+    'timing': timing
+  });
+
+  const events = timing.getEvents();
+  assert.ok(events['durationMs'] !== undefined && events['durationMs'] >= 0, 'timing durationMs should be present');
+  assert.ok('embed-stage.connect.start' in events, `expected connect-start span; got keys: ${Object.keys(events).join(', ')}`);
 });

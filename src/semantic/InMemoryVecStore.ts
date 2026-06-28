@@ -10,6 +10,7 @@
 import type { EmbeddedItemType } from './types/EmbeddedItemType.js';
 import type { MetadataFilterType } from './types/MetadataFilterType.js';
 import type { ScoredItemType } from './types/ScoredItemType.js';
+import type { CollectionSnapshotType, VecItemSnapshotType, VecStoreSnapshotType } from './types/VecStoreSnapshotType.js';
 import type { VectorStoreInterface } from './types/VectorStoreInterface.js';
 
 import { SemanticError } from './errors/SemanticError.js';
@@ -177,5 +178,54 @@ export class InMemoryVecStore implements VectorStoreInterface {
       col.items.set(item.id, item);
     }
     return Promise.resolve();
+  }
+
+  /**
+   * Serialize all collections and items to a plain-object snapshot.
+   * Suitable for JSON serialization and persistence.
+   */
+  serialize(): VecStoreSnapshotType {
+    const collections: Record<string, CollectionSnapshotType> = {};
+    for (const [name, col] of this.#collections) {
+      const snappedItems: VecItemSnapshotType[] = [];
+      for (const item of col.items.values()) {
+        const snap: VecItemSnapshotType = {
+          'id': item.id,
+          'vector': Array.from(item.vector),
+          ...(item.text !== undefined ? { 'text': item.text } : {}),
+          ...(item.metadata !== undefined ? { 'metadata': item.metadata } : {})
+        };
+        snappedItems.push(snap);
+      }
+      collections[name] = { 'dimensions': col.dimensions, 'items': snappedItems };
+    }
+    return { 'collections': collections };
+  }
+
+  /**
+   * Restore an `InMemoryVecStore` from a snapshot produced by `serialize()`.
+   * The returned store is already connected.
+   */
+  static restore(snapshot: VecStoreSnapshotType): InMemoryVecStore {
+    const store = new InMemoryVecStore();
+    store.#connected = true;
+    for (const [name, colSnap] of Object.entries(snapshot.collections)) {
+      const items = new Map<string, EmbeddedItemType>();
+      for (const snap of colSnap.items) {
+        const item: EmbeddedItemType = {
+          'id': snap.id,
+          'vector': new Float32Array(snap.vector)
+        };
+        if (snap.text !== undefined) {
+          item.text = snap.text;
+        }
+        if (snap.metadata !== undefined) {
+          item.metadata = snap.metadata;
+        }
+        items.set(snap.id, item);
+      }
+      store.#collections.set(name, { 'dimensions': colSnap.dimensions, 'items': items });
+    }
+    return store;
   }
 }

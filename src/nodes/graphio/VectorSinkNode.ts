@@ -1,8 +1,17 @@
 /**
- * VectorSinkNode — embeds and indexes settled canonical records.
+ * VectorSinkNode — settles canonical records into the vector store.
  *
- * Fires off the entity:settled signal (REQ-EMBED-1). Off the critical
- * ingest path — embed + upsert after emit-provenance-graph.
+ * Two embedding paths, selected by whether a pipeline bus is wired:
+ *
+ *   Bus present (REQ-EMBED-1): publishes `entity:settled` with the pre-computed
+ *     embedding text and returns immediately. The embedding subscriber handles
+ *     embed + upsert off the per-row critical path — truly non-blocking.
+ *     Callers must await `services.bus.drain()` after the DAG run to ensure
+ *     all pending embeddings complete before querying the vector store.
+ *
+ *   No bus (headless / tests): embeds and upserts inline. This is the
+ *     degradation path used when no bus subscriber is wired. Blocking, but
+ *     correct for test and server-side scenarios where bus lifecycle is unset.
  *
  * Incremental: EmbedInputHash detects unchanged records and skips the
  * embedder call (REQ-EMBED-4). Hash cache is per node-instance (survives
@@ -12,10 +21,12 @@
  */
 
 import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { EventBus } from '@studnicky/event-bus';
 
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
+import type { PipelineBusTopicMapType } from '../../dags/services/PipelineBusTopicMap.js';
 import type { GraphioRowState } from './GraphioRowState.js';
 
 import { EmbeddingText } from '../../semantic/EmbeddingText.js';
@@ -30,10 +41,12 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
   #initialized = false;
   readonly #hashCache = new Map<string, string>();
   readonly #services: DagServices.Interface;
+  readonly #bus: EventBus<PipelineBusTopicMapType> | undefined;
 
   constructor(services: DagServices.Interface) {
     super();
     this.#services = services;
+    this.#bus = services.bus;
   }
 
   get outputSchema(): Record<Output, { 'type': 'object' }> {
@@ -95,10 +108,23 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
     const embeddingText = EmbeddingText.render(renderArgs);
     const hash = EmbedInputHash.of({ 'embeddingText': embeddingText });
 
-    // Skip unchanged records
+    // Skip unchanged records (hash cache hit)
     if (this.#hashCache.get(recordIri) === hash) {
       return NodeOutputBuilder.of('skipped');
     }
+
+    // Bus-driven path: publish entity:settled and return immediately.
+    // The embedding subscriber handles embed + upsert off the per-row critical path.
+    // Callers must await services.bus.drain() after the DAG run to ensure
+    // all pending embeddings complete before querying the vector store.
+    if (this.#bus !== undefined) {
+      await this.#bus.publish('entity:settled', { 'iri': recordIri, 'text': embeddingText, 'type': 'item' });
+      this.#hashCache.set(recordIri, hash);
+      return NodeOutputBuilder.of('indexed');
+    }
+
+    // Inline path (no bus): headless mode and tests without a wired bus.
+    // Embeds and upserts synchronously — correct but blocking per row.
 
     // Lazy initialization
     if (!this.#initialized) {

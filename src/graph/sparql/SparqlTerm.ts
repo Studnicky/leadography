@@ -1,0 +1,147 @@
+/**
+ * Term constructors for the local SPARQL builder.
+ *
+ * Validated term wrappers — IRI, literal, and variable — that carry a `type`
+ * discriminator through the builder so the serializer emits the correct SPARQL
+ * syntax without raw string interpolation. Literal values are escaped at
+ * emission time; callers never assemble raw query text themselves.
+ *
+ * No external AST library is required: the injection-resistance guarantee
+ * comes from the fact that all user-controlled values enter only through
+ * `SparqlTerm.lit` (a LiteralTermType) and are escaped before being placed
+ * inside SPARQL `"…"` delimiters. IRI terms must satisfy a structural IRI
+ * check; variable terms carry only an alphanumeric name.
+ *
+ * @module
+ */
+
+/**
+ * Term constructors and shape types for the leadography SPARQL builder.
+ *
+ * All user-supplied string values must enter through `SparqlTerm.lit`; the
+ * resulting `LiteralTermType` token is the only path into the serializer that
+ * applies escaping. Passing raw strings directly to template literals is
+ * forbidden — the entire point of this module is to make that path impossible.
+ */
+export namespace SparqlTerm {
+
+  // ── Shape types ─────────────────────────────────────────────────────────────
+
+  /** An absolute-IRI term: emitted as `<value>` in query text. */
+  export type IriTermType = {
+    'type':  'iri';
+    'value': string;
+  };
+
+  /** A plain string literal: emitted as `"escaped-value"` in query text. */
+  export type LiteralTermType = {
+    'type':  'literal';
+    'value': string;
+  };
+
+  /** A query variable: emitted as `?name` in query text. */
+  export type VariableTermType = {
+    'type':  'variable';
+    'value': string;
+  };
+
+  /**
+   * A pre-serialized FILTER expression fragment for use in WHERE bodies.
+   * Produced by `SparqlTerm.filterStrEq` — consumers do not construct this
+   * directly.
+   */
+  export type FilterExprType = {
+    'sparql': string;
+    'type':   'filterExpr';
+  };
+
+  /** A triple pattern in the WHERE clause. */
+  export type TriplePatternType = {
+    'object':    IriTermType | LiteralTermType | VariableTermType;
+    'predicate': IriTermType | VariableTermType;
+    'subject':   IriTermType | VariableTermType;
+  };
+
+  /**
+   * An `OPTIONAL { … }` block: one or more triple patterns with optional
+   * FILTER expressions evaluated inside the block.
+   */
+  export type OptionalBlockType = {
+    'filters'?: FilterExprType[];
+    'triples':  TriplePatternType[];
+  };
+
+  /**
+   * A WHERE-clause body: required BGP triples, optional FILTER expressions
+   * (emitted after the BGP), and OPTIONAL blocks (emitted after FILTERs).
+   */
+  export type WhereBodyType = {
+    'filters'?:   FilterExprType[];
+    'optionals'?: OptionalBlockType[];
+    'triples':    TriplePatternType[];
+  };
+
+  /** Options for a `SELECT` query, optionally scoped to a named GRAPH. */
+  export type SelectOptionsType = {
+    'graph'?:    IriTermType;
+    'variables': VariableTermType[];
+    'where':     WhereBodyType;
+  };
+
+  // ── Private helpers (namespace-scoped, not exported) ────────────────────────
+
+  /**
+   * Escape a raw string value for safe embedding inside SPARQL `"…"` string
+   * delimiters. Covers the five SPARQL string-escape sequences: `\\`, `\"`,
+   * `\n`, `\r`, and `\t`.
+   */
+  function escapeLit(value: string): string {
+    const result = value
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/\t/g, '\\t');
+    return result;
+  }
+
+  // ── Term constructors ────────────────────────────────────────────────────────
+
+  /**
+   * An absolute-IRI term. The value must begin with a scheme and authority
+   * (`scheme://…`) or be a `urn:` URN — constants from `LeadographyIris`
+   * satisfy this invariant by construction.
+   */
+  export function iri(value: string): IriTermType {
+    const isAbsolute = value.includes('://') || value.startsWith('urn:');
+    if (!isAbsolute) {
+      throw new Error(`SparqlTerm.iri: not an absolute IRI — got: ${value}`);
+    }
+    return { 'type': 'iri', 'value': value };
+  }
+
+  /**
+   * A plain string literal term. The raw value is stored as-is; the builder
+   * applies SPARQL string-escaping (`\\`, `\"`, newlines) at serialization
+   * time so a hostile string cannot break out of the `"…"` delimiters.
+   */
+  export function lit(value: string): LiteralTermType {
+    return { 'type': 'literal', 'value': value };
+  }
+
+  /** A query variable term (`?name`). */
+  export function variable(name: string): VariableTermType {
+    return { 'type': 'variable', 'value': name };
+  }
+
+  /**
+   * A `FILTER(STR(?variable) = "literal")` expression — the injection-proof
+   * form of a platform-string comparison. `STR()` coerces a typed literal to
+   * its lexical form before comparing; the literal is escaped at call time so
+   * no injected character can escape the `"…"` delimiters.
+   */
+  export function filterStrEq(v: VariableTermType, literal: LiteralTermType): FilterExprType {
+    const escaped = escapeLit(literal.value);
+    return { 'sparql': `FILTER(STR(?${v.value}) = "${escaped}")`, 'type': 'filterExpr' };
+  }
+}

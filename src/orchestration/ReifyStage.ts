@@ -2,6 +2,9 @@
 
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
+
+import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
@@ -117,6 +120,7 @@ export namespace ReifyStage {
     'logger'?: Logger;
     'records': Record<string, unknown>[];
     'services': DagServices.Interface;
+    'timing'?: TimingInterface;
   };
 
   export type RunResultType = {
@@ -125,7 +129,8 @@ export namespace ReifyStage {
   };
 
   export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, logger, onProgress, records, services } = input;
+    const { batchSize, logger, onProgress, records, services, 'timing': timingOpt } = input;
+    const timing = timingOpt ?? NoOpTiming.create();
 
     const shapes = LeadographyRegistry.toShacl();
     let entityCount = 0;
@@ -137,6 +142,7 @@ export namespace ReifyStage {
 
     while (batchStart < total) {
       const batchEnd = Math.min(batchStart + batchSize, total);
+      timing.event(TimingEvent.create().component('reify-stage').operation('batch').status(TIMING_STATUS.START).build());
       logger?.debug(Log.entry({
         'component': 'reify-stage',
         'context': { 'batchEnd': batchEnd, 'batchStart': batchStart, 'total': total },
@@ -207,11 +213,16 @@ export namespace ReifyStage {
       }
 
       if (batchDataTriples.length > 0) {
+        timing.event(TimingEvent.create().component('reify-stage').operation('write-data').status(TIMING_STATUS.START).build());
         await services.graphStore.addTriples(batchDataTriples, { 'graph': LeadographyIris.dataGraph });
+        timing.event(TimingEvent.create().component('reify-stage').operation('write-data').status(TIMING_STATUS.COMPLETE).build());
       }
       if (batchProvTriples.length > 0) {
+        timing.event(TimingEvent.create().component('reify-stage').operation('write-prov').status(TIMING_STATUS.START).build());
         await services.graphStore.addTriples(batchProvTriples);
+        timing.event(TimingEvent.create().component('reify-stage').operation('write-prov').status(TIMING_STATUS.COMPLETE).build());
       }
+      timing.event(TimingEvent.create().component('reify-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
 
       onProgress({ 'processed': batchEnd, 'total': total });
       batchStart = batchEnd;
@@ -220,7 +231,7 @@ export namespace ReifyStage {
     void totalSkipped;
     logger?.info(Log.entry({
       'component': 'reify-stage',
-      'context': { 'entityCount': entityCount, 'quadCount': quadCount },
+      'context': { 'entityCount': entityCount, 'quadCount': quadCount, 'spans': timing.getEvents() },
       'message': `reify done entities=${entityCount} quads=${quadCount}`,
       'operation': 'complete'
     }));

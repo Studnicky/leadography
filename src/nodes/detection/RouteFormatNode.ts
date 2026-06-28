@@ -1,12 +1,14 @@
 /**
- * RouteFormatNode — dispatch map from detected format to parser output port.
+ * RouteFormatNode — dispatch map from detected content type to parser output
+ * port.
  *
- * Reads `state.detectedFormat` (written by `IdentifyFormatNode` and
- * potentially updated by `DecompressOrSkipNode`) and routes to the
- * appropriate parser node via a static dispatch map.
+ * Reads `state.detectedContentType` (written by `IdentifyFormatNode` for
+ * uncompressed files and updated by `DecompressOrSkipNode` after decompression)
+ * and routes to the appropriate parser node via a static dispatch map.
  *
  * No switch statement: routing is driven by a `Map` keyed on
- * `SourcePayload.FormatHintType`. Unknown or null formats route to `'reject'`.
+ * `SourcePayload.FormatHintType`. Unknown or null content types route to
+ * `'reject'` with an explicit, accurate reason string.
  *
  * Output ports: `'csv' | 'json' | 'ndjson' | 'reject'`
  *
@@ -50,21 +52,22 @@ export class RouteFormatNode extends ScalarNode<IngestUploadState, RouteOutputTy
     state: IngestUploadState,
     _context: NodeContextType
   ): Promise<NodeOutputType<RouteOutputType>> {
-    const format = state.detectedFormat;
-    if (format !== null) {
-      const route = FORMAT_ROUTE_MAP.get(format);
+    const contentType = state.detectedContentType;
+    if (contentType !== null) {
+      const route = FORMAT_ROUTE_MAP.get(contentType);
       if (route !== undefined) {
         return Promise.resolve(NodeOutputBuilder.of(route));
       }
     }
 
-    // Unknown, gz (not yet decompressed), or null → reject
+    // 'unknown' or null — file content type could not be determined
     const fileId = state.payload?.fileId ?? 'unknown';
+    const fileName = state.payload?.fileName ?? 'unknown';
     const reject: RejectCapture.Type = {
       'detectedModel': null,
       'fileId': fileId,
       'rawRow': null,
-      'reason': `Cannot route format: ${format ?? 'null'}`,
+      'reason': `Content type could not be determined for file "${fileName}" — supported formats: csv, json, ndjson`,
       'rowIndex': null,
       'stage': 'detect-format',
       'timestamp': Date.now()

@@ -2,14 +2,16 @@
 
 import type { DispatcherObserverType, ExecutionResultType, NodeStateInterface } from '@studnicky/dagonizer';
 import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
+
+import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 
 import { Log } from './Log.js';
 
 export namespace PipelineObserver {
-  export function create(opts: { 'logger': Logger }): DispatcherObserverType {
+  export function create(opts: { 'logger': Logger; 'timing'?: TimingInterface }): DispatcherObserverType {
     const { logger } = opts;
-    const flowStarts = new Map<string, number>();
-    const nodeStarts = new Map<string, number>();
+    const timing = opts.timing ?? NoOpTiming.create();
 
     return {
       'onError': function(nodeName: string, error: Error, _state: NodeStateInterface, _placementPath: readonly string[]) {
@@ -22,17 +24,22 @@ export namespace PipelineObserver {
         }));
       },
       'onFlowEnd': function(dagName: string, _state: NodeStateInterface, result: ExecutionResultType<NodeStateInterface>) {
-        const start = flowStarts.get(dagName) ?? performance.now();
-        const elapsed = Math.round(performance.now() - start);
+        timing.event(TimingEvent.create().component('pipeline').operation(dagName).status(TIMING_STATUS.COMPLETE).build());
+        const timingEvents = timing.getEvents();
+        const startMs = timingEvents[`pipeline.${dagName}.start`];
+        const completeMs = timingEvents[`pipeline.${dagName}.complete`];
+        const elapsed = startMs !== undefined && completeMs !== undefined
+          ? Math.round(completeMs - startMs)
+          : 0;
         logger.info(Log.entry({
           'component': 'pipeline',
-          'context': { 'elapsed': elapsed, 'outcome': result.terminalOutcome ?? 'none' },
+          'context': { 'elapsed': elapsed, 'outcome': result.terminalOutcome ?? 'none', 'spans': timingEvents },
           'message': `flow end dag=${dagName} outcome=${result.terminalOutcome ?? 'none'} (${elapsed}ms)`,
           'operation': 'flow-end'
         }));
       },
       'onFlowStart': function(dagName: string, _state: NodeStateInterface) {
-        flowStarts.set(dagName, performance.now());
+        timing.event(TimingEvent.create().component('pipeline').operation(dagName).status(TIMING_STATUS.START).build());
         logger.info(Log.entry({
           'component': 'pipeline',
           'message': `flow start dag=${dagName}`,
@@ -41,8 +48,13 @@ export namespace PipelineObserver {
       },
       'onNodeEnd': function(nodeName: string, output: string | null, _state: NodeStateInterface, placementPath: readonly string[]) {
         const key = `${nodeName}/${placementPath.join('/')}`;
-        const start = nodeStarts.get(key) ?? performance.now();
-        const elapsed = Math.round(performance.now() - start);
+        timing.event(TimingEvent.create().component('node').operation(key).status(TIMING_STATUS.COMPLETE).build());
+        const timingEvents = timing.getEvents();
+        const startMs = timingEvents[`node.${key}.start`];
+        const completeMs = timingEvents[`node.${key}.complete`];
+        const elapsed = startMs !== undefined && completeMs !== undefined
+          ? Math.round(completeMs - startMs)
+          : 0;
         logger.debug(Log.entry({
           'component': 'pipeline',
           'context': { 'elapsed': elapsed, 'output': output ?? '(terminal)' },
@@ -52,7 +64,7 @@ export namespace PipelineObserver {
       },
       'onNodeStart': function(nodeName: string, _state: NodeStateInterface, placementPath: readonly string[]) {
         const key = `${nodeName}/${placementPath.join('/')}`;
-        nodeStarts.set(key, performance.now());
+        timing.event(TimingEvent.create().component('node').operation(key).status(TIMING_STATUS.START).build());
         logger.debug(Log.entry({
           'component': 'pipeline',
           'context': { 'path': placementPath.join('/') },

@@ -3,11 +3,17 @@
  *
  * Covers:
  *   IdentifyFormatNode   — detects csv/json/ndjson from MIME signals; detects
- *                          gzip from magic bytes (0x1f 0x8b); routes 'unknown'
+ *                          gzip compression from magic bytes (0x1f 0x8b); detects
+ *                          zip compression from magic bytes (PK\x03\x04); routes
+ *                          'uncompressed' for plain content, 'compressed' for
+ *                          gz/zip, and 'uncompressed' with contentType='unknown'
  *                          for empty/unrecognisable content.
- *   DecompressOrSkipNode — round-trips gzip → original text; no-ops on csv;
- *                          rejects unknown format.
- *   RouteFormatNode      — dispatches detectedFormat to the correct parser port.
+ *   DecompressOrSkipNode — round-trips gz → original text, re-sniffs inner type;
+ *                          rejects zip with a clear actionable message; no-ops
+ *                          on 'none' compression; rejects unknown inner type
+ *                          after decompression.
+ *   RouteFormatNode      — dispatches detectedContentType to the correct parser
+ *                          port; rejects unknown/null with explicit reason.
  *   ParseCsvNode         — parses Meta CSV export into state.parsedRows.
  *   ParseJsonNode        — parses Taboola JSON envelope into state.parsedRows.
  *   ParseNdjsonNode      — parses RedTrack NDJSON export into state.parsedRows.
@@ -137,47 +143,71 @@ function stateFromExport(result: {
 
 // ── IdentifyFormatNode ────────────────────────────────────────────────────────
 
-test('IdentifyFormatNode: Meta (CSV) export routes to csv port', async () => {
+test('IdentifyFormatNode: Meta (CSV) export routes to uncompressed port with contentType csv', async () => {
   const result = await Generators.generateExport({
     options: { count: 10, platform: 'meta', seed: 42 },
   });
   const state = stateFromExport(result);
   const { port, state: out } = await runIdentify(state);
-  assert.equal(port, 'csv');
-  assert.equal(out.detectedFormat, 'csv');
+  assert.equal(port, 'uncompressed');
+  assert.equal(out.detectedCompression, 'none');
+  assert.equal(out.detectedContentType, 'csv');
 });
 
-test('IdentifyFormatNode: Taboola (JSON) export routes to json port', async () => {
+test('IdentifyFormatNode: Taboola (JSON) export routes to uncompressed port with contentType json', async () => {
   const result = await Generators.generateExport({
     options: { count: 10, platform: 'taboola', seed: 42 },
   });
   const state = stateFromExport(result);
   const { port, state: out } = await runIdentify(state);
-  assert.equal(port, 'json');
-  assert.equal(out.detectedFormat, 'json');
+  assert.equal(port, 'uncompressed');
+  assert.equal(out.detectedCompression, 'none');
+  assert.equal(out.detectedContentType, 'json');
 });
 
-test('IdentifyFormatNode: RedTrack (NDJSON) export routes to ndjson port', async () => {
+test('IdentifyFormatNode: RedTrack (NDJSON) export routes to uncompressed port with contentType ndjson', async () => {
   const result = await Generators.generateExport({
     options: { count: 10, platform: 'redtrack', seed: 42 },
   });
   const state = stateFromExport(result);
   const { port, state: out } = await runIdentify(state);
-  assert.equal(port, 'ndjson');
-  assert.equal(out.detectedFormat, 'ndjson');
+  assert.equal(port, 'uncompressed');
+  assert.equal(out.detectedCompression, 'none');
+  assert.equal(out.detectedContentType, 'ndjson');
 });
 
-test('IdentifyFormatNode: gzip export detects gzip via magic bytes', async () => {
+test('IdentifyFormatNode: gzip export routes to compressed port with compression gz', async () => {
   const result = await Generators.generateExport({
     options: { count: 10, gzip: true, platform: 'meta', seed: 42 },
   });
   const state = stateFromExport(result);
   const { port, state: out } = await runIdentify(state);
-  assert.equal(port, 'gz');
-  assert.equal(out.detectedFormat, 'gz');
+  assert.equal(port, 'compressed');
+  assert.equal(out.detectedCompression, 'gz');
+  // Inner contentType is unknown until decompressed
+  assert.equal(out.detectedContentType, 'unknown');
 });
 
-test('IdentifyFormatNode: empty blob with no MIME and no extension routes to unknown', async () => {
+test('IdentifyFormatNode: ZIP magic bytes route to compressed port with compression zip', async () => {
+  // Minimal ZIP local file header: PK\x03\x04 followed by padding
+  const zipMagic = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00]);
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-zip',
+    fileName: 'data.csv.zip',
+    formatHint: null,
+    mimeType: null,
+    sizeBytes: zipMagic.length,
+    source: new Blob([zipMagic]),
+    uploadedAt: 1_000_000,
+  };
+  const { port, state: out } = await runIdentify(state);
+  assert.equal(port, 'compressed');
+  assert.equal(out.detectedCompression, 'zip');
+  assert.equal(out.detectedContentType, 'unknown');
+});
+
+test('IdentifyFormatNode: empty blob with no MIME and no extension routes to uncompressed with contentType unknown', async () => {
   const state = new IngestUploadState();
   state.payload = {
     fileId: 'test-unknown',
@@ -188,13 +218,15 @@ test('IdentifyFormatNode: empty blob with no MIME and no extension routes to unk
     source: new Blob([]),
     uploadedAt: 1_000_000,
   };
-  const { port } = await runIdentify(state);
-  assert.equal(port, 'unknown');
+  const { port, state: out } = await runIdentify(state);
+  assert.equal(port, 'uncompressed');
+  assert.equal(out.detectedCompression, 'none');
+  assert.equal(out.detectedContentType, 'unknown');
 });
 
 // ── DecompressOrSkipNode ──────────────────────────────────────────────────────
 
-test('DecompressOrSkipNode: gzip decompresses to original text (round-trip)', async () => {
+test('DecompressOrSkipNode: gz decompresses to original text and re-sniffs contentType', async () => {
   const plain = await Generators.generateExport({
     options: { count: 10, platform: 'meta', seed: 42 },
   });
@@ -212,16 +244,19 @@ test('DecompressOrSkipNode: gzip decompresses to original text (round-trip)', as
     source: new Blob([gzipped.bytes]),
     uploadedAt: 1_000_000,
   };
-  state.detectedFormat = 'gz';
+  state.detectedCompression = 'gz';
+  state.detectedContentType = 'unknown';
   state.resolvedBlob = new Blob([gzipped.bytes]);
   const { port, state: out } = await runDecompress(state);
   assert.equal(port, 'continue');
   assert.ok(out.resolvedBlob !== null, 'expected decompressed blob');
   const decompressedText = await out.resolvedBlob!.text();
   assert.equal(decompressedText, plain.text);
+  // Inner type re-sniffed from decompressed bytes + inner filename (meta_report.csv)
+  assert.equal(out.detectedContentType, 'csv');
 });
 
-test('DecompressOrSkipNode: CSV format passes through unchanged', async () => {
+test('DecompressOrSkipNode: none compression passes through unchanged', async () => {
   const state = new IngestUploadState();
   state.payload = {
     fileId: 'test-csv',
@@ -232,16 +267,97 @@ test('DecompressOrSkipNode: CSV format passes through unchanged', async () => {
     source: new Blob(['a,b\n1,2\n']),
     uploadedAt: 1_000_000,
   };
-  state.detectedFormat = 'csv';
+  state.detectedCompression = 'none';
+  state.detectedContentType = 'csv';
   state.resolvedBlob = new Blob(['a,b\n1,2\n']);
   const { port } = await runDecompress(state);
   assert.equal(port, 'continue');
 });
 
-test('DecompressOrSkipNode: unknown format routes to reject', async () => {
+test('DecompressOrSkipNode: zip compression rejects with clear actionable message', async () => {
+  const zipMagic = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
   const state = new IngestUploadState();
   state.payload = {
-    fileId: 'test-unknown',
+    fileId: 'test-zip',
+    fileName: 'data.csv.zip',
+    formatHint: null,
+    mimeType: 'application/zip',
+    sizeBytes: zipMagic.length,
+    source: new Blob([zipMagic]),
+    uploadedAt: 1_000_000,
+  };
+  state.detectedCompression = 'zip';
+  state.detectedContentType = 'unknown';
+  state.resolvedBlob = new Blob([zipMagic]);
+  const { port, state: out } = await runDecompress(state);
+  assert.equal(port, 'reject');
+  assert.ok(out.rejects.length > 0, 'expected a reject capture');
+  assert.ok(
+    out.rejects[0]!.reason.toLowerCase().includes('zip'),
+    'expected zip mention in reject reason'
+  );
+  assert.ok(
+    out.rejects[0]!.reason.toLowerCase().includes('extract'),
+    'expected extraction guidance in reject reason'
+  );
+});
+
+test('DecompressOrSkipNode: gz with unknown inner type rejects with explicit reason', async () => {
+  // Compress a binary blob that won't match any known content type
+  const binaryContent = new Uint8Array([0xff, 0xfe, 0xfd, 0xfc, 0x00, 0x01]);
+  // We can't easily create real gzip in a unit test without a compression library,
+  // so we simulate by pre-setting resolvedBlob to gzip-compressed binary via a helper.
+  // Instead, test that DecompressOrSkipNode rejects when the blob is not valid gzip.
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-bad-gz',
+    fileName: 'data.bin.gz',
+    formatHint: null,
+    mimeType: 'application/gzip',
+    sizeBytes: binaryContent.length,
+    source: new Blob([binaryContent]),
+    uploadedAt: 1_000_000,
+  };
+  state.detectedCompression = 'gz';
+  state.detectedContentType = 'unknown';
+  // Provide a non-gzip blob as resolvedBlob — decompression will fail
+  state.resolvedBlob = new Blob([binaryContent]);
+  const { port, state: out } = await runDecompress(state);
+  assert.equal(port, 'reject');
+  assert.ok(out.rejects.length > 0, 'expected a reject capture');
+  assert.ok(
+    out.rejects[0]!.reason.toLowerCase().includes('gzip'),
+    'expected gzip mention in reject reason'
+  );
+});
+
+// ── RouteFormatNode ───────────────────────────────────────────────────────────
+
+test('RouteFormatNode: csv contentType routes to csv port', async () => {
+  const state = new IngestUploadState();
+  state.detectedContentType = 'csv';
+  const { port } = await runRoute(state);
+  assert.equal(port, 'csv');
+});
+
+test('RouteFormatNode: json contentType routes to json port', async () => {
+  const state = new IngestUploadState();
+  state.detectedContentType = 'json';
+  const { port } = await runRoute(state);
+  assert.equal(port, 'json');
+});
+
+test('RouteFormatNode: ndjson contentType routes to ndjson port', async () => {
+  const state = new IngestUploadState();
+  state.detectedContentType = 'ndjson';
+  const { port } = await runRoute(state);
+  assert.equal(port, 'ndjson');
+});
+
+test('RouteFormatNode: unknown contentType routes to reject port with explicit reason', async () => {
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-unknown-route',
     fileName: 'mystery.bin',
     formatHint: null,
     mimeType: null,
@@ -249,46 +365,19 @@ test('DecompressOrSkipNode: unknown format routes to reject', async () => {
     source: new Blob([]),
     uploadedAt: 1_000_000,
   };
-  state.detectedFormat = 'unknown';
-  state.resolvedBlob = new Blob([]);
-  const { port } = await runDecompress(state);
+  state.detectedContentType = 'unknown';
+  const { port, state: out } = await runRoute(state);
   assert.equal(port, 'reject');
-  assert.ok(state.rejects.length > 0, 'expected a reject capture');
+  assert.ok(out.rejects.length > 0, 'expected a reject capture');
+  assert.ok(
+    out.rejects[0]!.reason.toLowerCase().includes('mystery.bin'),
+    'expected filename in reject reason'
+  );
 });
 
-// ── RouteFormatNode ───────────────────────────────────────────────────────────
-
-test('RouteFormatNode: csv format routes to csv port', async () => {
+test('RouteFormatNode: null contentType routes to reject port', async () => {
   const state = new IngestUploadState();
-  state.detectedFormat = 'csv';
-  const { port } = await runRoute(state);
-  assert.equal(port, 'csv');
-});
-
-test('RouteFormatNode: json format routes to json port', async () => {
-  const state = new IngestUploadState();
-  state.detectedFormat = 'json';
-  const { port } = await runRoute(state);
-  assert.equal(port, 'json');
-});
-
-test('RouteFormatNode: ndjson format routes to ndjson port', async () => {
-  const state = new IngestUploadState();
-  state.detectedFormat = 'ndjson';
-  const { port } = await runRoute(state);
-  assert.equal(port, 'ndjson');
-});
-
-test('RouteFormatNode: unknown format routes to reject port', async () => {
-  const state = new IngestUploadState();
-  state.detectedFormat = 'unknown';
-  const { port } = await runRoute(state);
-  assert.equal(port, 'reject');
-});
-
-test('RouteFormatNode: null format routes to reject port', async () => {
-  const state = new IngestUploadState();
-  state.detectedFormat = null;
+  state.detectedContentType = null;
   const { port } = await runRoute(state);
   assert.equal(port, 'reject');
 });

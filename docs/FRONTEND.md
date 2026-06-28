@@ -1,13 +1,20 @@
-# Leadography — Front-End (remaining)
+# Leadography — Front-End
 
-> The shell, the pure-FSM runtime, the worker bridge, the deck.gl map (MapView/\_GlobeView)
-> with tier-coloured LOD-clamped pockets, the 7-signal `TuningPanel` driven by
-> `SchemaIntrospect.configFields()`, and the S1/S2/S5/S6/S7 surfaces are built — git
-> records them. What remains here is the binding runtime constraints that still govern,
-> and the FE work not yet done. Open tickets: [STATUS](./STATUS.md); execution DAG:
-> [PARALLEL-WORK](./PARALLEL-WORK.md).
+> This document is the build descriptor for the front-end work. It describes what
+> is delivered and what is planned. The front end is built out after the substrate
+> (ingest pipeline, scoring, graph store) is stable.
 >
-> **Layout, CSS, and visual design are deferred.**
+> **Build standard:** every interactive component lands first in a plain, unstyled
+> front end, wired into the FSM dispatch/reducer. Visual design and CSS styling are
+> out of scope until the interaction layer is proven.
+>
+> What is delivered: the pure-FSM runtime, the worker bridge, the deck.gl map
+> (MapView/GlobeView) with tier-coloured LOD-clamped pockets, the 7-signal
+> `TuningPanel` driven by `SchemaIntrospect.configFields()`, and the Myrm
+> conversational agent panel. The operator-facing surfaces (S1/S2/S5/S6/S7) are
+> planned — their interaction contracts are defined here; components are wired into
+> FSM dispatch/reducer as each surface is built. Open tickets: [STATUS](./STATUS.md);
+> execution DAG: [PARALLEL-WORK](./PARALLEL-WORK.md).
 
 ## Binding runtime constraints (still govern all FE work)
 
@@ -22,10 +29,12 @@
   different sources. No ad-hoc callbacks.
 - **[RT-4] Worker ⇄ UI protocol.** `src/app/worker/protocol.ts`. Discriminate messages
   on `type` (never `kind`). New surfaces extend it additively.
-- **[RT-5] In-browser LLM only, graceful degradation.** Chrome built-in Prompt API →
-  WebGPU `web-llm` → deterministic output with no narration. Narration is always a
-  presentation layer over already-computed evidence; the product never depends on it and
-  never calls an origin. No `SharedArrayBuffer` (no COOP/COEP) — standard Web Workers.
+- **[RT-5] In-browser LLM only, graceful degradation.** `LlmProvider` resolves backends
+  via a 9-provider BackendMatrix priority chain: gemini-nano → web-llm → groq → cerebras →
+  gemini-api → anthropic → mistral → openrouter → ollama → deterministic output with no
+  narration. Narration is always a presentation layer over already-computed evidence; the
+  product never depends on it and never calls an origin. No `SharedArrayBuffer` (no
+  COOP/COEP) — standard Web Workers.
 - **[RT-6] Browser build.** `tsconfig.app.json` (`dom` lib, `react-jsx`). No `node:fs` in
   any browser-reachable module — uploads stream from `File`/`Blob`. Basemap is a deck.gl
   `GeoJsonLayer` of bundled `world-atlas` country polygons over a `SolidPolygonLayer` dark
@@ -62,12 +71,13 @@ and LLM schemas carry `description`/`examples`.
   derived / inferred (from the provenance graph); inferred values are never presented as
   hard fact.
 - **[PROV-UI-2] Inferred geo at its fidelity (delivered).** Pockets carry a real
-  `geoType` (`provided`/`derived`/`inferred`); `PocketCoord` prefers the record's actual
+  `geoType` (`derived`/`inferred`); `PocketCoord` prefers the record's actual
   geohash-4 cell over the coarse country centroid; inferred-geo pockets render distinctly
   (fainter) so inference is never shown as precise.
-- **[PROV-UI-3] Data-gap warnings.** Missing surfaces (e.g. no postback file) and
-  low-sample-size pockets are labelled prominently, never silently dropped.
-  See [STATUS](./STATUS.md) T4.2.
+- **[PROV-UI-3] Data-gap warnings (planned).** Missing surfaces (e.g. no postback
+  file uploaded) and low-sample-size pockets will be labelled prominently, never
+  silently dropped. The `DataGap` schema is defined; the rendering surface is not
+  yet built. See [STATUS](./STATUS.md) T4.2.
 
 ### Map content (behavior, not styling)
 
@@ -75,7 +85,7 @@ and LLM schemas carry `description`/`examples`.
   of inferred-centroid pockets.
 - **[MAP-3] Local-time scrubber** — operate in each pocket's local time; scrubbing a
   daypart re-aggregates pockets by local hour.
-- **[MAP-TRIPS] Click→lead motion** — `TripsLayer` for click→lead flow.
+- **[MAP-TRIPS] Click→lead motion** — `TripsLayer` for click→lead flow (future — MAP-TRIPS).
 
 ## Deferred (not now)
 

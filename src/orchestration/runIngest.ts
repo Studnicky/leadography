@@ -22,6 +22,7 @@
  */
 
 import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
@@ -71,16 +72,21 @@ export async function runIngest(
      * Derived from `StageConfig.resolve()` when absent.
      */
     'stageConfig'?: StageConfig.ResolvedType;
+    /** Optional timing tracker for pipeline span recording. */
+    'timing'?: TimingInterface;
   }
 ): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
   const config = options.stageConfig ?? StageConfig.resolve();
-  const dagOpts: { 'graph': boolean; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType } = {
+  const dagOpts: { 'graph': boolean; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
     'graph': options.graph !== false,
     'stageConfig': config
   };
   if (options.logger !== undefined) {
     dagOpts.logger = options.logger;
+  }
+  if (options.timing !== undefined) {
+    dagOpts.timing = options.timing;
   }
   const engine = IngestDag.build(services, dagOpts);
 

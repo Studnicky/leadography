@@ -29,6 +29,7 @@ import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
+import type { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
 import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
 
 import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
@@ -168,6 +169,7 @@ export class ServiceContainer {
 
   #embedder: EmbedderInterface | null = null;
   #vecStore: VectorStoreInterface | null = null;
+  #vecStoreImpl: InMemoryVecStore | null = null;
 
   constructor(options?: { 'forBrowser'?: boolean; 'logger'?: Logger }) {
     this.#forBrowser = options?.forBrowser === true;
@@ -314,6 +316,7 @@ export class ServiceContainer {
     const vecStore = new InMemoryVecStore();
     await vecStore.connect();
     this.#vecStore = vecStore;
+    this.#vecStoreImpl = vecStore;
 
     this.#logger?.debug(Log.entry({
       'component': 'service-container',
@@ -384,6 +387,7 @@ export class ServiceContainer {
       await this.#vecStore.disconnect();
       this.#vecStore = null;
     }
+    this.#vecStoreImpl = null;
     this.#embedPrepared = false;
     this.#logger?.debug(Log.entry({
       'component': 'service-container',
@@ -415,6 +419,24 @@ export class ServiceContainer {
       'message': 'dispose-all done',
       'operation': 'dispose-all'
     }));
+  }
+
+  // ── Concrete-type accessors (for serialization) ───────────────────────────
+
+  /**
+   * Returns the underlying `TieredGraphStore` instance when the reify phase
+   * has been prepared, or `null` before `prepareReify()` completes.
+   */
+  graphStoreInstance(): TieredGraphStore | null {
+    return this.#graphStore;
+  }
+
+  /**
+   * Returns the underlying `InMemoryVecStore` instance when the embed phase
+   * has been prepared, or `null` before `prepareEmbed()` completes.
+   */
+  vecStoreInstance(): InMemoryVecStore | null {
+    return this.#vecStoreImpl;
   }
 
   // ── Services accessor ─────────────────────────────────────────────────────

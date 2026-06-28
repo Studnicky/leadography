@@ -1,20 +1,24 @@
 /**
- * DecompressOrSkipNode — gzip decompression gate.
+ * DecompressOrSkipNode — compression decompression gate.
  *
- * Reads `state.detectedFormat` set by `IdentifyFormatNode`:
- *   - `'gzip'`  → decompresses `state.resolvedBlob` via `DecompressionStream`,
- *                 replaces `state.resolvedBlob` with decompressed content, and
- *                 updates `state.detectedFormat` to the inner format (derived
- *                 from the filename by stripping the `.gz` suffix).
- *   - `'csv' | 'json' | 'ndjson'` → no-op; routes `'continue'`.
- *   - `'unknown' | null` → appends a `RejectCapture` and routes `'reject'`.
+ * Reads `state.detectedCompression` set by `IdentifyFormatNode`:
+ *   - `'gz'`  → decompresses `state.resolvedBlob` via `DecompressionStream`,
+ *               replaces `state.resolvedBlob` with decompressed content, and
+ *               re-sniffs the inner `state.detectedContentType` using the same
+ *               content-detection logic as `IdentifyFormatNode` (magic bytes /
+ *               extension / MIME). Routes `'continue'`.
+ *   - `'zip'` → rejects with a clear, actionable message. Browser
+ *               `DecompressionStream` does not support zip natively; the user
+ *               must extract and re-upload the inner file. Routes `'reject'`.
+ *   - `'none'` → no-op; routes `'continue'` without touching `resolvedBlob`
+ *               or `detectedContentType`.
  *
  * Output ports: `'continue' | 'reject'`
  *
  * Mutates:
- *   - `state.resolvedBlob`   — replaced with decompressed bytes (gzip path)
- *   - `state.detectedFormat` — updated to inner format (gzip path)
- *   - `state.rejects`        — appended on unknown format
+ *   - `state.resolvedBlob`        — replaced with decompressed bytes (gz path)
+ *   - `state.detectedContentType` — updated to re-sniffed inner type (gz path)
+ *   - `state.rejects`             — appended on zip or decompression failure
  *
  * @module
  */
@@ -24,18 +28,11 @@ import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
-import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 import type { IngestUploadState } from './IngestUploadState.js';
 
-type DecompressOutputType = 'continue' | 'reject';
+import { IdentifyFormatNode } from './IdentifyFormatNode.js';
 
-/** Maps inner file extensions (after stripping `.gz`) to format hints. */
-const INNER_FORMAT_MAP = new Map<string, SourcePayload.FormatHintType>([
-  ['.csv', 'csv'],
-  ['.json', 'json'],
-  ['.jsonl', 'ndjson'],
-  ['.ndjson', 'ndjson']
-]);
+type DecompressOutputType = 'continue' | 'reject';
 
 export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, DecompressOutputType> {
   public readonly name = 'detection:decompress-or-skip';
@@ -52,29 +49,18 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
     state: IngestUploadState,
     _context: NodeContextType
   ): Promise<NodeOutputType<DecompressOutputType>> {
-    const format = state.detectedFormat;
+    const compression = state.detectedCompression;
 
-    if (format === 'gz') {
+    if (compression === 'gz') {
       return await DecompressOrSkipNode.handleGzip(state);
     }
 
-    if (format === 'csv' || format === 'json' || format === 'ndjson') {
-      return NodeOutputBuilder.of('continue');
+    if (compression === 'zip') {
+      return DecompressOrSkipNode.rejectZip(state);
     }
 
-    // 'unknown', 'zip', or null → reject
-    const fileId = state.payload?.fileId ?? 'unknown';
-    const reject: RejectCapture.Type = {
-      'detectedModel': null,
-      'fileId': fileId,
-      'rawRow': null,
-      'reason': `Unsupported format: ${format ?? 'null'}`,
-      'rowIndex': null,
-      'stage': 'detect-format',
-      'timestamp': Date.now()
-    };
-    state.rejects.push(reject);
-    return NodeOutputBuilder.of('reject');
+    // 'none' or null (pass-through from the uncompressed port)
+    return NodeOutputBuilder.of('continue');
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
@@ -84,30 +70,80 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
   ): Promise<NodeOutputType<DecompressOutputType>> {
     const blob = state.resolvedBlob;
     if (blob === null) {
-      const fileId = state.payload?.fileId ?? 'unknown';
-      const reject: RejectCapture.Type = {
-        'detectedModel': null,
-        'fileId': fileId,
-        'rawRow': null,
-        'reason': 'Gzip detected but no resolved blob available',
-        'rowIndex': null,
-        'stage': 'decompress',
-        'timestamp': Date.now()
-      };
-      state.rejects.push(reject);
-      return NodeOutputBuilder.of('reject');
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        'Gzip detected but no resolved blob available'
+      );
     }
 
-    const decompressed = await DecompressOrSkipNode.decompressBlob(blob);
+    let decompressed: Blob;
+    try {
+      decompressed = await DecompressOrSkipNode.decompressGzip(blob);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        `Gzip decompression failed: ${message}`
+      );
+    }
+
     state.resolvedBlob = decompressed;
 
-    // Detect inner format from filename (strip .gz suffix)
+    // Re-sniff inner content type from decompressed bytes + inner filename.
+    // Pass null for MIME (the original MIME described the outer gz wrapper)
+    // and strip the .gz extension so extension heuristics see the inner name.
     const fileName = state.payload?.fileName ?? '';
-    state.detectedFormat = DecompressOrSkipNode.innerFormat(fileName);
+    const innerFileName = fileName.toLowerCase().endsWith('.gz')
+      ? fileName.slice(0, -3)
+      : fileName;
+
+    const contentType = await IdentifyFormatNode.sniffContentType(decompressed, null, innerFileName);
+    state.detectedContentType = contentType;
+
+    if (contentType === 'unknown') {
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        `Gzip decompressed successfully but inner content type could not be determined (file: ${innerFileName})`
+      );
+    }
+
     return NodeOutputBuilder.of('continue');
   }
 
-  private static async decompressBlob(gzipBlob: Blob): Promise<Blob> {
+  private static rejectZip(
+    state: IngestUploadState
+  ): NodeOutputType<DecompressOutputType> {
+    const result = DecompressOrSkipNode.appendReject(
+      state,
+      'detect-format',
+      'ZIP archives are not yet supported — extract and upload the inner file directly'
+    );
+    return result;
+  }
+
+  private static appendReject(
+    state: IngestUploadState,
+    stage: RejectCapture.Type['stage'],
+    reason: string
+  ): NodeOutputType<DecompressOutputType> {
+    const fileId = state.payload?.fileId ?? 'unknown';
+    const reject: RejectCapture.Type = {
+      'detectedModel': null,
+      'fileId': fileId,
+      'rawRow': null,
+      'reason': reason,
+      'rowIndex': null,
+      'stage': stage,
+      'timestamp': Date.now()
+    };
+    state.rejects.push(reject);
+    return NodeOutputBuilder.of('reject');
+  }
+
+  private static async decompressGzip(gzipBlob: Blob): Promise<Blob> {
     const ds = new DecompressionStream('gzip');
     const compressedAb = await gzipBlob.arrayBuffer();
     const writer = ds.writable.getWriter();
@@ -115,20 +151,5 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
     await writer.close();
     const decompressedAb = await new Response(ds.readable).arrayBuffer();
     return new Blob([decompressedAb]);
-  }
-
-  private static innerFormat(fileName: string): SourcePayload.FormatHintType {
-    const lower = fileName.toLowerCase();
-    const withoutGz = lower.endsWith('.gz') ? lower.slice(0, -3) : lower;
-    const dotIdx = withoutGz.lastIndexOf('.');
-    if (dotIdx === -1) {
-      return 'unknown';
-    }
-    const ext = withoutGz.slice(dotIdx);
-    const found = INNER_FORMAT_MAP.get(ext);
-    if (found !== undefined) {
-      return found;
-    }
-    return 'unknown';
   }
 }
