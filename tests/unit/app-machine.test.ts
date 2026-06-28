@@ -308,3 +308,50 @@ test('CLEARED: preserves config across clear', () => {
   assert.equal(result.state.config.tierThresholds.scaleFloor, 0.9);
   assert.equal(result.state.pockets.size, 0);
 });
+
+test('REQUEST_TRIPS: sets tripsPending true, tripsVisible true, emits trips:query effect', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'queryId': 'tq1', 'type': 'REQUEST_TRIPS' });
+  assert.equal(result.state.tripsPending, true);
+  assert.equal(result.state.tripsVisible, true);
+  assert.equal(result.effects.length, 1);
+  const effect = result.effects[0];
+  assert.ok(effect !== undefined && effect.variant === 'sendWorker');
+  if (effect !== undefined && effect.variant === 'sendWorker') {
+    assert.equal(effect.message.type, 'trips:query');
+  }
+});
+
+test('TRIPS_RESULT: stores trips, clears tripsPending', () => {
+  const init = m.getInitialState();
+  const withPending = m.reduce(init, { 'queryId': 'tq1', 'type': 'REQUEST_TRIPS' }).state;
+  const trip: Protocol.TripPathType = {
+    'endMs': 2000,
+    'fromLat': 33.4,
+    'fromLng': -112.0,
+    'startMs': 1000,
+    'toLat': 34.0,
+    'toLng': -111.0
+  };
+  const result = m.reduce(withPending, { 'degenerateCount': 0, 'queryId': 'tq1', 'trips': [trip], 'type': 'TRIPS_RESULT' });
+  assert.equal(result.state.trips.length, 1);
+  assert.equal(result.state.tripsPending, false);
+  assert.equal(result.state.tripsVisible, true);
+});
+
+test('SET_TRIPS_VISIBLE false: hides trips, keeps trip data', () => {
+  const init = m.getInitialState();
+  const withTrips = { ...init, 'trips': [{ 'endMs': 2000, 'fromLat': 33.4, 'fromLng': -112.0, 'startMs': 1000, 'toLat': 34.0, 'toLng': -111.0 }], 'tripsVisible': true };
+  const result = m.reduce(withTrips, { 'type': 'SET_TRIPS_VISIBLE', 'visible': false });
+  assert.equal(result.state.tripsVisible, false);
+  assert.equal(result.state.trips.length, 1);
+});
+
+test('CLEARED: resets trips and tripsVisible', () => {
+  const init = m.getInitialState();
+  const withTrips = { ...init, 'trips': [{ 'endMs': 2000, 'fromLat': 33.4, 'fromLng': -112.0, 'startMs': 1000, 'toLat': 34.0, 'toLng': -111.0 }], 'tripsVisible': true };
+  const result = m.reduce(withTrips, { 'type': 'CLEARED' });
+  assert.equal(result.state.trips.length, 0);
+  assert.equal(result.state.tripsVisible, false);
+  assert.equal(result.state.tripsPending, false);
+});

@@ -27,12 +27,12 @@
  * @module
  */
 
-import type { DAGType } from '@studnicky/dagonizer';
+import type { DAGType, NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
-import { DAGBuilder, Dagonizer, GatherStrategies } from '@studnicky/dagonizer';
+import { DAGBuilder, Dagonizer, GatherStrategies, NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 
@@ -66,6 +66,36 @@ import { ScoreRecordNode } from '../nodes/score/ScoreRecordNode.js';
 import { SegmentFoldGather } from '../nodes/score/SegmentFoldGather.js';
 import { PipelineObserver } from './PipelineObserver.js';
 import { StageConfig } from './StageConfig.js';
+
+// ── ForcedModelNode ───────────────────────────────────────────────────────────
+
+type ForcedModelOutput = 'fallback' | 'hit';
+
+/** Module-private: forces a specific detectedModel without coin-sort (used when `forcedModel` is set in dagOpts). */
+class ForcedModelNode extends ScalarNode<NormalizeFlowState, ForcedModelOutput> {
+  override readonly name = 'detect-model';
+  override readonly outputs: readonly ForcedModelOutput[] = ['fallback', 'hit'];
+
+  override get outputSchema(): Record<ForcedModelOutput, { 'type': 'object' }> {
+    return { 'fallback': { 'type': 'object' }, 'hit': { 'type': 'object' } };
+  }
+
+  readonly #model: string;
+
+  constructor(model: string) {
+    super();
+    this.#model = model;
+  }
+
+  protected override async executeOne(
+    state: NormalizeFlowState,
+    _context: NodeContextType
+  ): Promise<NodeOutputType<ForcedModelOutput>> {
+    await Promise.resolve();
+    state.detectedModel = this.#model;
+    return NodeOutputBuilder.of('hit');
+  }
+}
 
 // ── IngestDag ─────────────────────────────────────────────────────────────────
 
@@ -369,7 +399,7 @@ export class IngestDag {
    */
   static build(
     services: DagServices.Interface,
-    opts: { 'graph'?: boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
+    opts: { 'forcedModel'?: string; 'graph'?: boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
   ): Dagonizer<IngestUploadState> {
     const config = opts.stageConfig ?? StageConfig.resolve();
     const withGraph = opts.graph !== false;
@@ -396,7 +426,11 @@ export class IngestDag {
 
     // ── Normalize nodes ──────────────────────────────────────────────────────
     engine.registerNode(new SeedRowNode());
-    engine.registerNode(new DetectModelNode(services.adapters));
+    if (opts.forcedModel !== undefined) {
+      engine.registerNode(new ForcedModelNode(opts.forcedModel));
+    } else {
+      engine.registerNode(new DetectModelNode(services.adapters));
+    }
     engine.registerNode(new ModelDetectClassifyNode(llmClient, services.config.llmConfidenceThreshold));
     engine.registerNode(new DecodeEdgeGuardNode(services.adapters));
 

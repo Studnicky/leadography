@@ -13,6 +13,7 @@ import Papa from 'papaparse';
 
 import { Options } from '../../src/generators/internal/Options.js';
 import { Scenario } from '../../src/generators/scenario/Scenario.js';
+import { Geohash } from '../../src/dimensions/geohash.js';
 import { Generators } from '../../src/generators/index.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -610,4 +611,125 @@ test('fileInfo returns application/gzip mimeType and .gz suffix when gzip=true',
   const info = Generators.fileInfo({ 'format': 'json', 'gzip': true, 'platform': 'taboola' });
   assert.ok(info.filename.endsWith('.json.gz'), `filename: ${info.filename}`);
   assert.equal(info.mimeType, 'application/gzip');
+});
+
+// ── Lead geo divergence ───────────────────────────────────────────────────────
+// HubSpot and HighLevel lead records must carry Latitude/Longitude that:
+//   (a) differ from the click's city centroid by > 0.001° in at least one dimension
+//       so the TripsLayer animation is not filtered as degenerate, AND
+//   (b) remain within the same geohash-4 cell as the centroid so pocket
+//       assignment in the ingest pipeline is unchanged.
+
+test('HubSpot lead Latitude/Longitude: motion visible (> 0.001°) and same geohash-4 cell as city centroid', async () => {
+  const resolved = Options.resolve({ 'options': { 'count': 500 } });
+  const scenario = Scenario.create({ 'options': resolved });
+
+  const bundle = await Generators.generateBundle({});
+  const hsExport = bundle.find((e) => { return e.platform === 'hubspot'; });
+  assert.ok(hsExport !== undefined, 'HubSpot export in bundle');
+  assert.ok(hsExport.text !== null, 'HubSpot text present');
+
+  const parsed = Papa.parse<Record<string, string>>(hsExport.text, { 'header': true });
+  assert.ok(parsed.data.length > 0, 'has rows');
+
+  let checkedCount = 0;
+
+  for (let i = 0; i < parsed.data.length; i += 1) {
+    const row = parsed.data[i];
+    if (row === undefined) { continue; }
+
+    const rawLat = parseFloat(row['Latitude'] ?? '');
+    const rawLng = parseFloat(row['Longitude'] ?? '');
+    if (isNaN(rawLat) || isNaN(rawLng)) { continue; }
+
+    // Recover the click index from Record ID (Record ID = 1_000_000 + personIdx)
+    const recordId = parseInt(row['Record ID'] ?? '0', 10);
+    const personIdx = recordId - 1_000_000;
+    if (personIdx < 0 || personIdx >= scenario.clicks.length) { continue; }
+
+    const click = scenario.clicks[personIdx];
+    if (click === undefined) { continue; }
+    const geo = scenario.geos[click.geoIdx];
+    if (geo === undefined) { continue; }
+
+    // (a) Visible offset: at least one dimension > COORD_EPSILON (0.001).
+    const dLat = Math.abs(rawLat - geo.lat);
+    const dLng = Math.abs(rawLng - geo.lng);
+    assert.ok(
+      dLat > 0.001 || dLng > 0.001,
+      `row ${String(i)}: offset (${dLat.toFixed(5)}, ${dLng.toFixed(5)}) not visible; ` +
+      `lead=(${rawLat.toFixed(5)}, ${rawLng.toFixed(5)}) centroid=(${geo.lat}, ${geo.lng})`
+    );
+
+    // (b) Pocket-stable: same geohash-4 cell.
+    const centroidGh4 = Geohash.encode(geo.lat, geo.lng, 4);
+    const leadGh4 = Geohash.encode(rawLat, rawLng, 4);
+    assert.equal(
+      leadGh4,
+      centroidGh4,
+      `row ${String(i)}: lead gh4 ${leadGh4} ≠ centroid gh4 ${centroidGh4} — offset escaped cell`
+    );
+
+    checkedCount += 1;
+    if (checkedCount >= 20) { break; }
+  }
+
+  assert.ok(checkedCount >= 5, `verified ${String(checkedCount)} lead geo rows — need at least 5`);
+});
+
+test('HighLevel lead Latitude/Longitude: motion visible and same geohash-4 cell as city centroid', async () => {
+  const resolved = Options.resolve({ 'options': { 'count': 500 } });
+  const scenario = Scenario.create({ 'options': resolved });
+
+  const bundle = await Generators.generateBundle({});
+  const hlExport = bundle.find((e) => { return e.platform === 'highlevel'; });
+  assert.ok(hlExport !== undefined, 'HighLevel export in bundle');
+  assert.ok(hlExport.text !== null, 'HighLevel text present');
+
+  const parsed = Papa.parse<Record<string, string>>(hlExport.text, { 'header': true });
+  assert.ok(parsed.data.length > 0, 'has rows');
+
+  let checkedCount = 0;
+
+  for (let i = 0; i < parsed.data.length; i += 1) {
+    const row = parsed.data[i];
+    if (row === undefined) { continue; }
+
+    const rawLat = parseFloat(row['Latitude'] ?? '');
+    const rawLng = parseFloat(row['Longitude'] ?? '');
+    if (isNaN(rawLat) || isNaN(rawLng)) { continue; }
+
+    // Contact Id encodes personIdx as first 8 hex chars (personIdx.toString(16).padStart(8,'0'))
+    const contactId = row['Contact Id'] ?? '';
+    const hexPart = contactId.slice(0, 4) + contactId.slice(5, 9);
+    const personIdx = parseInt(hexPart, 16);
+    if (!Number.isFinite(personIdx) || personIdx < 0 || personIdx >= scenario.clicks.length) { continue; }
+
+    const click = scenario.clicks[personIdx];
+    if (click === undefined) { continue; }
+    const geo = scenario.geos[click.geoIdx];
+    if (geo === undefined) { continue; }
+
+    // (a) Visible offset
+    const dLat = Math.abs(rawLat - geo.lat);
+    const dLng = Math.abs(rawLng - geo.lng);
+    assert.ok(
+      dLat > 0.001 || dLng > 0.001,
+      `HL row ${String(i)}: offset (${dLat.toFixed(5)}, ${dLng.toFixed(5)}) not visible`
+    );
+
+    // (b) Pocket-stable
+    const centroidGh4 = Geohash.encode(geo.lat, geo.lng, 4);
+    const leadGh4 = Geohash.encode(rawLat, rawLng, 4);
+    assert.equal(
+      leadGh4,
+      centroidGh4,
+      `HL row ${String(i)}: lead gh4 ${leadGh4} ≠ centroid gh4 ${centroidGh4}`
+    );
+
+    checkedCount += 1;
+    if (checkedCount >= 20) { break; }
+  }
+
+  assert.ok(checkedCount >= 5, `verified ${String(checkedCount)} HL lead geo rows — need at least 5`);
 });

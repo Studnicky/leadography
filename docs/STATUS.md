@@ -67,14 +67,22 @@
 
 ## Track 4 — Remaining functional gaps (content/behavior, not layout)
 
-- **T4.2 — Data-gap warnings.** Low-sample-size pockets labelled (not hidden);
-  missing-surface warnings (e.g. no postback file uploaded). The `DataGap` schema exists;
-  wire the worker to emit gaps against it and the FE to render them. **AC:** ingesting only
-  ad data raises an explicit "no downstream value data" gap; low-confidence pockets carry a
-  confidence flag.
-- **MAP-3 — Local-time scrubber + TripsLayer.** Local-time scrubber re-aggregating by
-  pocket-local hour (MAP-3); `TripsLayer` click→lead motion. Behavior only — styling
-  deferred. **AC:** scrubbing a daypart re-aggregates; click→lead arcs animate.
+- **FE-5a — Source-type confirm surface (delivered).** The worker runs a cheap
+  sample-detect pass on each uploaded file (first 64 KB, up to 20 rows, deterministic
+  coin-sort), emits `source:detected { detectedModel, recordType, confidence }`, and
+  auto-proceeds when `confidence >= llmConfidenceThreshold` (all 12 known vendors
+  classify at 1.0). Low-confidence uploads pause for user confirmation via
+  `SourceConfirmPanel`. `ColumnMappingProposal` per-column mapping is deferred to
+  `[S1-COLUMNS]` (see FRONTEND.md).
+- **T4.2 — Data-gap warnings (delivered).** The worker derives `DataGap[]` from the
+  stored fold (per-signal gaps + a "no downstream value data" warning when no value
+  surface was ingested) and flags low-sample pockets below the live
+  `sourceEval.minBaselineSamples` knob; `DataGapPanel` renders them. `EvidenceView`
+  renders the per-signal "why".
+- **MAP-3 — Local-time scrubber + TripsLayer (delivered).** `SET_DAYPART` filters the
+  map to a pocket-local hour from already-streamed pockets (RT-7, client-side);
+  `TripsLayer` animates click→lead motion (lead records carry a realistic intra-cell geo
+  offset from their click so the motion is visible without disturbing pocket aggregation).
 - **Deploy.** No git remote is configured; a live URL requires remote + push + Pages
   enable — the owner's action. The `.github/workflows/pages.yml` + `base` + `404.html`
   + `.nojekyll` assets exist and the local build is green; deploy is blocked on pushing

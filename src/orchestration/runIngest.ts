@@ -68,6 +68,12 @@ export async function runIngest(
      */
     'checkpointStore'?: CheckpointStoreInterface;
     /**
+     * When provided, forces the given adapter model id as the detected model
+     * for all sources, bypassing the coin-sort classifier. Used by the
+     * FE-5a confirm-source flow when the user overrides the detected type.
+     */
+    'forcedModel'?: string;
+    /**
      * When `false`, the load-only pipeline runs: no RDF quad projection,
      * no graphio chain. Defaults to `true` for backward compatibility.
      */
@@ -96,10 +102,13 @@ export async function runIngest(
 ): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
   const config = options.stageConfig ?? StageConfig.resolve();
-  const dagOpts: { 'graph': boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
+  const dagOpts: { 'forcedModel'?: string; 'graph': boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
     'graph': options.graph !== false,
     'stageConfig': config
   };
+  if (options.forcedModel !== undefined) {
+    dagOpts.forcedModel = options.forcedModel;
+  }
   if (options.llmClient !== undefined) {
     dagOpts.llmClient = options.llmClient;
   }

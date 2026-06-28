@@ -47,6 +47,12 @@ const field = {
     if (v === 'false' || v === 'no' || v === '0') { return false; }
     return null;
   },
+  /** Parse a WGS-84 coordinate (latitude or longitude); allows negative values. */
+  'coord': (value: string | undefined): number | null => {
+    if (value === undefined || value.trim() === '') { return null; }
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  },
   'flag': (value: unknown): string => {
     if (value === true) { return 'true'; }
     if (value === false) { return 'false'; }
@@ -93,11 +99,11 @@ export namespace Hubspot {
           'fbclid': field.str(row['fbclid']),
           'gclid': field.str(row['gclid']),
           'landingPageUrl': null,
-          'latitude': null,
+          'latitude': field.coord(row['Latitude']),
           'leadId': field.str(row['Record ID']),
           'localHour': null,
           'localWeekday': null,
-          'longitude': null,
+          'longitude': field.coord(row['Longitude']),
           'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': null,
@@ -144,8 +150,10 @@ export namespace Hubspot {
         'Email Validation Status': field.flag(r['emailValid']),
         'fbclid': String(r['fbclid'] ?? ''),
         'gclid': String(r['gclid'] ?? ''),
+        'Latitude': field.numStr(r['latitude']),
         'Lead Status': STATUS_ENCODE[String(r['status'] ?? '')] ?? 'OPEN',
         'Lifecycle Stage': String(r['crmStatus'] ?? ''),
+        'Longitude': field.numStr(r['longitude']),
         'Phone Number': String(r['phone'] ?? ''),
         'Phone Validation Status': field.flag(r['phoneValid']),
         'Postal Code': String(r['postalCode'] ?? ''),
@@ -164,9 +172,11 @@ export namespace Hubspot {
       ['Email Validation Status', LeadographyIris.emailValidPred],
       ['fbclid', LeadographyIris.fbclidPred],
       ['gclid', LeadographyIris.gclidPred],
+      ['Latitude', LeadographyIris.latitudePred],
       ['Lead Quality', LeadographyIris.qualityStatusPred],
       ['Lead Status', LeadographyIris.statusPred],
       ['Lifecycle Stage', LeadographyIris.crmStatusPred],
+      ['Longitude', LeadographyIris.longitudePred],
       ['Phone Number', LeadographyIris.phonePred],
       ['Phone Validation Status', LeadographyIris.phoneValidPred],
       ['Postal Code', LeadographyIris.postalCodePred],

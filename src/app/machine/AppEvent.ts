@@ -9,6 +9,7 @@
 
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
 
@@ -45,6 +46,7 @@ export type AppEventType =
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
+  | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
   | { 'type': 'MAP_READY' }
   | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
   | { 'type': 'CLEAR' }
@@ -62,10 +64,18 @@ export type AppEventType =
   | { 'columns': string[]; 'queryId': string; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
   | { 'presets': Protocol.PresetSummaryType[]; 'queryId': string; 'type': 'INSIGHT_CATALOG'; }
   | { 'type': 'CLEARED' }
+  | { 'gaps': DataGap.Type[]; 'globalWarnings': string[]; 'lowSamplePocketIds': string[]; 'type': 'DATA_GAPS'; }
   // ── Stage events ────────────────────────────────────────────────────────────
   | { 'processed': number; 'total': number | undefined; 'type': 'LOAD_PROGRESS'; }
   | { 'recordCount': number; 'sampleCount': number; 'type': 'LOAD_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'REIFY_PROGRESS'; }
   | { 'entityCount': number; 'quadCount': number; 'type': 'REIFY_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'EMBED_PROGRESS'; }
-  | { 'type': 'EMBED_COMPLETE'; 'vectorCount': number; };
+  | { 'type': 'EMBED_COMPLETE'; 'vectorCount': number; }
+  // ── Trips events ─────────────────────────────────────────────────────────
+  | { 'queryId': string; 'type': 'REQUEST_TRIPS'; }
+  | { 'degenerateCount': number; 'queryId': string; 'trips': Protocol.TripPathType[]; 'type': 'TRIPS_RESULT'; }
+  | { 'type': 'SET_TRIPS_VISIBLE'; 'visible': boolean; }
+  // ── Source-type confirm events (FE-5a) ───────────────────────────────────────
+  | { 'autoProceeded': boolean; 'confidence': number; 'detectedModel': string; 'fileName': string; 'recordType': string; 'type': 'SOURCE_DETECTED'; 'uploadId': string; }
+  | { 'model': string; 'type': 'CONFIRM_SOURCE'; 'uploadId': string; };

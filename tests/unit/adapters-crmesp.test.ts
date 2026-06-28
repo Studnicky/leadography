@@ -37,9 +37,11 @@ const HUBSPOT_ROW: Record<string, string> = {
   'First Name': 'John',
   'gclid': '',
   'Last Name': 'Smith',
+  'Latitude': '33.46',
   'Lead Quality': 'high',
   'Lead Status': 'QUALIFIED',
   'Lifecycle Stage': 'salesqualifiedlead',
+  'Longitude': '-112.06',
   'Original Traffic Source': 'PAID_SOCIAL',
   'Original Traffic Source Drill-Down 1': 'Arizona Medicare Push',
   'Phone Number': '(480) 555-1234',
@@ -60,7 +62,9 @@ const HIGHLEVEL_ROW: Record<string, string> = {
   'Email Valid': 'yes',
   'First Name': 'Mary',
   'Last Name': 'Johnson',
+  'Latitude': '33.47',
   'Lead Value': '88.50',
+  'Longitude': '-112.05',
   'Phone': '(602) 555-9988',
   'Phone Valid': '1',
   'Pipeline Stage': 'Won',
@@ -182,6 +186,8 @@ test('Hubspot.adapter.decode — happy path: lead_fact with correct fields', () 
   assert.equal(v['country'], 'US');
   assert.equal(v['region'], 'AZ');
   assert.equal(v['city'], 'Phoenix');
+  assert.equal(v['latitude'], 33.46);
+  assert.equal(v['longitude'], -112.06);
 });
 
 test('Hubspot.adapter.decode — boolean normalization: TRUE/true/yes/1 all decode to true', () => {
@@ -249,6 +255,8 @@ test('Highlevel.adapter.decode — happy path: lead_fact with correct fields', (
   assert.equal(v['platform'], 'highlevel');
   assert.equal(v['country'], 'US');
   assert.equal(v['region'], 'AZ');
+  assert.equal(v['latitude'], 33.47);
+  assert.equal(v['longitude'], -112.05);
 });
 
 test('Highlevel.adapter.decode — boolean normalization: yes/1 decode to true', () => {

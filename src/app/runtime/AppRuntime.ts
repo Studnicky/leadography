@@ -59,6 +59,14 @@ class WorkerMsgToEvent {
     if (msg.type === 'cleared') {
       return { 'type': 'CLEARED' };
     }
+    if (msg.type === 'data:gap') {
+      return {
+        'gaps': msg.gaps,
+        'globalWarnings': msg.globalWarnings,
+        'lowSamplePocketIds': msg.lowSamplePocketIds,
+        'type': 'DATA_GAPS'
+      };
+    }
     if (msg.type === 'load:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'LOAD_PROGRESS' };
     }
@@ -76,6 +84,20 @@ class WorkerMsgToEvent {
     }
     if (msg.type === 'embed:complete') {
       return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
+    }
+    if (msg.type === 'trips:result') {
+      return { 'degenerateCount': msg.degenerateCount, 'queryId': msg.queryId, 'trips': msg.trips, 'type': 'TRIPS_RESULT' };
+    }
+    if (msg.type === 'source:detected') {
+      return {
+        'autoProceeded': msg.autoProceeded,
+        'confidence': msg.confidence,
+        'detectedModel': msg.detectedModel,
+        'fileName': msg.fileName,
+        'recordType': msg.recordType,
+        'type': 'SOURCE_DETECTED',
+        'uploadId': msg.uploadId
+      };
     }
     return null;
   }

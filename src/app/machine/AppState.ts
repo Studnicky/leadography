@@ -6,6 +6,7 @@
 
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
 
@@ -27,6 +28,15 @@ type GenSelectionType = {
   'weightPct': number;
 };
 
+export type SourceDetectionType = {
+  'autoProceeded': boolean;
+  'confidence': number;
+  'detectedModel': string;
+  'fileName': string;
+  'recordType': string;
+  'uploadId': string;
+};
+
 export type StageProgressType = { 'processed': number; 'total': number | undefined } | null;
 
 export type StageContextType = {
@@ -42,35 +52,46 @@ export type AppStateType = {
 
   // Camera navigation
   'cameraTarget': { 'lat': number; 'lng': number; 'zoom': number } | null;
-
   'cap': number;
-
   /** Full pipeline config. `thresholds` and `weights` are convenience sub-views kept in sync. */
   'config': ConfigEntity.Type;
 
   'count': number;
+
+  // Data gaps
+  /** Per-pocket DataGap records, keyed by pocketId. */
+  'dataGaps': Map<string, DataGap.Type[]>;
+
+  /** Global surface warnings when entire data surfaces are absent. */
+  'dataGlobalWarnings': string[];
+
   'drilldownPocketId': string | null;
   // Drilldown
   'drilldownTree': Protocol.DrilldownGroupNodeType | null;
-
   // Evidence (cold path)
   'evidence': EvidenceLoadStateType;
 
   'groupBy': string[];
+
   'gzip': boolean;
   // Ingest progress: keyed by uploadId
   'ingestProgress': Map<string, Protocol.IngestProgressType>;
-
   // Insights
   'insightCatalog': Protocol.PresetSummaryType[];
+
   'insightPendingPreset': string | null;
   'insightResult': InsightResultType | null;
+  /** PocketIds whose totalCount is below the minimum confidence sample. */
+  'lowSamplePocketIds': Set<string>;
 
   // Map mode
   'mapMode': '2d' | '3d';
   // True once the basemap style has loaded (style.load → MAP_READY); gates
   // projection/camera changes so they never run before the style is ready.
   'mapReady': boolean;
+
+  /** Detected source info keyed by uploadId. Includes both auto-proceeded and paused uploads. */
+  'pendingSourceConfirm': Map<string, SourceDetectionType>;
 
   // Aggregate data
   'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
@@ -80,6 +101,8 @@ export type AppStateType = {
   // Rejects
   'rejects': Protocol.RejectedRowType[];
 
+  // Local-time scrubber: null = all hours, 0–23 = filter to that daypart
+  'selectedDaypart': number | null;
   'selectedPocketId': string | null;
   // Generator config (DemoDataPanel state)
   'selections': GenSelectionType[];
@@ -88,6 +111,11 @@ export type AppStateType = {
 
   // Operator tuning
   'thresholds': Protocol.TierThresholdsType;
+
+  // Trips animation
+  'trips': Protocol.TripPathType[];
+  'tripsPending': boolean;
+  'tripsVisible': boolean;
 
   'variant': 'empty' | 'ingesting' | 'ready';
 };

@@ -12,10 +12,11 @@ import type { FsmStepType } from '@studnicky/fsm';
 
 import { StateMachine } from '@studnicky/fsm';
 
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType } from './AppState.js';
+import type { AppStateType, SourceDetectionType } from './AppState.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
@@ -29,6 +30,8 @@ class InitialState {
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'count': 10_000,
+      'dataGaps': new Map<string, DataGap.Type[]>(),
+      'dataGlobalWarnings': [],
       'drilldownPocketId': null,
       'drilldownTree': null,
       'evidence': { 'status': 'idle' },
@@ -38,15 +41,21 @@ class InitialState {
       'insightCatalog': [],
       'insightPendingPreset': null,
       'insightResult': null,
+      'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
       'mapReady': false,
+      'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'pockets': new Map(),
       'recordCount': 0,
       'rejects': [],
+      'selectedDaypart': null,
       'selectedPocketId': null,
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+      'trips': [],
+      'tripsPending': false,
+      'tripsVisible': false,
       'variant': 'empty'
     };
   }
@@ -104,11 +113,44 @@ const REDUCERS: ReducerMapType = {
       'insightCatalog': state.insightCatalog,
       'mapMode': state.mapMode,
       'mapReady': state.mapReady,
+      'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': state.thresholds
     }
   };},
+
+  'CONFIRM_SOURCE': (state, event) => {
+    const nextPending = new Map(state.pendingSourceConfirm);
+    nextPending.delete(event.uploadId);
+    const msg: Protocol.ConfirmSourceMsgType = {
+      'model': event.model,
+      'type': 'confirm-source',
+      'uploadId': event.uploadId
+    };
+    return {
+      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
+      'state': { ...state, 'pendingSourceConfirm': nextPending }
+    };
+  },
+
+  'DATA_GAPS': (state, event) => {
+    const nextDataGaps = new Map<string, DataGap.Type[]>();
+    for (const gap of event.gaps) {
+      const existing = nextDataGaps.get(gap.pocketId) ?? [];
+      existing.push(gap);
+      nextDataGaps.set(gap.pocketId, existing);
+    }
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'dataGaps': nextDataGaps,
+        'dataGlobalWarnings': event.globalWarnings,
+        'lowSamplePocketIds': new Set(event.lowSamplePocketIds)
+      }
+    };
+  },
 
   'DRILLDOWN_RESULT': (state, event) => {
     const payload = event.payload;
@@ -213,6 +255,14 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'rejects': [...state.rejects, event.row] }
   };},
 
+  'REQUEST_TRIPS': (state, event) => {
+    const message: Protocol.TripsQueryMsgType = { 'queryId': event.queryId, 'type': 'trips:query' };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': { ...state, 'tripsPending': true, 'tripsVisible': true }
+    };
+  },
+
   'RETUNE': (state) => {return {
     'effects': [{ 'message': { 'signals': state.config.signals, 'thresholds': state.thresholds, 'type': 'retune' }, 'variant': 'sendWorker' }],
     'state': state
@@ -288,6 +338,11 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'SET_DAYPART': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'selectedDaypart': event.daypart }
+  };},
+
   'SET_GROUP_BY': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'groupBy': event.groupBy }
@@ -305,6 +360,33 @@ const REDUCERS: ReducerMapType = {
       'config': { ...state.config, 'tierThresholds': event.thresholds },
       'thresholds': event.thresholds
     }
+  };},
+
+  'SET_TRIPS_VISIBLE': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'tripsVisible': event.visible }
+  };},
+
+  'SOURCE_DETECTED': (state, event) => {
+    const detection: SourceDetectionType = {
+      'autoProceeded': event.autoProceeded,
+      'confidence': event.confidence,
+      'detectedModel': event.detectedModel,
+      'fileName': event.fileName,
+      'recordType': event.recordType,
+      'uploadId': event.uploadId
+    };
+    const nextPending = new Map(state.pendingSourceConfirm);
+    nextPending.set(event.uploadId, detection);
+    return {
+      'effects': [],
+      'state': { ...state, 'pendingSourceConfirm': nextPending }
+    };
+  },
+
+  'TRIPS_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'trips': event.trips, 'tripsPending': false }
   };},
 
   'UPLOAD_FILES': (state, event) => {

@@ -28,10 +28,15 @@
  *     Emitted by the worker before each phase's prepare step so the FE can
  *     render a loader per prepare stage.
  *
+ * Wave 5 additions (FE-5a):
+ *   - SourceDetectedMsgType: sample-detect result before full ingest.
+ *   - ConfirmSourceMsgType: UI→Worker confirmation/override for paused uploads.
+ *
  * @module
  */
 
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
 export namespace Protocol {
@@ -272,6 +277,18 @@ export namespace Protocol {
     'type': 'prepare:phase';
   };
 
+  /**
+   * Emitted alongside `aggregate:delta` whenever the fold is re-derived.
+   * Carries per-pocket DataGap records (one per missing signal per pocket)
+   * and global surface warnings when entire data surfaces are absent.
+   */
+  export type DataGapsMsgType = {
+    'gaps': DataGap.Type[];
+    'globalWarnings': string[];
+    'lowSamplePocketIds': string[];
+    'type': 'data:gap';
+  };
+
   /** Worker log record forwarded to the main thread for unified observability. */
   export type WorkerLogMsgType = {
     'level': string;
@@ -279,9 +296,54 @@ export namespace Protocol {
     'type': 'log';
   };
 
+  /** A single click→lead trip path. startMs/endMs are epoch ms. */
+  export type TripPathType = {
+    'endMs': number;
+    'fromLat': number;
+    'fromLng': number;
+    'startMs': number;
+    'toLat': number;
+    'toLng': number;
+  };
+
+  /** UI→Worker: request all click→lead trip paths from the graph. */
+  export type TripsQueryMsgType = {
+    'queryId': string;
+    'type': 'trips:query';
+  };
+
+  /** Worker→UI: resolved click→lead trip paths + degenerate count. */
+  export type TripsResultMsgType = {
+    'degenerateCount': number;
+    'queryId': string;
+    'trips': TripPathType[];
+    'type': 'trips:result';
+  };
+
+  /**
+   * Emitted by the worker after a cheap sample-detect pass on the uploaded file,
+   * before (or instead of) running full ingest. Carries the detected vendor model,
+   * record type, and confidence so the UI can confirm or override before ingesting.
+   *
+   * `autoProceeded: true` — confidence was at or above the threshold; full ingest
+   * began immediately. The event is still emitted for visibility.
+   * `autoProceeded: false` — upload is paused; the worker is waiting for a
+   * `confirm-source` message before proceeding.
+   */
+  export type SourceDetectedMsgType = {
+    'autoProceeded': boolean;
+    'confidence': number;
+    'detectedModel': string;
+    'fileName': string;
+    'recordType': string;
+    'type': 'source:detected';
+    'uploadId': string;
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | ClearedMsgType
+    | DataGapsMsgType
     | EmbedCompleteMsgType
     | EmbedProgressMsgType
     | IngestProgressMsgType
@@ -295,6 +357,8 @@ export namespace Protocol {
     | ReifyProgressMsgType
     | RejectRowMsgType
     | SemanticResultMsgType
+    | SourceDetectedMsgType
+    | TripsResultMsgType
     | WorkerLogMsgType;
 
   // ── UI → Worker messages ────────────────────────────────────────────────
@@ -422,7 +486,20 @@ export namespace Protocol {
     'type': 'set-cap';
   };
 
+  /**
+   * Sent by the UI to confirm (or override) the detected source model for a
+   * previously paused upload. The worker looks up the retained Blob by `uploadId`
+   * and runs full ingest with the supplied `model` as the forced model.
+   */
+  export type ConfirmSourceMsgType = {
+    /** The adapter id to force (e.g. 'meta', 'everflow'). */
+    'model': string;
+    'type': 'confirm-source';
+    'uploadId': string;
+  };
+
   export type UiToWorkerMsgType =
+    | ConfirmSourceMsgType
     | ClearMsgType
     | InsightListMsgType
     | InsightQueryMsgType
@@ -433,6 +510,7 @@ export namespace Protocol {
     | SetCapMsgType
     | SetConfigMsgType
     | SetLlmConfigMsgType
+    | TripsQueryMsgType
     | UploadMsgType;
 
 }

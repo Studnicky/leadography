@@ -65,6 +65,30 @@ and LLM schemas carry `description`/`examples`.
   and resolves its LLM from `LlmProvider`, degrading to a deterministic top-pocket
   summary with no backend. See [STATUS](./STATUS.md) T3.2.
 
+### Source-type confirm & schema mapping
+
+- **[FE-5a] Source-type confirm surface (delivered).** The worker runs a cheap
+  sample-detect pass on each uploaded file (first 64 KB, up to 20 rows,
+  deterministic coin-sort), emits `source:detected { detectedModel, recordType,
+  confidence }`, and auto-proceeds when `confidence >= llmConfidenceThreshold`
+  (all 12 known vendors classify at 1.0). Low-confidence uploads pause for user
+  confirmation via `SourceConfirmPanel`.
+
+### [S1-COLUMNS] Per-column schema mapping (planned)
+
+Full per-column schema mapping HITL: the decode path includes a
+`ColumnMappingProposal` LLM fallback in the decode path (schema exists in
+`src/llm/schemas/` but is not yet produced). When built, an editable mapping
+grid surfaces the adapter's field map alongside detected column headers so the
+operator can correct mismatches before committing the upload. The file is
+retained in the worker (keyed by `uploadId`) for re-ingest after mapping
+confirmation, with a `remap` protocol message triggering re-ingest under the
+corrected field map.
+
+The source-type confirm surface (FE-5a, delivered) is a prerequisite: it
+establishes the protocol pattern (worker blob retention, pause/confirm/ingest
+lifecycle) that the per-column mapping HITL extends.
+
 ### Provenance & confidence
 
 - **[PROV-UI-1] Provenance affordances.** Every enriched field reports provided /

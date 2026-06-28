@@ -30,6 +30,9 @@
  * @module
  */
 
+import type { CheckpointStoreInterface } from '@studnicky/dagonizer/contracts';
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
+
 import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
 import { CircuitBreaker } from '@studnicky/resilience';
 import MiniSearch from 'minisearch';
@@ -37,8 +40,10 @@ import MiniSearch from 'minisearch';
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
+import type { SourcePayload } from '../dags/state/SourcePayload.js';
 import type { GroupNodeType } from '../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
+import type { DataGap } from '../schemas/analysis/DataGap.js';
 import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
 
 import { Geohash } from '../dimensions/geohash.js';
@@ -53,6 +58,7 @@ import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
+import { ComputeDataGaps } from './computeDataGaps.js';
 import { EmbedStage } from './EmbedStage.js';
 import { Log } from './Log.js';
 import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
@@ -61,6 +67,7 @@ import { WorkerPersistence } from './persistence/WorkerPersistence.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
 import { runIngest } from './runIngest.js';
+import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
 
@@ -186,6 +193,9 @@ let keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
 
 /** FIFO record IRI registry for cap-based eviction. Default cap: 10 000. */
 const registry = new RecordRegistry();
+
+/** Blobs retained for low-confidence uploads pending user confirmation. */
+const activePendingUploads = new Map<string, { 'file': File; 'source': SourcePayload.Type }>();
 
 // ── Persistence store ─────────────────────────────────────────────────────────
 
@@ -385,6 +395,22 @@ function postAggregateDelta(ctx: WorkerContextType): void {
   ctx.postMessage({ 'pockets': pockets, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
 }
 
+function postDataGaps(ctx: WorkerContextType, minBaselineSamples: number): void {
+  const result = ComputeDataGaps.fromFold(activeMetrics, minBaselineSamples);
+  const allGaps: DataGap.Type[] = [];
+  for (const bucketGaps of result.gaps.values()) {
+    for (const gap of bucketGaps) {
+      allGaps.push(gap);
+    }
+  }
+  ctx.postMessage({
+    'gaps': allGaps,
+    'globalWarnings': result.globalWarnings,
+    'lowSamplePocketIds': [...result.lowSamplePocketIds],
+    'type': 'data:gap'
+  } satisfies Protocol.DataGapsMsgType);
+}
+
 // ── DrilldownGroupNode serialization ─────────────────────────────────────────
 
 class DrilldownSerializer {
@@ -428,59 +454,33 @@ class DrilldownSerializer {
 
 // ── Message handlers ─────────────────────────────────────────────────────────
 
-class Upload {
-  static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
-    logger.info(Log.entry({
-      'component': 'worker',
-      'context': { 'uploadId': msg.uploadId },
-      'message': `upload received uploadId=${msg.uploadId}`,
-      'operation': 'upload'
-    }));
-
-    // Acquire or create the persistent service container.
-    activeContainer ??= new ServiceContainer({ 'forBrowser': true, 'logger': logger });
-    const container = activeContainer;
-
-    // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
-    // No TieredGraphStore, no Comunica, no embedder on the load path.
-    const loadWasPrepared = container.loadPrepared;
-    if (!loadWasPrepared) {
-      ctx.postMessage({ 'phase': 'load', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
-    }
-    await container.prepareLoad();
-    if (!loadWasPrepared) {
-      ctx.postMessage({ 'phase': 'load', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
-    }
-
-    const services = container.services();
-
-    const source = {
-      'fileId': msg.uploadId,
-      'fileName': msg.file.name,
-      'formatHint': null,
-      'mimeType': msg.file.type.length > 0 ? msg.file.type : null,
-      'sizeBytes': msg.file.size,
-      'source': msg.file as Blob,
-      'uploadedAt': Date.now()
-    };
-
-    // Resolve adaptive load-stage knobs (allow set-cap override for recordClamp).
-    const stageConfig = StageConfig.resolve();
+/**
+ * Runs the full ingest pipeline for a single source and posts all progress,
+ * completion, reify, and embed messages. Called both from the initial upload
+ * path (after auto-proceed) and from `ConfirmSource` after the user confirms
+ * a low-confidence detection.
+ */
+class IngestAndPost {
+  static async run(opts: {
+    'checkpointStore': CheckpointStoreInterface;
+    'ctx': WorkerContextType;
+    'forcedModel'?: string;
+    'llmClient': LlmClientInterface;
+    'services': DagServices.Interface;
+    'source': SourcePayload.Type;
+    'stageConfig': StageConfig.ResolvedType;
+    'uploadId': string;
+  }): Promise<void> {
+    const { checkpointStore, ctx, forcedModel, llmClient, services, source, stageConfig, uploadId } = opts;
 
     // Run the LOAD-only path: no RDF quad projection, no graphio chain, no SPARQL.
-    // The in-memory fold accumulator + capped sample ring are the source of truth.
     logger.debug(Log.entry({
       'component': 'worker',
-      'context': { 'uploadId': msg.uploadId },
-      'message': `run-ingest begin uploadId=${msg.uploadId}`,
+      'context': { 'uploadId': uploadId },
+      'message': `run-ingest begin uploadId=${uploadId}`,
       'operation': 'run-ingest-begin'
     }));
-    // Construct an LLM client from the latest config received from the main
-    // thread. Degrades to NoopLlmClient when no config is present or when
-    // instantiation throws (e.g. gemini-nano / web-llm require main-thread APIs).
-    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
-    const checkpointStore = await openCheckpointStore();
-    const { metrics, rejects, sampleRecords } = await runIngest({
+    const ingestArgs: Parameters<typeof runIngest>[0] = {
       'checkpointStore': checkpointStore,
       'graph': false,
       'llmClient': llmClient,
@@ -488,11 +488,15 @@ class Upload {
       'services': services,
       'sources': [source],
       'stageConfig': stageConfig
-    });
+    };
+    if (forcedModel !== undefined) {
+      ingestArgs.forcedModel = forcedModel;
+    }
+    const { metrics, rejects, sampleRecords } = await runIngest(ingestArgs);
     logger.debug(Log.entry({
       'component': 'worker',
-      'context': { 'uploadId': msg.uploadId },
-      'message': `run-ingest after uploadId=${msg.uploadId}`,
+      'context': { 'uploadId': uploadId },
+      'message': `run-ingest after uploadId=${uploadId}`,
       'operation': 'run-ingest-after'
     }));
 
@@ -521,6 +525,7 @@ class Upload {
 
     // Post the full aggregate (ensures UI is reconciled after fold merge).
     postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
 
     // Post load:complete — signals the UI that the load stage is done and
     // the sample ring is stable for the deferred reify/embed stage (Wave 2).
@@ -537,10 +542,16 @@ class Upload {
           'raw': reject.rawRow ?? {},
           'reason': reject.reason,
           'rowIndex': reject.rowIndex ?? 0,
-          'uploadId': msg.uploadId
+          'uploadId': uploadId
         },
         'type': 'reject:row'
       } satisfies Protocol.RejectRowMsgType);
+    }
+
+    // Snapshot container reference — guard against clear arriving mid-flight.
+    const container = activeContainer;
+    if (container === null) {
+      return;
     }
 
     // ── prepare:reify — dynamically imports TieredGraphStore + Comunica. ──
@@ -643,6 +654,116 @@ class Upload {
         );
       }
     }
+  }
+}
+
+class Upload {
+  static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
+    logger.info(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': msg.uploadId },
+      'message': `upload received uploadId=${msg.uploadId}`,
+      'operation': 'upload'
+    }));
+
+    // Acquire or create the persistent service container.
+    activeContainer ??= new ServiceContainer({ 'forBrowser': true, 'logger': logger });
+    const container = activeContainer;
+
+    // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
+    // No TieredGraphStore, no Comunica, no embedder on the load path.
+    const loadWasPrepared = container.loadPrepared;
+    if (!loadWasPrepared) {
+      ctx.postMessage({ 'phase': 'load', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
+    }
+    await container.prepareLoad();
+    if (!loadWasPrepared) {
+      ctx.postMessage({ 'phase': 'load', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
+    }
+
+    const services = container.services();
+
+    const source: SourcePayload.Type = {
+      'fileId': msg.uploadId,
+      'fileName': msg.file.name,
+      'formatHint': null,
+      'mimeType': msg.file.type.length > 0 ? msg.file.type : null,
+      'sizeBytes': msg.file.size,
+      'source': msg.file as Blob,
+      'uploadedAt': Date.now()
+    };
+
+    // Run cheap sample-detect before committing to full ingest.
+    const detection = await SampleDetect.detect({ 'adapters': services.adapters, 'blob': msg.file });
+    const autoProceeded = detection.confidence >= services.config.llmConfidenceThreshold;
+
+    ctx.postMessage({
+      'autoProceeded': autoProceeded,
+      'confidence': detection.confidence,
+      'detectedModel': detection.model,
+      'fileName': msg.file.name,
+      'recordType': detection.recordType,
+      'type': 'source:detected',
+      'uploadId': msg.uploadId
+    } satisfies Protocol.SourceDetectedMsgType);
+
+    if (!autoProceeded) {
+      activePendingUploads.set(msg.uploadId, { 'file': msg.file, 'source': source });
+      return;
+    }
+
+    // Resolve adaptive load-stage knobs (allow set-cap override for recordClamp).
+    const stageConfig = StageConfig.resolve();
+    // Construct an LLM client from the latest config received from the main
+    // thread. Degrades to NoopLlmClient when no config is present or when
+    // instantiation throws (e.g. gemini-nano / web-llm require main-thread APIs).
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const checkpointStore = await openCheckpointStore();
+
+    await IngestAndPost.run({
+      'checkpointStore': checkpointStore,
+      'ctx': ctx,
+      'llmClient': llmClient,
+      'services': services,
+      'source': source,
+      'stageConfig': stageConfig,
+      'uploadId': msg.uploadId
+    });
+  }
+}
+
+class ConfirmSource {
+  static async handle(msg: Protocol.ConfirmSourceMsgType, ctx: WorkerContextType): Promise<void> {
+    const pending = activePendingUploads.get(msg.uploadId);
+    if (pending === undefined) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'uploadId': msg.uploadId },
+        'message': `confirm-source for unknown uploadId=${msg.uploadId}`,
+        'operation': 'confirm-source-miss'
+      }));
+      return;
+    }
+    activePendingUploads.delete(msg.uploadId);
+
+    if (activeContainer === null) {
+      return; // Container cleared before confirm arrived.
+    }
+    const services = activeContainer.services();
+    const stageConfig = StageConfig.resolve();
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const checkpointStore = await openCheckpointStore();
+
+    await IngestAndPost.run({
+      'checkpointStore': checkpointStore,
+      'ctx': ctx,
+      'forcedModel': msg.model,
+      'llmClient': llmClient,
+      'services': services,
+      'source': pending.source,
+      'stageConfig': stageConfig,
+      'uploadId': msg.uploadId
+    });
   }
 }
 
@@ -947,6 +1068,7 @@ class Clear {
     }
     activeMetrics = {};
     activeSampleRecords = [];
+    activePendingUploads.clear();
     registry.clear();
     keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
       'fields': ['text'],
@@ -979,6 +1101,7 @@ class SetCap {
     }
 
     postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
   }
 }
 
@@ -1056,6 +1179,7 @@ class Recalc {
     if (updated.length > 0) {
       ctx.postMessage({ 'pockets': updated, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
     }
+    postDataGaps(ctx, config.sourceEval.minBaselineSamples);
   }
 }
 
@@ -1082,6 +1206,96 @@ class SetConfig {
 class SetLlmConfig {
   static handle(msg: Protocol.SetLlmConfigMsgType): void {
     activeLlmConfig = msg.config;
+  }
+}
+
+class TripsQuery {
+  static async handle(msg: Protocol.TripsQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'degenerateCount': 0,
+        'queryId': msg.queryId,
+        'trips': [],
+        'type': 'trips:result'
+      } satisfies Protocol.TripsResultMsgType);
+      return;
+    }
+
+    const sparql = `
+SELECT ?clickId ?clickLat ?clickLng ?clickTime ?leadLat ?leadLng ?leadTime
+WHERE {
+  GRAPH <urn:leadography:graph:data> {
+    ?click <urn:leadography:predicate:recordType> "click_fact" .
+    ?click <urn:leadography:predicate:clickId> ?clickId .
+    ?click <urn:leadography:predicate:latitude> ?clickLat .
+    ?click <urn:leadography:predicate:longitude> ?clickLng .
+    ?click <urn:leadography:predicate:occurredAt> ?clickTime .
+
+    ?lead <urn:leadography:predicate:recordType> "lead_fact" .
+    ?lead <urn:leadography:predicate:clickId> ?clickId .
+    ?lead <urn:leadography:predicate:latitude> ?leadLat .
+    ?lead <urn:leadography:predicate:longitude> ?leadLng .
+    ?lead <urn:leadography:predicate:occurredAt> ?leadTime .
+  }
+}
+LIMIT 500
+`.trim();
+
+    let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
+    try {
+      result = await services.graphStore.sparqlSelect(sparql);
+    } catch { /* default null */ }
+
+    const trips: Protocol.TripPathType[] = [];
+    let degenerateCount = 0;
+    const COORD_EPSILON = 0.001;
+
+    if (result !== null && result.success && result.data !== null) {
+      for (const binding of result.data) {
+        const bm = binding.bindings;
+        const clickLatV = bm['clickLat'];
+        const clickLngV = bm['clickLng'];
+        const clickTimeV = bm['clickTime'];
+        const leadLatV = bm['leadLat'];
+        const leadLngV = bm['leadLng'];
+        const leadTimeV = bm['leadTime'];
+        if (clickLatV === undefined || clickLngV === undefined || clickTimeV === undefined ||
+            leadLatV === undefined || leadLngV === undefined || leadTimeV === undefined) {
+          continue;
+        }
+        const fromLat = Number(clickLatV.value);
+        const fromLng = Number(clickLngV.value);
+        const toLat = Number(leadLatV.value);
+        const toLng = Number(leadLngV.value);
+        const startMs = new Date(clickTimeV.value).getTime();
+        const endMs = new Date(leadTimeV.value).getTime();
+        if (!Number.isFinite(fromLat) || !Number.isFinite(fromLng) ||
+            !Number.isFinite(toLat) || !Number.isFinite(toLng) ||
+            Number.isNaN(startMs) || Number.isNaN(endMs)) {
+          continue;
+        }
+        if (Math.abs(fromLat - toLat) < COORD_EPSILON && Math.abs(fromLng - toLng) < COORD_EPSILON) {
+          degenerateCount++;
+          continue;
+        }
+        trips.push({ 'endMs': endMs, 'fromLat': fromLat, 'fromLng': fromLng, 'startMs': startMs, 'toLat': toLat, 'toLng': toLng });
+      }
+    }
+
+    logger.info(Log.entry({
+      'component': 'worker',
+      'context': { 'degenerateCount': degenerateCount, 'queryId': msg.queryId, 'tripCount': trips.length },
+      'message': `trips:query complete trips=${trips.length} degenerate=${degenerateCount}`,
+      'operation': 'trips-query'
+    }));
+
+    ctx.postMessage({
+      'degenerateCount': degenerateCount,
+      'queryId': msg.queryId,
+      'trips': trips,
+      'type': 'trips:result'
+    } satisfies Protocol.TripsResultMsgType);
   }
 }
 
@@ -1153,6 +1367,7 @@ class Hydrate {
     }
     // Re-post the aggregate so the UI reflects persisted state immediately.
     postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
   }
 }
 
@@ -1170,6 +1385,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
 
   if (msg.type === 'upload') {
     void Upload.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'confirm-source') {
+    void ConfirmSource.handle(msg, workerContext);
     return;
   }
   if (msg.type === 'query') {
@@ -1210,6 +1429,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'set-llm-config') {
     SetLlmConfig.handle(msg);
+    return;
+  }
+  if (msg.type === 'trips:query') {
+    void TripsQuery.handle(msg, workerContext);
     return;
   }
 });

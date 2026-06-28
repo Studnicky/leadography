@@ -3,11 +3,17 @@ import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
 import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type { Protocol } from '../worker/protocol.js';
 
 // ── Layer data shapes (module-private) ────────────────────────────────────────
+
+type TripDatumType = {
+  'path': [number, number][];
+  'timestamps': number[];
+};
 
 type ArcDatumType = {
   'sourcePosition': [number, number];
@@ -77,8 +83,11 @@ const HEAT_RADIUS_PX = 40;
 export class LeadoLayerFactory {
   static build(args: {
     'countries': FeatureCollection<Geometry> | null;
+    'currentTime': number;
     'pockets': PocketType[];
     'selectedPocketId': string | null;
+    'trips': Protocol.TripPathType[];
+    'tripsVisible': boolean;
   }): Layer[] {
     const layers: Layer[] = LeadoLayerFactory.basemap(args.countries);
     // Heat layers render beneath arc + node overlays so points remain readable.
@@ -88,7 +97,33 @@ export class LeadoLayerFactory {
     if (args.selectedPocketId !== null) {
       layers.push(LeadoLayerFactory.highlight(args.pockets, args.selectedPocketId));
     }
+    if (args.tripsVisible && args.trips.length > 0) {
+      layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime));
+    }
     return layers;
+  }
+
+  static trips(trips: Protocol.TripPathType[], currentTime: number): Layer {
+    const data: TripDatumType[] = trips.map((t) => {
+      return {
+        'path': [[t.fromLng, t.fromLat], [t.toLng, t.toLat]] as [number, number][],
+        'timestamps': [t.startMs, t.endMs]
+      };
+    });
+    return new TripsLayer<TripDatumType>({
+      'currentTime': currentTime,
+      'data': data,
+      'fadeTrail': true,
+      'getColor': [0, 200, 255, 200],
+      'getPath': (d) => { const result = d.path;
+        return result; },
+      'getTimestamps': (d) => { const result = d.timestamps;
+        return result; },
+      'getWidth': 2,
+      'id': 'click-lead-trips',
+      'trailLength': 3_600_000,
+      'widthMinPixels': 1
+    });
   }
 
   /** Dark ocean sphere + country landmasses — the worldmonitor-style backdrop. */

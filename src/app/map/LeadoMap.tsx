@@ -65,8 +65,13 @@ export function LeadoMap(): React.JSX.Element {
   dispatchRef.current = dispatch;
 
   const [viewState, setViewState] = useState<ViewStateType>(INITIAL_VIEW_STATE);
+  const [currentTime, setCurrentTime] = useState(0);
+  const rafRef = useRef<number | null>(null);
   const is3D = state.mapMode === '3d';
-  const pockets = Array.from(state.pockets.values());
+  const allPockets = Array.from(state.pockets.values());
+  const pockets = state.selectedDaypart === null
+    ? allPockets
+    : allPockets.filter((p) => { return p.daypart === String(state.selectedDaypart); });
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
 
@@ -90,6 +95,44 @@ export function LeadoMap(): React.JSX.Element {
     });
   }, [state.cameraTarget, state.mapReady]);
 
+  // rAF animation loop for TripsLayer — pure presentation, no FSM events.
+  useEffect(() => {
+    const cancelLoop = (): void => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+
+    const trips = state.trips;
+    const visible = state.tripsVisible;
+    if (!visible || trips.length === 0) {
+      cancelLoop();
+      return cancelLoop;
+    }
+
+    const startMs = Math.min(...trips.map((t) => { const result = t.startMs;
+      return result; }));
+    const endMs = Math.max(...trips.map((t) => { const result = t.endMs;
+      return result; }));
+    const TRAIL = 3_600_000;
+    const windowMs = endMs - startMs + TRAIL;
+    // Animate at 1 day per second of real time
+    const RATE = 86_400_000;
+    const startRealMs = Date.now();
+    const startRelMs = 0;
+
+    const tick = (): void => {
+      const elapsed = (Date.now() - startRealMs) * RATE / 1000;
+      const rel = startMs + (startRelMs + elapsed) % windowMs;
+      setCurrentTime(rel);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+
+    return cancelLoop;
+  }, [state.tripsVisible, state.trips]);
+
   // Globe and mercator use different zoom scales — reframe on mode change. On the
   // globe, center on the data's centroid so the nodes face front; the flat map
   // shows the whole world.
@@ -107,8 +150,11 @@ export function LeadoMap(): React.JSX.Element {
 
   const layers = LeadoLayerFactory.build({
     'countries': WORLD_COUNTRIES,
+    'currentTime': currentTime,
     'pockets': pockets,
-    'selectedPocketId': state.selectedPocketId
+    'selectedPocketId': state.selectedPocketId,
+    'trips': state.trips,
+    'tripsVisible': state.tripsVisible
   });
   const view = is3D ? new _GlobeView({ 'id': 'globe' }) : new MapView({ 'id': 'map' });
 

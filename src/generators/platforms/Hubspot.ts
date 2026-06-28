@@ -22,6 +22,7 @@ import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
+import { GeoOffset } from '../internal/GeoOffset.js';
 import { Rng } from '../internal/Rng.js';
 import { Values } from '../internal/Values.js';
 import { FieldSchemas } from '../schemas/FieldSchemas.js';
@@ -131,6 +132,11 @@ const emitRows = async function* (input: {
     // Quality signals from findings
     const emailValid = isRotten ? prng.bool({ 'probability': 0.3 }) : prng.bool({ 'probability': 0.92 });
     const phoneValid = isRotten ? prng.bool({ 'probability': 0.25 }) : prng.bool({ 'probability': 0.88 });
+
+    // Lead geo offset: CRM form address diverges from click IP centroid by a few km.
+    // Drawn from prng (not rng) — keeps the main rng stream (Deal Value, etc.) unchanged.
+    const leadGeo = GeoOffset.lead(geo.lat, geo.lng, prng);
+
     const isDuplicate = isLying ? rng.bool({ 'probability': 0.7 }) : rng.bool({ 'probability': 0.04 });
 
     // Lead quality tier
@@ -247,9 +253,11 @@ const emitRows = async function* (input: {
       'First Name': Chaos.maybeDrop({ 'probability': chaos * 0.03, 'rng': rng, 'value': firstName }),
       'gclid': Chaos.maybeDrop({ 'probability': chaos * 0.05, 'rng': rng, 'value': click.gclid }),
       'Last Name': Chaos.maybeDrop({ 'probability': chaos * 0.03, 'rng': rng, 'value': lastName }),
+      'Latitude': leadGeo.lat,
       'Lead Quality': Chaos.maybeDrop({ 'probability': chaos * 0.05, 'rng': rng, 'value': leadQuality }),
       'Lead Status': leadStatus,
       'Lifecycle Stage': lifecycleStage,
+      'Longitude': leadGeo.lng,
       'Original Traffic Source': trafficSource,
       'Original Traffic Source Drill-Down 1': Chaos.maybeDrop({ 'probability': chaos * 0.1, 'rng': rng, 'value': drillDown1 }),
       'Phone Number': Chaos.maybeDrop({ 'probability': chaos * 0.06, 'rng': rng, 'value': phoneCell }),
