@@ -40,6 +40,7 @@
 
 - **Resumable large-import DAG runs with HITL gates** (the checkpoint stores support it;
   not wired for the demo).
-- **Shareable persisted view state at scale** (OPFS snapshot exists as an optional
-  MVP affordance; multi-device sync is future).
+- **Shareable persisted view state at scale.** Session state persists in-memory and to
+  IndexedDB (fold + graph N-Quads + vector index; REMEDIATION P7); an OPFS snapshot and
+  multi-device sync are future.
 - **Persistent multi-session / multi-user** accounts and storage.

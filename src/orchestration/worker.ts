@@ -70,6 +70,7 @@ import { runIngest } from './runIngest.js';
 import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
+import { TimelineQuery } from './timelineQuery.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
@@ -825,7 +826,7 @@ class Query {
     }
 
     // type === 'drilldown' — fetch records from graph and run HierarchicalGrouper
-    const groupRoot = await Query.drilldownFromGraph(msg, bucket);
+    const { groupRoot, mapPoints } = await Query.drilldownFromGraph(msg, bucket);
     const drilldown: Protocol.DrilldownPayloadType = {
       'counters': { ...bucket.counters },
       'groupRoot': groupRoot,
@@ -837,15 +838,22 @@ class Query {
       'queryId': msg.queryId,
       'type': 'query:result'
     } satisfies Protocol.QueryResultMsgType);
+    // Post the parallel map-points message for this drilldown.
+    ctx.postMessage({
+      'points': mapPoints,
+      'queryId': msg.queryId,
+      'type': 'drilldown:map'
+    } satisfies Protocol.DrilldownMapResultMsgType);
+    return;
   }
 
   private static async drilldownFromGraph(
     msg: Protocol.QueryMsgType,
     bucket: GeoSegmentMetrics.Type
-  ): Promise<Protocol.DrilldownGroupNodeType | null> {
+  ): Promise<{ 'groupRoot': Protocol.DrilldownGroupNodeType | null; 'mapPoints': Protocol.MapPointType[] }> {
     const services = ActiveServices.get();
     if (services === null) {
-      return null;
+      return { 'groupRoot': null, 'mapPoints': [] };
     }
     const dk = bucket.dimensionKey;
     const escStr = (s: string): string => { const result = s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -883,7 +891,7 @@ WHERE {
       result = await services.graphStore.sparqlSelect(sparql);
     } catch { /* default null */ }
     if (result === null || !result.success || result.data === null) {
-      return null;
+      return { 'groupRoot': null, 'mapPoints': [] };
     }
 
     // Build one DataRecord per IRI (multiple bindings per IRI due to OPTIONAL joins)
@@ -933,15 +941,25 @@ WHERE {
       if (geohash !== dk.geohash) { continue; }
       records.push(rec);
     }
+    // Build map points from the filtered records.
+    const mapPoints: Protocol.MapPointType[] = [];
+    for (const rec of records) {
+      const lat = Number(rec['lat']);
+      const lng = Number(rec['lng']);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        mapPoints.push({ 'lat': lat, 'lng': lng, 'magnitude': undefined, 'tier': undefined });
+      }
+    }
+
     if (records.length === 0) {
-      return null;
+      return { 'groupRoot': null, 'mapPoints': [] };
     }
 
     const groupBy = msg.groupBy ?? ['platform', 'campaignId', 'offerId', 'device'];
     const grouper = new HierarchicalGrouper();
     const tree = grouper.group(records, { 'propertyPriority': groupBy });
 
-    return DrilldownSerializer.serialize(tree);
+    return { 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints };
   }
 }
 
@@ -1299,6 +1317,23 @@ LIMIT 500
   }
 }
 
+class TimelineQueryHandler {
+  static async handle(msg: Protocol.TimelineQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'buckets': [],
+        'queryId': msg.queryId,
+        'range': { 'maxMs': 0, 'minMs': 0 },
+        'type': 'timeline:result'
+      } satisfies Protocol.TimelineResultMsgType);
+      return;
+    }
+    const result = await TimelineQuery.handle(msg, services.graphStore, logger, msg.queryId);
+    ctx.postMessage(result satisfies Protocol.TimelineResultMsgType);
+  }
+}
+
 class Remap {
   static handle(_msg: Protocol.RemapMsgType, _ctx: WorkerContextType): void {
     // Full re-ingest requires retaining the original File reference.
@@ -1433,6 +1468,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'trips:query') {
     void TripsQuery.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'timeline:query') {
+    void TimelineQueryHandler.handle(msg, workerContext);
     return;
   }
 });

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
+import { usePlaybackController } from './usePlaybackController.js';
 import { WORLD_COUNTRIES } from './worldCountries.js';
 
 // ── View state ──────────────────────────────────────────────────────────────
@@ -66,6 +67,7 @@ export function LeadoMap(): React.JSX.Element {
 
   const [viewState, setViewState] = useState<ViewStateType>(INITIAL_VIEW_STATE);
   const [currentTime, setCurrentTime] = useState(0);
+  const { animTimeMs } = usePlaybackController();
   const rafRef = useRef<number | null>(null);
   const is3D = state.mapMode === '3d';
   const allPockets = Array.from(state.pockets.values());
@@ -149,10 +151,13 @@ export function LeadoMap(): React.JSX.Element {
   }, [is3D]);
 
   const layers = LeadoLayerFactory.build({
+    'animTimeMs': animTimeMs,
     'countries': WORLD_COUNTRIES,
     'currentTime': currentTime,
+    'drilldownMapScope': state.drilldownMapScope,
     'pockets': pockets,
     'selectedPocketId': state.selectedPocketId,
+    'timeline': state.timeline,
     'trips': state.trips,
     'tripsVisible': state.tripsVisible
   });

@@ -99,6 +99,17 @@ class WorkerMsgToEvent {
         'uploadId': msg.uploadId
       };
     }
+    if (msg.type === 'timeline:result') {
+      return {
+        'buckets': msg.buckets,
+        'queryId': msg.queryId,
+        'range': msg.range,
+        'type': 'TIMELINE_RESULT'
+      };
+    }
+    if (msg.type === 'drilldown:map') {
+      return { 'points': msg.points, 'queryId': msg.queryId, 'type': 'DRILLDOWN_MAP_RESULT' };
+    }
     return null;
   }
 }

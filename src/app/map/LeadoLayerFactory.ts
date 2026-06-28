@@ -8,6 +8,8 @@ import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@de
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { TimelineHelpers } from './TimelineHelpers.js';
+
 // ── Layer data shapes (module-private) ────────────────────────────────────────
 
 type TripDatumType = {
@@ -22,6 +24,11 @@ type ArcDatumType = {
 };
 
 type PocketType = Protocol.GeoSegmentMetricsType;
+
+type TimelineCentroidDatumType = {
+  'centroid': Protocol.TimelineCentroidType;
+  'tMs': number;
+};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -82,10 +89,13 @@ const HEAT_RADIUS_PX = 40;
 
 export class LeadoLayerFactory {
   static build(args: {
+    'animTimeMs': number;
     'countries': FeatureCollection<Geometry> | null;
     'currentTime': number;
+    'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
     'pockets': PocketType[];
     'selectedPocketId': string | null;
+    'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
     'trips': Protocol.TripPathType[];
     'tripsVisible': boolean;
   }): Layer[] {
@@ -96,6 +106,12 @@ export class LeadoLayerFactory {
     layers.push(LeadoLayerFactory.nodes(args.pockets));
     if (args.selectedPocketId !== null) {
       layers.push(LeadoLayerFactory.highlight(args.pockets, args.selectedPocketId));
+    }
+    if (args.timeline !== null) {
+      layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range));
+    }
+    if (args.drilldownMapScope !== null) {
+      layers.push(LeadoLayerFactory.drilldownScopeLayer(args.drilldownMapScope.points));
     }
     if (args.tripsVisible && args.trips.length > 0) {
       layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime));
@@ -240,6 +256,66 @@ export class LeadoLayerFactory {
       'radiusMinPixels': HIGHLIGHT_MIN_PIXELS,
       'radiusUnits': 'meters',
       'stroked': true
+    };
+    return new ScatterplotLayer(props);
+  }
+
+  /**
+   * Timeline centroid burst-fade layer. Each centroid appears bright when
+   * animTimeMs ≈ its bucket's tMs and fades as the cursor moves past.
+   * Driven by the local rAF animation time (not the throttled FSM cursor)
+   * for smooth per-frame fading.
+   */
+  static timelineCentroids(
+    buckets: Protocol.TimelineBucketType[],
+    animTimeMs: number,
+    range: { 'maxMs': number; 'minMs': number }
+  ): Layer {
+    const halfLifeMs = (range.maxMs - range.minMs) / 12;
+    const data: TimelineCentroidDatumType[] = [];
+    for (const bucket of buckets) {
+      for (const centroid of bucket.centroids) {
+        data.push({ 'centroid': centroid, 'tMs': bucket.tMs });
+      }
+    }
+    const props: ScatterplotLayerProps<TimelineCentroidDatumType> = {
+      'data': data,
+      'getFillColor': (d: TimelineCentroidDatumType) => {
+        const base = TIER_COLORS[d.centroid.tier];
+        const opacity = TimelineHelpers.burstOpacity(animTimeMs - d.tMs, halfLifeMs);
+        return [base[0], base[1], base[2], opacity];
+      },
+      'getPosition': (d: TimelineCentroidDatumType) => { return [d.centroid.lng, d.centroid.lat, 0]; },
+      'getRadius': (d: TimelineCentroidDatumType) => {
+        return Math.sqrt(Math.max(1, d.centroid.magnitude)) * NODE_RADIUS_METERS_PER_SQRT;
+      },
+      'id': 'timeline-centroids',
+      'pickable': false,
+      'radiusMaxPixels': NODE_MAX_PIXELS,
+      'radiusMinPixels': NODE_MIN_PIXELS,
+      'radiusUnits': 'meters'
+    };
+    return new ScatterplotLayer(props);
+  }
+
+  /**
+   * Drilldown scope overlay — points from the most recent drilldown rendered
+   * in cyan above the normal pocket nodes. Visible only when drilldownMapScope
+   * is non-null (i.e. a drilldown:map result has arrived).
+   */
+  static drilldownScopeLayer(points: Protocol.MapPointType[]): Layer {
+    const props: ScatterplotLayerProps<Protocol.MapPointType> = {
+      'data': points,
+      'getFillColor': [0, 220, 255, 200],
+      'getPosition': (d: Protocol.MapPointType) => { return [d.lng, d.lat, 0]; },
+      'getRadius': (d: Protocol.MapPointType) => {
+        return Math.sqrt(Math.max(1, d.magnitude ?? 1)) * NODE_RADIUS_METERS_PER_SQRT;
+      },
+      'id': 'drilldown-scope',
+      'pickable': false,
+      'radiusMaxPixels': NODE_MAX_PIXELS,
+      'radiusMinPixels': NODE_MIN_PIXELS,
+      'radiusUnits': 'meters'
     };
     return new ScatterplotLayer(props);
   }

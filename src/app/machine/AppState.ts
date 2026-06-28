@@ -10,6 +10,9 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
 
+/** The three playback states for the timeline cursor. */
+export type PlayStateType = 'idle' | 'paused' | 'playing';
+
 type EvidenceLoadStateType =
   | { 'status': 'idle' }
   | { 'queryId': string; 'status': 'loading'; }
@@ -65,6 +68,9 @@ export type AppStateType = {
   /** Global surface warnings when entire data surfaces are absent. */
   'dataGlobalWarnings': string[];
 
+  // Drilldown geo scope (from drilldown:map worker message)
+  'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
+
   'drilldownPocketId': string | null;
   // Drilldown
   'drilldownTree': Protocol.DrilldownGroupNodeType | null;
@@ -93,24 +99,29 @@ export type AppStateType = {
   /** Detected source info keyed by uploadId. Includes both auto-proceeded and paused uploads. */
   'pendingSourceConfirm': Map<string, SourceDetectionType>;
 
+  // Timeline playback
+  'playCursorMs': number;
+
+  'playState': PlayStateType;
+
   // Aggregate data
   'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
 
   'recordCount': number;
-
   // Rejects
   'rejects': Protocol.RejectedRowType[];
-
   // Local-time scrubber: null = all hours, 0–23 = filter to that daypart
   'selectedDaypart': number | null;
+
   'selectedPocketId': string | null;
+
   // Generator config (DemoDataPanel state)
   'selections': GenSelectionType[];
 
   'stage': StageContextType;
-
   // Operator tuning
   'thresholds': Protocol.TierThresholdsType;
+  'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
 
   // Trips animation
   'trips': Protocol.TripPathType[];

@@ -111,9 +111,20 @@ lifecycle) that the per-column mapping HITL extends.
   beneath the scatter nodes: scale pockets in green, poison pockets in red, both
   weighted by pocket score. Renders kernel-density concentration for the two
   decisive tiers; uncertain/watchlist pockets are excluded from the heat layer.
-- **[MAP-3] Local-time scrubber** — operate in each pocket's local time; scrubbing a
-  daypart re-aggregates pockets by local hour.
-- **[MAP-TRIPS] Click→lead motion** — `TripsLayer` for click→lead flow (future — MAP-TRIPS).
+- **[MAP-3] Local-time scrubber (delivered)** — `SET_DAYPART` filters the map to a
+  pocket-local hour (0–23) from already-streamed pockets, client-side (RT-7).
+- **[MAP-TRIPS] Click→lead motion (delivered)** — `TripsLayer` animates click→lead
+  trip paths (lead records carry a realistic intra-geohash-4-cell geo offset from their
+  click so the motion is visible without disturbing pocket aggregation).
+- **[MAP-PLAY] Absolute-time playback (delivered)** — a `TimelinePanel` transport
+  (play/pause/seek) over the data's `occurredAt` range; a local rAF clock animates each
+  time bucket's centroids (burst bright → exponential fade) while the worker-derived
+  timeline drives auto-navigation (`FLY_TO` to the largest centroid per bucket) so users
+  watch campaigns spread across the map. The rAF clock is presentation-only; `SEEK`
+  (throttled) and `FLY_TO` are FSM dispatches (RT-3).
+- **[MAP-DRILLDOWN] Map follows drilldown (delivered)** — drilling a pocket emits the
+  drilled records' geo points (`drilldown:map` → `drilldownMapScope`); the map renders
+  the drilled-down data; `CLOSE_DRILLDOWN` clears the scope.
 
 ## Deferred (not now)
 

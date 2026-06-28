@@ -162,6 +162,29 @@ export namespace Protocol {
     'score': number;
   };
 
+  /** A map point projected from a drilldown or timeline record. */
+  export type MapPointType = {
+    'lat': number;
+    'lng': number;
+    'magnitude': number | undefined;
+    'tier': LeadTierType | undefined;
+  };
+
+  /** A centroid within a timeline time bucket. */
+  export type TimelineCentroidType = {
+    'lat': number;
+    'lng': number;
+    'magnitude': number;
+    'pocketId': string;
+    'tier': LeadTierType;
+  };
+
+  /** A single time bucket in a timeline result. */
+  export type TimelineBucketType = {
+    'centroids': TimelineCentroidType[];
+    'tMs': number;
+  };
+
   // ── Worker → UI messages ──────────────────────────────────────────────────
 
   export type IngestProgressMsgType = {
@@ -340,10 +363,30 @@ export namespace Protocol {
     'uploadId': string;
   };
 
+  /** Worker→UI: resolved timeline buckets with centroids. */
+  export type TimelineResultMsgType = {
+    'buckets': TimelineBucketType[];
+    'queryId': string;
+    'range': { 'maxMs': number; 'minMs': number };
+    'type': 'timeline:result';
+  };
+
+  /**
+   * Worker→UI: map points for the most recent drilldown. Emitted in parallel
+   * with query:result when queryVariant === 'drilldown'. Cleared when the
+   * worker receives a clear message.
+   */
+  export type DrilldownMapResultMsgType = {
+    'points': MapPointType[];
+    'queryId': string;
+    'type': 'drilldown:map';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | ClearedMsgType
     | DataGapsMsgType
+    | DrilldownMapResultMsgType
     | EmbedCompleteMsgType
     | EmbedProgressMsgType
     | IngestProgressMsgType
@@ -358,6 +401,7 @@ export namespace Protocol {
     | RejectRowMsgType
     | SemanticResultMsgType
     | SourceDetectedMsgType
+    | TimelineResultMsgType
     | TripsResultMsgType
     | WorkerLogMsgType;
 
@@ -498,6 +542,12 @@ export namespace Protocol {
     'uploadId': string;
   };
 
+  /** UI→Worker: request timeline buckets from the data graph. */
+  export type TimelineQueryMsgType = {
+    'queryId': string;
+    'type': 'timeline:query';
+  };
+
   export type UiToWorkerMsgType =
     | ConfirmSourceMsgType
     | ClearMsgType
@@ -510,6 +560,7 @@ export namespace Protocol {
     | SetCapMsgType
     | SetConfigMsgType
     | SetLlmConfigMsgType
+    | TimelineQueryMsgType
     | TripsQueryMsgType
     | UploadMsgType;
 

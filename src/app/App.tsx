@@ -13,6 +13,7 @@ import { PocketsPanel } from './panels/PocketsPanel.js';
 import { RejectPanel } from './panels/RejectPanel.js';
 import { SourceConfirmPanel } from './panels/SourceConfirmPanel.js';
 import { StageStatus } from './panels/StageStatus.js';
+import { TimelinePanel } from './panels/TimelinePanel.js';
 import { TripsToggle } from './panels/TripsToggle.js';
 import { TuningPanel } from './panels/TuningPanel.js';
 import { UploadPanel } from './panels/UploadPanel.js';
@@ -45,6 +46,7 @@ function AppShell(): React.JSX.Element {
         <LeadoMap />
         <DaypartScrubber />
         <TripsToggle />
+        <TimelinePanel />
       </section>
       <aside>
         <MyrmPanel />

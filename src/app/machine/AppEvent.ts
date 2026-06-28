@@ -78,4 +78,14 @@ export type AppEventType =
   | { 'type': 'SET_TRIPS_VISIBLE'; 'visible': boolean; }
   // ── Source-type confirm events (FE-5a) ───────────────────────────────────────
   | { 'autoProceeded': boolean; 'confidence': number; 'detectedModel': string; 'fileName': string; 'recordType': string; 'type': 'SOURCE_DETECTED'; 'uploadId': string; }
-  | { 'model': string; 'type': 'CONFIRM_SOURCE'; 'uploadId': string; };
+  | { 'model': string; 'type': 'CONFIRM_SOURCE'; 'uploadId': string; }
+  // ── Timeline playback events ───────────────────────────────────────────────
+  | { 'queryId': string; 'type': 'REQUEST_TIMELINE'; }
+  | { 'buckets': Protocol.TimelineBucketType[]; 'queryId': string; 'range': { 'maxMs': number; 'minMs': number }; 'type': 'TIMELINE_RESULT'; }
+  | { 'type': 'PLAY'; }
+  | { 'type': 'PAUSE'; }
+  | { 'cursorMs': number; 'type': 'SEEK'; }
+  | { 'type': 'STOP_PLAYBACK'; }
+  // ── Drilldown map events ───────────────────────────────────────────────────
+  | { 'points': Protocol.MapPointType[]; 'queryId': string; 'type': 'DRILLDOWN_MAP_RESULT'; }
+  | { 'type': 'CLOSE_DRILLDOWN'; };

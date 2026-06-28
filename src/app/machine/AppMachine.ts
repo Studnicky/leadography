@@ -32,6 +32,7 @@ class InitialState {
       'count': 10_000,
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
+      'drilldownMapScope': null,
       'drilldownPocketId': null,
       'drilldownTree': null,
       'evidence': { 'status': 'idle' },
@@ -45,6 +46,8 @@ class InitialState {
       'mapMode': '2d',
       'mapReady': false,
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
+      'playCursorMs': 0,
+      'playState': 'idle',
       'pockets': new Map(),
       'recordCount': 0,
       'rejects': [],
@@ -53,6 +56,7 @@ class InitialState {
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+      'timeline': null,
       'trips': [],
       'tripsPending': false,
       'tripsVisible': false,
@@ -117,7 +121,13 @@ const REDUCERS: ReducerMapType = {
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': state.thresholds
+      // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
     }
+  };},
+
+  'CLOSE_DRILLDOWN': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
   };},
 
   'CONFIRM_SOURCE': (state, event) => {
@@ -152,6 +162,11 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'DRILLDOWN_MAP_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'drilldownMapScope': { 'points': event.points } }
+  };},
+
   'DRILLDOWN_RESULT': (state, event) => {
     const payload = event.payload;
     if (payload === null) {
@@ -159,7 +174,7 @@ const REDUCERS: ReducerMapType = {
     }
     return {
       'effects': [],
-      'state': { ...state, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
+      'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
     };
   },
 
@@ -240,6 +255,16 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'mapReady': true }
   };},
 
+  'PAUSE': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'playState': 'paused' }
+  };},
+
+  'PLAY': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'playState': 'playing' }
+  };},
+
   'REIFY_COMPLETE': (state) => {return {
     'effects': [],
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'embedding', 'reifyProgress': null } }
@@ -254,6 +279,14 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': { ...state, 'rejects': [...state.rejects, event.row] }
   };},
+
+  'REQUEST_TIMELINE': (state, event) => {
+    const message: Protocol.TimelineQueryMsgType = { 'queryId': event.queryId, 'type': 'timeline:query' };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': state
+    };
+  },
 
   'REQUEST_TRIPS': (state, event) => {
     const message: Protocol.TripsQueryMsgType = { 'queryId': event.queryId, 'type': 'trips:query' };
@@ -286,6 +319,11 @@ const REDUCERS: ReducerMapType = {
       'state': { ...state, 'insightPendingPreset': event.preset }
     };
   },
+
+  'SEEK': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'playCursorMs': event.cursorMs }
+  };},
 
   'SELECT_POCKET': (state, event) => {return {
     'effects': [{
@@ -383,6 +421,24 @@ const REDUCERS: ReducerMapType = {
       'state': { ...state, 'pendingSourceConfirm': nextPending }
     };
   },
+
+  'STOP_PLAYBACK': (state) => {
+    const minMs = state.timeline !== null ? state.timeline.range.minMs : 0;
+    return {
+      'effects': [],
+      'state': { ...state, 'playCursorMs': minMs, 'playState': 'idle' }
+    };
+  },
+
+  'TIMELINE_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'playCursorMs': event.range.minMs,
+      'playState': 'paused',
+      'timeline': { 'buckets': event.buckets, 'range': event.range }
+    }
+  };},
 
   'TRIPS_RESULT': (state, event) => {return {
     'effects': [],

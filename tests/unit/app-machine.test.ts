@@ -355,3 +355,100 @@ test('CLEARED: resets trips and tripsVisible', () => {
   assert.equal(result.state.tripsVisible, false);
   assert.equal(result.state.tripsPending, false);
 });
+
+// ── Timeline & playback reducer tests ─────────────────────────────────────
+
+const timelineRange = { 'maxMs': 1_000_000, 'minMs': 0 };
+const sampleBuckets: Protocol.TimelineBucketType[] = [
+  { 'centroids': [{ 'lat': 10, 'lng': 20, 'magnitude': 3, 'pocketId': 'gh4x', 'tier': 'scale' }], 'tMs': 500_000 }
+];
+
+test('REQUEST_TIMELINE: emits timeline:query sendWorker effect', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'queryId': 'tl1', 'type': 'REQUEST_TIMELINE' });
+  assert.equal(result.effects.length, 1);
+  const effect = result.effects[0];
+  assert.ok(effect !== undefined && effect.variant === 'sendWorker');
+  if (effect !== undefined && effect.variant === 'sendWorker') {
+    assert.equal(effect.message.type, 'timeline:query');
+  }
+});
+
+test('TIMELINE_RESULT: stores timeline, sets playCursorMs to range.minMs, playState paused', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'buckets': sampleBuckets, 'queryId': 'tl1', 'range': timelineRange, 'type': 'TIMELINE_RESULT' });
+  assert.ok(result.state.timeline !== null);
+  if (result.state.timeline === null) { assert.fail('timeline should not be null'); }
+  assert.equal(result.state.timeline.range.minMs, 0);
+  assert.equal(result.state.timeline.range.maxMs, 1_000_000);
+  assert.equal(result.state.timeline.buckets.length, 1);
+  assert.equal(result.state.playCursorMs, 0);
+  assert.equal(result.state.playState, 'paused');
+});
+
+test('PLAY: sets playState to playing', () => {
+  const init = m.getInitialState();
+  const afterTimeline = m.reduce(init, { 'buckets': sampleBuckets, 'queryId': 'tl1', 'range': timelineRange, 'type': 'TIMELINE_RESULT' });
+  const result = m.reduce(afterTimeline.state, { 'type': 'PLAY' });
+  assert.equal(result.state.playState, 'playing');
+  assert.equal(result.effects.length, 0);
+});
+
+test('PAUSE: sets playState to paused', () => {
+  const init = m.getInitialState();
+  const afterTimeline = m.reduce(init, { 'buckets': sampleBuckets, 'queryId': 'tl1', 'range': timelineRange, 'type': 'TIMELINE_RESULT' });
+  const afterPlay = m.reduce(afterTimeline.state, { 'type': 'PLAY' });
+  const result = m.reduce(afterPlay.state, { 'type': 'PAUSE' });
+  assert.equal(result.state.playState, 'paused');
+  assert.equal(result.effects.length, 0);
+});
+
+test('SEEK: sets playCursorMs', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'cursorMs': 42000, 'type': 'SEEK' });
+  assert.equal(result.state.playCursorMs, 42_000);
+  assert.equal(result.effects.length, 0);
+});
+
+test('STOP_PLAYBACK: sets playState idle, cursor to range.minMs', () => {
+  const init = m.getInitialState();
+  const afterTimeline = m.reduce(init, { 'buckets': sampleBuckets, 'queryId': 'tl1', 'range': timelineRange, 'type': 'TIMELINE_RESULT' });
+  const afterPlay = m.reduce(afterTimeline.state, { 'type': 'PLAY' });
+  const afterSeek = m.reduce(afterPlay.state, { 'cursorMs': 500_000, 'type': 'SEEK' });
+  const result = m.reduce(afterSeek.state, { 'type': 'STOP_PLAYBACK' });
+  assert.equal(result.state.playState, 'idle');
+  assert.equal(result.state.playCursorMs, 0);
+  assert.equal(result.effects.length, 0);
+});
+
+test('DRILLDOWN_MAP_RESULT: sets drilldownMapScope', () => {
+  const init = m.getInitialState();
+  const points: Protocol.MapPointType[] = [{ 'lat': 40.7, 'lng': -74.0, 'magnitude': undefined, 'tier': undefined }];
+  const result = m.reduce(init, { 'points': points, 'queryId': 'q1', 'type': 'DRILLDOWN_MAP_RESULT' });
+  assert.ok(result.state.drilldownMapScope !== null);
+  if (result.state.drilldownMapScope === null) { assert.fail('drilldownMapScope should not be null'); }
+  assert.equal(result.state.drilldownMapScope.points.length, 1);
+  assert.equal(result.state.drilldownMapScope.points[0]?.lat, 40.7);
+});
+
+test('CLOSE_DRILLDOWN: nulls drilldownMapScope, pocketId, tree', () => {
+  const init = m.getInitialState();
+  const withScope = m.reduce(init, { 'points': [{ 'lat': 1, 'lng': 2, 'magnitude': undefined, 'tier': undefined }], 'queryId': 'q1', 'type': 'DRILLDOWN_MAP_RESULT' });
+  const result = m.reduce(withScope.state, { 'type': 'CLOSE_DRILLDOWN' });
+  assert.equal(result.state.drilldownMapScope, null);
+  assert.equal(result.state.drilldownPocketId, null);
+  assert.equal(result.state.drilldownTree, null);
+  assert.equal(result.effects.length, 0);
+});
+
+test('CLEARED: resets timeline, playState, playCursorMs, drilldownMapScope', () => {
+  const init = m.getInitialState();
+  const afterTimeline = m.reduce(init, { 'buckets': sampleBuckets, 'queryId': 'tl1', 'range': timelineRange, 'type': 'TIMELINE_RESULT' });
+  const afterPlay = m.reduce(afterTimeline.state, { 'type': 'PLAY' });
+  const afterScope = m.reduce(afterPlay.state, { 'points': [{ 'lat': 1, 'lng': 2, 'magnitude': undefined, 'tier': undefined }], 'queryId': 'q1', 'type': 'DRILLDOWN_MAP_RESULT' });
+  const result = m.reduce(afterScope.state, { 'type': 'CLEARED' });
+  assert.equal(result.state.timeline, null);
+  assert.equal(result.state.playState, 'idle');
+  assert.equal(result.state.playCursorMs, 0);
+  assert.equal(result.state.drilldownMapScope, null);
+});

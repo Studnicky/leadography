@@ -99,6 +99,7 @@ function GroupNode({ depth, node }: GroupNodePropsType): React.JSX.Element {
 
 export function DrilldownPanel(): React.JSX.Element {
   const state = useAppState();
+  const dispatch = useDispatch();
   const { drilldownPocketId, drilldownTree, selectedPocketId } = state;
 
   if (selectedPocketId === null) {
@@ -111,6 +112,9 @@ export function DrilldownPanel(): React.JSX.Element {
 
   return (
     <div>
+      <button type="button" onClick={() => { dispatch({ 'type': 'CLOSE_DRILLDOWN' }); }}>
+        Close drilldown scope
+      </button>
       <section aria-label="Drilldown tree">
         {drilldownTree === null ? (
           <p>No records in this pocket.</p>
