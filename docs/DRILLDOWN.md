@@ -8,6 +8,22 @@
 > `AppMachine` FSM contract. Use it as the build contract for [S4]–[S5] and the
 > cross-panel synchronization described in [FRONTEND §7](./FRONTEND.md).
 
+> **Current-state reconciliation (after rebasing onto `develop`).** Verified against the
+> rebased tree: the protocol now returns a `DrilldownPayloadType` with a pocket-level
+> `counters` block (`approvedCount`, `clickCount`, `leadCount`, `postbackCount`,
+> `rejectedCount`, `spend`, `totalCount`) plus a `groupRoot` tree of
+> `{ grouped, property, recordCount, richValue?, value }`. Gap status now:
+> **[DD-3]** moot — the map renders pocket nodes via `ScatterplotLayer` (lat/lng), there is
+> no `H3HexagonLayer`, so the `h3Cell`-is-geohash mismatch never reaches the map (no H3
+> conversion needed). **[DD-4]** still open — signals/approvedRate/margin/confidence remain
+> worker-only (evidence query), absent from the wire pocket. **[DD-5]** still open — group
+> nodes carry only `recordCount`; per-group CPL/approved%/rejected% must be derived
+> main-thread from `counters` + `sampleIris`. **[DD-7]** still open — `tableViews` /
+> `TABLE_VIEW_CHANGED` absent from `AppState`; the current `DrilldownPanel` is a bespoke
+> recursive `GroupNode` with local `useState`, not TanStack. **[DD-9]** the timeline query
+> path now exists (`REQUEST_TIMELINE`→`TIMELINE_RESULT`, `AppState.timeline`) but is still
+> disjoint from drilldown (no shared dimension filter). Recharts is not yet a dependency.
+
 ---
 
 ## 1. End-to-end data lifecycle

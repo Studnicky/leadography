@@ -14,6 +14,20 @@
 > semantics, it only swaps and extends the view layer. Color is a derived artifact of
 > state: one iridis engine run produces the palette every surface reads.
 
+> **Current-state reconciliation (after rebasing onto `develop`).** All 21 panels in
+> `src/app/panels/` already exist and are FSM-wired — as **bare semantic HTML, with no
+> styling at all** (no Tailwind, no shadcn, not even inline `React.CSSProperties`). So this
+> is a **restyle + wire-theming** effort, not a rebuild, and there is **no cleanup debt**.
+> The iridis theming layer is **already ported** (`src/app/theme/leadographyRoleSchema.ts`,
+> `iridisEngine.ts`, `paletteArtifact.ts`) but **inert** — `SET_THEME`/`PALETTE_DERIVED`,
+> the `derivePalette`/`applyCssVars` effects, and `AppState.theme/palette` do not exist yet,
+> and `LeadoLayerFactory` still uses hard-coded colour constants. Still entirely ahead
+> (Wave 1): the additive `AppState`/`AppEvent`/`AppEffect` fields, `tableViews` +
+> `TABLE_VIEW_CHANGED`, `src/app/react/controlled.ts`, the Tailwind/shadcn/TanStack/Recharts
+> deps, and the `LeadoLayerFactory` palette parameterization. Note `ui.bottomTab` currently
+> lives in a local `useState` in `App.tsx` (to be lifted into `AppState`), and the
+> `DrilldownPanel` is a bespoke recursive tree to be replaced by a TanStack table per §4.4.
+
 ## 1. Stance
 
 React maps cleanly onto a reducer: render is a pure function of state, an interaction is
