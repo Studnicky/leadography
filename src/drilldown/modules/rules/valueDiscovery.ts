@@ -5,6 +5,7 @@ import type {
   AlphabeticGroupValueType,
   CidrGroupValueType,
   DataRecordType,
+  DateGranularityValueType,
   DateGroupValueType,
   DiscoverValuesOptionsType,
   GroupValueUnionType,
@@ -29,7 +30,6 @@ import {
   typeDetectionThreshold
 } from '../../constants/index.js';
 import {
-  DateGranularity,
   GroupingStrategy,
   PropertyType
 } from '../../types/index.js';
@@ -153,7 +153,7 @@ class CidrValues {
 class DateValues {
   static generate(
     values: unknown[],
-    granularity: DateGranularity = DateGranularity.MONTH
+    granularity: DateGranularityValueType = 'month'
   ): DateGroupValueType[] {
     const periods = new Set<string>();
 

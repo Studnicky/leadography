@@ -4,6 +4,7 @@ import { _GlobeView, FlyToInterpolator, MapView } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
 import { useEffect, useRef, useState } from 'react';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
@@ -172,7 +173,7 @@ export function LeadoMap(): React.JSX.Element {
           const id = LeadoLayerFactory.pickedPocketId(info);
           if (id !== null) {
             dispatchRef.current({ 'pocketId': id, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-            dispatchRef.current({ 'groupBy': undefined, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+            dispatchRef.current({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
           }
         }}
         onLoad={() => { dispatchRef.current({ 'type': 'MAP_READY' }); }}

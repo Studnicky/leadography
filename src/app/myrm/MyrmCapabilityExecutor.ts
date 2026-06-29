@@ -15,6 +15,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { MyrmState } from './MyrmState.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { MyrmActions } from '../../myrm/MyrmActions.js';
 import { MyrmCapabilities } from '../../myrm/MyrmCapabilities.js';
 import { EvidencePayloadMapper, NarrativeComposer } from '../../narrative/index.js';
@@ -61,17 +62,13 @@ const queryHandlers: Record<string, HandlerFnType> = {
     if (pocketId === null) {
       return 'drilldown: missing pocketId arg';
     }
-    const rawGroupBy = args['groupBy'];
-    const hasGroupBy = Array.isArray(rawGroupBy) && rawGroupBy.every(x => { return typeof x === 'string'; });
-    const groupBy = hasGroupBy ? (rawGroupBy) : undefined;
-    const queryArgs: { 'groupBy'?: string[]; 'pocketId': string; 'queryVariant': 'drilldown' } = {
+    const rawConfig = args['config'];
+    const drilldownConfig = DrillDownConfig.validate(rawConfig) ? rawConfig : DrillDownConfig.DEFAULT;
+    const result = await deps.queryClient.query({
+      'drilldownConfig': drilldownConfig,
       'pocketId': pocketId,
       'queryVariant': 'drilldown'
-    };
-    if (groupBy !== undefined) {
-      queryArgs.groupBy = groupBy;
-    }
-    const result = await deps.queryClient.query(queryArgs);
+    });
     const payload = result.payload;
     if (payload === null) {
       return `drilldown: no drilldown data for ${pocketId}`;

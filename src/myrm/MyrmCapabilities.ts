@@ -13,6 +13,8 @@
  * @module
  */
 
+import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
+
 export namespace MyrmCapabilities {
 
   /** Discriminates whether a capability reads data or dispatches UI events. */
@@ -56,14 +58,10 @@ export namespace MyrmCapabilities {
         'description': 'Args for the drilldown query capability.',
         'examples': [
           { 'pocketId': 'geo:us:ca:los-angeles' },
-          { 'groupBy': ['source', 'device'], 'pocketId': 'geo:us:tx:dallas' }
+          { 'config': { 'maxDepth': 2, 'propertyPriority': ['device', 'daypart'] }, 'pocketId': 'geo:us:tx:dallas' }
         ],
         'properties': {
-          'groupBy': {
-            'description': 'Optional list of dimension names (e.g. source, device, page) to group the drilldown rows by. Omit to use the default grouping.',
-            'items': { 'type': 'string' },
-            'type': 'array'
-          },
+          'config': DrillDownConfig.Schema,
           'pocketId': {
             'description': 'The pocket identifier to break down by dimension.',
             'type': 'string'
@@ -72,7 +70,7 @@ export namespace MyrmCapabilities {
         'required': ['pocketId'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to see a record-level breakdown of a pocket grouped by source, device, page, or other dimensions. Returns the grouped row tree to the scratchpad. Use open-drilldown instead if the user wants the breakdown panel shown on screen.',
+      'description': 'Use when the user wants a record-level breakdown of a pocket. AUTHOR a `config` (a DrillDownConfig) from the user\'s question: propertyPriority is the ordered group dimensions (one tree level each), plus optional filter, sort, maxDepth, and autoGrouping. Example: group LA pocket by device then daypart, depth 2, sort by $groupCount desc. Returns the grouped tree to the scratchpad. Omit config to use the default grouping. Use open-drilldown instead to show the panel on screen.',
       'name': 'drilldown',
       'type': 'query'
     },
@@ -307,14 +305,10 @@ export namespace MyrmCapabilities {
         'description': 'Args for the open-drilldown command capability.',
         'examples': [
           { 'pocketId': 'geo:us:ca:los-angeles' },
-          { 'groupBy': ['source'], 'pocketId': 'geo:us:fl:miami' }
+          { 'config': { 'propertyPriority': ['source'] }, 'pocketId': 'geo:us:fl:miami' }
         ],
         'properties': {
-          'groupBy': {
-            'description': 'Optional list of dimension names (source, device, page, etc.) to group the drilldown rows by. Omit to use the default grouping.',
-            'items': { 'type': 'string' },
-            'type': 'array'
-          },
+          'config': DrillDownConfig.Schema,
           'pocketId': {
             'description': 'The pocket identifier whose record-level breakdown panel to open.',
             'type': 'string'
@@ -323,7 +317,7 @@ export namespace MyrmCapabilities {
         'required': ['pocketId'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to open the drilldown panel for a pocket so they can see its records grouped by dimension on screen. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without showing them.',
+      'description': 'Use when the user wants the drilldown panel for a pocket shown on screen, grouped per a configuration. AUTHOR a `config` (a DrillDownConfig) from the user\'s question — propertyPriority is the ordered group dimensions (one level each), plus optional filter, sort, maxDepth. Omit config to use the default grouping. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without showing them.',
       'name': 'open-drilldown',
       'type': 'command'
     },

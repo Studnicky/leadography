@@ -589,3 +589,30 @@ test('DISMISS_TOAST: removes the toast by id', () => {
   const result = m.reduce(withToast, { 'id': id, 'type': 'DISMISS_TOAST' });
   assert.equal(result.state.toasts.length, 0);
 });
+
+// ── RUN_DRILLDOWN drilldownConfig threading ────────────────────────────────────
+
+test('RUN_DRILLDOWN → effect carries the required drilldownConfig verbatim (one way, no groupBy shorthand)', () => {
+  const init = m.getInitialState();
+  const config: Protocol.DrilldownQueryMsgType['drilldownConfig'] = {
+    'maxDepth': 2,
+    'minGroupSize': 5,
+    'propertyPriority': ['platform', 'offerId']
+  };
+  const result = m.reduce(init, {
+    'drilldownConfig': config,
+    'pocketId': 'pk1',
+    'queryId': 'qd2',
+    'type': 'RUN_DRILLDOWN'
+  });
+  assert.equal(result.effects.length, 1);
+  const effect = result.effects[0];
+  if (effect === undefined) { assert.fail('no effect'); }
+  assert.equal(effect.variant, 'sendWorker');
+  if (effect.variant !== 'sendWorker') { assert.fail('expected sendWorker'); }
+  const msg = effect.message;
+  if (msg.type !== 'query') { assert.fail('expected query type'); }
+  if (msg.queryVariant !== 'drilldown') { assert.fail('expected drilldown variant'); }
+  assert.equal(msg.pocketId, 'pk1');
+  assert.deepEqual(msg.drilldownConfig, config);
+});

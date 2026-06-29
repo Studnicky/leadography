@@ -368,10 +368,13 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'RUN_DRILLDOWN': (state, event) => {
-    const groupBy = event.groupBy;
-    const message: Protocol.QueryMsgType = groupBy !== undefined
-      ? { 'groupBy': groupBy, 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'drilldown', 'type': 'query' }
-      : { 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'drilldown', 'type': 'query' };
+    const message: Protocol.QueryMsgType = {
+      'drilldownConfig': event.drilldownConfig,
+      'pocketId': event.pocketId,
+      'queryId': event.queryId,
+      'queryVariant': 'drilldown',
+      'type': 'query'
+    };
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
 

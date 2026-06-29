@@ -298,17 +298,14 @@ Mirror the topology, reimplement the nodes: the `sourceeval` DAG shape
 but the node classes are entangled with shortslop's runtime — rebuild them as
 Leadography Dagonizer nodes.
 
-### 8. Drilldown grouping — leftovers
+### 8. Drilldown grouping
 
-From `leftovers/drilldown/src/modules/` (copied into `src/drilldown/`, zero runtime
+From `leftovers/drilldown/src/modules/` (adapted into `src/drilldown/`, zero runtime
 dependencies):
 
-- `RulesProcessor` — `generateRules` + `process(records, rules)` with temporal
-  bucketing (`dimensions/time.ts`), CIDR/semver/range/date handlers. The live path in
-  `worker.ts drilldownFromGraph`.
-- `HierarchicalGrouper` — `group(records, { propertyPriority })` → `GroupNode`
-  tree; `buildPathIndex` / `findNodeByPath` for O(1) expand/collapse. The documented
-  simple-grouping alternative.
+- `DrillDown` — unified recursive multi-level grouping engine. Combines explicit
+  rules (with temporal bucketing, CIDR/semver/range/date handlers) and auto property
+  ordering into a single recursive driver. The live path in `worker.ts drilldownFromGraph`.
 - `DataAnalyzer.analyze(records, options)` → `{ properties, recommendedGrouping }`.
 - `matcherHandlers` / `matcherHandlersByType` — CIDR / semver / date / range
   handlers.

@@ -42,6 +42,8 @@ export namespace RowState {
   export type EnrichmentType = {
     /** ISO 3166-1 alpha-2 country code. */
     'country': string | null;
+    /** Geohash-4 bucket key derived from lat/lng; '0000' when coords are absent. */
+    'geohash': string | null;
     /** WGS-84 latitude. */
     'lat': number | null;
     /** WGS-84 longitude. */

@@ -150,6 +150,7 @@ export namespace LeadographyIris {
   export const postalCodePred = 'urn:leadography:predicate:postalCode' as const;
   export const latitudePred = 'urn:leadography:predicate:latitude' as const;
   export const longitudePred = 'urn:leadography:predicate:longitude' as const;
+  export const geohashPred = 'urn:leadography:predicate:geohash' as const;
 
   // Provenance / source lineage
   export const sourceFileIdPred = 'urn:leadography:predicate:sourceFileId' as const;

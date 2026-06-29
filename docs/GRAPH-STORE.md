@@ -94,9 +94,8 @@ All reads are bounded and on-demand — never in a render loop.
   record is then refined client-side to the exact dimension values (country → `'ZZ'`,
   daypart via `localHour`, device/offer/region, exact geohash-4 cell) mirroring the
   fold's key construction. The query returns every record in the pocket — no bounded
-  sample grouping. `RulesProcessor` (with temporal bucketing and CIDR/semver/range/date
-  handlers) builds the grouping tree as the live path; `HierarchicalGrouper` is the
-  documented simple-grouping alternative. One `src/dimensions/Geohash.encode` encoder is
+  sample grouping. `DrillDown` (with temporal bucketing and CIDR/semver/range/date
+  handlers) builds the grouping tree. One `src/dimensions/Geohash.encode` encoder is
   shared by the fold and the drilldown.
 - **[READ-2] Evidence** — given a flagged pocket, `sparqlConstruct` its sample records
   + their scores' deterministic inputs (sample size, metric values, threshold crossed)

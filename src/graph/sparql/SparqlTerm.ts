@@ -22,6 +22,13 @@
  * resulting `LiteralTermType` token is the only path into the serializer that
  * applies escaping. Passing raw strings directly to template literals is
  * forbidden — the entire point of this module is to make that path impossible.
+ *
+ * Additional filter constructors for dimension-matching semantics:
+ * - `filterStrEqOrUnbound` — absent-or-equals form for defaulted dimensions
+ *   (country → 'ZZ', localHour → 0): matches rows where the variable is
+ *   unbound (absent from the store) OR its string form equals the literal.
+ * - `filterUnbound` — absent form for null-keyed dimensions (device, offerId,
+ *   region): matches rows where the variable is not bound at all.
  */
 export namespace SparqlTerm {
 
@@ -177,6 +184,29 @@ export namespace SparqlTerm {
   export function filterStrEq(v: VariableTermType, literal: LiteralTermType): FilterExprType {
     const escaped = escapeLit(literal.value);
     return { 'sparql': `FILTER(STR(?${v.value}) = "${escaped}")`, 'type': 'filterExpr' };
+  }
+
+  /**
+   * A `FILTER(!BOUND(?variable) || STR(?variable) = "literal")` expression —
+   * the absent-or-equals form for defaulted dimension matching. Matches rows
+   * where the variable is unbound (the triple was absent from the store) OR its
+   * string form equals the literal. Used for country (default 'ZZ') and
+   * localHour (default 0) buckets where the fold substitutes a sentinel when
+   * the field is absent.
+   */
+  export function filterStrEqOrUnbound(v: VariableTermType, literal: LiteralTermType): FilterExprType {
+    const escaped = escapeLit(literal.value);
+    return { 'sparql': `FILTER(!BOUND(?${v.value}) || STR(?${v.value}) = "${escaped}")`, 'type': 'filterExpr' };
+  }
+
+  /**
+   * A `FILTER(!BOUND(?variable))` expression — the absent form for null-keyed
+   * dimension matching. Matches rows where the variable is not bound at all
+   * (the optional triple was absent from the store). Used for device, offerId,
+   * and region null buckets where the fold keys on absence.
+   */
+  export function filterUnbound(v: VariableTermType): FilterExprType {
+    return { 'sparql': `FILTER(!BOUND(?${v.value}))`, 'type': 'filterExpr' };
   }
 
   // ── Property-path constructors ───────────────────────────────────────────────

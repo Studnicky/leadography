@@ -76,6 +76,7 @@ export class ResolveJoinKeysNode extends ScalarNode<RowEnrichState, Output> {
 
     const enrichment = state.row.enrichment ?? {
       'country': null,
+      'geohash': null,
       'lat': null,
       'lng': null,
       'localHour': null,

@@ -178,10 +178,9 @@ pure and liftable.
 - **Greenfield media metrics** — CPL, RPC, revenue-per-lead, delayed-value ratio,
   estimated margin do not exist in the workspace; they are authored natively as
   calculation nodes that feed the dimensions above.
-- **Drilldown grouping** — `RulesProcessor` (with `dimensions/time.ts` temporal
+- **Drilldown grouping** — `DrillDown` (with `dimensions/time.ts` temporal
   bucketing, CIDR/semver/range/date buckets) is the live drilldown path in
-  `worker.ts drilldownFromGraph`; `HierarchicalGrouper` is the documented
-  simple-grouping alternative. Both are pure, dependency-free modules from the
+  `worker.ts drilldownFromGraph`. A pure, dependency-free module from the
   leftovers drilldown library.
 
 Every score emits a deterministic **evidence block**: the inputs, the sample size,

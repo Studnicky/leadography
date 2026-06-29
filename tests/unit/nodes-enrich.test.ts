@@ -26,6 +26,8 @@ import { describe, it } from 'node:test';
 
 import { Batch, NodeOutputBuilder, NodeRunner } from '@studnicky/dagonizer';
 
+import { Geohash } from '../../src/dimensions/geohash.js';
+
 import type { DagServices } from '../../src/dags/services/DagServices.js';
 import type { RowState } from '../../src/dags/state/RowState.js';
 import { CountryCentroid } from '../../src/geo/CountryCentroid.js';
@@ -243,6 +245,74 @@ describe('EnrichGeoNode — unresolvable fields stay null', () => {
   });
 });
 
+// ── EnrichGeoNode geohash tests ──────────────────────────────────────────────
+
+describe('EnrichGeoNode — geohash computation', () => {
+  it('computes geohash-4 from provided lat/lng and tags provenance derived', async () => {
+    // Phoenix AZ: lat=33.45, lng=-112.07
+    const state = new RowEnrichState(makeRow({
+      'canonicalRecord': { 'latitude': 33.45, 'longitude': -112.07 },
+      'fileId': 'test-geohash-01',
+    }));
+
+    const node = new EnrichGeoNode(GEO_STUB);
+    await NodeRunner.run(node, Batch.of(state), TEST_CONTEXT);
+
+    const enrichment = state.row.enrichment;
+    assert.notEqual(enrichment, null, 'enrichment must be set');
+
+    const expected = Geohash.encode(33.45, -112.07, 4);
+    assert.equal(enrichment?.geohash, expected, `geohash must equal Geohash.encode(33.45,-112.07,4) = "${expected}"`);
+    assert.equal(enrichment?.provenance['geohash']?.provenanceType, 'derived', 'geohash provenance must be derived');
+  });
+
+  it('sets geohash to "0000" when no coordinates are available', async () => {
+    const state = new RowEnrichState(makeRow({
+      'canonicalRecord': { 'platform': 'meta', 'recordType': 'spend_fact' },
+      'fileId': 'test-geohash-02',
+    }));
+
+    const node = new EnrichGeoNode(GEO_STUB);
+    await NodeRunner.run(node, Batch.of(state), TEST_CONTEXT);
+
+    const enrichment = state.row.enrichment;
+    assert.equal(enrichment?.geohash, '0000', 'geohash must be "0000" when no coords are available');
+    assert.equal(enrichment?.provenance['geohash']?.provenanceType, 'derived', 'geohash provenance must be derived even for fallback');
+  });
+
+  it('parity guard: ingest geohash equals ScoreRecordNode geohash for same coords', async () => {
+    // ScoreRecordNode reads enrichment?.lat / enrichment?.lng and calls Geohash.encode(lat, lng, 4).
+    // EnrichGeoNode must produce an identical value from the same enriched lat/lng pair.
+    const LAT = 40.7128;
+    const LNG = -74.0060;
+
+    const state = new RowEnrichState(makeRow({
+      'canonicalRecord': { 'latitude': LAT, 'longitude': LNG },
+      'fileId': 'test-geohash-03',
+    }));
+
+    const node = new EnrichGeoNode(GEO_STUB);
+    await NodeRunner.run(node, Batch.of(state), TEST_CONTEXT);
+
+    const enrichment = state.row.enrichment;
+    assert.notEqual(enrichment, null, 'enrichment must be set');
+
+    // Simulate what ScoreRecordNode does:
+    //   const lat = enrichment?.lat ?? null;
+    //   const lng = enrichment?.lng ?? null;
+    //   const geohash = lat !== null && lng !== null ? Geohash.encode(lat, lng, 4) : '0000';
+    const lat = enrichment?.lat ?? null;
+    const lng = enrichment?.lng ?? null;
+    const scoreGeohash = lat !== null && lng !== null ? Geohash.encode(lat, lng, 4) : '0000';
+
+    assert.equal(
+      enrichment?.geohash,
+      scoreGeohash,
+      `ingest geohash "${String(enrichment?.geohash)}" must equal ScoreRecordNode geohash "${scoreGeohash}" for lat=${String(LAT)}, lng=${String(LNG)}`
+    );
+  });
+});
+
 // ── EnrichLocalTimeNode tests ─────────────────────────────────────────────────
 
 describe('EnrichLocalTimeNode — derives localHour and weekday', () => {
@@ -255,6 +325,7 @@ describe('EnrichLocalTimeNode — derives localHour and weekday', () => {
       'canonicalRecord': { 'occurredAt': '2026-06-26T15:00:00Z' },
       'enrichment': {
         'country': 'US',
+        'geohash': null,
         'lat': 33.45,
         'lng': -112.07,
         'localHour': null,
@@ -284,6 +355,7 @@ describe('EnrichLocalTimeNode — derives localHour and weekday', () => {
       'canonicalRecord': { 'occurredAt': '2026-06-26T15:00:00Z' },
       'enrichment': {
         'country': 'US',
+        'geohash': null,
         'lat': 33.45,
         'lng': -112.07,
         'localHour': null,
@@ -308,6 +380,7 @@ describe('EnrichLocalTimeNode — derives localHour and weekday', () => {
       'canonicalRecord': { 'occurredAt': '2026-06-26T15:00:00Z' },
       'enrichment': {
         'country': 'US',
+        'geohash': null,
         'lat': 33.45,
         'lng': -112.07,
         'localHour': null,
@@ -331,6 +404,7 @@ describe('EnrichLocalTimeNode — derives localHour and weekday', () => {
       'canonicalRecord': { 'occurredAt': '2026-06-26T15:00:00Z' },
       'enrichment': {
         'country': null,
+        'geohash': null,
         'lat': null,
         'lng': null,
         'localHour': null,

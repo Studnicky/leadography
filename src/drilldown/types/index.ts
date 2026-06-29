@@ -1,3 +1,12 @@
+import type { DrillDownConfig } from '../schema/DrillDownConfig.js';
+
+/**
+ * String-literal union of all valid temporal granularity values.
+ * Use this type for parameters and config fields; use DateGranularity enum
+ * as a convenience for building values.
+ */
+export type DateGranularityValueType = 'day' | 'month' | 'quarter' | 'week' | 'year';
+
 /**
  * Temporal granularity levels for grouping date values.
  */
@@ -168,6 +177,12 @@ export type DrilldownRulesType = {
 export type FilterOperatorType = 'exclude' | 'include';
 
 /**
+ * Configuration for the unified DrillDown. Supports explicit rules, ordered property
+ * priority, and automatic property selection from data analysis.
+ */
+export type DrillDownConfigType = DrillDownConfig.Type & { 'rules'?: DrilldownRulesType };
+
+/**
  * Union of all filter rule types.
  */
 export type FilterRuleType = DateRangeFilterRuleType | NumericRangeFilterRuleType | ValueFilterRuleType;
@@ -178,7 +193,7 @@ export type FilterRuleType = DateRangeFilterRuleType | NumericRangeFilterRuleTyp
 export type GranularityOptionsType = {
   'cidr'?: number
   'count'?: number
-  'date'?: DateGranularity
+  'date'?: DateGranularityValueType
   'density'?: number
   'prefix'?: number
 };

@@ -1,4 +1,4 @@
-import type { DateGranularity, DateGroupValueType } from '../../types/index.js';
+import type { DateGranularityValueType, DateGroupValueType } from '../../types/index.js';
 
 type DatePeriodKeyFn = (dateStr: string, year: number, month: number, day: number) => string;
 type DatePeriodRangeFn = (key: string, yearStr: string, monthStr: string, dayStr: string) => DateGroupValueType;
@@ -15,7 +15,7 @@ function pad(value: number, digits: number): string {
   return result;
 }
 
-const datePeriodKeyDispatch: Record<DateGranularity, DatePeriodKeyFn> = {
+const datePeriodKeyDispatch: Record<DateGranularityValueType, DatePeriodKeyFn> = {
   'day': (dateStr) => { const result = dateStr; return result; },
   'month': (_, year, month) => { const result = `${year}-${pad(month + 1, 2)}`; return result; },
   'quarter': (_, year, month) => { const result = `${year}-Q${Math.floor(month / 3) + 1}`; return result; },
@@ -29,7 +29,7 @@ const datePeriodKeyDispatch: Record<DateGranularity, DatePeriodKeyFn> = {
   'year': (_, year) => { const result = `${year}`; return result; }
 };
 
-const datePeriodRangeDispatch: Record<DateGranularity, DatePeriodRangeFn> = {
+const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeFn> = {
   'day': (key, yearStr, monthStr, dayStr) => {
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10) - 1;
@@ -97,7 +97,7 @@ export const datePeriodResolver = {
    * @param granularity - The date granularity level
    * @returns DateGroupValueType with after/before range
    */
-  'datePeriodToRange': function (key: string, granularity: DateGranularity): DateGroupValueType {
+  'datePeriodToRange': function (key: string, granularity: DateGranularityValueType): DateGroupValueType {
     const parts = key.split('-');
     const yearStr = parts[0] ?? '1970';
     const monthStr = parts[1] ?? '01';
@@ -114,7 +114,7 @@ export const datePeriodResolver = {
    * @param granularity - The date granularity level
    * @returns Period key string for grouping
    */
-  'getDatePeriodKey': function (dateStr: string, granularity: DateGranularity): string {
+  'getDatePeriodKey': function (dateStr: string, granularity: DateGranularityValueType): string {
     const parts = dateStr.split('-');
     const yearStr = parts[0] ?? '1970';
     const monthStr = parts[1] ?? '01';

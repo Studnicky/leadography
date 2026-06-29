@@ -8,6 +8,7 @@
  */
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
@@ -43,7 +44,7 @@ export type AppEventType =
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
   | { 'pocketId': string; 'queryId': string; 'type': 'SELECT_POCKET'; }
   | { 'groupBy': string[]; 'type': 'SET_GROUP_BY'; }
-  | { 'groupBy': string[] | undefined; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
+  | { 'drilldownConfig': DrillDownConfig.Type; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }

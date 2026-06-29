@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { MyrmActions } from '../../src/myrm/MyrmActions.js';
 import { MyrmCapabilities } from '../../src/myrm/MyrmCapabilities.js';
 import { MyrmStep } from '../../src/myrm/MyrmStep.js';
@@ -96,6 +97,20 @@ describe('MyrmCapabilities.registry', () => {
           `argsSchema.properties.${field}.description must be non-empty for: ${entry.name}`,
         );
       }
+    }
+  });
+
+  it('drilldown + open-drilldown expose the canonical DrillDownConfig schema as their config arg (single source)', () => {
+    for (const name of ['drilldown', 'open-drilldown']) {
+      const cap = MyrmCapabilities.byName(name);
+      assert.ok(cap !== undefined, `${name} must be registered`);
+      const properties = cap.argsSchema['properties'] as Record<string, unknown> | undefined;
+      assert.ok(properties !== undefined, `${name} argsSchema must have properties`);
+      assert.strictEqual(
+        properties['config'],
+        DrillDownConfig.Schema,
+        `${name}.config must be the canonical DrillDownConfig.Schema (no hand-copied duplicate)`,
+      );
     }
   });
 
@@ -211,25 +226,26 @@ describe('MyrmActions.toEvents', () => {
     assert.deepEqual(events[0], { 'pocketId': 'p-1', 'queryId': 'q-1', 'type': 'SELECT_POCKET' });
   });
 
-  it('open-drilldown without groupBy → SELECT_POCKET + RUN_DRILLDOWN (groupBy: undefined)', () => {
+  it('open-drilldown without a config → SELECT_POCKET + RUN_DRILLDOWN with the canonical default config', () => {
     reset();
     const events = MyrmActions.toEvents('open-drilldown', { 'pocketId': 'p-1' }, lookup, makeQueryId);
     assert.equal(events.length, 2);
     assert.deepEqual(events[0], { 'pocketId': 'p-1', 'queryId': 'q-1', 'type': 'SELECT_POCKET' });
-    assert.deepEqual(events[1], { 'groupBy': undefined, 'pocketId': 'p-1', 'queryId': 'q-1', 'type': 'RUN_DRILLDOWN' });
+    assert.deepEqual(events[1], { 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': 'p-1', 'queryId': 'q-1', 'type': 'RUN_DRILLDOWN' });
   });
 
-  it('open-drilldown with groupBy → RUN_DRILLDOWN carries the array', () => {
+  it('open-drilldown with an authored config → RUN_DRILLDOWN carries that config verbatim', () => {
     reset();
+    const config = { 'maxDepth': 2, 'propertyPriority': ['source', 'device'] };
     const events = MyrmActions.toEvents(
       'open-drilldown',
-      { 'groupBy': ['source', 'device'], 'pocketId': 'p-1' },
+      { 'config': config, 'pocketId': 'p-1' },
       lookup,
       makeQueryId,
     );
     assert.equal(events.length, 2);
     assert.deepEqual(events[1], {
-      'groupBy': ['source', 'device'],
+      'drilldownConfig': config,
       'pocketId': 'p-1',
       'queryId': 'q-1',
       'type': 'RUN_DRILLDOWN',
