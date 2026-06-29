@@ -25,6 +25,9 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
+import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
+import { iridisEngine } from '../theme/iridisEngine.js';
+import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
@@ -184,6 +187,14 @@ export class AppRuntime {
     // Request the insight catalog on startup (direct worker send, not an FSM event)
     this._worker.send({ 'queryId': `catalog-${Date.now()}`, 'type': 'insight:list' });
 
+    // Derive the initial palette from default theme settings
+    void this._bus.publish('event', {
+      'mode': 'dark',
+      'schema': undefined,
+      'seed': '#7FE7D8',
+      'type': 'SET_THEME'
+    });
+
     // Resolve the active LLM backend and forward a serialisable config to the
     // worker so the ingest pipeline has a real client on the first upload.
     void LlmProvider.resolveConfig().then((llmConfig) => {
@@ -219,6 +230,26 @@ export class AppRuntime {
 
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
     return {
+      'applyCssVars': async (effect) => {
+        const STYLE_ID = 'iridis-vars';
+        let el = document.getElementById(STYLE_ID);
+        if (el === null) {
+          el = document.createElement('style');
+          el.id = STYLE_ID;
+          document.head.appendChild(el);
+        }
+        el.textContent = effect.css;
+      },
+      'derivePalette': async (effect) => {
+        const engineState = await iridisEngine.run({
+          'colors': [effect.seed],
+          'contrast': { 'level': effect.mode === 'dark' ? 'AAA' : 'AA' },
+          'metadata': { 'cssVarPrefix': '--' },
+          'roles': leadographyRoleSchema
+        });
+        const palette = buildPaletteArtifact(engineState);
+        await this._bus.publish('event', { 'palette': palette, 'type': 'PALETTE_DERIVED' });
+      },
       'composeNarrative': async (effect) => {
         const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
         const mapper = new EvidencePayloadMapper();

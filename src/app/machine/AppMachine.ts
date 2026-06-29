@@ -69,7 +69,9 @@ class InitialState {
       'trips': [],
       'tripsPending': false,
       'tripsVisible': false,
-      'variant': 'empty'
+      'variant': 'empty',
+      'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
+      'palette': null
     };
   }
 }
@@ -146,11 +148,13 @@ const REDUCERS: ReducerMapType = {
       'insightCatalog': state.insightCatalog,
       'mapMode': state.mapMode,
       'mapReady': state.mapReady,
+      'palette': null,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'targetCountry': state.targetCountry,
+      'theme': state.theme,
       'thresholds': state.thresholds
       // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
     }
@@ -323,6 +327,11 @@ const REDUCERS: ReducerMapType = {
   'NARRATIVE_RESULT': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'narrative': event.narrative }
+  };},
+
+  'PALETTE_DERIVED': (state, event) => {return {
+    'effects': [{ 'css': event.palette.cssVars, 'variant': 'applyCssVars' as const }],
+    'state': { ...state, 'palette': event.palette }
   };},
 
   'PAUSE': (state) => {return {
@@ -506,6 +515,15 @@ const REDUCERS: ReducerMapType = {
       'thresholds': event.thresholds
     }
   };},
+
+  'SET_THEME': (state, event) => {
+    const schema = event.schema ?? state.theme.schema;
+    const nextTheme = { 'mode': event.mode, 'schema': schema, 'seed': event.seed };
+    return {
+      'effects': [{ 'mode': event.mode, 'schema': schema, 'seed': event.seed, 'variant': 'derivePalette' as const }],
+      'state': { ...state, 'theme': nextTheme }
+    };
+  },
 
   'SET_TRIPS_VISIBLE': (state, event) => {return {
     'effects': [],

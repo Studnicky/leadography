@@ -1,11 +1,7 @@
 import type { PaletteStateInterface } from './iridis/core/src/types/index.ts';
 import type { CssVarsOutputInterface } from './iridis/stylesheet/src/types/index.ts';
 
-export interface PaletteArtifact {
-  cssVars: string;
-  map: Record<string, string>;
-  rgba: Record<string, [number, number, number, number]>;
-}
+import type { PaletteArtifact } from './paletteTypes.js';
 
 function isCssVarsOutput(v: unknown): v is CssVarsOutputInterface {
   return typeof v === 'object' && v !== null && 'full' in v && 'map' in v;

@@ -14,6 +14,7 @@ import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -101,4 +102,7 @@ export type AppEventType =
   | { 'analysis': Protocol.ExperimentAnalysisType; 'params': Protocol.ExperimentQueryParamsType; 'queryId': string; 'type': 'RUN_EXPERIMENT'; }
   | { 'analysis': Protocol.ExperimentAnalysisType; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
   // ── Narrative events ───────────────────────────────────────────────────────
-  | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; };
+  | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
+  // ── Theme events ───────────────────────────────────────────────────────────
+  | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
+  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; };

@@ -10,6 +10,7 @@ import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 
 /** The three playback states for the timeline cursor. */
 export type PlayStateType = 'idle' | 'paused' | 'playing';
@@ -170,4 +171,8 @@ export type AppStateType = {
   'tripsVisible': boolean;
 
   'variant': 'empty' | 'ingesting' | 'ready';
+
+  // Theme + derived palette
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+  'palette': PaletteArtifact | null;
 };

@@ -5,6 +5,7 @@ import { DeckGL } from '@deck.gl/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { DaypartFilter } from './DaypartFilter.js';
@@ -151,11 +152,13 @@ export function LeadoMap(): React.JSX.Element {
     });
   }, [is3D]);
 
+  const palette: PaletteArtifact['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
   const layers = LeadoLayerFactory.build({
     'animTimeMs': animTimeMs,
     'countries': WORLD_COUNTRIES,
     'currentTime': currentTime,
     'drilldownMapScope': state.drilldownMapScope,
+    'palette': palette,
     'pockets': pockets,
     'selectedPocketId': state.selectedPocketId,
     'timeline': state.timeline,
