@@ -16,7 +16,7 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, SourceDetectionType } from './AppState.js';
+import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, ToastType } from './AppState.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
@@ -25,6 +25,7 @@ import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 class InitialState {
   static make(): AppStateType {
     return {
+      'anomalies': [],
       'askHits': [],
       'cameraTarget': null,
       'cap': 10_000,
@@ -36,6 +37,8 @@ class InitialState {
       'drilldownPocketId': null,
       'drilldownTree': null,
       'evidence': { 'status': 'idle' },
+      'experimentPending': null,
+      'experimentResult': null,
       'groupBy': [],
       'gzip': false,
       'ingestProgress': new Map(),
@@ -45,6 +48,8 @@ class InitialState {
       'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
       'mapReady': false,
+      'narrative': null,
+      'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'playCursorMs': 0,
       'playState': 'idle',
@@ -57,6 +62,8 @@ class InitialState {
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
       'timeline': null,
+      'toasts': [],
+      'toastSeq': 0,
       'trips': [],
       'tripsPending': false,
       'tripsVisible': false,
@@ -93,6 +100,25 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'ANOMALIES_DETECTED': (state, event) => {
+    const severe = event.anomalies.filter((a) => {return a.severity === 'critical' || a.severity === 'high';});
+    if (severe.length === 0) {
+      return { 'effects': [], 'state': { ...state, 'anomalies': event.anomalies } };
+    }
+    const criticalCount = severe.filter((a) => {return a.severity === 'critical';}).length;
+    const noun = severe.length === 1 ? 'anomaly' : 'anomalies';
+    const suffix = criticalCount > 0 ? ` (${criticalCount} critical)` : '';
+    const toast: ToastType = {
+      'id': state.toastSeq,
+      'message': `${severe.length} traffic ${noun} detected${suffix}`,
+      'severity': criticalCount > 0 ? 'critical' : 'high'
+    };
+    return {
+      'effects': [],
+      'state': { ...state, 'anomalies': event.anomalies, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+    };
+  },
+
   'ASK_SEMANTIC': (state, event) => {
     const topK = event.topK;
     const message: Protocol.SemanticQueryMsgType = topK !== undefined
@@ -117,6 +143,7 @@ const REDUCERS: ReducerMapType = {
       'insightCatalog': state.insightCatalog,
       'mapMode': state.mapMode,
       'mapReady': state.mapReady,
+      'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
@@ -129,6 +156,20 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
   };},
+
+  'CONFIRM_MAPPING': (state, event) => {
+    const nextPending = new Map(state.pendingSchemaMapping);
+    nextPending.delete(event.uploadId);
+    const msg: Protocol.ConfirmMappingMsgType = {
+      'mapping': event.mapping,
+      'type': 'confirm-mapping',
+      'uploadId': event.uploadId
+    };
+    return {
+      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
+      'state': { ...state, 'pendingSchemaMapping': nextPending }
+    };
+  },
 
   'CONFIRM_SOURCE': (state, event) => {
     const nextPending = new Map(state.pendingSourceConfirm);
@@ -162,6 +203,11 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'DISMISS_TOAST': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'toasts': state.toasts.filter((t) => {return t.id !== event.id;}) }
+  };},
+
   'DRILLDOWN_MAP_RESULT': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'drilldownMapScope': { 'points': event.points } }
@@ -190,11 +236,26 @@ const REDUCERS: ReducerMapType = {
 
   'EVIDENCE_RESULT': (state, event) => {
     const payload = event.payload;
-    const evidence = payload === null
-      ? { 'status': 'idle' as const }
-      : { 'evidence': payload, 'status': 'loaded' as const };
-    return { 'effects': [], 'state': { ...state, 'evidence': evidence } };
+    if (payload === null) {
+      return {
+        'effects': [],
+        'state': { ...state, 'evidence': { 'status': 'idle' as const }, 'narrative': null }
+      };
+    }
+    return {
+      'effects': [{ 'evidence': payload, 'variant': 'composeNarrative' as const }],
+      'state': { ...state, 'evidence': { 'evidence': payload, 'status': 'loaded' as const } }
+    };
   },
+
+  'EXPERIMENT_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'experimentPending': null,
+      'experimentResult': { 'analysis': event.analysis, 'rows': event.rows }
+    }
+  };},
 
   'FLY_TO': (state, event) => {return {
     'effects': [],
@@ -255,6 +316,11 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'mapReady': true }
   };},
 
+  'NARRATIVE_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'narrative': event.narrative }
+  };},
+
   'PAUSE': (state) => {return {
     'effects': [],
     'state': { ...state, 'playState': 'paused' }
@@ -309,6 +375,19 @@ const REDUCERS: ReducerMapType = {
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
 
+  'RUN_EXPERIMENT': (state, event) => {
+    const message: Protocol.ExperimentQueryMsgType = {
+      'analysis': event.analysis,
+      'params': event.params,
+      'queryId': event.queryId,
+      'type': 'experiment:query'
+    };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': { ...state, 'experimentPending': event.analysis }
+    };
+  },
+
   'RUN_INSIGHT': (state, event) => {
     const params = event.params;
     const message: Protocol.InsightQueryMsgType = params !== undefined
@@ -317,6 +396,22 @@ const REDUCERS: ReducerMapType = {
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
       'state': { ...state, 'insightPendingPreset': event.preset }
+    };
+  },
+
+  'SCHEMA_PROPOSED': (state, event) => {
+    const proposal: SchemaMappingProposalType = {
+      'columns': event.columns,
+      'fileName': event.fileName,
+      'fingerprintGuess': event.fingerprintGuess,
+      'inducedSchemaId': event.inducedSchemaId,
+      'uploadId': event.uploadId
+    };
+    const nextPending = new Map(state.pendingSchemaMapping);
+    nextPending.set(event.uploadId, proposal);
+    return {
+      'effects': [],
+      'state': { ...state, 'pendingSchemaMapping': nextPending }
     };
   },
 
@@ -330,7 +425,12 @@ const REDUCERS: ReducerMapType = {
       'message': { 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'evidence', 'type': 'query' },
       'variant': 'sendWorker'
     }],
-    'state': { ...state, 'evidence': { 'queryId': event.queryId, 'status': 'loading' }, 'selectedPocketId': event.pocketId }
+    'state': {
+      ...state,
+      'evidence': { 'queryId': event.queryId, 'status': 'loading' },
+      'narrative': null,
+      'selectedPocketId': event.pocketId
+    }
   };},
 
   'SEMANTIC_RESULT': (state, event) => {return {

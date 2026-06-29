@@ -101,10 +101,11 @@ surface (`src/entities/SpendEntity.ts`, etc.).
   graph.
 - **Unknown CSVs**: `squashage` `ShapeObservationAccumulator.fold` +
   `SchemaInducer.materialize` (both pure, dependency-free) induce a candidate
-  JSON-Schema from headers + sample rows, surfaced in the left-rail mapping panel
-  for the operator to confirm. Platform fingerprinting ports the Jaccard
-  column-key approach from `PropertyFingerprintClassifierNode` as a plain function
-  (overlap of a CSV's headers against per-platform key fingerprints).
+  JSON-Schema from headers + sample rows; `SchemaMappingPanel` surfaces the mapping
+  for operator confirmation; `InducedAdapter` ingests under the confirmed field map.
+  Platform fingerprinting ports the Jaccard column-key approach from
+  `PropertyFingerprintClassifierNode` as a plain function (overlap of a CSV's
+  headers against per-platform key fingerprints).
 
 The greenfield ad record kinds (`spend_fact`, `click_fact`, `lead_fact`,
 `postback_fact`, `quality_fact`) — realized as the `SpendEntity` … `QualityEntity`
@@ -177,10 +178,11 @@ pure and liftable.
 - **Greenfield media metrics** — CPL, RPC, revenue-per-lead, delayed-value ratio,
   estimated margin do not exist in the workspace; they are authored natively as
   calculation nodes that feed the dimensions above.
-- **Drilldown grouping** — Drilldown `DataAnalyzer` + `HierarchicalGrouper` +
-  `matcherHandlers` (pure, dependency-free) group pockets by
-  campaign → creative → page → offer for the bottom panel, with O(1)
-  expand/collapse via `buildPathIndex`.
+- **Drilldown grouping** — `RulesProcessor` (with `dimensions/time.ts` temporal
+  bucketing, CIDR/semver/range/date buckets) is the live drilldown path in
+  `worker.ts drilldownFromGraph`; `HierarchicalGrouper` is the documented
+  simple-grouping alternative. Both are pure, dependency-free modules from the
+  leftovers drilldown library.
 
 Every score emits a deterministic **evidence block**: the inputs, the sample size,
 the confidence, and the threshold it crossed.
@@ -207,16 +209,16 @@ the confidence, and the threshold it crossed.
   `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`.
 - **Conversational agent — Myrm.** `src/myrm/` + `src/app/myrm/`.
   A bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
-  registry (`MyrmCapabilities`) of query capabilities (evidence, drilldown,
+  registry (`MyrmCapabilities`) of 11 query capabilities (evidence, drilldown,
   provenance, semantic-search, insight-rows, list-insights, list-pockets,
-  describe-schema) and command capabilities (navigate, select, open-drilldown,
-  set-group-by, set-map-mode, show-insight, show-search, tune-config,
-  set-thresholds, retune, export-download) that map to `AppEvents` via
-  `MyrmActions`. Non-destructive — never clears, uploads, generates, or caps state.
-  The chat surface is `MyrmPanel`; the agent runs on the main thread, reads worker
-  data through `WorkerQueryClient`, and dispatches its command events through the
-  runtime. With no LLM backend present it degrades to a deterministic top-pocket
-  summary.
+  describe-schema, list-anomalies, explain-pocket, trace-lineage) and 12 command
+  capabilities (navigate, select, open-drilldown, set-group-by, set-map-mode,
+  show-insight, show-search, tune-config, set-thresholds, retune, export-download,
+  run-experiment) that map to `AppEvents` via `MyrmActions`. Non-destructive —
+  never clears, uploads, generates, or caps state. The chat surface is `MyrmPanel`;
+  the agent runs on the main thread, reads worker data through `WorkerQueryClient`,
+  and dispatches its command events through the runtime. With no LLM backend present
+  it degrades to a deterministic top-pocket summary.
 - **Operator shell.** Map-first canvas framed by dense, readable panels: left
   (upload / schema map / filters), right (flagged pockets / evidence /
   recommendations), bottom (drilldown table). Progressive disclosure on zoom;
@@ -238,17 +240,14 @@ search · deck.gl `MapView`/`_GlobeView` map (no maplibre) + panels · sample-da
 
 - `threeTier` graph (Oxigraph + Fuseki) with full RDF reification and lineage —
   same adapter interface, so it is a config swap.
-- Persistent / at-scale vector store (`sqlite-vec` / vec0) and cross-account semantic
-  corpora — the in-browser in-memory semantic index ships in the **core** (see
-  [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md) §8b); this
-  roadmap item is only the scale/persistence path.
+- Native vec0 KNN at scale — `SqliteVecStore` (`wa-sqlite`) ships as a headless/Node
+  option (`vectorStore: 'sqlite'`); the in-browser in-memory semantic index is the
+  core (see [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md)
+  §8b). Native `vec0` KNN replaces the JS cosine scan for production scale.
 - Direct platform & postback connectors — `ripperoni`'s HTTP/DAG stack is the
   closest fit, and connector pulls reuse the same scatter source contract as file
   uploads.
-- Anomaly alerting and Slack/Discord delivery.
-- Resumable large-import DAG runs with HITL gates.
-- Narrative/persona contextualization (`sybil`) for richer explanation — strictly
-  downstream of, and gated by, the deterministic evidence.
+- OPFS multi-device sync and persistent multi-session / multi-user accounts.
 
 These are additive against the canonical model and the DAG/adapter seams; none
 requires reworking the core.

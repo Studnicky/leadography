@@ -10,11 +10,12 @@
 >
 > What is delivered: the pure-FSM runtime, the worker bridge, the deck.gl map
 > (MapView/GlobeView) with tier-coloured LOD-clamped pockets, the 7-signal
-> `TuningPanel` driven by `SchemaIntrospect.configFields()`, and the Myrm
-> conversational agent panel. The operator-facing surfaces (S1/S2/S5/S6/S7) are
-> planned — their interaction contracts are defined here; components are wired into
-> FSM dispatch/reducer as each surface is built. Open tickets: [STATUS](./STATUS.md);
-> execution DAG: [PARALLEL-WORK](./PARALLEL-WORK.md).
+> `TuningPanel` driven by `SchemaIntrospect.configFields()`, the Myrm conversational
+> agent panel, the schema-mapping confirm surface (`SchemaMappingPanel` + `InducedAdapter`),
+> anomaly detection toast + `AnomalyPanel`, `ExperimentsPanel`, `NarrativeComposer`
+> (evidence-gated, fires on evidence load and via Myrm `explain-pocket`), and
+> `DataGapPanel` (data-gap warnings). Open tickets: [STATUS](./STATUS.md); execution
+> DAG: [PARALLEL-WORK](./PARALLEL-WORK.md).
 
 ## Binding runtime constraints (still govern all FE work)
 
@@ -55,15 +56,16 @@ and LLM schemas carry `description`/`examples`.
 
 - **[FE-MYRM-1] Myrm surface.** `MyrmPanel` (`src/app/panels/MyrmPanel.tsx`) hosts a
   multi-turn chat that runs the `MyrmAgent` bounded ReAct loop (`src/app/myrm/`;
-  `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (8 query capabilities:
+  `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (11 query capabilities:
   evidence, drilldown, provenance, semantic-search, insight-rows, list-insights,
-  list-pockets, describe-schema; 11 command capabilities: navigate, select,
-  open-drilldown, set-group-by, set-map-mode, show-insight, show-search, tune-config,
-  set-thresholds, retune, export-download) mapped to `AppEvents` via `MyrmActions` and
-  dispatched through the runtime. Non-destructive (never clears, uploads, generates, or
-  caps). The agent reads worker data via `WorkerQueryClient` (exposed by `AppRuntime`)
-  and resolves its LLM from `LlmProvider`, degrading to a deterministic top-pocket
-  summary with no backend. See [STATUS](./STATUS.md) T3.2.
+  list-pockets, describe-schema, list-anomalies, explain-pocket, trace-lineage;
+  12 command capabilities: navigate, select, open-drilldown, set-group-by, set-map-mode,
+  show-insight, show-search, tune-config, set-thresholds, retune, export-download,
+  run-experiment) mapped to `AppEvents` via `MyrmActions` and dispatched through the
+  runtime. Non-destructive (never clears, uploads, generates, or caps). The agent reads
+  worker data via `WorkerQueryClient` (exposed by `AppRuntime`) and resolves its LLM from
+  `LlmProvider`, degrading to a deterministic top-pocket summary with no backend.
+  See [STATUS](./STATUS.md) T3.2.
 
 ### Source-type confirm & schema mapping
 
@@ -74,20 +76,15 @@ and LLM schemas carry `description`/`examples`.
   (all 12 known vendors classify at 1.0). Low-confidence uploads pause for user
   confirmation via `SourceConfirmPanel`.
 
-### [S1-COLUMNS] Per-column schema mapping (planned)
+### [S1-COLUMNS] Per-column schema mapping (delivered)
 
-Full per-column schema mapping HITL: the decode path includes a
-`ColumnMappingProposal` LLM fallback in the decode path (schema exists in
-`src/llm/schemas/` but is not yet produced). When built, an editable mapping
-grid surfaces the adapter's field map alongside detected column headers so the
-operator can correct mismatches before committing the upload. The file is
-retained in the worker (keyed by `uploadId`) for re-ingest after mapping
-confirmation, with a `remap` protocol message triggering re-ingest under the
-corrected field map.
-
-The source-type confirm surface (FE-5a, delivered) is a prerequisite: it
-establishes the protocol pattern (worker blob retention, pause/confirm/ingest
-lifecycle) that the per-column mapping HITL extends.
+`ShapeObservationAccumulator` + `SchemaInducer` (coinsort induction) run on
+unknown uploads to produce a candidate field map. `SchemaMappingPanel` surfaces
+the mapping for operator confirmation — an editable grid showing detected column
+headers alongside the proposed canonical field map. `InducedAdapter` ingests the
+file under the confirmed map; a `remap` protocol message triggers re-ingest under
+a corrected field map. The worker retains the upload blob (keyed by `uploadId`)
+through the confirm lifecycle.
 
 ### Provenance & confidence
 
@@ -98,10 +95,10 @@ lifecycle) that the per-column mapping HITL extends.
   `geoType` (`derived`/`inferred`); `PocketCoord` prefers the record's actual
   geohash-4 cell over the coarse country centroid; inferred-geo pockets render distinctly
   (fainter) so inference is never shown as precise.
-- **[PROV-UI-3] Data-gap warnings (planned).** Missing surfaces (e.g. no postback
-  file uploaded) and low-sample-size pockets will be labelled prominently, never
-  silently dropped. The `DataGap` schema is defined; the rendering surface is not
-  yet built. See [STATUS](./STATUS.md) T4.2.
+- **[PROV-UI-3] Data-gap warnings (delivered).** `DataGapPanel` lists per-pocket data
+  gaps and global surface warnings (e.g. no postback file uploaded); low-sample-size
+  pockets are labelled prominently. Wired in `App.tsx` as the `data-gaps` bottom tab.
+  See [STATUS](./STATUS.md) T4.2.
 
 ### Map content (behavior, not styling)
 
@@ -125,6 +122,27 @@ lifecycle) that the per-column mapping HITL extends.
 - **[MAP-DRILLDOWN] Map follows drilldown (delivered)** — drilling a pocket emits the
   drilled records' geo points (`drilldown:map` → `drilldownMapScope`); the map renders
   the drilled-down data; `CLOSE_DRILLDOWN` clears the scope.
+
+### Anomaly detection (delivered)
+
+`AnomalyDetector` (`src/alerts/AnomalyDetector.ts`) runs z-score anomaly detection and
+fires `ANOMALIES_DETECTED` into the FSM. `ToastHost` surfaces a popup notification;
+`AnomalyPanel` (wired as the `anomalies` bottom tab) lists detected anomalies grouped by
+severity. No Slack/Discord delivery.
+
+### Narrative (delivered)
+
+`NarrativeComposer` (`src/narrative/NarrativeComposer.ts`) composes evidence-gated
+narratives with a deterministic fallback when no LLM is available. It fires on evidence
+load via `AppRuntime` (output surfaced in `EvidenceView`) and on `explain-pocket` via
+`MyrmCapabilityExecutor` (output surfaced in Myrm chat).
+
+### Experiments panel (delivered)
+
+`HoldoutSuggester`, `CreativeAngleCorrelator`, and `LandingPageDiff`
+(`src/experiments/`) back `ExperimentsPanel` (wired as the `experiments` bottom tab).
+Dispatches `RUN_EXPERIMENT` events; reads `experimentResult` and `experimentPending`
+from state. Myrm `run-experiment` command capability triggers the panel.
 
 ## Deferred (not now)
 

@@ -25,7 +25,7 @@
  */
 export namespace SparqlTerm {
 
-  // ── Shape types ─────────────────────────────────────────────────────────────
+  // ── Primitive term types ─────────────────────────────────────────────────────
 
   /** An absolute-IRI term: emitted as `<value>` in query text. */
   export type IriTermType = {
@@ -55,10 +55,35 @@ export namespace SparqlTerm {
     'type':   'filterExpr';
   };
 
+  // ── Property-path types ─────────────────────────────────────────────────────
+
+  /**
+   * A SPARQL 1.1 property-path element for use in predicate position of a
+   * triple pattern.  Only IRI values enter through `SparqlTerm.iri`; the
+   * builder serialises them as `<…>` so no injection is possible.
+   *
+   * Supported forms:
+   *   - `pathSeq`     — `a/b/c` (sequence, ≥ 2 steps)
+   *   - `pathAlt`     — `a|b`   (alternative, ≥ 2 alternatives)
+   *   - `pathPlus`    — `a+`    (one-or-more)
+   *   - `pathStar`    — `a*`    (zero-or-more)
+   *   - `pathOpt`     — `a?`    (zero-or-one)
+   *   - `pathInverse` — `^a`    (inverse)
+   */
+  export type PropertyPathType =
+    | { 'steps':        [IriTermType | PropertyPathType, IriTermType | PropertyPathType, ...(IriTermType | PropertyPathType)[]];     'type': 'pathSeq'; }
+    | { 'alternatives': [IriTermType | PropertyPathType, IriTermType | PropertyPathType, ...(IriTermType | PropertyPathType)[]];     'type': 'pathAlt'; }
+    | { 'base':         IriTermType | PropertyPathType;    'type': 'pathPlus'; }
+    | { 'base':         IriTermType | PropertyPathType;    'type': 'pathStar'; }
+    | { 'base':         IriTermType | PropertyPathType;     'type': 'pathOpt'; }
+    | { 'base':         IriTermType | PropertyPathType; 'type': 'pathInverse'; };
+
+  // ── Composite pattern types ──────────────────────────────────────────────────
+
   /** A triple pattern in the WHERE clause. */
   export type TriplePatternType = {
     'object':    IriTermType | LiteralTermType | VariableTermType;
-    'predicate': IriTermType | VariableTermType;
+    'predicate': IriTermType | VariableTermType | PropertyPathType;
     'subject':   IriTermType | VariableTermType;
   };
 
@@ -72,13 +97,22 @@ export namespace SparqlTerm {
   };
 
   /**
-   * A WHERE-clause body: required BGP triples, optional FILTER expressions
-   * (emitted after the BGP), and OPTIONAL blocks (emitted after FILTERs).
+   * A `{ body1 } UNION { body2 } [UNION { body3 } …]` group. Requires at
+   * least two alternatives; the builder emits them joined with `UNION`.
+   */
+  export type UnionBlockType = {
+    'alternatives': [WhereBodyType, WhereBodyType, ...WhereBodyType[]];
+  };
+
+  /**
+   * A WHERE-clause body. Emission order inside the WHERE (or GRAPH) body:
+   * BGP triples → UNION groups → FILTER expressions → OPTIONAL blocks.
    */
   export type WhereBodyType = {
     'filters'?:   FilterExprType[];
     'optionals'?: OptionalBlockType[];
     'triples':    TriplePatternType[];
+    'unions'?:    UnionBlockType[];
   };
 
   /** Options for a `SELECT` query, optionally scoped to a named GRAPH. */
@@ -143,5 +177,59 @@ export namespace SparqlTerm {
   export function filterStrEq(v: VariableTermType, literal: LiteralTermType): FilterExprType {
     const escaped = escapeLit(literal.value);
     return { 'sparql': `FILTER(STR(?${v.value}) = "${escaped}")`, 'type': 'filterExpr' };
+  }
+
+  // ── Property-path constructors ───────────────────────────────────────────────
+
+  /**
+   * A sequence property path (`a/b/c`). Requires at least two steps; all path
+   * elements must be IRI terms or nested path expressions (injection-safe by
+   * construction — IRIs are validated by `SparqlTerm.iri`).
+   */
+  export function pathSeq(
+    steps: [IriTermType | PropertyPathType, IriTermType | PropertyPathType, ...(IriTermType | PropertyPathType)[]]
+  ): PropertyPathType {
+    return { 'steps': steps, 'type': 'pathSeq' };
+  }
+
+  /**
+   * An alternative property path (`a|b`). Requires at least two alternatives.
+   */
+  export function pathAlt(
+    alternatives: [IriTermType | PropertyPathType, IriTermType | PropertyPathType, ...(IriTermType | PropertyPathType)[]]
+  ): PropertyPathType {
+    return { 'alternatives': alternatives, 'type': 'pathAlt' };
+  }
+
+  /** A one-or-more property path (`a+`). */
+  export function pathPlus(base: IriTermType | PropertyPathType): PropertyPathType {
+    return { 'base': base, 'type': 'pathPlus' };
+  }
+
+  /** A zero-or-more property path (`a*`). */
+  export function pathStar(base: IriTermType | PropertyPathType): PropertyPathType {
+    return { 'base': base, 'type': 'pathStar' };
+  }
+
+  /** A zero-or-one property path (`a?`). */
+  export function pathOpt(base: IriTermType | PropertyPathType): PropertyPathType {
+    return { 'base': base, 'type': 'pathOpt' };
+  }
+
+  /** An inverse property path (`^a`). */
+  export function pathInverse(base: IriTermType | PropertyPathType): PropertyPathType {
+    return { 'base': base, 'type': 'pathInverse' };
+  }
+
+  // ── UNION constructor ────────────────────────────────────────────────────────
+
+  /**
+   * A `{ body1 } UNION { body2 } [UNION { body3 } …]` group. Requires at
+   * least two alternative WHERE bodies.
+   */
+  export function union(
+    alternatives: [WhereBodyType, WhereBodyType, ...WhereBodyType[]]
+  ): UnionBlockType {
+    return { 'alternatives': alternatives };
   }
 }

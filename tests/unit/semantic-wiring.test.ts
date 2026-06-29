@@ -164,9 +164,9 @@ test('EmbedInputHash: hash is stable across re-renders of the same record', () =
   assert.equal(h1, h2, 're-render of unchanged record must not invalidate the skip guard');
 });
 
-test('EmbedInputHash: returns 8-char hex string', () => {
+test('EmbedInputHash: returns 16-char hex string', () => {
   const h = EmbedInputHash.of({ 'embeddingText': 'test' });
-  assert.match(h, /^[0-9a-f]{8}$/, `expected 8-char hex, got "${h}"`);
+  assert.match(h, /^[0-9a-f]{16}$/, `expected 16-char hex, got "${h}"`);
 });
 
 test('EmbedInputHash: whitespace normalisation keeps hash stable', () => {

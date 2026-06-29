@@ -6,9 +6,10 @@
  * fragments. All IRI and literal values enter through `SparqlTerm` constructors;
  * only pre-validated, pre-escaped tokens reach the serializer.
  *
- * Supported form: `SELECT … WHERE { [GRAPH <g> {] triples FILTER(…) OPTIONAL
- * { … } … [}] }`. This covers the drilldown query and can be extended to
- * other single-graph SELECT patterns without breaking the injection guarantee.
+ * Supported form: `SELECT … WHERE { [GRAPH <g> {] BGP-triples UNION-groups
+ * FILTER(…) OPTIONAL { … } … [}] }`. This covers drilldown, UNION-style
+ * type-dispatch, and multi-hop property-path traversal without breaking the
+ * injection guarantee.
  *
  * Cross-type aggregating queries (GROUP BY / HAVING / subquery / ORDER BY
  * with aggregates) that appear in `presets.ts` require SPARQL 1.1 constructs
@@ -75,7 +76,7 @@ export class SparqlBuilder {
     return result;
   }
 
-  /** Emit the SPARQL token for a term node. */
+  /** Emit the SPARQL token for a primitive term node (IRI, literal, or variable). */
   private static termToken(
     t: SparqlTerm.IriTermType | SparqlTerm.LiteralTermType | SparqlTerm.VariableTermType
   ): string {
@@ -89,9 +90,53 @@ export class SparqlBuilder {
     return `?${t.value}`;
   }
 
+  /**
+   * Emit the SPARQL token for a single property-path element (IRI or nested
+   * path). IRIs are emitted as `<…>`; nested paths are serialised recursively.
+   */
+  private static pathElementToken(
+    t: SparqlTerm.IriTermType | SparqlTerm.PropertyPathType
+  ): string {
+    if (t.type === 'iri') {
+      return `<${t.value}>`;
+    }
+    return SparqlBuilder.pathToken(t);
+  }
+
+  /**
+   * Emit the SPARQL syntax for a `PropertyPathType` node.
+   *
+   * Sequence and alternative paths wrap each element in the serialized token
+   * directly (no extra parens needed at the top level). Modifier paths
+   * (`+`, `*`, `?`) and inverse (`^`) wrap their base in parentheses to ensure
+   * correct precedence when the base is itself a compound path.
+   */
+  private static pathToken(p: SparqlTerm.PropertyPathType): string {
+    if (p.type === 'pathSeq') {
+      return p.steps.map((s) => { const result = SparqlBuilder.pathElementToken(s); return result; }).join('/');
+    }
+    if (p.type === 'pathAlt') {
+      return p.alternatives.map((a) => { const result = SparqlBuilder.pathElementToken(a); return result; }).join('|');
+    }
+    if (p.type === 'pathPlus') {
+      return `(${SparqlBuilder.pathElementToken(p.base)})+`;
+    }
+    if (p.type === 'pathStar') {
+      return `(${SparqlBuilder.pathElementToken(p.base)})*`;
+    }
+    if (p.type === 'pathOpt') {
+      return `(${SparqlBuilder.pathElementToken(p.base)})?`;
+    }
+    // pathInverse — final branch
+    return `^(${SparqlBuilder.pathElementToken(p.base)})`;
+  }
+
   /** Serialize one triple pattern to a space-separated subject-predicate-object string. */
   private static tripleToken(t: SparqlTerm.TriplePatternType): string {
-    const result = `${SparqlBuilder.termToken(t.subject)} ${SparqlBuilder.termToken(t.predicate)} ${SparqlBuilder.termToken(t.object)}`;
+    const pred = t.predicate.type === 'iri' || t.predicate.type === 'variable'
+      ? SparqlBuilder.termToken(t.predicate)
+      : SparqlBuilder.pathToken(t.predicate);
+    const result = `${SparqlBuilder.termToken(t.subject)} ${pred} ${SparqlBuilder.termToken(t.object)}`;
     return result;
   }
 
@@ -115,7 +160,16 @@ export class SparqlBuilder {
       lines.push(`${SparqlBuilder.tripleToken(triple)} .`);
     }
 
-    // FILTER expressions (emitted after the BGP, before OPTIONALs)
+    // UNION groups — emitted after the BGP, before FILTERs
+    for (const unionBlock of (where.unions ?? [])) {
+      const parts = unionBlock.alternatives.map((alt) => {
+        const inner = SparqlBuilder.serializeWhereBody(alt);
+        return `{\n${SparqlBuilder.indentLines(inner, 2)}\n}`;
+      });
+      lines.push(parts.join('\nUNION\n'));
+    }
+
+    // FILTER expressions (emitted after UNIONs, before OPTIONALs)
     for (const filter of (where.filters ?? [])) {
       lines.push(filter.sparql);
     }

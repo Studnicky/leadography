@@ -111,4 +111,18 @@ export class WorkerQueryClient {
     );
   }
 
+  lineage(
+    args: Omit<Protocol.LineageQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.LineageResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.LineageQueryMsgType = { ...args, 'queryId': queryId, 'type': 'lineage:query' };
+    return this._request(
+      msg,
+      (m): m is Protocol.LineageResultMsgType =>
+      {return m.type === 'lineage:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
 }

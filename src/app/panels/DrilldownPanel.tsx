@@ -6,12 +6,57 @@
 
 import React, { useState } from 'react';
 
+import type { GroupNodeValueType } from '../../drilldown/types/index.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import {
+  isAlphabeticRange,
+  isCidrRange,
+  isDateRange,
+  isOutlierMarker,
+  isRange,
+  isSemverRange,
+  isSequentialRange
+} from '../../drilldown/typeguards/index.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 
 const DEFAULT_GROUP_BY = ['platform', 'campaignId', 'offerId', 'device'];
+
+class GroupLabel {
+  static format(richValue: GroupNodeValueType | null | undefined): null | string {
+    if (richValue === null || richValue === undefined) {
+      return null;
+    }
+    if (typeof richValue === 'string') {
+      return richValue;
+    }
+    if (isOutlierMarker(richValue)) {
+      return '(other)';
+    }
+    if (isDateRange(richValue)) {
+      return `${richValue.after} … ${richValue.before}`;
+    }
+    if (isCidrRange(richValue)) {
+      return richValue.cidr;
+    }
+    if (isSemverRange(richValue)) {
+      return richValue.semver;
+    }
+    if (isSequentialRange(richValue)) {
+      const paddedMin = String(richValue.min).padStart(richValue.padding, '0');
+      const paddedMax = String(richValue.max).padStart(richValue.padding, '0');
+      return `${richValue.prefix}${paddedMin} – ${richValue.prefix}${paddedMax}`;
+    }
+    if (isRange(richValue)) {
+      return `${richValue.min} – ${richValue.max}`;
+    }
+    if (isAlphabeticRange(richValue)) {
+      return `${richValue.start} – ${richValue.end}`;
+    }
+    return JSON.stringify(richValue);
+  }
+}
 
 function GroupByPicker(): React.JSX.Element {
   const state = useAppState();
@@ -64,7 +109,8 @@ type GroupNodePropsType = {
 function GroupNode({ depth, node }: GroupNodePropsType): React.JSX.Element {
   const [expanded, setExpanded] = useState(depth === 0);
   const hasChildren = node.grouped !== null && node.grouped.length > 0;
-  const label = node.value ?? node.property ?? '(root)';
+  const richLabel = GroupLabel.format(node.richValue);
+  const label = richLabel ?? node.value ?? node.property ?? '(root)';
 
   if (depth === 0 && node.property === null) {
     return (

@@ -182,3 +182,34 @@ tests pass, eslint clean.
   instantiates the adapter via `ProviderInstantiator`, wraps it in `ResilientLlmClient`, and
   injects it into `ModelDetectClassifyNode` (all three sites). Degrades to `NoopLlmClient`
   when no backend is configured or the adapter can't run in the worker (e.g. gemini-nano).
+
+---
+
+## Fan-out integration — delivered (feat/fanout-integration)
+
+All fan-out capabilities and their FE wiring are built and green on this branch:
+
+- **ZIP decompression** — `fflate` in `DecompressOrSkipNode` (single/multi-entry,
+  clear rejects on unknown inner type).
+- **Comunica richer SPARQL** — `SparqlBuilder` supports UNION + property paths; consumed
+  by `lineageQuery.ts` (`owl:sameAs+` identity cluster, `prov:wasDerivedFrom+` provenance
+  lineage, via Myrm `trace-lineage`) and the `cross-surface-activity` UNION insight
+  preset (`src/insights/presets.ts`). Insight presets + drilldown use OPTIONAL/FILTER/
+  GROUP BY/HAVING.
+- **64-bit structural hash** — `Hash64` (`src/graph/Hash64.ts`, BigInt FNV-1a) swapped
+  into `IriMint` + semantic hashers.
+- **Vector store options** — `InMemoryVecStore` (cosine, default browser) + IndexedDB
+  snapshot persistence; `SqliteVecStore` (`wa-sqlite`) as the headless/Node-scale option
+  (`vectorStore: 'sqlite'`, browser falls back to memory). Native vec0 KNN remains future.
+- **Anomaly detection → toast** — `AnomalyDetector` (z-score) → `ANOMALIES_DETECTED` FSM
+  event → `ToastHost` popup + `AnomalyPanel`. No Slack/Discord.
+- **NarrativeComposer** — evidence-gated, deterministic fallback; fires on evidence load
+  (output in `EvidenceView`) and via Myrm `explain-pocket`.
+- **Experiments** — `HoldoutSuggester`, `CreativeAngleCorrelator`, `LandingPageDiff`
+  → `ExperimentsPanel` + Myrm `run-experiment`.
+- **DAG checkpoint-resume** — `IndexedDbCheckpointStore` + `Dagonizer.resume` fully
+  wired (P7-D2).
+- **S1-COLUMNS schema mapping** — `ShapeObservationAccumulator` + `SchemaInducer` +
+  `SchemaMappingPanel` + `InducedAdapter`.
+- **Myrm** expanded to 11 query + 12 command capabilities (added: list-anomalies,
+  explain-pocket, trace-lineage, run-experiment).

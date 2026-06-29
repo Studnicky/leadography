@@ -131,6 +131,7 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
 export function EvidenceView(): React.JSX.Element {
   const state = useAppState();
   const ev = state.evidence;
+  const narrative = state.narrative;
 
   if (ev.status === 'idle') { return <></>; }
 
@@ -148,6 +149,18 @@ export function EvidenceView(): React.JSX.Element {
             <dt>Threshold</dt><dd>{ev.evidence.thresholdCrossed}</dd>
           </dl>
           <InputsBreakdown inputs={ev.evidence.inputs} />
+          {narrative !== null && (
+            <section aria-label="Narrative">
+              <h5>Narrative</h5>
+              <p>{narrative}</p>
+            </section>
+          )}
+          {narrative === null && (
+            <section aria-label="Narrative">
+              <h5>Narrative</h5>
+              <p>Composing…</p>
+            </section>
+          )}
         </>
       )}
     </section>

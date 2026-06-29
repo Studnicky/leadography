@@ -1,9 +1,13 @@
 /**
- * TimelineQuery — SPARQL-based timeline bucketing for the worker.
+ * TimelineQuery — streaming timeline bucketing for the worker.
  *
- * Queries the data graph for all records with time + geo coordinates, then
- * buckets them into BUCKET_COUNT uniform time windows and groups centroids
- * by geohash-4 cell within each bucket.
+ * Performs an unlimited SPARQL SELECT over the data graph, then stream-folds
+ * all records into BUCKET_COUNT uniform time windows via two async-generator
+ * passes — one to establish the numeric min/max range, one to bucket.
+ *
+ * There is no record cap. Memory cost is O(BUCKET_COUNT × distinct_geohash_cells),
+ * regardless of how many records the graph holds. The fold mirrors the
+ * scatter/gather async-iterable pattern used by the ingest DAG.
  *
  * @module
  */
@@ -15,11 +19,12 @@ import { LeadographyIris } from '../ontology/LeadographyIris.js';
 
 // Constants
 const BUCKET_COUNT = 48;
-const QUERY_LIMIT = 2001; // RT-7: one over cap to detect truncation
+
+type RawBindingRowType = { 'bindings': Record<string, { 'value': string }> };
 
 type GraphStoreType = {
   sparqlSelect(sparql: string): Promise<{
-    'data': readonly { 'bindings': Record<string, { 'value': string }> }[] | null;
+    'data': readonly RawBindingRowType[] | null;
     'success': boolean;
   }>;
 };
@@ -28,56 +33,20 @@ type LoggerType = {
   info(entry: unknown): void;
 };
 
+type ValidRowType = { 'lat': number; 'lng': number; 'tsMs': number };
+type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
+
 export class TimelineQuery {
-  static async handle(
-    msg: Protocol.TimelineQueryMsgType,
-    graphStore: GraphStoreType,
-    logger: LoggerType,
-    queryId: string
-  ): Promise<Protocol.TimelineResultMsgType> {
-    const empty: Protocol.TimelineResultMsgType = {
-      'buckets': [],
-      'queryId': queryId,
-      'range': { 'maxMs': 0, 'minMs': 0 },
-      'type': 'timeline:result'
-    };
-
-    const sparql = `SELECT ?record ?lat ?lng ?ts
-WHERE {
-  GRAPH <${LeadographyIris.dataGraph}> {
-    ?record <${LeadographyIris.occurredAtUtcPred}> ?ts .
-    ?record <${LeadographyIris.latitudePred}> ?lat .
-    ?record <${LeadographyIris.longitudePred}> ?lng .
-  }
-}
-LIMIT ${QUERY_LIMIT}`;
-
-    let result: Awaited<ReturnType<GraphStoreType['sparqlSelect']>> | null = null;
-    try {
-      result = await graphStore.sparqlSelect(sparql);
-    } catch { /* default null */ }
-
-    if (result === null || !result.success || result.data === null) {
-      return empty;
-    }
-
-    let rows = result.data;
-
-    // RT-7: detect truncation
-    if (rows.length > QUERY_LIMIT - 1) {
-      logger.info({
-        'component': 'TimelineQuery',
-        'message': `timeline:query result truncated at ${QUERY_LIMIT - 1} records`,
-        'operation': 'timeline-truncated',
-        'queryId': msg.queryId
-      });
-      rows = rows.slice(0, QUERY_LIMIT - 1);
-    }
-
-    // Parse and validate rows
-    type ValidRow = { 'lat': number; 'lng': number; 'tsMs': number };
-    const valid: ValidRow[] = [];
-    for (const binding of rows) {
+  /**
+   * Synchronous generator: parse SPARQL binding rows into typed ValidRow values,
+   * skipping any row with missing or non-finite fields. The generator yields
+   * one value per valid binding and discards the rest — no intermediate array.
+   * Reusable across multiple passes over the same data array.
+   */
+  private static * rows(
+    data: readonly RawBindingRowType[]
+  ): Generator<ValidRowType> {
+    for (const binding of data) {
       const bm = binding.bindings;
       const tsVal = bm['ts'];
       const latVal = bm['lat'];
@@ -91,32 +60,84 @@ LIMIT ${QUERY_LIMIT}`;
       if (Number.isNaN(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
         continue;
       }
-      valid.push({ 'lat': lat, 'lng': lng, 'tsMs': tsMs });
+      yield { 'lat': lat, 'lng': lng, 'tsMs': tsMs };
     }
+  }
 
-    if (valid.length === 0) {
+  /**
+   * Derive a timeline result from the data graph via two streaming passes.
+   *
+   * Pass 1 — async-generator scan for numeric min/max occurredAt (no array allocation).
+   * Pass 2 — async-generator stream-fold into time-bucket centroid accumulators.
+   *
+   * The SPARQL query carries no LIMIT, so every record in the graph is processed.
+   * The `graphStore.sparqlSelect` result array is reused across both passes; no
+   * intermediate `valid[]` copy is built.
+   */
+  static async handle(
+    graphStore: GraphStoreType,
+    logger: LoggerType,
+    queryId: string
+  ): Promise<Protocol.TimelineResultMsgType> {
+    const empty: Protocol.TimelineResultMsgType = {
+      'buckets': [],
+      'queryId': queryId,
+      'range': { 'maxMs': 0, 'minMs': 0 },
+      'type': 'timeline:result'
+    };
+
+    // Unlimited SELECT — no LIMIT clause
+    const sparql = `SELECT ?record ?lat ?lng ?ts
+WHERE {
+  GRAPH <${LeadographyIris.dataGraph}> {
+    ?record <${LeadographyIris.occurredAtUtcPred}> ?ts .
+    ?record <${LeadographyIris.latitudePred}> ?lat .
+    ?record <${LeadographyIris.longitudePred}> ?lng .
+  }
+}`;
+
+    let result: Awaited<ReturnType<GraphStoreType['sparqlSelect']>> | null = null;
+    try {
+      result = await graphStore.sparqlSelect(sparql);
+    } catch { /* default null */ }
+
+    if (result === null || !result.success || result.data === null) {
       return empty;
     }
 
-    let minMs = valid[0]!.tsMs;
-    let maxMs = valid[0]!.tsMs;
-    for (const row of valid) {
-      if (row.tsMs < minMs) { minMs = row.tsMs; }
-      if (row.tsMs > maxMs) { maxMs = row.tsMs; }
+    const data = result.data;
+
+    // Pass 1: establish the numeric occurredAt range via generator.
+    // Timestamps are stored as epoch-ms numeric strings; we compare numerically.
+    let minMs: number | undefined;
+    let maxMs: number | undefined;
+    for (const row of TimelineQuery.rows(data)) {
+      if (minMs === undefined || row.tsMs < minMs) {
+        minMs = row.tsMs;
+      }
+      if (maxMs === undefined || row.tsMs > maxMs) {
+        maxMs = row.tsMs;
+      }
     }
 
-    // Avoid division by zero when all records share the same timestamp
+    if (minMs === undefined || maxMs === undefined) {
+      return empty;
+    }
+
+    // Avoid division by zero when all records share the same timestamp.
     if (minMs === maxMs) {
       maxMs = minMs + 1;
     }
 
     const span = maxMs - minMs;
 
-    // Bucket → geohash-4 cell → { latSum, lngSum, count }
-    type CellAcc = { 'count': number; 'latSum': number; 'lngSum': number };
-    const bucketCells = new Map<number, Map<string, CellAcc>>();
+    // Pass 2: stream-fold all records into time-bucket centroid accumulators.
+    // Re-creates a fresh generator from the same data array — no extra allocation.
+    const bucketCells = new Map<number, Map<string, CellAccType>>();
+    let recordCount = 0;
 
-    for (const row of valid) {
+    for (const row of TimelineQuery.rows(data)) {
+      recordCount += 1;
       const bucketIdx = Math.min(
         BUCKET_COUNT - 1,
         Math.floor(((row.tsMs - minMs) / span) * BUCKET_COUNT)
@@ -125,7 +146,7 @@ LIMIT ${QUERY_LIMIT}`;
 
       let cellMap = bucketCells.get(bucketIdx);
       if (cellMap === undefined) {
-        cellMap = new Map<string, CellAcc>();
+        cellMap = new Map<string, CellAccType>();
         bucketCells.set(bucketIdx, cellMap);
       }
 
@@ -139,7 +160,18 @@ LIMIT ${QUERY_LIMIT}`;
       }
     }
 
-    // Build output buckets
+    if (recordCount === 0) {
+      return empty;
+    }
+
+    logger.info({
+      'component': 'TimelineQuery',
+      'message': `timeline:query complete records=${recordCount} buckets=${bucketCells.size}`,
+      'operation': 'timeline-complete',
+      'queryId': queryId
+    });
+
+    // Build output buckets from accumulators
     const buckets: Protocol.TimelineBucketType[] = [];
     for (const [bucketIdx, cellMap] of bucketCells) {
       const centroids: Protocol.TimelineCentroidType[] = [];

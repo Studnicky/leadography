@@ -13,8 +13,8 @@ import type {
   SequentialGroupValueType
 } from '../../types/index.js';
 
+import { Time } from '../../../dimensions/time.js';
 import {
-  dateCapturePattern,
   datePattern,
   leadingVPattern,
   semverDigitPattern,
@@ -39,7 +39,7 @@ import {
   mergeOverlappingValues
 } from '../matchers/index.js';
 import { Utils } from '../utils.js';
-import { datePeriodResolver } from './date-period-resolver.js';
+import { datePeriodResolver } from './datePeriodResolver.js';
 
 type SequentialPatternResultType = {
   'density': number
@@ -158,17 +158,8 @@ class DateValues {
     const periods = new Set<string>();
 
     for (const value of values) {
-      let dateStr: null | string = null;
-
-      if (value instanceof Date) {
-        dateStr = value.toISOString().split('T')[0] ?? null;
-      }
-      else {
-        const str = String(value);
-        const match = dateCapturePattern.exec(str);
-
-        dateStr = match !== null ? match[1] ?? null : null;
-      }
+      const isoStr = value instanceof Date ? value.toISOString() : String(value);
+      const dateStr = Time.isoToDay(isoStr);
 
       if (dateStr !== null) {
         const key = datePeriodResolver.getDatePeriodKey(dateStr, granularity);

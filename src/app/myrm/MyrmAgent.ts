@@ -20,6 +20,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 
 import { DAGBuilder, Dagonizer } from '@studnicky/dagonizer';
 
+import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { MyrmStep } from '../../myrm/MyrmStep.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { AppEventType } from '../machine/AppEvent.js';
@@ -32,6 +33,7 @@ import { MyrmState } from './MyrmState.js';
 import { MyrmStepNode } from './MyrmStepNode.js';
 
 type RunInputType = {
+  readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
@@ -84,6 +86,7 @@ export class MyrmAgent {
     engine.registerNode(stepNode);
     engine.registerDAG(dag, () => {
       const result = MyrmState.create({
+        'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
         'pockets': [],

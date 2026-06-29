@@ -2,6 +2,7 @@ import type {
   AutoGroupingConfigType,
   DataRecordType,
   DrilldownRulesType,
+  GroupValueUnionType,
   PropertyInfoType
 } from '../../types/index.js';
 
@@ -11,6 +12,7 @@ import {
 } from '../../constants/index.js';
 import { DataAnalyzer } from '../DataAnalyzer.js';
 import { Utils } from '../utils.js';
+import { valueDiscoveryEngine } from './valueDiscovery.js';
 
 type ScoredPropertyType = {
   'cardinality': number
@@ -19,21 +21,11 @@ type ScoredPropertyType = {
 };
 
 class LinearNodeTree {
-  static build(properties: string[]): DrilldownRulesType {
-    if (properties.length === 0) {
-      return {};
-    }
-
-    const firstProperty = properties[0];
-
-    if (firstProperty === undefined) {
-      return {};
-    }
-
+  static build(property: string, values: GroupValueUnionType[]): DrilldownRulesType {
     return {
       'group': [{
-        'property': firstProperty,
-        'values': []
+        'property': property,
+        'values': values
       }]
     };
   }
@@ -114,12 +106,19 @@ export const ruleGenerator = {
    * Generates optimized drilldown rules for data based on configuration.
    * @param data - Array of data records to analyze
    * @param config - Auto-grouping configuration specifying target counts
-   * @returns Generated drilldown rules
+   * @returns Generated drilldown rules with type-aware value buckets
    */
   'generateRules': function (data: DataRecordType[], config: AutoGroupingConfigType): DrilldownRulesType {
     const analysis = DataAnalyzer.analyze(data);
     const properties = OptimalProperties.calculate(analysis, config);
+    const firstProperty = properties[0];
 
-    return LinearNodeTree.build(properties);
+    if (firstProperty === undefined) {
+      return {};
+    }
+
+    const values = valueDiscoveryEngine.discoverValues(data, firstProperty);
+
+    return LinearNodeTree.build(firstProperty, values);
   }
 };

@@ -61,9 +61,9 @@ async function buildGraphStore() {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-test('Insights.list returns all 8 presets with required fields', () => {
+test('Insights.list returns all 9 presets with required fields', () => {
   const presets = Insights.list();
-  assert.equal(presets.length, 8, 'should have 8 presets');
+  assert.equal(presets.length, 9, 'should have 9 presets');
   for (const preset of presets) {
     assert.ok(typeof preset.id === 'string' && preset.id.length > 0, `preset.id must be non-empty`);
     assert.ok(typeof preset.label === 'string' && preset.label.length > 0, `preset.label must be non-empty`);

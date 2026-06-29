@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
+import type { Anomaly } from '../../src/alerts/Anomaly.js';
 
 const m = new AppMachine();
 
@@ -451,4 +452,140 @@ test('CLEARED: resets timeline, playState, playCursorMs, drilldownMapScope', () 
   assert.equal(result.state.playState, 'idle');
   assert.equal(result.state.playCursorMs, 0);
   assert.equal(result.state.drilldownMapScope, null);
+});
+
+// ── Anomaly + experiment wiring ───────────────────────────────────────────────
+
+const sampleAnomaly: Anomaly.Type = {
+  'category': 'signal-outlier',
+  'metric': 'contamination',
+  'observedValue': 0.95,
+  'pocketId': 'pk-outlier',
+  'populationMean': 0.11,
+  'populationStdDev': 0.01,
+  'reason': 'contamination value 0.9500 is 8.40σ above cohort mean 0.1100 (σ=0.0100)',
+  'severity': 'critical',
+  'zScore': 8.4
+};
+
+test('ANOMALIES_DETECTED: stores anomalies on state, no effects', () => {
+  const init = m.getInitialState();
+  assert.deepEqual(init.anomalies, []);
+  const result = m.reduce(init, { 'anomalies': [sampleAnomaly], 'type': 'ANOMALIES_DETECTED' });
+  assert.equal(result.state.anomalies.length, 1);
+  assert.equal(result.state.anomalies[0]?.pocketId, 'pk-outlier');
+  assert.equal(result.effects.length, 0);
+});
+
+test('CLEARED: resets anomalies, experimentPending, experimentResult', () => {
+  const init = m.getInitialState();
+  const withAnomalies = m.reduce(init, { 'anomalies': [sampleAnomaly], 'type': 'ANOMALIES_DETECTED' });
+  const withPending = m.reduce(withAnomalies.state, { 'analysis': 'holdout', 'params': {}, 'queryId': 'e1', 'type': 'RUN_EXPERIMENT' });
+  const withResult = m.reduce(withPending.state, { 'analysis': 'holdout', 'queryId': 'e1', 'rows': [{ 'pocketId': 'pk1' }], 'type': 'EXPERIMENT_RESULT' });
+  assert.equal(withResult.state.anomalies.length, 1);
+  assert.ok(withResult.state.experimentResult !== null);
+  const result = m.reduce(withResult.state, { 'type': 'CLEARED' });
+  assert.deepEqual(result.state.anomalies, []);
+  assert.equal(result.state.experimentPending, null);
+  assert.equal(result.state.experimentResult, null);
+});
+
+for (const analysis of ['holdout', 'creative', 'landing'] as const) {
+  test(`RUN_EXPERIMENT(${analysis}): emits sendWorker experiment:query and sets experimentPending`, () => {
+    const init = m.getInitialState();
+    const result = m.reduce(init, { 'analysis': analysis, 'params': {}, 'queryId': `q-${analysis}`, 'type': 'RUN_EXPERIMENT' });
+    assert.equal(result.state.experimentPending, analysis);
+    assert.equal(result.effects.length, 1);
+    const effect = result.effects[0];
+    if (effect === undefined || effect.variant !== 'sendWorker') { assert.fail('expected sendWorker effect'); }
+    const msg = effect.message;
+    if (msg.type !== 'experiment:query') { assert.fail('expected experiment:query message'); }
+    assert.equal(msg.analysis, analysis);
+    assert.equal(msg.queryId, `q-${analysis}`);
+  });
+}
+
+test('EXPERIMENT_RESULT: stores rows + analysis and clears experimentPending', () => {
+  const init = m.getInitialState();
+  const pending = m.reduce(init, { 'analysis': 'creative', 'params': {}, 'queryId': 'c1', 'type': 'RUN_EXPERIMENT' });
+  assert.equal(pending.state.experimentPending, 'creative');
+  const rows: Protocol.ExperimentRowType[] = [{ 'dimension': 'facebook', 'lift': 0.42 }];
+  const result = m.reduce(pending.state, { 'analysis': 'creative', 'queryId': 'c1', 'rows': rows, 'type': 'EXPERIMENT_RESULT' });
+  assert.equal(result.state.experimentPending, null);
+  assert.ok(result.state.experimentResult !== null);
+  if (result.state.experimentResult === null) { assert.fail('experimentResult should not be null'); }
+  assert.equal(result.state.experimentResult.analysis, 'creative');
+  assert.equal(result.state.experimentResult.rows.length, 1);
+  assert.equal(result.state.experimentResult.rows[0]?.['dimension'], 'facebook');
+  assert.equal(result.effects.length, 0);
+});
+
+const evidencePayload: Protocol.EvidencePayloadType = {
+  'confidence': 0.8,
+  'inputs': { 'validity': 0.7 },
+  'lat': 39.5,
+  'lng': -98.3,
+  'pocketId': 'pk1',
+  'sampleSize': 120,
+  'thresholdCrossed': 'scale',
+  'tier': 'scale'
+};
+
+test('EVIDENCE_RESULT (loaded): emits composeNarrative effect carrying the evidence', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'payload': evidencePayload, 'queryId': 'q1', 'type': 'EVIDENCE_RESULT' });
+  assert.equal(result.state.evidence.status, 'loaded');
+  const effect = result.effects.find((e) => {return e.variant === 'composeNarrative';});
+  assert.ok(effect !== undefined, 'composeNarrative effect emitted on evidence load');
+});
+
+test('EVIDENCE_RESULT (null payload): no composeNarrative effect, narrative cleared', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'payload': null, 'queryId': 'q1', 'type': 'EVIDENCE_RESULT' });
+  assert.equal(result.state.narrative, null);
+  assert.equal(result.effects.find((e) => {return e.variant === 'composeNarrative';}), undefined);
+});
+
+test('NARRATIVE_RESULT: stores the composed narrative', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'narrative': 'Scale pocket: strong validity.', 'type': 'NARRATIVE_RESULT' });
+  assert.equal(result.state.narrative, 'Scale pocket: strong validity.');
+  assert.equal(result.effects.length, 0);
+});
+
+const anomaly = (pocketId: string, severity: Anomaly.Type['severity']): Anomaly.Type => {return {
+  'category': 'composite-outlier',
+  'metric': 'trafficQuality',
+  'observedValue': 0.9,
+  'pocketId': pocketId,
+  'populationMean': 0.4,
+  'populationStdDev': 0.1,
+  'reason': 'outlier',
+  'severity': severity,
+  'zScore': 4.0
+};};
+
+test('ANOMALIES_DETECTED: severe anomalies push a toast (no external delivery)', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'anomalies': [anomaly('p1', 'critical'), anomaly('p2', 'high')], 'type': 'ANOMALIES_DETECTED' });
+  assert.equal(result.state.anomalies.length, 2);
+  assert.equal(result.state.toasts.length, 1);
+  assert.equal(result.state.toasts[0]?.severity, 'critical');
+  assert.ok(result.state.toasts[0]?.message.includes('1 critical'));
+  assert.equal(result.state.toastSeq, 1);
+});
+
+test('ANOMALIES_DETECTED: only-medium anomalies produce no toast', () => {
+  const init = m.getInitialState();
+  const result = m.reduce(init, { 'anomalies': [anomaly('p1', 'medium')], 'type': 'ANOMALIES_DETECTED' });
+  assert.equal(result.state.anomalies.length, 1);
+  assert.equal(result.state.toasts.length, 0);
+});
+
+test('DISMISS_TOAST: removes the toast by id', () => {
+  const init = m.getInitialState();
+  const withToast = m.reduce(init, { 'anomalies': [anomaly('p1', 'critical')], 'type': 'ANOMALIES_DETECTED' }).state;
+  const id = withToast.toasts[0]?.id ?? -1;
+  const result = m.reduce(withToast, { 'id': id, 'type': 'DISMISS_TOAST' });
+  assert.equal(result.state.toasts.length, 0);
 });

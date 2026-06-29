@@ -39,15 +39,15 @@ function assertSchemaAnnotations(
 // ── MyrmCapabilities tests ───────────────────────────────────────────────────
 
 describe('MyrmCapabilities.registry', () => {
-  it('has exactly 19 entries', () => {
-    assert.equal(MyrmCapabilities.registry.length, 19);
+  it('has exactly 23 entries', () => {
+    assert.equal(MyrmCapabilities.registry.length, 23);
   });
 
-  it('has exactly 8 queries and 11 commands', () => {
+  it('has exactly 11 queries and 12 commands', () => {
     const queries = MyrmCapabilities.registry.filter((c) => c.type === 'query');
     const commands = MyrmCapabilities.registry.filter((c) => c.type === 'command');
-    assert.equal(queries.length, 8, 'expected 8 query capabilities');
-    assert.equal(commands.length, 11, 'expected 11 command capabilities');
+    assert.equal(queries.length, 11, 'expected 11 query capabilities');
+    assert.equal(commands.length, 12, 'expected 12 command capabilities');
   });
 
   it('names are unique', () => {

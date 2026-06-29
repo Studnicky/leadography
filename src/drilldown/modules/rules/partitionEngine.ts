@@ -15,7 +15,7 @@ import {
   MatcherType
 } from '../matchers/index.js';
 import { Utils } from '../utils.js';
-import { valueConverter } from './value-converter.js';
+import { valueConverter } from './valueConverter.js';
 
 class ExclusiveMatcherType {
   static get(matchersByType: Map<MatcherType, MatcherUnionType[]>): MatcherType | null {

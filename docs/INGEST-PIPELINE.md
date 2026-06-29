@@ -16,9 +16,15 @@ Live build status for the whole project lives in [STATUS](./STATUS.md). For this
 - The foundation (§5 ontology, §6 schemas) and the mock generators (§3) are **built**.
 - The §7–§10 pipeline — vendor adapters, the §9 DAG nodes, enrichment, and dual-graph
   emission — is **built and merged**. The live path is `src/orchestration/` + `src/nodes/`;
-  `src/ingestion/` is deleted; 688 unit tests pass including the e2e ingest regression.
+  `src/ingestion/` is deleted; 869 unit tests pass including the e2e ingest regression.
 - Kalman / PatternOfLife / cadence math is **active** in the 7-signal scoring composite.
 - `SET_CONFIG` recalc from stored data is **wired** — no re-ingest on knob change.
+- ZIP decompression (`fflate`, single/multi-entry) is **delivered** in
+  `DecompressOrSkipNode` — single-entry picks that entry; multi-entry picks the first
+  CSV/JSON/NDJSON file found; unknown inner type rejects clearly.
+- DAG checkpoint-resume is **wired** — `IndexedDbCheckpointStore` (browser) and
+  `MemoryCheckpointStore` (headless) back `Dagonizer.resume`; an aborted ingest
+  captures a checkpoint and resumes from the interrupted cursor on the next run.
 
 ---
 
@@ -571,14 +577,13 @@ Non-node artifacts:
 
 ## 11. Outstanding work
 
-Waves 1–4 are built and merged; 688 unit tests pass; the tree type-checks clean.
+All pipeline waves built and merged; 869 unit tests pass; the tree type-checks clean.
 See [STATUS](./STATUS.md) for the authoritative ticket register. Remaining:
 
-- Myrm conversational agent (`src/myrm/` + `src/app/myrm/` + `MyrmPanel`) is built and lint-clean.
-- Real in-browser LLM classify client + `BackoffWaitNode`/`RetryPolicyRegistry` retry
-  loops around LLM nodes (currently `NoopLlmClient`).
-- Wire the worker to emit `DataGap` events; render gap warnings in the FE.
-- `MAP-3` local-time scrubber + `TripsLayer` click→lead motion.
+- Real in-browser LLM classify client active: `LlmProvider.resolveConfig` passes the
+  chosen provider across the worker boundary; `ModelDetectClassifyNode` wraps it in
+  `ResilientLlmClient`. `BackoffWaitNode`/`RetryPolicyRegistry` retry loops planned for
+  full coverage of all LLM nodes.
 - Deploy to GitHub Pages (blocked on git remote).
 - `TieredGraphStore.threeTier` persistence path (post-contest).
 - Remaining module test runners (geo, dimensions, drilldown, graph, ontology/entities).

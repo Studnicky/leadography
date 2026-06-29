@@ -19,7 +19,10 @@ import type { AppStateType } from '../machine/AppState.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { Generators } from '../../generators/index.js';
+import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
+import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js';
+import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
@@ -99,6 +102,16 @@ class WorkerMsgToEvent {
         'uploadId': msg.uploadId
       };
     }
+    if (msg.type === 'schema:proposed') {
+      return {
+        'columns': msg.columns,
+        'fileName': msg.fileName,
+        'fingerprintGuess': msg.fingerprintGuess,
+        'inducedSchemaId': msg.inducedSchemaId,
+        'type': 'SCHEMA_PROPOSED',
+        'uploadId': msg.uploadId
+      };
+    }
     if (msg.type === 'timeline:result') {
       return {
         'buckets': msg.buckets,
@@ -109,6 +122,12 @@ class WorkerMsgToEvent {
     }
     if (msg.type === 'drilldown:map') {
       return { 'points': msg.points, 'queryId': msg.queryId, 'type': 'DRILLDOWN_MAP_RESULT' };
+    }
+    if (msg.type === 'anomaly:detected') {
+      return { 'anomalies': msg.anomalies, 'type': 'ANOMALIES_DETECTED' };
+    }
+    if (msg.type === 'experiment:result') {
+      return { 'analysis': msg.analysis, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
     }
     return null;
   }
@@ -200,6 +219,14 @@ export class AppRuntime {
 
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
     return {
+      'composeNarrative': async (effect) => {
+        const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
+        const mapper = new EvidencePayloadMapper();
+        const evidencePayload = mapper.map(effect.evidence);
+        const composer = new NarrativeComposer(llm);
+        const output = await composer.compose(evidencePayload);
+        await this._bus.publish('event', { 'narrative': output.narrative, 'type': 'NARRATIVE_RESULT' });
+      },
       'generateAndIngest': async (effect) => {
         // Re-resolve the active LLM backend before the upload batch so the
         // worker has the freshest config (handles key rotation mid-session).

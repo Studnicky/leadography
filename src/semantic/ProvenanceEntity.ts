@@ -3,19 +3,19 @@
  *
  * Produces RDF quads that record engine state-changing events as prov:Activity
  * nodes in the provenance named graph. The IRI for each activity is derived
- * deterministically from the activity type and subject IRI via FNV-1a hash
- * (browser-safe; no Node.js crypto dependency).
+ * deterministically from the activity type and subject IRI via FNV-1a 64-bit
+ * hash (browser-safe; no Node.js crypto dependency).
  *
  * @module
  */
 
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 
-import { Hash } from '@studnicky/json';
 import { Terms } from '@studnicky/json-tology';
 
 import type { FromSchema } from '../schemas/FromSchema.js';
 
+import { Hash64 } from '../graph/Hash64.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
 import { IriPrimitive, LabelPrimitive } from '../schemas/primitives.js';
@@ -118,13 +118,13 @@ export namespace ProvenanceEntity {
 
   /**
    * Derives a deterministic activity IRI from the activity type and seed parts.
-   * Uses FNV-1a hash (browser-safe; no Node.js crypto).
+   * Uses FNV-1a 64-bit hash (browser-safe; no Node.js crypto).
    */
   export class ActivityIri {
     private constructor() { /* static-only */ }
     static from(activityType: string, ...seedParts: readonly string[]): string {
       const seed = [activityType, ...seedParts].join('|');
-      return `${LeadographyIris.provenanceActivityBase}:${Hash.value(seed)}`;
+      return `${LeadographyIris.provenanceActivityBase}:${Hash64.value(seed)}`;
     }
   }
 

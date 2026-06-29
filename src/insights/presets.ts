@@ -312,6 +312,45 @@ ORDER BY DESC(COALESCE(?appCount, 0))
 LIMIT 20
 `.trim();
 
+// ── Preset 9: cross-surface activity by platform (UNION) ─────────────────────
+// Unifies click_fact, lead_fact, and postback_fact record counts per platform
+// into one ranked table via SPARQL UNION, with a ?surface discriminator column
+// so the caller can distinguish the three surfaces in a single result set.
+// No aggregation library constructs beyond basic GROUP BY + COUNT are needed;
+// UNION replaces three separate queries with one.
+
+const SPARQL_CROSS_SURFACE_ACTIVITY = `
+SELECT ?surface ?platform (COUNT(?rec) AS ?count)
+WHERE {
+  {
+    GRAPH <${G}> {
+      ?rec <${rk}> "click_fact" .
+      ?rec <${plat}> ?platform .
+    }
+    BIND("click" AS ?surface)
+  }
+  UNION
+  {
+    GRAPH <${G}> {
+      ?rec <${rk}> "lead_fact" .
+      ?rec <${plat}> ?platform .
+    }
+    BIND("lead" AS ?surface)
+  }
+  UNION
+  {
+    GRAPH <${G}> {
+      ?rec <${rk}> "postback_fact" .
+      ?rec <${plat}> ?platform .
+    }
+    BIND("postback" AS ?surface)
+  }
+}
+GROUP BY ?surface ?platform
+ORDER BY ?surface DESC(?count)
+LIMIT 30
+`.trim();
+
 // ── Preset registry ───────────────────────────────────────────────────────────
 
 export const PRESETS: PresetType[] = [
@@ -378,5 +417,13 @@ export const PRESETS: PresetType[] = [
     'label': 'Approval Rate by Platform',
     'params': [],
     'sparql': SPARQL_APPROVAL_BY_PLATFORM
+  },
+  {
+    'columns': ['surface', 'platform', 'count'],
+    'description': 'Record counts from click, lead, and postback surfaces combined into one ranked table per platform — surfaces appear as rows with a discriminator column so volume can be compared across the full funnel.',
+    'id': 'cross-surface-activity',
+    'label': 'Cross-Surface Activity by Platform',
+    'params': [],
+    'sparql': SPARQL_CROSS_SURFACE_ACTIVITY
   }
 ];

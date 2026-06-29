@@ -19,4 +19,5 @@ type GenSelectionType = {
 export type AppEffectType =
   | { 'message': Protocol.UiToWorkerMsgType; 'variant': 'sendWorker'; }
   | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'streamDownload'; }
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'generateAndIngest'; };
+  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'generateAndIngest'; }
+  | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; };

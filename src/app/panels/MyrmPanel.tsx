@@ -63,6 +63,7 @@ export function MyrmPanel(): React.JSX.Element {
       const agent = agentRef.current;
       const conversation = withUser.map((e) => { const result = e.turn; return result; });
       const result = await agent.run({
+        'anomalies': state.anomalies,
         'config': state.config,
         'conversation': conversation,
         'pockets': Array.from(state.pockets.values()),

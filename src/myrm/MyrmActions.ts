@@ -102,6 +102,20 @@ const dispatch: Record<string, HandlerFn> = {
 
   'retune': (_args, _lookup, _makeId) => {return [{ 'type': 'RETUNE' }];},
 
+  'run-experiment': (args, _lookup, makeId) => {
+    const analysis = args['analysis'];
+    if (analysis !== 'holdout' && analysis !== 'creative' && analysis !== 'landing') {return [];}
+    const queryId = makeId();
+    const rawParams = args['params'];
+    const params: Protocol.ExperimentQueryParamsType = {};
+    if (typeof rawParams === 'object' && rawParams !== null && !Array.isArray(rawParams)) {
+      const p = rawParams as Record<string, unknown>;
+      if (typeof p['dimensionField'] === 'string') { params.dimensionField = p['dimensionField']; }
+      if (typeof p['signal'] === 'string') { params.signal = p['signal']; }
+    }
+    return [{ 'analysis': analysis, 'params': params, 'queryId': queryId, 'type': 'RUN_EXPERIMENT' }];
+  },
+
   'select': (args, _lookup, makeId) => {
     const pocketId = args['pocketId'];
     if (typeof pocketId !== 'string') {return [];}

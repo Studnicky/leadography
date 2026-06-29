@@ -7,7 +7,7 @@ import type {
 } from '../../types/index.js';
 
 import { Utils } from '../utils.js';
-import { valueConverter } from './value-converter.js';
+import { valueConverter } from './valueConverter.js';
 
 function itemPassesDateFilter(item: DataRecordType, filter: DateRangeFilterRuleType): boolean {
   const value = Utils.getPropertyValue(item, filter.property);

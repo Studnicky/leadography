@@ -21,6 +21,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import { ServiceContainer } from '../../src/orchestration/ServiceContainer.js';
 
 // ── (h) services() throws before prepareLoad ──────────────────────────────────
@@ -242,6 +243,47 @@ test('prepare methods are idempotent — double-call is a no-op', async () => {
   await container.prepareEmbed();
   await container.prepareEmbed(); // second call is a no-op
   assert.equal(container.embedPrepared, true);
+
+  await container.disposeAll();
+});
+
+// ── vector-store backend selection ───────────────────────────────────────────
+
+test('prepareEmbed() default: InMemoryVecStore (vectorStore: memory)', async () => {
+  const container = new ServiceContainer(); // no config → defaults to memory
+  await container.prepareLoad();
+  await container.prepareEmbed();
+
+  // vecStoreInstance() returns the InMemoryVecStore instance
+  const impl = container.vecStoreInstance();
+  assert.ok(impl !== null, 'vecStoreInstance() should return InMemoryVecStore when backend is memory');
+
+  // functional sanity: count() works
+  const services = container.services();
+  const colName = services.config.vectorCollection;
+  await services.vecStore.createCollection(colName, 4);
+  const cnt = await services.vecStore.count(colName);
+  assert.equal(cnt, 0);
+
+  await container.disposeAll();
+});
+
+test('prepareEmbed() sqlite backend: SqliteVecStore selected, vecStoreInstance() is null', async () => {
+  const config = { ...ConfigEntity.CONFIG_DEFAULTS, 'performance': { ...ConfigEntity.CONFIG_DEFAULTS.performance, 'vectorStore': 'sqlite' as const } };
+  const container = new ServiceContainer({ 'config': config });
+  await container.prepareLoad();
+  await container.prepareEmbed();
+
+  // vecStoreInstance() is null — sqlite store is not InMemoryVecStore
+  const impl = container.vecStoreInstance();
+  assert.equal(impl, null, 'vecStoreInstance() should be null when sqlite backend is active');
+
+  // functional sanity: vecStore interface still works
+  const services = container.services();
+  const colName = services.config.vectorCollection;
+  await services.vecStore.createCollection(colName, 4);
+  const cnt = await services.vecStore.count(colName);
+  assert.equal(cnt, 0);
 
   await container.disposeAll();
 });

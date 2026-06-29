@@ -35,6 +35,8 @@
  * @module
  */
 
+import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { GroupNodeValueType } from '../../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
@@ -106,14 +108,18 @@ export namespace Protocol {
   };
 
   /**
-   * Serialisable node in the HierarchicalGrouper tree returned for a drilldown
-   * query. `value` is always a plain string (ranges are JSON.stringify'd).
-   * `recordCount` is the total leaf records under this node's subtree.
+   * Serialisable node in the RulesProcessor tree returned for a drilldown query.
+   * `value` is a human-readable string label. `richValue` carries the structured
+   * group value for type-aware panel rendering (date range, CIDR, numeric range,
+   * semver, sequential, or alphabetic). `recordCount` is the total leaf records
+   * under this node's subtree.
    */
   export type DrilldownGroupNodeType = {
     'grouped': DrilldownGroupNodeType[] | null;
     'property': null | string;
     'recordCount': number;
+    /** Type-aware group value; use drilldown typeguards to narrow and format. */
+    'richValue'?: GroupNodeValueType | null;
     'value': null | string;
   };
 
@@ -183,6 +189,13 @@ export namespace Protocol {
   export type TimelineBucketType = {
     'centroids': TimelineCentroidType[];
     'tMs': number;
+  };
+
+  /** Per-column schema mapping proposal item. */
+  export type SchemaMappingColumnType = {
+    'column': string;
+    'confidence': number | null;
+    'predicateIRI': string | null;
   };
 
   // ── Worker → UI messages ──────────────────────────────────────────────────
@@ -382,14 +395,86 @@ export namespace Protocol {
     'type': 'drilldown:map';
   };
 
+  /**
+   * Emitted by the worker after a schema induction pass on an unknown-vendor
+   * upload. Carries the induced schema ID, fingerprint guess, and per-column
+   * predicate proposals so the UI can display a mapping-confirmation panel.
+   *
+   * The upload remains paused until the UI sends a `confirm-mapping` message.
+   */
+  export type SchemaProposedMsgType = {
+    'columns': SchemaMappingColumnType[];
+    'fileName': string;
+    'fingerprintGuess': string | null;
+    'inducedSchemaId': string;
+    'type': 'schema:proposed';
+    'uploadId': string;
+  };
+
+  /**
+   * A single entry in a lineage result — one related entity with its relation
+   * type discriminator. Relation 'identity' means the IRI participates in the
+   * same owl:sameAs transitive cluster as the queried entity. Relation
+   * 'provenance' means it is an ancestor in the prov:wasDerivedFrom chain.
+   */
+  export type LineageEntryType = {
+    'iri': string;
+    'relation': 'identity' | 'provenance';
+  };
+
+  /** Which experiment analyzer to run. */
+  export type ExperimentAnalysisType = 'creative' | 'holdout' | 'landing';
+
+  /** Optional params forwarded with an experiment:query request. */
+  export type ExperimentQueryParamsType = {
+    /** Dimension field for creative-angle correlation (default: 'platform'). */
+    'dimensionField'?: string;
+    /** Performance signal for creative-angle correlation (default: 'approvedLeadRate'). */
+    'signal'?: string;
+  };
+
+  /** A single row in an experiment result — keys are column names, values are primitives. */
+  export type ExperimentRowType = Record<string, null | number | string>;
+
+  /**
+   * Emitted alongside `aggregate:delta` whenever the fold is re-derived.
+   * Carries the full list of z-score anomalies detected across the pocket
+   * population. Empty array when the population is too small or no outliers exist.
+   */
+  export type AnomalyDetectedMsgType = {
+    'anomalies': Anomaly.Type[];
+    'type': 'anomaly:detected';
+  };
+
+  /** Worker→UI: experiment analysis result returned for an experiment:query. */
+  export type ExperimentResultMsgType = {
+    'analysis': ExperimentAnalysisType;
+    'queryId': string;
+    'rows': ExperimentRowType[];
+    'type': 'experiment:result';
+  };
+
+  /**
+   * Worker→UI: lineage query result carrying identity-cluster and
+   * provenance-chain entries for the queried entity IRI.
+   */
+  export type LineageResultMsgType = {
+    'entries': LineageEntryType[];
+    'queryId': string;
+    'type': 'lineage:result';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
+    | AnomalyDetectedMsgType
     | ClearedMsgType
     | DataGapsMsgType
     | DrilldownMapResultMsgType
     | EmbedCompleteMsgType
     | EmbedProgressMsgType
+    | ExperimentResultMsgType
     | IngestProgressMsgType
+    | LineageResultMsgType
     | InsightCatalogMsgType
     | InsightResultMsgType
     | LoadCompleteMsgType
@@ -399,6 +484,7 @@ export namespace Protocol {
     | ReifyCompleteMsgType
     | ReifyProgressMsgType
     | RejectRowMsgType
+    | SchemaProposedMsgType
     | SemanticResultMsgType
     | SourceDetectedMsgType
     | TimelineResultMsgType
@@ -542,17 +628,52 @@ export namespace Protocol {
     'uploadId': string;
   };
 
+  /**
+   * Sent by the UI after the operator reviews and optionally edits the
+   * per-column predicate proposals. The worker ingests the retained Blob
+   * using the confirmed mapping.
+   */
+  export type ConfirmMappingMsgType = {
+    /** Column-to-predicateIRI mapping confirmed/edited by the operator. */
+    'mapping': Record<string, string>;
+    'type': 'confirm-mapping';
+    'uploadId': string;
+  };
+
   /** UI→Worker: request timeline buckets from the data graph. */
   export type TimelineQueryMsgType = {
     'queryId': string;
     'type': 'timeline:query';
   };
 
+  /**
+   * UI→Worker: retrieve the identity cluster and provenance lineage for a
+   * given entity or record IRI. The worker responds with a `lineage:result`
+   * message carrying the merged entries from both graphs.
+   */
+  export type LineageQueryMsgType = {
+    /** Absolute IRI of the entity or record to trace. */
+    'entityIri': string;
+    'queryId': string;
+    'type': 'lineage:query';
+  };
+
+  /** UI→Worker: run an experiment analyzer over the current fold/records. */
+  export type ExperimentQueryMsgType = {
+    'analysis': ExperimentAnalysisType;
+    'params': ExperimentQueryParamsType;
+    'queryId': string;
+    'type': 'experiment:query';
+  };
+
   export type UiToWorkerMsgType =
+    | ConfirmMappingMsgType
     | ConfirmSourceMsgType
     | ClearMsgType
+    | ExperimentQueryMsgType
     | InsightListMsgType
     | InsightQueryMsgType
+    | LineageQueryMsgType
     | QueryMsgType
     | RemapMsgType
     | RetuneMsgType

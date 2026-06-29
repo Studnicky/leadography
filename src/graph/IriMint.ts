@@ -2,8 +2,8 @@
  * IriMint — deterministic IRI minter for Leadography records and activities.
  *
  * Produces `urn:leadography:<recordType/activityType>:<hash>` IRIs from stable input fields using
- * FNV-1a 32-bit hashing (browser-safe; no Node.js crypto). Object key order is
- * normalised by `Hash.value` so that two objects with the same entries in
+ * FNV-1a 64-bit hashing (browser-safe; no Node.js crypto). Object key order is
+ * normalised by `Hash64.value` so that two objects with the same entries in
  * different insertion orders produce the same IRI (REQ-ONT-6).
  *
  * No `Date.now()` or random component — same input always yields the same IRI.
@@ -12,7 +12,7 @@
  * @module
  */
 
-import { Hash } from '@studnicky/json';
+import { Hash64 } from './Hash64.js';
 
 export namespace IriMint {
 
@@ -36,26 +36,26 @@ export namespace IriMint {
    * The seed parts are joined with `|` before hashing so that each element
    * contributes distinctly to the hash (matching `ProvenanceEntity.ActivityIri`).
    *
-   * @returns `urn:leadography:<activityType>:<fnv1a-32-hex>`
+   * @returns `urn:leadography:<activityType>:<fnv1a-64-hex>`
    */
   export function forActivity(args: ForActivityArgsType): string {
     const { activityType, seedParts } = args;
     const seed = seedParts.join('|');
-    const hash = Hash.value(seed);
+    const hash = Hash64.value(seed);
     return `urn:leadography:${activityType}:${hash}`;
   }
 
   /**
    * Mint a deterministic record IRI from a recordType and a required-fields object.
    *
-   * Object key order is normalised by `Hash.value` so field insertion order does
+   * Object key order is normalised by `Hash64.value` so field insertion order does
    * not affect the resulting IRI.
    *
-   * @returns `urn:leadography:<recordType>:<fnv1a-32-hex>`
+   * @returns `urn:leadography:<recordType>:<fnv1a-64-hex>`
    */
   export function forRecord(args: ForRecordArgsType): string {
     const { recordType, requiredFields } = args;
-    const hash = Hash.value(requiredFields);
+    const hash = Hash64.value(requiredFields);
     return `urn:leadography:${recordType}:${hash}`;
   }
 }

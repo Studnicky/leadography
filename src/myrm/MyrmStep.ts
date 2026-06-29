@@ -46,7 +46,7 @@ export namespace MyrmStep {
                 'type': 'object'
               },
               'capability': {
-                'description': 'The registered capability name to invoke. Must be one of the 19 registered Myrm capabilities.',
+                'description': 'The registered capability name to invoke. Must be one of the 23 registered Myrm capabilities.',
                 'enum': [
                   'evidence',
                   'drilldown',
@@ -56,6 +56,9 @@ export namespace MyrmStep {
                   'list-insights',
                   'list-pockets',
                   'describe-schema',
+                  'list-anomalies',
+                  'explain-pocket',
+                  'trace-lineage',
                   'navigate',
                   'select',
                   'open-drilldown',
@@ -66,7 +69,8 @@ export namespace MyrmStep {
                   'tune-config',
                   'set-thresholds',
                   'retune',
-                  'export-download'
+                  'export-download',
+                  'run-experiment'
                 ],
                 'type': 'string'
               }

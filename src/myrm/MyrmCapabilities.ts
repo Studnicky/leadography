@@ -197,6 +197,67 @@ export namespace MyrmCapabilities {
       'type': 'query'
     },
 
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:list-anomalies',
+        'additionalProperties': false,
+        'description': 'Args for the list-anomalies query capability. Takes no arguments.',
+        'examples': [{}, {}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks what anomalies or statistical outliers have been detected in the current data. Returns the full anomaly list (pocket, dimension, z-score, severity) to the scratchpad for reasoning.',
+      'name': 'list-anomalies',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:explain-pocket',
+        'additionalProperties': false,
+        'description': 'Args for the explain-pocket query capability.',
+        'examples': [
+          { 'pocketId': 'geo:us:ca:los-angeles' },
+          { 'pocketId': 'geo:us:tx:dallas' }
+        ],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier to compose an evidence-grounded narrative for.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants a plain-language narrative interpretation of a specific pocket\'s evidence — what the tier, confidence, and signals mean for a media buyer. Fetches the evidence, composes a narrative, and returns it to the scratchpad.',
+      'name': 'explain-pocket',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:trace-lineage',
+        'additionalProperties': false,
+        'description': 'Args for the trace-lineage query capability.',
+        'examples': [
+          { 'entityIri': 'urn:leadography:record:click:abc123' },
+          { 'entityIri': 'urn:leadography:record:lead:xyz789' }
+        ],
+        'properties': {
+          'entityIri': {
+            'description': 'Absolute IRI of the entity or record to trace. Returns its identity cluster (transitive owl:sameAs) and provenance lineage (transitive prov:wasDerivedFrom ancestors).',
+            'type': 'string'
+          }
+        },
+        'required': ['entityIri'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to understand how a record or entity relates to others — which records are coreferent (the same entity via owl:sameAs) and which records this record was derived from (the provenance ancestry chain). Queries the identity and provenance named graphs using transitive property paths.',
+      'name': 'trace-lineage',
+      'type': 'query'
+    },
+
     // ── Commands (dispatch AppEvents that update the UI) ─────────────────────
 
     {
@@ -456,6 +517,35 @@ export namespace MyrmCapabilities {
       },
       'description': 'Use when the user wants to download the current scored dataset. Dispatches GENERATE_DOWNLOAD so the app prepares and offers the file. Myrm does not modify or filter the data before export.',
       'name': 'export-download',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:run-experiment',
+        'additionalProperties': false,
+        'description': 'Args for the run-experiment command capability.',
+        'examples': [
+          { 'analysis': 'holdout' },
+          { 'analysis': 'creative', 'params': { 'dimensionField': 'platform', 'signal': 'approvedLeadRate' } }
+        ],
+        'properties': {
+          'analysis': {
+            'description': 'Which experiment analyzer to run: holdout (A/B holdout comparison), creative (creative-angle performance correlation), or landing (landing-page funnel analysis).',
+            'enum': ['creative', 'holdout', 'landing'],
+            'type': 'string'
+          },
+          'params': {
+            'additionalProperties': { 'type': 'string' },
+            'description': 'Optional string key-value parameters forwarded to the analyzer. For creative: dimensionField (default platform) and signal (default approvedLeadRate).',
+            'type': 'object'
+          }
+        },
+        'required': ['analysis'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker. Results will appear in the experiments panel.',
+      'name': 'run-experiment',
       'type': 'command'
     }
 

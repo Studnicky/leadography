@@ -10,7 +10,7 @@
 > tool-call schemas, the pure-FSM front end driving a real worker, the deck.gl map
 > with MapView/\_GlobeView and LOD-clamped ScatterplotLayer nodes, and the end-to-end
 > browser ingest) is built and green: `tsc` 0 (node + app configs), eslint clean,
-> 692 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
+> 869 unit tests pass, `vite build` green, demo runs in-browser (deck globe with
 > visible LOD nodes, load → reify → embed → map populates).
 >
 > **Contents and settings are delivered.** Every algorithm knob is sourced from the
@@ -54,12 +54,13 @@
 - **T3.2 — Myrm conversational agent (delivered).** `src/myrm/` (DOM-free contracts) +
   `src/app/myrm/` (the agent) + `MyrmPanel` (the chat surface) are built and lint-clean.
   Myrm is a bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
-  registry (`MyrmCapabilities`) of 8 query capabilities (evidence, drilldown, provenance,
-  semantic-search, insight-rows, list-insights, list-pockets, describe-schema) and 11
-  command capabilities (navigate, select, open-drilldown, set-group-by, set-map-mode,
-  show-insight, show-search, tune-config, set-thresholds, retune, export-download) that
-  map to `AppEvents` via `MyrmActions`. It is non-destructive (never clears, uploads,
-  generates, or caps). `MyrmAgent` runs on the main thread, reads worker data through
+  registry (`MyrmCapabilities`) of 11 query capabilities (evidence, drilldown, provenance,
+  semantic-search, insight-rows, list-insights, list-pockets, describe-schema,
+  list-anomalies, explain-pocket, trace-lineage) and 12 command capabilities (navigate,
+  select, open-drilldown, set-group-by, set-map-mode, show-insight, show-search,
+  tune-config, set-thresholds, retune, export-download, run-experiment) that map to
+  `AppEvents` via `MyrmActions`. It is non-destructive (never clears, uploads, generates,
+  or caps). `MyrmAgent` runs on the main thread, reads worker data through
   `WorkerQueryClient`, resolves its LLM from `LlmProvider`, and dispatches command events
   through the runtime. **AC:** a plain-language question about a pocket or setting returns
   a grounded response; with no LLM backend the agent degrades to a deterministic
@@ -72,8 +73,11 @@
   coin-sort), emits `source:detected { detectedModel, recordType, confidence }`, and
   auto-proceeds when `confidence >= llmConfidenceThreshold` (all 12 known vendors
   classify at 1.0). Low-confidence uploads pause for user confirmation via
-  `SourceConfirmPanel`. `ColumnMappingProposal` per-column mapping is deferred to
-  `[S1-COLUMNS]` (see FRONTEND.md).
+  `SourceConfirmPanel`.
+- **S1-COLUMNS — Per-column schema mapping (delivered).** `ShapeObservationAccumulator` +
+  `SchemaInducer` (coinsort induction) run on unknown uploads and produce a candidate
+  field map; `SchemaMappingPanel` surfaces the mapping for operator confirmation; `InducedAdapter`
+  ingests under the confirmed map.
 - **T4.2 — Data-gap warnings (delivered).** The worker derives `DataGap[]` from the
   stored fold (per-signal gaps + a "no downstream value data" warning when no value
   surface was ingested) and flags low-sample pockets below the live
@@ -83,6 +87,18 @@
   map to a pocket-local hour from already-streamed pockets (RT-7, client-side);
   `TripsLayer` animates click→lead motion (lead records carry a realistic intra-cell geo
   offset from their click so the motion is visible without disturbing pocket aggregation).
+- **Anomaly detection → toast (delivered).** `AnomalyDetector` (z-score) fires
+  `ANOMALIES_DETECTED` → `ToastHost` popup + `AnomalyPanel` in the bottom tab. No
+  Slack/Discord.
+- **NarrativeComposer (delivered).** `NarrativeComposer` (evidence-gated, deterministic
+  fallback) composes on evidence load via `AppRuntime` and on `explain-pocket` via
+  `MyrmCapabilityExecutor`; output surfaces in `EvidenceView` and Myrm chat.
+- **Experiments panel (delivered).** `HoldoutSuggester`, `CreativeAngleCorrelator`, and
+  `LandingPageDiff` back the `ExperimentsPanel`; Myrm `run-experiment` capability
+  dispatches `RUN_EXPERIMENT` events.
+- **Lineage queries (delivered).** `lineageQuery.ts` builds SPARQL with `owl:sameAs+`
+  identity cluster and `prov:wasDerivedFrom+` provenance lineage, consumed by Myrm
+  `trace-lineage`.
 - **Deploy.** No git remote is configured; a live URL requires remote + push + Pages
   enable — the owner's action. The `.github/workflows/pages.yml` + `base` + `404.html`
   + `.nojekyll` assets exist and the local build is green; deploy is blocked on pushing
@@ -92,9 +108,9 @@
 
 ## Optional / post-contest (deferred — see [FUTURE](./FUTURE.md))
 
-`TieredGraphStore.threeTier`; persistent `sqlite-vec`; direct platform/postback
-connectors; anomaly alerting + Slack/Discord; XLSX import; live FX; resumable
-large-import HITL; multi-session persistence; behavioral test runners for the remaining
-ported modules (geo, dimensions, drilldown, graph, ontology/entities). Drilldown perf:
-the exhaustive query keys on platform then refines client-side — fine at demo scale;
-add country/region to the SPARQL key if volumes grow.
+`TieredGraphStore.threeTier`; native vec0 KNN (SqliteVecStore ships as a headless option;
+browser in-memory is the default); direct platform/postback connectors; XLSX import;
+live FX; OPFS multi-device sync; multi-session persistence; behavioral test runners for
+the remaining ported modules (geo, dimensions, drilldown, graph, ontology/entities).
+Drilldown perf: the exhaustive query keys on platform then refines client-side — fine at
+demo scale; add country/region to the SPARQL key if volumes grow.

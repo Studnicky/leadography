@@ -105,7 +105,7 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
         step.action.capability,
         step.action.args,
         state,
-        { 'lookup': lookup, 'makeQueryId': makeQueryId, 'queryClient': this.#queryClient }
+        { 'llm': this.#llm, 'lookup': lookup, 'makeQueryId': makeQueryId, 'queryClient': this.#queryClient }
       );
       state.scratchpad.push(`[${step.action.capability}] ${obs}`);
       return NodeOutputBuilder.of('step');

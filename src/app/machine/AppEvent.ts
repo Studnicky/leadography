@@ -7,6 +7,7 @@
  * @module
  */
 
+import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
@@ -79,6 +80,8 @@ export type AppEventType =
   // ── Source-type confirm events (FE-5a) ───────────────────────────────────────
   | { 'autoProceeded': boolean; 'confidence': number; 'detectedModel': string; 'fileName': string; 'recordType': string; 'type': 'SOURCE_DETECTED'; 'uploadId': string; }
   | { 'model': string; 'type': 'CONFIRM_SOURCE'; 'uploadId': string; }
+  | { 'columns': Protocol.SchemaMappingColumnType[]; 'fileName': string; 'fingerprintGuess': string | null; 'inducedSchemaId': string; 'type': 'SCHEMA_PROPOSED'; 'uploadId': string; }
+  | { 'mapping': Record<string, string>; 'type': 'CONFIRM_MAPPING'; 'uploadId': string; }
   // ── Timeline playback events ───────────────────────────────────────────────
   | { 'queryId': string; 'type': 'REQUEST_TIMELINE'; }
   | { 'buckets': Protocol.TimelineBucketType[]; 'queryId': string; 'range': { 'maxMs': number; 'minMs': number }; 'type': 'TIMELINE_RESULT'; }
@@ -88,4 +91,13 @@ export type AppEventType =
   | { 'type': 'STOP_PLAYBACK'; }
   // ── Drilldown map events ───────────────────────────────────────────────────
   | { 'points': Protocol.MapPointType[]; 'queryId': string; 'type': 'DRILLDOWN_MAP_RESULT'; }
-  | { 'type': 'CLOSE_DRILLDOWN'; };
+  | { 'type': 'CLOSE_DRILLDOWN'; }
+  // ── Anomaly events ─────────────────────────────────────────────────────────
+  | { 'anomalies': Anomaly.Type[]; 'type': 'ANOMALIES_DETECTED'; }
+  // ── Toast events ───────────────────────────────────────────────────────────
+  | { 'id': number; 'type': 'DISMISS_TOAST'; }
+  // ── Experiment events ──────────────────────────────────────────────────────
+  | { 'analysis': Protocol.ExperimentAnalysisType; 'params': Protocol.ExperimentQueryParamsType; 'queryId': string; 'type': 'RUN_EXPERIMENT'; }
+  | { 'analysis': Protocol.ExperimentAnalysisType; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
+  // ── Narrative events ───────────────────────────────────────────────────────
+  | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; };

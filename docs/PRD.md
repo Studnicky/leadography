@@ -96,10 +96,9 @@ A single hosted, map-first web app. The contest demo must show the system can:
 
 - **center** — map with geo aggregation and pocket overlays. The renderer uses
   `ScatterplotLayer` (scored points), `ArcLayer` (proximity arcs between pockets),
-  and two `HeatmapLayer` passes for scale-vs-poison density (scale pockets green,
-  poison pockets red, both weighted by score). Future layers: `H3HexagonLayer`
-  for hex pockets coloured by score, and `TripsLayer` for click-and-lead flow
-  animation.
+  two `HeatmapLayer` passes for scale-vs-poison density (scale pockets green, poison
+  pockets red, both weighted by score), and `TripsLayer` (click→lead motion). Future
+  layers: `H3HexagonLayer` for hex pockets coloured by score.
 - **left rail** — upload, schema mapping, filters
 - **right rail** — flagged pockets, evidence, recommendations
 - **bottom panel** — drilldown table for campaigns, creatives, pages, offers
@@ -145,9 +144,11 @@ in [INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
 Explain → Visualize`
 
 1. Import files (drag-and-drop; multiple sources stream concurrently).
-2. Fingerprint likely source type; propose a column mapping. A user-facing
-   confirm step for the proposed mapping is planned; the current build applies
-   the detected mapping automatically via `ModelDetectClassifyNode`.
+2. Fingerprint likely source type; propose a column mapping. Known vendors
+   classify at 1.0 confidence and auto-proceed; unknown uploads surface a
+   `SchemaMappingPanel` confirm step where the operator reviews and corrects the
+   proposed field map before ingest (`ModelDetectClassifyNode` → `SchemaMappingPanel`
+   → `InducedAdapter`).
 3. Validate and coerce rows into canonical records, retaining row-level
    provenance.
 4. Normalize timestamps to UTC plus the pocket's local-market timezone.
@@ -163,14 +164,14 @@ Explain → Visualize`
 
 - map-first scored-point view of profitable vs toxic traffic (renderer:
   `ScatterplotLayer` + `ArcLayer` + dual `HeatmapLayer` for scale-vs-poison
-  density; `H3HexagonLayer` and `TripsLayer` are future)
+  density + `TripsLayer` click→lead motion; `H3HexagonLayer` is future)
 - time-of-day overlays adjusted to local timezone
 - "scale pockets" list and "poison pockets" list
 - drilldown table for campaigns, creatives, pages, and offers
 - evidence pane explaining why a pocket is flagged (tier, confidence, sample size,
   and threshold — per-signal detail view is planned)
-- data-gap warnings when confidence is low (planned — `DataGap` schema is defined;
-  rendering surface is not yet built; see [REMEDIATION.md](./REMEDIATION.md) P10)
+- data-gap warnings when confidence is low (`DataGapPanel` wired; per-pocket gaps and
+  global surface warnings rendered in the `data-gaps` bottom tab)
 - a plain-language "ask your data" query that flies the map to, and highlights, the
   matching pocket or record
 
@@ -209,10 +210,10 @@ of the product, not a presentation flourish.
 ### Confidence and data gaps
 
 Every pocket carries a confidence score driven by sample size and metric
-completeness. The `DataGap` schema is defined and populated by the pipeline.
-Low-confidence pockets will be labelled, not hidden; missing surfaces (e.g. no
-postback file uploaded) will raise explicit data-gap warnings rather than
-fabricating certainty. The rendering surface for these warnings is planned.
+completeness. The `DataGap` schema is defined, populated by the pipeline, and
+rendered by `DataGapPanel`. Low-confidence pockets are labelled, not hidden;
+missing surfaces (e.g. no postback file uploaded) raise explicit data-gap warnings
+rather than fabricating certainty.
 
 ### Read like a weather map, ask like a meteorologist
 
@@ -242,6 +243,5 @@ explanation.
 ## Phase 2, if continued
 
 Direct platform connectors; affiliate-network connectors; CRM and ESP connectors;
-anomaly alerting; Slack or Discord delivery; creative-angle correlation with
-profitable pockets; landing-page change diffs against performance shifts;
-automated holdout and retest suggestions.
+native vec0 KNN for production-scale vector search; OPFS multi-device sync and
+persistent multi-session accounts.

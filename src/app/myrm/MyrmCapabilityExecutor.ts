@@ -10,11 +10,14 @@
  * @module
  */
 
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
+
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { MyrmState } from './MyrmState.js';
 
 import { MyrmActions } from '../../myrm/MyrmActions.js';
 import { MyrmCapabilities } from '../../myrm/MyrmCapabilities.js';
+import { EvidencePayloadMapper, NarrativeComposer } from '../../narrative/index.js';
 import { TrafficPocketScore } from '../../schemas/analysis/TrafficPocketScore.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
 import { MyrmPrompts } from './MyrmPrompts.js';
@@ -22,6 +25,7 @@ import { MyrmPrompts } from './MyrmPrompts.js';
 type LookupFnType = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 
 type ExecutorDepsType = {
+  'llm': LlmClientInterface;
   'lookup': LookupFnType;
   'makeQueryId': () => string;
   'queryClient': WorkerQueryClient;
@@ -95,6 +99,26 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return `evidence for ${pocketId}: tier=${payload.tier} confidence=${payload.confidence.toFixed(3)} threshold=${payload.thresholdCrossed} sampleSize=${payload.sampleSize}`;
   },
 
+  'explain-pocket': async (args, _state, deps): Promise<string> => {
+    const pocketId = typeof args['pocketId'] === 'string' ? args['pocketId'] : null;
+    if (pocketId === null) {
+      return 'explain-pocket: missing pocketId arg';
+    }
+    const result = await deps.queryClient.query({ 'pocketId': pocketId, 'queryVariant': 'evidence' });
+    const payload = result.payload;
+    if (payload === null) {
+      return `explain-pocket: no evidence for ${pocketId}`;
+    }
+    if (!('confidence' in payload)) {
+      return `explain-pocket: unexpected payload type for ${pocketId}`;
+    }
+    const mapper = new EvidencePayloadMapper();
+    const evidencePayload = mapper.map(payload);
+    const composer = new NarrativeComposer(deps.llm);
+    const output = await composer.compose(evidencePayload);
+    return `narrative for ${pocketId}:\n${output.narrative}\nAudience: ${output.persona.audienceFraming}\nAction: ${output.persona.recommendedAction}\nConfidence note: ${output.persona.confidenceNote}`;
+  },
+
   'insight-rows': async (args, _state, deps): Promise<string> => {
     const preset = typeof args['preset'] === 'string' ? args['preset'] : null;
     if (preset === null) {
@@ -109,6 +133,17 @@ const queryHandlers: Record<string, HandlerFnType> = {
     const cols = result.columns.join(' | ');
     const rows = result.rows.slice(0, 10).map(r => { const line = Object.values(r).join(' | '); return line; }).join('\n');
     return `insight ${preset} (${result.columns.length} cols, ${result.rows.length} rows):\n${cols}\n${rows}`;
+  },
+
+  'list-anomalies': (_args, state, _deps): Promise<string> => {
+    if (state.anomalies.length === 0) {
+      return Promise.resolve('no anomalies detected');
+    }
+    const lines = state.anomalies.map(a => {
+      const result = `  ${a.pocketId} | ${a.metric} | z=${a.zScore.toFixed(2)} | ${a.severity}`;
+      return result;
+    });
+    return Promise.resolve([`${state.anomalies.length} anomaly/anomalies:`, ...lines].join('\n'));
   },
 
   'list-insights': async (_args, _state, deps): Promise<string> => {
@@ -158,6 +193,39 @@ const queryHandlers: Record<string, HandlerFnType> = {
       return result;
     });
     return ['semantic hits:', ...lines].join('\n');
+  },
+
+  'trace-lineage': async (args, _state, deps): Promise<string> => {
+    const entityIri = typeof args['entityIri'] === 'string' ? args['entityIri'] : null;
+    if (entityIri === null) {
+      return 'trace-lineage: missing entityIri arg';
+    }
+    const result = await deps.queryClient.lineage({ 'entityIri': entityIri });
+    if (result.entries.length === 0) {
+      return `trace-lineage for ${entityIri}: no identity or provenance entries found`;
+    }
+    const identityEntries = result.entries.filter(e => { return e.relation === 'identity'; });
+    const provenanceEntries = result.entries.filter(e => { return e.relation === 'provenance'; });
+    const parts: string[] = [`lineage for ${entityIri}:`];
+    if (identityEntries.length > 0) {
+      parts.push(`  identity cluster (${identityEntries.length.toString()} co-referent):`);
+      for (const e of identityEntries.slice(0, 5)) {
+        parts.push(`    ${e.iri}`);
+      }
+      if (identityEntries.length > 5) {
+        parts.push(`    … and ${(identityEntries.length - 5).toString()} more`);
+      }
+    }
+    if (provenanceEntries.length > 0) {
+      parts.push(`  provenance chain (${provenanceEntries.length.toString()} ancestors):`);
+      for (const e of provenanceEntries.slice(0, 5)) {
+        parts.push(`    ${e.iri}`);
+      }
+      if (provenanceEntries.length > 5) {
+        parts.push(`    … and ${(provenanceEntries.length - 5).toString()} more`);
+      }
+    }
+    return parts.join('\n');
   }
 
 };

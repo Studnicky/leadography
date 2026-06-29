@@ -9,9 +9,11 @@
  *                          gz/zip, and 'uncompressed' with contentType='unknown'
  *                          for empty/unrecognisable content.
  *   DecompressOrSkipNode — round-trips gz → original text, re-sniffs inner type;
- *                          rejects zip with a clear actionable message; no-ops
- *                          on 'none' compression; rejects unknown inner type
- *                          after decompression.
+ *                          decompresses single-entry zip → inner csv/json type;
+ *                          multi-entry zip selects first data entry; zip with no
+ *                          data entries rejects with a clear message; invalid zip
+ *                          bytes reject with decompression error; no-ops on 'none'
+ *                          compression; rejects unknown inner type after decompression.
  *   RouteFormatNode      — dispatches detectedContentType to the correct parser
  *                          port; rejects unknown/null with explicit reason.
  *   ParseCsvNode         — parses Meta CSV export into state.parsedRows.
@@ -23,6 +25,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+
+import { zipSync } from 'fflate';
 
 import type { NodeContextType } from '@studnicky/dagonizer';
 import { Batch } from '@studnicky/dagonizer';
@@ -274,21 +278,100 @@ test('DecompressOrSkipNode: none compression passes through unchanged', async ()
   assert.equal(port, 'continue');
 });
 
-test('DecompressOrSkipNode: zip compression rejects with clear actionable message', async () => {
-  const zipMagic = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+test('DecompressOrSkipNode: zip single-entry CSV decompresses and re-sniffs contentType csv', async () => {
+  const csvText = 'campaign_name,spend\nSummer Sale,100\nWinter Sale,200\n';
+  const csvBytes = new TextEncoder().encode(csvText);
+  const zipBytes = zipSync({ 'data.csv': csvBytes });
   const state = new IngestUploadState();
   state.payload = {
-    fileId: 'test-zip',
+    fileId: 'test-zip-csv',
     fileName: 'data.csv.zip',
     formatHint: null,
     mimeType: 'application/zip',
-    sizeBytes: zipMagic.length,
-    source: new Blob([zipMagic]),
+    sizeBytes: zipBytes.length,
+    source: new Blob([zipBytes]),
     uploadedAt: 1_000_000,
   };
   state.detectedCompression = 'zip';
   state.detectedContentType = 'unknown';
-  state.resolvedBlob = new Blob([zipMagic]);
+  state.resolvedBlob = new Blob([zipBytes]);
+  const { port, state: out } = await runDecompress(state);
+  assert.equal(port, 'continue');
+  assert.equal(out.detectedContentType, 'csv');
+  assert.ok(out.resolvedBlob !== null, 'expected a resolved blob after zip extraction');
+  const innerText = await out.resolvedBlob!.text();
+  assert.equal(innerText, csvText);
+});
+
+test('DecompressOrSkipNode: zip single-entry JSON decompresses and re-sniffs contentType json', async () => {
+  const jsonText = JSON.stringify([{ campaign: 'A', spend: 50 }]);
+  const jsonBytes = new TextEncoder().encode(jsonText);
+  const zipBytes = zipSync({ 'report.json': jsonBytes });
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-zip-json',
+    fileName: 'report.json.zip',
+    formatHint: null,
+    mimeType: 'application/zip',
+    sizeBytes: zipBytes.length,
+    source: new Blob([zipBytes]),
+    uploadedAt: 1_000_000,
+  };
+  state.detectedCompression = 'zip';
+  state.detectedContentType = 'unknown';
+  state.resolvedBlob = new Blob([zipBytes]);
+  const { port, state: out } = await runDecompress(state);
+  assert.equal(port, 'continue');
+  assert.equal(out.detectedContentType, 'json');
+});
+
+test('DecompressOrSkipNode: zip multi-entry picks first data file and logs selection', async () => {
+  const csvText = 'name,value\nfoo,1\n';
+  const csvBytes = new TextEncoder().encode(csvText);
+  const readmeBytes = new TextEncoder().encode('# readme');
+  // fflate preserves insertion order of object keys in modern JS engines
+  const zipBytes = zipSync({
+    'README.md': readmeBytes,
+    'leads.csv': csvBytes,
+    'extra.csv': new TextEncoder().encode('extra,col\n'),
+  });
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-zip-multi',
+    fileName: 'bundle.zip',
+    formatHint: null,
+    mimeType: 'application/zip',
+    sizeBytes: zipBytes.length,
+    source: new Blob([zipBytes]),
+    uploadedAt: 1_000_000,
+  };
+  state.detectedCompression = 'zip';
+  state.detectedContentType = 'unknown';
+  state.resolvedBlob = new Blob([zipBytes]);
+  const { port, state: out } = await runDecompress(state);
+  assert.equal(port, 'continue');
+  assert.equal(out.detectedContentType, 'csv');
+  // The selected entry should be a csv (not the README)
+  const innerText = await out.resolvedBlob!.text();
+  assert.ok(innerText.includes(','), 'expected CSV content in resolved blob');
+});
+
+test('DecompressOrSkipNode: zip with no data entries rejects with clear message', async () => {
+  const readmeBytes = new TextEncoder().encode('# readme');
+  const zipBytes = zipSync({ 'README.md': readmeBytes, 'image.png': new Uint8Array([0, 1, 2]) });
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-zip-no-data',
+    fileName: 'no-data.zip',
+    formatHint: null,
+    mimeType: 'application/zip',
+    sizeBytes: zipBytes.length,
+    source: new Blob([zipBytes]),
+    uploadedAt: 1_000_000,
+  };
+  state.detectedCompression = 'zip';
+  state.detectedContentType = 'unknown';
+  state.resolvedBlob = new Blob([zipBytes]);
   const { port, state: out } = await runDecompress(state);
   assert.equal(port, 'reject');
   assert.ok(out.rejects.length > 0, 'expected a reject capture');
@@ -297,8 +380,32 @@ test('DecompressOrSkipNode: zip compression rejects with clear actionable messag
     'expected zip mention in reject reason'
   );
   assert.ok(
-    out.rejects[0]!.reason.toLowerCase().includes('extract'),
-    'expected extraction guidance in reject reason'
+    out.rejects[0]!.reason.toLowerCase().includes('no csv'),
+    'expected "no CSV" guidance in reject reason'
+  );
+});
+
+test('DecompressOrSkipNode: invalid zip bytes reject with decompression error', async () => {
+  const notAZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+  const state = new IngestUploadState();
+  state.payload = {
+    fileId: 'test-bad-zip',
+    fileName: 'data.zip',
+    formatHint: null,
+    mimeType: 'application/zip',
+    sizeBytes: notAZip.length,
+    source: new Blob([notAZip]),
+    uploadedAt: 1_000_000,
+  };
+  state.detectedCompression = 'zip';
+  state.detectedContentType = 'unknown';
+  state.resolvedBlob = new Blob([notAZip]);
+  const { port, state: out } = await runDecompress(state);
+  assert.equal(port, 'reject');
+  assert.ok(out.rejects.length > 0, 'expected a reject capture');
+  assert.ok(
+    out.rejects[0]!.reason.toLowerCase().includes('zip'),
+    'expected zip mention in reject reason'
   );
 });
 

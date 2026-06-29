@@ -22,5 +22,12 @@ export default defineConfig({
       },
     },
   },
+  // The pipeline worker is a module worker (`new Worker(url, { type: 'module' })`).
+  // ES format lets the worker bundle code-split — required once the worker lazily
+  // imports the optional SqliteVecStore (wa-sqlite). The default `iife` forbids
+  // code-splitting and fails the build.
+  worker: {
+    format: 'es',
+  },
   plugins: [react()],
 })

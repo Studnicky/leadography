@@ -110,11 +110,10 @@ To be adopted from `@studnicky/dagonizer-patterns-flow` (REMEDIATION P4; not yet
 - `PredicateGateNode` — gate scale-vs-poison routing.
 - `ReduceNode`, `DedupeByKeyNode`, `GroupByFieldNode` — the aggregation step.
 
-Checkpointing (Leadography runs in the browser): planned (REMEDIATION P7) —
-`IndexedDbCheckpointStore` from `@studnicky/dagonizer-store-indexeddb` (not yet
-a dependency) as the browser-durable default (HITL/resume-ready); `OpfsCheckpointStore`
-where OPFS is available; `MemoryCheckpointStore` for the in-memory demo. `SqliteStore` is
-Node-only — skip for the web build.
+Checkpointing: `IndexedDbCheckpointStore` (browser, `@studnicky/dagonizer-store-indexeddb`)
+and `MemoryCheckpointStore` (headless) are wired via `Dagonizer.resume` — an aborted
+ingest captures a checkpoint at the interrupted cursor and resumes from it on the next run.
+`SqliteStore` is Node-only — not used in the browser build.
 
 Skip for MVP: the LLM adapter/embedder packages except one explanation adapter
 (below); `dagonizer-patterns-graph` / `RdfStore` (no SPARQL in the score path);
@@ -301,25 +300,18 @@ Leadography Dagonizer nodes.
 
 ### 8. Drilldown grouping — leftovers
 
-Lift directly (pure, dependency-free) from `leftovers/drilldown/src/modules/`:
+From `leftovers/drilldown/src/modules/` (copied into `src/drilldown/`, zero runtime
+dependencies):
 
-- `DataAnalyzer.analyze(records, options)` → `{ properties, recommendedGrouping }`
-  — samples records, discovers groupable properties, recommends a grouping order
-  by ascending cardinality.
+- `RulesProcessor` — `generateRules` + `process(records, rules)` with temporal
+  bucketing (`dimensions/time.ts`), CIDR/semver/range/date handlers. The live path in
+  `worker.ts drilldownFromGraph`.
 - `HierarchicalGrouper` — `group(records, { propertyPriority })` → `GroupNode`
-  tree; `buildPathIndex` / `findNodeByPath` for O(1) expand/collapse navigation;
-  numeric range grouping built in.
+  tree; `buildPathIndex` / `findNodeByPath` for O(1) expand/collapse. The documented
+  simple-grouping alternative.
+- `DataAnalyzer.analyze(records, options)` → `{ properties, recommendedGrouping }`.
 - `matcherHandlers` / `matcherHandlersByType` — CIDR / semver / date / range
-  handlers for grouping within a pocket.
-- `RulesProcessor` — `process(records, rules)` for explicit bucket definitions
-  (date ranges, numeric spend bands), `generateRules` to auto-derive them, and
-  `flattenToGroups(tree)` to yield leaf record arrays ready to render as table
-  rows.
-
-For the bottom-panel drilldown, feed joined records with
-`propertyPriority: ['campaign_id', 'creative_id', 'page_id', 'offer_id']`. The
-package (`@noocodec/drilldown`) has zero runtime dependencies — copy `src/`
-directly into Leadography.
+  handlers.
 
 ### 9. Explanation — Dagonizer LLM adapter
 
@@ -432,12 +424,12 @@ Substrate-backed execution throughout.
 
 ### Post-contest hardening (roadmap)
 
-`threeTier` graph (Oxigraph + Fuseki) with reification; embeddings/vector
-semantic search; direct platform and postback connectors (the `ripperoni` HTTP/DAG
-stack is the closest fit); anomaly alerting and Slack/Discord delivery; resumable
-large-import DAG runs; richer graph lineage; automated holdout/retest. The clean
-`GraphStoreAdapterInterface` and Dagonizer DAG seams make each of these additive,
-which is the "extensible architecture" the contest rewards.
+`threeTier` graph (Oxigraph + Fuseki) with reification; native vec0 KNN
+(`SqliteVecStore` ships as a headless option; native KNN replaces JS cosine scan for
+production scale); direct platform and postback connectors (the `ripperoni` HTTP/DAG
+stack is the closest fit); OPFS multi-device sync and persistent multi-session accounts.
+The clean `GraphStoreAdapterInterface` and Dagonizer DAG seams make each of these
+additive, which is the "extensible architecture" the contest rewards.
 
 ## Risks
 

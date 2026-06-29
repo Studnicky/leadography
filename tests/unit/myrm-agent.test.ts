@@ -176,6 +176,7 @@ describe('MyrmAgent', () => {
     });
 
     const result = await agent.run({
+      'anomalies': [],
       'config': CONFIG,
       'conversation': [],
       'pockets': POCKETS,
@@ -217,6 +218,7 @@ describe('MyrmAgent', () => {
     });
 
     const result = await agent.run({
+      'anomalies': [],
       'config': CONFIG,
       'conversation': [],
       'pockets': POCKETS,
@@ -235,6 +237,7 @@ describe('MyrmAgent', () => {
     });
 
     const result = await agent.run({
+      'anomalies': [],
       'config': CONFIG,
       'conversation': [],
       'pockets': POCKETS,
@@ -259,6 +262,7 @@ describe('MyrmAgent', () => {
     });
 
     const result = await agent.run({
+      'anomalies': [],
       'config': CONFIG,
       'conversation': [],
       'pockets': [],
@@ -278,6 +282,7 @@ describe('MyrmAgent', () => {
     });
 
     const result = await agent.run({
+      'anomalies': [],
       'config': CONFIG,
       'conversation': [],
       'pockets': POCKETS,
@@ -299,6 +304,7 @@ describe('MyrmAgent', () => {
 describe('MyrmPrompts.step', () => {
 
   const state = MyrmState.create({
+    'anomalies': [],
     'config': CONFIG,
     'conversation': [],
     'pockets': POCKETS,
@@ -311,7 +317,7 @@ describe('MyrmPrompts.step', () => {
     assert.ok(prompt.includes('What is the best pocket?'), 'must include the question');
   });
 
-  it('includes all 19 capability names from MyrmCapabilities.names', () => {
+  it('includes all 22 capability names from MyrmCapabilities.names', () => {
     const prompt = MyrmPrompts.step(state, { 'forceFinal': false });
     for (const name of MyrmCapabilities.names) {
       assert.ok(
@@ -323,6 +329,7 @@ describe('MyrmPrompts.step', () => {
 
   it('includes scratchpad entries when present', () => {
     const stateWithScratchpad = MyrmState.create({
+      'anomalies': [],
       'config': CONFIG,
       'conversation': [],
       'pockets': POCKETS,

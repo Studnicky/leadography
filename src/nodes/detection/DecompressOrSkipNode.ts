@@ -7,18 +7,21 @@
  *               re-sniffs the inner `state.detectedContentType` using the same
  *               content-detection logic as `IdentifyFormatNode` (magic bytes /
  *               extension / MIME). Routes `'continue'`.
- *   - `'zip'` → rejects with a clear, actionable message. Browser
- *               `DecompressionStream` does not support zip natively; the user
- *               must extract and re-upload the inner file. Routes `'reject'`.
+ *   - `'zip'` → decompresses via `fflate.unzipSync`, picks the first
+ *               CSV/JSON/NDJSON entry (single-entry archives pick that entry
+ *               unconditionally; multi-entry picks the first data file found).
+ *               Re-sniffs the inner `detectedContentType`. Routes `'continue'`
+ *               on success, `'reject'` if no data entries are found or if
+ *               decompression fails.
  *   - `'none'` → no-op; routes `'continue'` without touching `resolvedBlob`
  *               or `detectedContentType`.
  *
  * Output ports: `'continue' | 'reject'`
  *
  * Mutates:
- *   - `state.resolvedBlob`        — replaced with decompressed bytes (gz path)
- *   - `state.detectedContentType` — updated to re-sniffed inner type (gz path)
- *   - `state.rejects`             — appended on zip or decompression failure
+ *   - `state.resolvedBlob`        — replaced with decompressed bytes (gz/zip path)
+ *   - `state.detectedContentType` — updated to re-sniffed inner type (gz/zip path)
+ *   - `state.rejects`             — appended on decompression or format failure
  *
  * @module
  */
@@ -26,6 +29,7 @@
 import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
 
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { unzipSync } from 'fflate';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { IngestUploadState } from './IngestUploadState.js';
@@ -56,7 +60,7 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
     }
 
     if (compression === 'zip') {
-      return DecompressOrSkipNode.rejectZip(state);
+      return await DecompressOrSkipNode.handleZip(state);
     }
 
     // 'none' or null (pass-through from the uncompressed port)
@@ -113,15 +117,98 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
     return NodeOutputBuilder.of('continue');
   }
 
-  private static rejectZip(
+  /**
+   * Extensions recognised as data files when scanning a multi-entry ZIP archive.
+   * Checked against the lowercased entry path — the first match wins.
+   */
+  private static readonly DATA_EXTENSIONS = ['.csv', '.json', '.ndjson', '.jsonl'] as const;
+
+  private static async handleZip(
     state: IngestUploadState
-  ): NodeOutputType<DecompressOutputType> {
-    const result = DecompressOrSkipNode.appendReject(
-      state,
-      'detect-format',
-      'ZIP archives are not yet supported — extract and upload the inner file directly'
-    );
-    return result;
+  ): Promise<NodeOutputType<DecompressOutputType>> {
+    const blob = state.resolvedBlob;
+    if (blob === null) {
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        'ZIP detected but no resolved blob available'
+      );
+    }
+
+    const ab = await blob.arrayBuffer();
+    let entries: [string, Uint8Array][];
+    try {
+      const unzipped = unzipSync(new Uint8Array(ab));
+      entries = Object.entries(unzipped);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        `ZIP decompression failed: ${message}`
+      );
+    }
+
+    if (entries.length === 0) {
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        'ZIP archive contains no entries'
+      );
+    }
+
+    // Single-entry archives use that entry unconditionally.
+    // Multi-entry archives scan for the first CSV/JSON/NDJSON file.
+    let chosen: [string, Uint8Array] | undefined;
+    if (entries.length === 1) {
+      chosen = entries[0];
+    } else {
+      for (const entry of entries) {
+        const lower = entry[0].toLowerCase();
+        let isDataFile = false;
+        for (const ext of DecompressOrSkipNode.DATA_EXTENSIONS) {
+          if (lower.endsWith(ext)) {
+            isDataFile = true;
+            break;
+          }
+        }
+        if (isDataFile) {
+          chosen = entry;
+          break;
+        }
+      }
+    }
+
+    if (chosen === undefined) {
+      const names: string[] = [];
+      for (const entry of entries) {
+        names.push(entry[0]);
+      }
+      const listed = names.join(', ');
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        `ZIP archive contains no CSV, JSON, or NDJSON entries (found: ${listed})`
+      );
+    }
+
+    const [entryName, entryBytes] = chosen;
+    // Slice to ensure a plain ArrayBuffer-backed Uint8Array (fflate types use ArrayBufferLike).
+    const innerBlob = new Blob([entryBytes.slice(0)]);
+    state.resolvedBlob = innerBlob;
+
+    const contentType = await IdentifyFormatNode.sniffContentType(innerBlob, null, entryName);
+    state.detectedContentType = contentType;
+
+    if (contentType === 'unknown') {
+      return DecompressOrSkipNode.appendReject(
+        state,
+        'decompress',
+        `ZIP entry '${entryName}' decompressed successfully but inner content type could not be determined`
+      );
+    }
+
+    return NodeOutputBuilder.of('continue');
   }
 
   private static appendReject(

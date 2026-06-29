@@ -9,9 +9,11 @@
  *                    NO embedder. Fast — safe on the hot upload path.
  *   prepareReify() — dynamically imports + constructs TieredGraphStore
  *                    (N3 + Comunica). Called after load completes.
- *   prepareEmbed() — dynamically imports + constructs InMemoryVecStore and
- *                    the embedder (TransformersEmbedder in browser, StubEmbedder
- *                    headless). Calls connect() on both. Called after reify.
+ *   prepareEmbed() — dynamically imports + constructs the configured vector
+ *                    store backend ('memory' → InMemoryVecStore, 'sqlite' →
+ *                    SqliteVecStore with MemoryVFS fallback) and the embedder
+ *                    (TransformersEmbedder in browser, StubEmbedder headless).
+ *                    Calls connect() on both. Called after reify.
  *
  * Dispose methods free resources but do not have to be called between
  * reify and embed — the worker keeps graph + vec alive for drilldown/ask
@@ -30,6 +32,7 @@ import type { Logger } from '@studnicky/logger';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
 import type { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
+import type { SqliteVecStore } from '../semantic/SqliteVecStore.js';
 import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
 
 import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
@@ -144,6 +147,7 @@ class VecStoreGuard {
 
 export class ServiceContainer {
 
+  readonly #config: ConfigEntity.Type;
   readonly #forBrowser: boolean;
   readonly #logger: Logger | null;
 
@@ -171,7 +175,8 @@ export class ServiceContainer {
   #vecStore: VectorStoreInterface | null = null;
   #vecStoreImpl: InMemoryVecStore | null = null;
 
-  constructor(options?: { 'forBrowser'?: boolean; 'logger'?: Logger }) {
+  constructor(options?: { 'config'?: ConfigEntity.Type; 'forBrowser'?: boolean; 'logger'?: Logger; }) {
+    this.#config = options?.config ?? ConfigEntity.CONFIG_DEFAULTS;
     this.#forBrowser = options?.forBrowser === true;
     this.#logger = options?.logger ?? null;
   }
@@ -293,6 +298,10 @@ export class ServiceContainer {
 
   /**
    * Dynamically import, construct, and connect the embedder and vector store.
+   * The vector store backend is selected from `config.performance.vectorStore`:
+   *   - 'memory' (default): InMemoryVecStore — embeddings in RAM.
+   *   - 'sqlite': SqliteVecStore — persisted via wa-sqlite (IndexedDB in browser,
+   *     MemoryVFS headless). Falls back to InMemoryVecStore on connect failure.
    * In browser mode (`forBrowser: true`), loads TransformersEmbedder (ONNX WASM).
    * In headless mode, uses StubEmbedder (zero vectors, no I/O).
    * Calls connect() on both services before returning. Idempotent.
@@ -312,11 +321,36 @@ export class ServiceContainer {
       'status': 'in_progress'
     }));
 
-    const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
-    const vecStore = new InMemoryVecStore();
-    await vecStore.connect();
+    const vectorStoreBackend = this.#config.performance.vectorStore;
+    let vecStore: VectorStoreInterface;
+
+    if (vectorStoreBackend === 'sqlite') {
+      try {
+        const { SqliteVecStore } = await import('../semantic/SqliteVecStore.js');
+        const sqliteStore: SqliteVecStore = new SqliteVecStore('leadography-vec');
+        await sqliteStore.connect();
+        vecStore = sqliteStore;
+        // #vecStoreImpl stays null — vecStoreInstance() returns null for sqlite backend
+      } catch (err) {
+        this.#logger?.warn(Log.entry({
+          'component': 'service-container',
+          'message': `SqliteVecStore failed to connect — falling back to InMemoryVecStore: ${String(err)}`,
+          'operation': 'prepare-embed'
+        }));
+        const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
+        const memStore = new InMemoryVecStore();
+        await memStore.connect();
+        vecStore = memStore;
+        this.#vecStoreImpl = memStore;
+      }
+    } else {
+      const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
+      const memStore = new InMemoryVecStore();
+      await memStore.connect();
+      vecStore = memStore;
+      this.#vecStoreImpl = memStore;
+    }
     this.#vecStore = vecStore;
-    this.#vecStoreImpl = vecStore;
 
     this.#logger?.debug(Log.entry({
       'component': 'service-container',
