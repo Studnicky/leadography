@@ -33,7 +33,7 @@
 >
 > **Exhaustive drilldown.** `Query.drilldownFromGraph` issues a per-dimension SPARQL
 > query keyed on the pocket's dimension and returns every record in the pocket;
-> `HierarchicalGrouper` builds the tree. One `Geohash.encode` encoder is shared by
+> `DrillDown` builds the tree. One `Geohash.encode` encoder is shared by
 > the fold and the drilldown.
 >
 > **Geo provenance.** Pockets carry a real `geoType` (`derived`/`inferred`);

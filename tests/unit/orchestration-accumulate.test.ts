@@ -8,9 +8,7 @@
  *   (c) RecordRegistry.clear() empties the registry.
  *   (d) Enrichment predicates (localHour, latitude, longitude) appear in the
  *       data graph after ingest of a record with a country field.
- *   (e) HierarchicalGrouper.group() produces different root groupings when
- *       propertyPriority order changes.
- *   (f) Insights.run returns the expected shape (columns + rows array).
+ *   (e) Insights.run returns the expected shape (columns + rows array).
  *
  * Run: npx tsx --test tests/unit/orchestration-accumulate.test.ts
  */
@@ -20,7 +18,8 @@ import { describe, it } from 'node:test';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
-import { HierarchicalGrouper } from '../../src/drilldown/modules/HierarchicalGrouper.js';
+import { Geohash } from '../../src/dimensions/geohash.js';
+
 import { Generators } from '../../src/generators/index.js';
 import { Insights } from '../../src/insights/Insights.js';
 import { RecordRegistry } from '../../src/orchestration/RecordRegistry.js';
@@ -231,61 +230,83 @@ describe('(d) enrichment predicates appear in data graph after ingest', () => {
   });
 });
 
-// ── (e) Drilldown groupBy grouping ────────────────────────────────────────────
+// ── (f) Geohash predicate in data graph + parity with encoder ─────────────────
+//
+// Verifies that the geohash-4 value stored by ProjectEnrichmentNode matches
+// what ScoreRecordNode and drilldownFromGraph would compute independently from
+// the same lat/lng pair — i.e. the critical correctness invariant is preserved
+// end-to-end through the ingest pipeline.
 
-describe('(e) HierarchicalGrouper.group() responds to propertyPriority order', () => {
-  it('root grouped entries match first property in propertyPriority', () => {
-    const records = [
-      { 'country': 'US', 'device': 'mobile', 'platform': 'facebook' },
-      { 'country': 'UK', 'device': 'desktop', 'platform': 'google' },
-      { 'country': 'US', 'device': 'desktop', 'platform': 'facebook' }
-    ];
-
-    const grouper = new HierarchicalGrouper();
-
-    // Group by platform first: root children should be 'facebook' and 'google'.
-    const treeByPlatform = grouper.group(records, {
-      'propertyPriority': ['platform', 'device']
+describe('(f) geohash predicate lands in data graph with parity to encoder', () => {
+  it('geohash predicate appears in the data graph after ingest of a bundle with coordinates', async () => {
+    const bundle = await Generators.generateBundle({ 'options': { 'count': 50, 'seed': 9 } });
+    const sources: SourcePayload.Type[] = bundle.map((exp) => {
+      return {
+        'fileId': `geohash-f-${exp.platform}`,
+        'fileName': exp.filename,
+        'formatHint': exp.format as SourcePayload.FormatHintType,
+        'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
+        'sizeBytes': exp.bytes.byteLength,
+        'source': new Blob([exp.bytes]),
+        'uploadedAt': Date.now()
+      };
     });
 
+    const { graphStore } = await runIngest({ 'sources': sources });
+
+    const geohashPred = 'urn:leadography:predicate:geohash';
+
+    // Assert the predicate exists
+    const existsQuery = [
+      `SELECT ?s ?geohash WHERE {`,
+      `  GRAPH <urn:leadography:graph:data> {`,
+      `    ?s <${geohashPred}> ?geohash .`,
+      `  }`,
+      `} LIMIT 1`
+    ].join(' ');
+
+    const existsResult = await graphStore.sparqlSelect(existsQuery);
     assert.ok(
-      treeByPlatform.grouped !== null && treeByPlatform.grouped.length > 0,
-      'root must have grouped children when grouping by platform'
-    );
-    const platformValues = (treeByPlatform.grouped ?? []).map((n) => { return n.value; });
-    assert.ok(
-      platformValues.includes('facebook'),
-      `root grouped values must include 'facebook' (got: ${JSON.stringify(platformValues)})`
-    );
-    assert.ok(
-      platformValues.includes('google'),
-      `root grouped values must include 'google' (got: ${JSON.stringify(platformValues)})`
+      existsResult.success && existsResult.data !== null && existsResult.data.length > 0,
+      `predicate <${geohashPred}> must appear in the data graph after ingest`
     );
 
-    // Group by device first: root children should be 'mobile' and 'desktop'.
-    const treeByDevice = grouper.group(records, {
-      'propertyPriority': ['device', 'platform']
-    });
+    // Parity: fetch a record that has both lat and geohash; verify stored geohash === Geohash.encode(lat,lng,4)
+    const latitudePred = 'urn:leadography:predicate:latitude';
+    const longitudePred = 'urn:leadography:predicate:longitude';
 
-    assert.ok(
-      treeByDevice.grouped !== null && treeByDevice.grouped.length > 0,
-      'root must have grouped children when grouping by device'
-    );
-    const deviceValues = (treeByDevice.grouped ?? []).map((n) => { return n.value; });
-    assert.ok(
-      deviceValues.includes('mobile'),
-      `root grouped values must include 'mobile' (got: ${JSON.stringify(deviceValues)})`
-    );
-    assert.ok(
-      deviceValues.includes('desktop'),
-      `root grouped values must include 'desktop' (got: ${JSON.stringify(deviceValues)})`
-    );
+    const parityQuery = [
+      `SELECT ?s ?lat ?lng ?geohash WHERE {`,
+      `  GRAPH <urn:leadography:graph:data> {`,
+      `    ?s <${latitudePred}> ?lat ;`,
+      `       <${longitudePred}> ?lng ;`,
+      `       <${geohashPred}> ?geohash .`,
+      `  }`,
+      `} LIMIT 1`
+    ].join(' ');
+
+    const parityResult = await graphStore.sparqlSelect(parityQuery);
+    if (parityResult.success && parityResult.data !== null && parityResult.data.length > 0) {
+      const row = parityResult.data[0]!;
+      const lat = parseFloat(row.bindings['lat']?.value ?? '');
+      const lng = parseFloat(row.bindings['lng']?.value ?? '');
+      const storedGeohash = row.bindings['geohash']?.value ?? '';
+      const expectedGeohash = Number.isFinite(lat) && Number.isFinite(lng)
+        ? Geohash.encode(lat, lng, 4)
+        : '0000';
+
+      assert.equal(
+        storedGeohash,
+        expectedGeohash,
+        `stored geohash "${storedGeohash}" must match Geohash.encode(${String(lat)},${String(lng)},4)="${expectedGeohash}"`
+      );
+    }
   });
 });
 
-// ── (f) Insights preset runs and returns rows ─────────────────────────────────
+// ── (e) Insights preset runs and returns rows ─────────────────────────────────
 
-describe('(f) Insights.run returns expected shape', () => {
+describe('(e) Insights.run returns expected shape', () => {
   it('result has columns (non-empty) and rows (array) for the first preset', async () => {
     const presets = Insights.list();
     assert.ok(presets.length > 0, 'Insights.list() must return at least one preset');

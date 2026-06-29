@@ -286,6 +286,142 @@ describe('richer SPARQL via Comunica (UNION / FILTER / OPTIONAL / property paths
     assert.equal(row.bindings['email']?.value, 'alice@example.org', 'OPTIONAL email bound');
   });
 
+  // ── filterStrEqOrUnbound ──────────────────────────────────────────────────────
+
+  it('filterStrEqOrUnbound: emits correct SPARQL string', () => {
+    const expr = SparqlTerm.filterStrEqOrUnbound(
+      SparqlTerm.variable('country'),
+      SparqlTerm.lit('ZZ')
+    );
+    assert.equal(expr.sparql, 'FILTER(!BOUND(?country) || STR(?country) = "ZZ")');
+    assert.equal(expr.type, 'filterExpr');
+  });
+
+  it('filterStrEqOrUnbound: escapes hostile literal (quote + brace injection)', () => {
+    const expr = SparqlTerm.filterStrEqOrUnbound(
+      SparqlTerm.variable('country'),
+      SparqlTerm.lit('a" ) } INJECT')
+    );
+    // The " must be escaped; the ) and } are not special inside "…" in SPARQL
+    assert.equal(expr.sparql, 'FILTER(!BOUND(?country) || STR(?country) = "a\\" ) } INJECT")');
+  });
+
+  it('filterStrEqOrUnbound: matches absent binding (unbound branch)', async () => {
+    // Seed: only Alice has a foaf:email; others are absent
+    const adapter = seedStore();
+
+    // Filter on email = "nobody@example.org" OR unbound — should match Bob, Carol, Dave
+    const query = SparqlBuilder.select({
+      'variables': [SparqlTerm.variable('name'), SparqlTerm.variable('email')],
+      'where': {
+        'filters': [
+          SparqlTerm.filterStrEqOrUnbound(
+            SparqlTerm.variable('email'),
+            SparqlTerm.lit('nobody@example.org')  // no record has this exact value
+          ),
+        ],
+        'optionals': [{
+          'triples': [{
+            'object':    SparqlTerm.variable('email'),
+            'predicate': SparqlTerm.iri(`${FOAF}email`),
+            'subject':   SparqlTerm.variable('person'),
+          }],
+        }],
+        'triples': [{
+          'object':    SparqlTerm.variable('name'),
+          'predicate': SparqlTerm.iri(`${FOAF}name`),
+          'subject':   SparqlTerm.variable('person'),
+        }],
+      },
+    });
+
+    const result = await adapter.sparqlSelect(query);
+    assert.ok(result.success);
+    assert.ok(result.data !== null);
+
+    // Bob, Carol, Dave have no email — match !BOUND; Alice has email but it ≠ sentinel → excluded
+    const names = extractValues(result.data, 'name');
+    assert.deepEqual(names, ['Bob', 'Carol', 'Dave'], 'unbound branch matches absent email');
+  });
+
+  it('filterStrEqOrUnbound: matches bound value that equals the literal', async () => {
+    const adapter = seedStore();
+
+    // Filter on email = "alice@example.org" OR unbound — should match Alice (equal) + Bob/Carol/Dave (unbound)
+    const query = SparqlBuilder.select({
+      'variables': [SparqlTerm.variable('name'), SparqlTerm.variable('email')],
+      'where': {
+        'filters': [
+          SparqlTerm.filterStrEqOrUnbound(
+            SparqlTerm.variable('email'),
+            SparqlTerm.lit('alice@example.org')
+          ),
+        ],
+        'optionals': [{
+          'triples': [{
+            'object':    SparqlTerm.variable('email'),
+            'predicate': SparqlTerm.iri(`${FOAF}email`),
+            'subject':   SparqlTerm.variable('person'),
+          }],
+        }],
+        'triples': [{
+          'object':    SparqlTerm.variable('name'),
+          'predicate': SparqlTerm.iri(`${FOAF}name`),
+          'subject':   SparqlTerm.variable('person'),
+        }],
+      },
+    });
+
+    const result = await adapter.sparqlSelect(query);
+    assert.ok(result.success);
+    assert.ok(result.data !== null);
+
+    const names = extractValues(result.data, 'name');
+    assert.deepEqual(names, ['Alice', 'Bob', 'Carol', 'Dave'],
+      'equal branch matches Alice; unbound branch matches the rest');
+  });
+
+  // ── filterUnbound ─────────────────────────────────────────────────────────────
+
+  it('filterUnbound: emits correct SPARQL string', () => {
+    const expr = SparqlTerm.filterUnbound(SparqlTerm.variable('device'));
+    assert.equal(expr.sparql, 'FILTER(!BOUND(?device))');
+    assert.equal(expr.type, 'filterExpr');
+  });
+
+  it('filterUnbound: matches only absent bindings (Bob, Carol, Dave have no email)', async () => {
+    const adapter = seedStore();
+
+    const query = SparqlBuilder.select({
+      'variables': [SparqlTerm.variable('name'), SparqlTerm.variable('email')],
+      'where': {
+        'filters': [
+          SparqlTerm.filterUnbound(SparqlTerm.variable('email')),
+        ],
+        'optionals': [{
+          'triples': [{
+            'object':    SparqlTerm.variable('email'),
+            'predicate': SparqlTerm.iri(`${FOAF}email`),
+            'subject':   SparqlTerm.variable('person'),
+          }],
+        }],
+        'triples': [{
+          'object':    SparqlTerm.variable('name'),
+          'predicate': SparqlTerm.iri(`${FOAF}name`),
+          'subject':   SparqlTerm.variable('person'),
+        }],
+      },
+    });
+
+    const result = await adapter.sparqlSelect(query);
+    assert.ok(result.success);
+    assert.ok(result.data !== null);
+
+    // Only those with no email binding pass (Alice is excluded because she has one)
+    const names = extractValues(result.data, 'name');
+    assert.deepEqual(names, ['Bob', 'Carol', 'Dave'], 'filterUnbound excludes Alice who has email');
+  });
+
   it('raw SPARQL with UNION + FILTER + OPTIONAL + property path executes via adapter', async () => {
     const adapter = seedStore();
 

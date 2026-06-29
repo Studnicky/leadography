@@ -91,7 +91,7 @@ function GroupByPicker(): React.JSX.Element {
         disabled={pocketId === null}
         onClick={() => {
           if (pocketId !== null) {
-            dispatch({ 'groupBy': groupBy, 'pocketId': pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+            dispatch({ 'drilldownConfig': { 'maxDepth': groupBy.length, 'propertyPriority': groupBy }, 'pocketId': pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
           }
         }}
       >

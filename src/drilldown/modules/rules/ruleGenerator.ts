@@ -2,6 +2,7 @@ import type {
   AutoGroupingConfigType,
   DataRecordType,
   DrilldownRulesType,
+  GroupingOptionsType,
   GroupValueUnionType,
   PropertyInfoType
 } from '../../types/index.js';
@@ -120,5 +121,29 @@ export const ruleGenerator = {
     const values = valueDiscoveryEngine.discoverValues(data, firstProperty);
 
     return LinearNodeTree.build(firstProperty, values);
+  },
+
+  /**
+   * Returns the full ordered list of properties for multi-level grouping,
+   * scored and ranked by how well they partition the data toward the target.
+   * @param data - Array of data records to analyze
+   * @param config - Auto-grouping configuration specifying target counts or sizes
+   * @param excludeProperties - Property names to exclude from consideration
+   * @returns Ordered list of property names for progressive grouping
+   */
+  'orderProperties': function (
+    data: DataRecordType[],
+    config: AutoGroupingConfigType,
+    excludeProperties?: string[]
+  ): string[] {
+    const opts: GroupingOptionsType = {};
+
+    if (excludeProperties !== undefined) {
+      opts.excludeProperties = excludeProperties;
+    }
+
+    const analysis = DataAnalyzer.analyze(data, opts);
+
+    return OptimalProperties.calculate(analysis, config);
   }
 };

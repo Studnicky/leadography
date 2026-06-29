@@ -45,6 +45,7 @@ const LAT_PRED = DataFactory.namedNode(LeadographyIris.latitudePred);
 const LNG_PRED = DataFactory.namedNode(LeadographyIris.longitudePred);
 const COUNTRY_PRED = DataFactory.namedNode(LeadographyIris.countryPred);
 const TIMEZONE_PRED = DataFactory.namedNode(LeadographyIris.timezonePred);
+const GEOHASH_PRED = DataFactory.namedNode(LeadographyIris.geohashPred);
 const XSD_INTEGER = DataFactory.namedNode(`${LeadographyIris.XSD}integer`);
 const XSD_DECIMAL = DataFactory.namedNode(`${LeadographyIris.XSD}decimal`);
 
@@ -115,6 +116,13 @@ export class ProjectEnrichmentNode extends ScalarNode<NormalizeFlowState, Output
     if (enrichment.timezone !== null && prov['timezone']?.provenanceType !== 'provided') {
       state.quads.push(
         DataFactory.quad(subject, TIMEZONE_PRED, DataFactory.literal(enrichment.timezone), DATA_GRAPH)
+      );
+    }
+
+    // geohash — always emit; '0000' is a valid fallback value for coord-absent records
+    if (enrichment.geohash !== null) {
+      state.quads.push(
+        DataFactory.quad(subject, GEOHASH_PRED, DataFactory.literal(enrichment.geohash), DATA_GRAPH)
       );
     }
 

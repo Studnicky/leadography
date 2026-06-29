@@ -12,8 +12,8 @@
  *
  * Wave 2 additions:
  *   - DrilldownGroupNodeType: serialisable GroupNode tree for the drilldown panel.
- *   - DrilldownPayloadType.groupRoot: the HierarchicalGrouper tree for the pocket.
- *   - QueryMsgType.groupBy: runtime property-priority override for drilldown.
+ *   - DrilldownPayloadType.groupRoot: the DrillDown tree for the pocket.
+ *   - DrilldownQueryMsgType.drilldownConfig: the complete DrillDown config that drives a drilldown.
  *   - InsightQueryMsgType / InsightResultMsgType: run a named SPARQL preset.
  *   - InsightListMsgType / InsightCatalogMsgType: fetch the preset catalog.
  *   - ClearMsgType / ClearedMsgType: wipe graph + fold + vectors.
@@ -36,6 +36,7 @@
  */
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { GroupNodeValueType } from '../../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
@@ -108,7 +109,7 @@ export namespace Protocol {
   };
 
   /**
-   * Serialisable node in the RulesProcessor tree returned for a drilldown query.
+   * Serialisable node in the DrillDown tree returned for a drilldown query.
    * `value` is a human-readable string label. `richValue` carries the structured
    * group value for type-aware panel rendering (date range, CIDR, numeric range,
    * semver, sequential, or alphabetic). `recordCount` is the total leaf records
@@ -134,7 +135,7 @@ export namespace Protocol {
       'spend': number;
       'totalCount': number;
     };
-    /** Root of the HierarchicalGrouper tree; null when no records are available. */
+    /** Root of the DrillDown tree; null when no records are available. */
     'groupRoot': DrilldownGroupNodeType | null;
     'pocketId': string;
     'sampleIris': string[];
@@ -506,23 +507,31 @@ export namespace Protocol {
   };
 
   /**
-   * Pocket-specific evidence or drilldown query.
-   *
-   * When `type === 'drilldown'`, the optional `groupBy` array overrides the
-   * default property-priority order used by `HierarchicalGrouper`. If absent,
-   * the worker uses `['platform', 'campaignId', 'offerId', 'device']`.
+   * Evidence or provenance query for a pocket. Carries no drilldown config —
+   * these variants read scored evidence / provenance metadata only.
    */
-  export type QueryMsgType = {
-    /**
-     * Property-priority order for the HierarchicalGrouper when queryVariant is
-     * 'drilldown'. Absent → default order.
-     */
-    'groupBy'?: string[];
+  export type EvidenceQueryMsgType = {
     'pocketId': string;
     'queryId': string;
-    'queryVariant': 'drilldown' | 'evidence' | 'provenance';
+    'queryVariant': 'evidence' | 'provenance';
     'type': 'query';
   };
+
+  /**
+   * Drilldown query for a pocket. A drilldown is driven by exactly one thing — a
+   * complete `DrillDownConfig`. There is no `groupBy` shorthand and no fallback:
+   * the config is required and used verbatim by the worker's DrillDown engine.
+   */
+  export type DrilldownQueryMsgType = {
+    'drilldownConfig': DrillDownConfig.Type;
+    'pocketId': string;
+    'queryId': string;
+    'queryVariant': 'drilldown';
+    'type': 'query';
+  };
+
+  /** Pocket-specific evidence/provenance or drilldown query. */
+  export type QueryMsgType = DrilldownQueryMsgType | EvidenceQueryMsgType;
 
   /**
    * Semantic (ask-your-data) query — runs dense + keyword hybrid search

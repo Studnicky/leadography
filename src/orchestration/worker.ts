@@ -41,15 +41,14 @@ import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
-import type { AutoGroupingConfigType, GroupNodeType } from '../drilldown/types/index.js';
+import type { GroupNodeType } from '../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
 import type { DataGap } from '../schemas/analysis/DataGap.js';
 import type { TrafficJoinRecord } from '../schemas/analysis/TrafficJoinRecord.js';
 import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
 
 import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
-import { Geohash } from '../dimensions/geohash.js';
-import { RulesProcessor } from '../drilldown/modules/RulesProcessor.js';
+import { DrillDown } from '../drilldown/modules/DrillDown.js';
 import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.js';
 import { HoldoutSuggester } from '../experiments/HoldoutSuggester.js';
 import { LandingPageDiff } from '../experiments/LandingPageDiff.js';
@@ -59,11 +58,11 @@ import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
 import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
-import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
+import { DrilldownQuery } from './DrilldownQuery.js';
 import { EmbedStage } from './EmbedStage.js';
 import { InducedAdapter } from './InducedAdapter.js';
 import { InductionPass } from './inductionPass.js';
@@ -957,7 +956,10 @@ class Query {
       return;
     }
 
-    // type === 'drilldown' — fetch records from graph and run HierarchicalGrouper
+    // type === 'drilldown' — fetch records from graph and run DrillDown
+    if (msg.queryVariant !== 'drilldown') {
+      return;
+    }
     const { groupRoot, mapPoints } = await Query.drilldownFromGraph(msg, bucket);
     const drilldown: Protocol.DrilldownPayloadType = {
       'counters': { ...bucket.counters },
@@ -980,7 +982,7 @@ class Query {
   }
 
   private static async drilldownFromGraph(
-    _msg: Protocol.QueryMsgType,
+    msg: Protocol.DrilldownQueryMsgType,
     bucket: GeoSegmentMetrics.Type
   ): Promise<{ 'groupRoot': Protocol.DrilldownGroupNodeType | null; 'mapPoints': Protocol.MapPointType[] }> {
     const services = ActiveServices.get();
@@ -988,35 +990,12 @@ class Query {
       return { 'groupRoot': null, 'mapPoints': [] };
     }
     const dk = bucket.dimensionKey;
-    const escStr = (s: string): string => { const result = s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      return result; };
 
-    // Exhaustive query keyed on the pocket's dimension — NOT the bounded sample
-    // ring. This is a data-insights tool: it returns EVERY record in the pocket.
-    // The query keys on platform; the remaining dimensions (country / region /
-    // device / offer / daypart) and the exact geohash-4 cell are matched
-    // client-side against the fold's own defaults (country→'ZZ', localHour→0,
-    // no-geo→'0000', page is vestigial/null) so the set is exact, not coarse.
-    const sparql = `
-SELECT ?record ?recordType ?platform ?country ?device ?offerId ?status ?spend ?localHour ?region ?campaignId ?lat ?lng
-WHERE {
-  GRAPH <${LeadographyIris.dataGraph}> {
-    ?record <${LeadographyIris.platformPred}> ?platform .
-    FILTER(STR(?platform) = "${escStr(dk.platform)}")
-    OPTIONAL { ?record <${LeadographyIris.recordTypePred}> ?recordType }
-    OPTIONAL { ?record <${LeadographyIris.countryPred}> ?country }
-    OPTIONAL { ?record <${LeadographyIris.devicePred}> ?device }
-    OPTIONAL { ?record <${LeadographyIris.offerIdPred}> ?offerId }
-    OPTIONAL { ?record <${LeadographyIris.statusPred}> ?status }
-    OPTIONAL { ?record <${LeadographyIris.spendPred}> ?spend }
-    OPTIONAL { ?record <${LeadographyIris.localHourPred}> ?localHour }
-    OPTIONAL { ?record <${LeadographyIris.regionPred}> ?region }
-    OPTIONAL { ?record <${LeadographyIris.campaignIdPred}> ?campaignId }
-    OPTIONAL { ?record <${LeadographyIris.latitudePred}> ?lat }
-    OPTIONAL { ?record <${LeadographyIris.longitudePred}> ?lng }
-  }
-}
-`.trim();
+    // Exhaustive query keyed on the pocket's full dimension key. Pushed-down
+    // FILTERs (platform, geohash, country, localHour, device, offerId, region)
+    // replace the prior client-side dimMatch block; the returned row set is
+    // exactly the pocket membership, with no post-query JS filtering required.
+    const sparql = DrilldownQuery.build(dk);
 
     let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
     try {
@@ -1052,27 +1031,9 @@ WHERE {
       }
     }
 
-    // Refine to the EXACT pocket dimension + geohash cell, mirroring the fold's
-    // own key construction (so the membership is identical to what was scored).
-    const dimMatch = (recVal: unknown, keyVal: string | null): boolean => {
-      if (keyVal === null) { return recVal === undefined || recVal === null; }
-      return recVal !== undefined && String(recVal) === keyVal;
-    };
-    const records: Record<string, unknown>[] = [];
-    for (const rec of recordMap.values()) {
-      const country = rec['country'] !== undefined ? String(rec['country']) : 'ZZ';
-      if (country !== dk.country) { continue; }
-      const hour = rec['localHour'] !== undefined ? Number(rec['localHour']) : 0;
-      if (hour !== dk.daypart) { continue; }
-      if (!dimMatch(rec['device'], dk.device)) { continue; }
-      if (!dimMatch(rec['offerId'], dk.offerId)) { continue; }
-      if (!dimMatch(rec['region'], dk.region)) { continue; }
-      const lat = Number(rec['lat']);
-      const lng = Number(rec['lng']);
-      const geohash = Number.isFinite(lat) && Number.isFinite(lng) ? Geohash.encode(lat, lng, 4) : '0000';
-      if (geohash !== dk.geohash) { continue; }
-      records.push(rec);
-    }
+    // All rows returned by the pushed-down query are pocket members — no
+    // client-side post-filter required.
+    const records: Record<string, unknown>[] = [...recordMap.values()];
     // Build map points from the filtered records.
     const mapPoints: Protocol.MapPointType[] = [];
     for (const rec of records) {
@@ -1087,10 +1048,7 @@ WHERE {
       return { 'groupRoot': null, 'mapPoints': [] };
     }
 
-    const processor = new RulesProcessor();
-    const drilldownConfig: AutoGroupingConfigType = { 'mode': 'count', 'target': 10 };
-    const rules = processor.generateRules(records, drilldownConfig);
-    const tree = processor.process(records, rules);
+    const tree = new DrillDown().group(records, msg.drilldownConfig);
 
     return { 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints };
   }

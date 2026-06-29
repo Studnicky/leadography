@@ -59,11 +59,26 @@ export class WorkerQueryClient {
   }
 
   query(
-    args: Omit<Protocol.QueryMsgType, 'queryId' | 'type'>,
+    args:
+      | Omit<Protocol.DrilldownQueryMsgType, 'queryId' | 'type'>
+      | Omit<Protocol.EvidenceQueryMsgType, 'queryId' | 'type'>,
     timeoutMs = DEFAULT_TIMEOUT_MS
   ): Promise<Protocol.QueryResultMsgType> {
     const queryId = this._makeQueryId();
-    const msg: Protocol.QueryMsgType = { ...args, 'queryId': queryId, 'type': 'query' };
+    const msg: Protocol.QueryMsgType = args.queryVariant === 'drilldown'
+      ? {
+        'drilldownConfig': args.drilldownConfig,
+        'pocketId': args.pocketId,
+        'queryId': queryId,
+        'queryVariant': 'drilldown',
+        'type': 'query'
+      }
+      : {
+        'pocketId': args.pocketId,
+        'queryId': queryId,
+        'queryVariant': args.queryVariant,
+        'type': 'query'
+      };
     return this._request(
       msg,
       (m): m is Protocol.QueryResultMsgType =>

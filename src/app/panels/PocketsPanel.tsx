@@ -8,6 +8,7 @@ import React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { EvidenceView } from './EvidenceView.js';
@@ -37,7 +38,7 @@ function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Elemen
       aria-selected={isSelected}
       onClick={() => {
         dispatch({ 'pocketId': pocket.pocketId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-        dispatch({ 'groupBy': undefined, 'pocketId': pocket.pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+        dispatch({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': pocket.pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
       }}
     >
       <span>{pocket.h3Cell}</span>

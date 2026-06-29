@@ -16,6 +16,8 @@ import type { AppEventType } from '../app/machine/AppEvent.js';
 import type { Protocol } from '../app/worker/protocol.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
+import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
+
 type LookupFn = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 type MakeIdFn = () => string;
 type HandlerFn = (args: Record<string, unknown>, lookup: LookupFn, makeId: MakeIdFn) => AppEventType[];
@@ -93,10 +95,11 @@ const dispatch: Record<string, HandlerFn> = {
     const pocketId = args['pocketId'];
     if (typeof pocketId !== 'string') {return [];}
     const queryId = makeId();
-    const groupBy = isStringArray(args['groupBy']) ? args['groupBy'] : undefined;
+    const rawConfig = args['config'];
+    const drilldownConfig = DrillDownConfig.validate(rawConfig) ? rawConfig : DrillDownConfig.DEFAULT;
     return [
       { 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' },
-      { 'groupBy': groupBy, 'pocketId': pocketId, 'queryId': queryId, 'type': 'RUN_DRILLDOWN' }
+      { 'drilldownConfig': drilldownConfig, 'pocketId': pocketId, 'queryId': queryId, 'type': 'RUN_DRILLDOWN' }
     ];
   },
 

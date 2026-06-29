@@ -23,6 +23,7 @@ import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RowState } from '../../dags/state/RowState.js';
 import type { RowEnrichState } from './RowEnrichState.js';
 
+import { Geohash } from '../../dimensions/geohash.js';
 import { CoordTimezone } from '../../geo/CoordTimezone.js';
 
 // ── Output ports ─────────────────────────────────────────────────────────────
@@ -47,6 +48,7 @@ function readString(record: Record<string, unknown>, key: string): string | null
 function emptyEnrichment(): RowState.EnrichmentType {
   return {
     'country': null,
+    'geohash': null,
     'lat': null,
     'lng': null,
     'localHour': null,
@@ -150,6 +152,13 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
     enrichment.lat = lat;
     enrichment.lng = lng;
     enrichment.timezone = timezone;
+
+    // Geohash-4 derived from resolved lat/lng — '0000' when coords absent.
+    // Matches the precision and fallback used by ScoreRecordNode and drilldownFromGraph.
+    enrichment.geohash = lat !== null && lng !== null
+      ? Geohash.encode(lat, lng, 4)
+      : '0000';
+    provenance['geohash'] = { 'agent': 'enrich-geo:geohash', 'provenanceType': 'derived' };
 
     for (const [field, tag] of Object.entries(provenance)) {
       enrichment.provenance[field] = tag;
