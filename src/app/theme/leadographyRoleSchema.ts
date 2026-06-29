@@ -332,6 +332,22 @@ export const leadographyRoleSchema: RoleSchemaInterface = {
       lightnessRange: [0.22, 0.32],
     },
     {
+      name: 'map-drilldown-scope',
+      intent: 'accent',
+      derivedFrom:    'primary',
+      lightnessRange: [0.65, 0.80],
+      chromaRange:    [0.14, 0.24],
+      hueOffset:      185,
+    },
+    {
+      name: 'map-trips',
+      intent: 'accent',
+      derivedFrom:    'primary',
+      lightnessRange: [0.60, 0.76],
+      chromaRange:    [0.12, 0.22],
+      hueOffset:      195,
+    },
+    {
       name: 'heat-scale-0',
       intent: 'positive',
       derivedFrom:    'tier-scale-strong',

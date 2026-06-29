@@ -4,6 +4,8 @@
  * @module
  */
 
+import type { ColumnFiltersState, PaginationState, RowSelectionState, SortingState } from '@tanstack/react-table';
+
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
@@ -62,6 +64,13 @@ export type StageContextType = {
   'loadProgress': StageProgressType;
   'phase': 'embedding' | 'idle' | 'loading' | 'ready' | 'reifying';
   'reifyProgress': StageProgressType;
+};
+
+export type TableViewState = {
+  'columnFilters': ColumnFiltersState;
+  'pagination': PaginationState;
+  'rowSelection': RowSelectionState;
+  'sorting': SortingState;
 };
 
 /** A transient in-app notification rendered as a toast popup. */
@@ -175,4 +184,11 @@ export type AppStateType = {
   // Theme + derived palette
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
   'palette': PaletteArtifact | null;
+
+  'tableViews': Record<string, TableViewState>;
+  'ui': {
+    'bottomTab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'rejects';
+    'commandOpen': boolean;
+    'sidebarOpen': boolean;
+  };
 };

@@ -14,19 +14,22 @@
 > semantics, it only swaps and extends the view layer. Color is a derived artifact of
 > state: one iridis engine run produces the palette every surface reads.
 
-> **Current-state reconciliation (after rebasing onto `develop`).** All 21 panels in
-> `src/app/panels/` already exist and are FSM-wired — as **bare semantic HTML, with no
-> styling at all** (no Tailwind, no shadcn, not even inline `React.CSSProperties`). So this
-> is a **restyle + wire-theming** effort, not a rebuild, and there is **no cleanup debt**.
-> The iridis theming layer is **already ported** (`src/app/theme/leadographyRoleSchema.ts`,
-> `iridisEngine.ts`, `paletteArtifact.ts`) but **inert** — `SET_THEME`/`PALETTE_DERIVED`,
-> the `derivePalette`/`applyCssVars` effects, and `AppState.theme/palette` do not exist yet,
-> and `LeadoLayerFactory` still uses hard-coded colour constants. Still entirely ahead
-> (Wave 1): the additive `AppState`/`AppEvent`/`AppEffect` fields, `tableViews` +
-> `TABLE_VIEW_CHANGED`, `src/app/react/controlled.ts`, the Tailwind/shadcn/TanStack/Recharts
-> deps, and the `LeadoLayerFactory` palette parameterization. Note `ui.bottomTab` currently
-> lives in a local `useState` in `App.tsx` (to be lifted into `AppState`), and the
-> `DrilldownPanel` is a bespoke recursive tree to be replaced by a TanStack table per §4.4.
+> **Current state (Wave 3 starting).** Waves 1 and 2 are complete. Tailwind v4,
+> `@tailwindcss/vite`, all Radix UI primitives, cva, clsx, tailwind-merge, lucide-react,
+> cmdk, `@tanstack/react-table`, recharts, react-hook-form, and zod are installed.
+> `src/app/ui/` holds 19 vendored shadcn primitives (one-public-symbol reconciled).
+> `src/app/lib/utils.ts` provides `cn`. `src/app/react/controlled.ts` provides the
+> TanStack Table adapter. `AppState` carries `theme`, `palette`, `ui.{sidebarOpen,
+> commandOpen, bottomTab}`, and `tableViews`; `AppEvent` carries `SET_THEME`,
+> `PALETTE_DERIVED`, `SET_SIDEBAR`, `SET_COMMAND_OPEN`, `SET_BOTTOM_TAB`, and
+> `TABLE_VIEW_CHANGED`; `AppMachine` has reducers for all of them. `AppRuntime` fires the
+> initial `SET_THEME` on startup; `derivePalette`/`applyCssVars` effects are handled.
+> `LeadoLayerFactory` reads every color from `palette.rgba` by token name (fallbacks for
+> the null-palette window); `LeadoMap` DOM surfaces use CSS custom properties. The role
+> schema includes all map and heat-ramp tokens plus `map-drilldown-scope` and `map-trips`.
+> All 21 panels in `src/app/panels/` remain bare semantic HTML — the restyle to shadcn
+> primitives is Wave 3. `DrilldownPanel` is a bespoke recursive tree pending replacement
+> by a TanStack table (§4.4).
 
 ## 1. Stance
 
@@ -385,17 +388,17 @@ verify deck.gl 9.2's React peer range before merging.
 Per the house sprout-then-swap discipline — build beside the old, swap the orchestrator
 last, tree green at every step.
 
-- **Wave 1 — substrate (parallel, no orchestrator change).**
-  - Tailwind v4 + shadcn primitives vendored into `src/app/ui/` (reconciled to the
-    single-public-symbol standard, §8).
-  - `src/app/theme/`: `leadographyRoleSchema`, `iridisEngine`, the `PaletteArtifact`
-    builder. Unit-test palette derivation + contrast guarantees off-DOM.
-  - `src/app/react/controlled.ts`: the table adapter + `resolve`.
-  - Additive `AppState`/`AppEvent`/`AppEffect` fields + reducers + the `derivePalette` /
-    `applyCssVars` effect handlers. Existing panels keep working (new state is inert).
-- **Wave 2 — shared core (single agent).** `LeadoLayerFactory` parameterized on the
-  palette (delete color constants); `LeadoMap` reads `palette.rgba`. The map is the one
-  shared surface several theming concerns touch.
+- **Wave 1 — substrate. ✓ Complete.**
+  Tailwind v4 + shadcn primitives in `src/app/ui/` (one-public-symbol reconciled).
+  `src/app/lib/utils.ts` (`cn`). `src/app/react/controlled.ts` (TanStack table adapter).
+  `AppState`/`AppEvent`/`AppEffect`/`AppMachine` extended with `theme`, `palette`,
+  `ui.*`, `tableViews`, and all new events + reducers. `AppRuntime` fires initial
+  `SET_THEME`; `derivePalette`/`applyCssVars` effects handled. Both typechecks and
+  `vite build` green throughout.
+- **Wave 2 — shared core. ✓ Complete.**
+  `LeadoLayerFactory` reads all colors from `palette.rgba` by token name; fallbacks
+  cover the null-palette startup window. `LeadoMap` DOM styles use CSS custom
+  properties. Role schema extended with `map-drilldown-scope` and `map-trips`.
 - **Wave 3 — swap panels (parallel by disjoint files).** Rebuild each panel's JSX on
   shadcn primitives, panel by panel; each keeps its hooks. Tables adopt the controlled
   adapter. Myrm adopts the chat layout. Add `ThemePanel` and the ⌘K command list.

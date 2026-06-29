@@ -45,7 +45,27 @@
 > [FRONTEND](./FRONTEND.md) · [PARALLEL-WORK](./PARALLEL-WORK.md) (execution DAG) ·
 > [FUTURE](./FUTURE.md) (deferred).
 
-**Not in scope yet: layout, CSS, visual design.**
+---
+
+## Track 5 — UI framework & theming
+
+**Wave 1 ✓** Tailwind v4, shadcn/ui primitives (`src/app/ui/`, 19 components),
+`cn` helper, `controlled.ts` table adapter. `AppState`/`AppEvent`/`AppMachine`
+extended with `theme`, `palette`, `ui.{sidebarOpen,commandOpen,bottomTab}`,
+`tableViews`, and `SET_THEME`/`PALETTE_DERIVED`/`SET_SIDEBAR`/`SET_COMMAND_OPEN`/
+`SET_BOTTOM_TAB`/`TABLE_VIEW_CHANGED` reducers. `AppRuntime` derives the initial
+palette on startup; `applyCssVars` writes CSS custom properties to `:root`.
+
+**Wave 2 ✓** All map/deck.gl colors token-driven via `palette.rgba`. Role schema
+includes full tier depth, map, heat-ramp, and overlay tokens (`map-drilldown-scope`,
+`map-trips`). `LeadoMap` DOM surfaces use CSS vars.
+
+**Wave 3 — in progress.** Restyle all 21 panels in `src/app/panels/` to shadcn
+primitives. Tables adopt `controlled.ts`. `ThemePanel` and ⌘K command list added.
+Parallel dispatch by disjoint file ownership.
+
+**Wave 4 — upcoming.** Swap `App.tsx` shell to kit primitives (controlled sidebar,
+header, tabs). Remove bare inline `React.CSSProperties` styles.
 
 ---
 

@@ -16,9 +16,18 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, ToastType } from './AppState.js';
+import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewState, ToastType } from './AppState.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
+// ── Constants ─────────────────────────────────────────────────────────────
+
+const DEFAULT_TABLE_VIEW: TableViewState = {
+  'columnFilters': [],
+  'pagination': { 'pageIndex': 0, 'pageSize': 25 },
+  'rowSelection': {},
+  'sorting': [],
+};
 
 // ── Initial state factory ──────────────────────────────────────────────────
 
@@ -71,7 +80,9 @@ class InitialState {
       'tripsVisible': false,
       'variant': 'empty',
       'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
-      'palette': null
+      'palette': null,
+      'tableViews': {},
+      'ui': { 'bottomTab': 'drilldown', 'commandOpen': false, 'sidebarOpen': true },
     };
   }
 }
@@ -583,7 +594,33 @@ const REDUCERS: ReducerMapType = {
       'effects': [{ 'message': { 'file': event.file, 'type': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
       'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
     };
-  }
+  },
+
+  'SET_SIDEBAR': (state, event) => ({
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'sidebarOpen': event.open } },
+  }),
+
+  'SET_COMMAND_OPEN': (state, event) => ({
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'commandOpen': event.open } },
+  }),
+
+  'SET_BOTTOM_TAB': (state, event) => ({
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'bottomTab': event.tab } },
+  }),
+
+  'TABLE_VIEW_CHANGED': (state, event) => ({
+    'effects': [],
+    'state': {
+      ...state,
+      'tableViews': {
+        ...state.tableViews,
+        [event.id]: { ...(state.tableViews[event.id] ?? DEFAULT_TABLE_VIEW), ...event.patch },
+      },
+    },
+  }),
 
 };
 

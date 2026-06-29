@@ -136,15 +136,15 @@ export class LeadoLayerFactory {
       layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range, pal));
     }
     if (args.drilldownMapScope !== null) {
-      layers.push(LeadoLayerFactory.drilldownScopeLayer(args.drilldownMapScope.points));
+      layers.push(LeadoLayerFactory.drilldownScopeLayer(args.drilldownMapScope.points, pal));
     }
     if (args.tripsVisible && args.trips.length > 0) {
-      layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime));
+      layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime, pal));
     }
     return layers;
   }
 
-  static trips(trips: Protocol.TripPathType[], currentTime: number): Layer {
+  static trips(trips: Protocol.TripPathType[], currentTime: number, palette: PaletteArtifact['rgba'] | null): Layer {
     const data: TripDatumType[] = trips.map((t) => {
       return {
         'path': [[t.fromLng, t.fromLat], [t.toLng, t.toLat]] as [number, number][],
@@ -155,7 +155,7 @@ export class LeadoLayerFactory {
       'currentTime': currentTime,
       'data': data,
       'fadeTrail': true,
-      'getColor': [0, 200, 255, 200],
+      'getColor': palette?.['map-trips'] ?? [0, 200, 255, 200],
       'getPath': (d) => { const result = d.path;
         return result; },
       'getTimestamps': (d) => { const result = d.timestamps;
@@ -343,10 +343,10 @@ export class LeadoLayerFactory {
    * in cyan above the normal pocket nodes. Visible only when drilldownMapScope
    * is non-null (i.e. a drilldown:map result has arrived).
    */
-  static drilldownScopeLayer(points: Protocol.MapPointType[]): Layer {
+  static drilldownScopeLayer(points: Protocol.MapPointType[], palette: PaletteArtifact['rgba'] | null): Layer {
     const props: ScatterplotLayerProps<Protocol.MapPointType> = {
       'data': points,
-      'getFillColor': [0, 220, 255, 200],
+      'getFillColor': palette?.['map-drilldown-scope'] ?? [0, 220, 255, 200],
       'getPosition': (d: Protocol.MapPointType) => { return [d.lng, d.lat, 0]; },
       'getRadius': (d: Protocol.MapPointType) => {
         return Math.sqrt(Math.max(1, d.magnitude ?? 1)) * NODE_RADIUS_METERS_PER_SQRT;

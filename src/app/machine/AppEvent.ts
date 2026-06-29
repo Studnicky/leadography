@@ -15,6 +15,7 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { TableViewState } from './AppState.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -105,4 +106,9 @@ export type AppEventType =
   | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
   // ── Theme events ───────────────────────────────────────────────────────────
   | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
-  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; };
+  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
+  // ── UI events ──────────────────────────────────────────────────────────────
+  | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
+  | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }
+  | { 'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'rejects'; 'type': 'SET_BOTTOM_TAB'; }
+  | { 'id': string; 'patch': Partial<TableViewState>; 'type': 'TABLE_VIEW_CHANGED'; };

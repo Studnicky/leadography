@@ -31,10 +31,10 @@ const INITIAL_VIEW_STATE: ViewStateType = {
 // ── Toggle button style (stable reference) ────────────────────────────────────
 
 const TOGGLE_STYLE: React.CSSProperties = {
-  'background': 'rgba(4, 8, 15, 0.85)',
-  'border': '1px solid #1a3050',
+  'background': 'color-mix(in srgb, var(--background) 85%, transparent)',
+  'border': '1px solid var(--border)',
   'borderRadius': '4px',
-  'color': '#4a8abf',
+  'color': 'var(--primary)',
   'cursor': 'pointer',
   'fontFamily': 'monospace',
   'fontSize': '11px',
@@ -49,7 +49,7 @@ const TOGGLE_STYLE: React.CSSProperties = {
 };
 
 const CONTAINER_STYLE: React.CSSProperties = {
-  'background': '#04080f',
+  'background': 'var(--background)',
   // Concrete height so the deck.gl canvas has a size to render into (the app
   // shell has no fixed layout yet); viewport-relative keeps it large and stable.
   'height': '72vh',
