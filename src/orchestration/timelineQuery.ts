@@ -38,6 +38,26 @@ type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
 
 export class TimelineQuery {
   /**
+   * Parse a raw SPARQL literal value to epoch milliseconds.
+   *
+   * Two forms are accepted:
+   *   ISO-8601 datetime   — e.g. "2024-01-01T12:00:00.000Z" produced by
+   *     `DecodeEdgeGuardNode.setOccurredAtUtc` via `new Date().toISOString()`.
+   *     `new Date(v).getTime()` returns the correct epoch.
+   *   Epoch-ms string     — e.g. "1704067200000". `new Date(v)` is Invalid Date
+   *     in most runtimes; falls back to `Number(v)`.
+   *
+   * Returns NaN when neither path yields a finite result.
+   */
+  private static parseTs(value: string): number {
+    const iso = new Date(value).getTime();
+    if (Number.isFinite(iso)) {
+      return iso;
+    }
+    return Number(value);
+  }
+
+  /**
    * Synchronous generator: parse SPARQL binding rows into typed ValidRow values,
    * skipping any row with missing or non-finite fields. The generator yields
    * one value per valid binding and discards the rest — no intermediate array.
@@ -54,10 +74,10 @@ export class TimelineQuery {
       if (tsVal === undefined || latVal === undefined || lngVal === undefined) {
         continue;
       }
-      const tsMs = Number(tsVal.value);
+      const tsMs = TimelineQuery.parseTs(tsVal.value);
       const lat = Number(latVal.value);
       const lng = Number(lngVal.value);
-      if (Number.isNaN(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      if (!Number.isFinite(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
         continue;
       }
       yield { 'lat': lat, 'lng': lng, 'tsMs': tsMs };
@@ -108,7 +128,8 @@ WHERE {
     const data = result.data;
 
     // Pass 1: establish the numeric occurredAt range via generator.
-    // Timestamps are stored as epoch-ms numeric strings; we compare numerically.
+    // Timestamps are ISO-8601 datetime strings (from canonicalRecord.occurredAtUtc)
+    // or legacy epoch-ms numeric strings; parseTs() handles both forms.
     let minMs: number | undefined;
     let maxMs: number | undefined;
     for (const row of TimelineQuery.rows(data)) {

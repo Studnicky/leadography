@@ -249,11 +249,30 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const unsubscribeDelta = isQualityFact && rawUnsubscribe === true ? 1 : 0;
     const complaintDelta = isQualityFact && rawComplaint === true ? 1 : 0;
 
-    // Approval latency: only valid when both timestamps are numbers and result >= 0
+    // Approval latency: approvedAt is stored as an ISO-8601 string (from adapters) or,
+    // for safety, epoch ms (number). occurredAt may also be an ISO string or a number.
+    // Normalise both to epoch ms before subtracting so the comparison is unit-consistent
+    // without altering other consumers.
+    let occurredAtMs: number;
+    if (typeof rawOccurredAt === 'number') {
+      occurredAtMs = rawOccurredAt;
+    } else if (typeof rawOccurredAt === 'string' && rawOccurredAt.length > 0) {
+      occurredAtMs = new Date(rawOccurredAt).getTime();
+    } else {
+      occurredAtMs = NaN;
+    }
+    let approvedAtMs: number;
+    if (typeof rawApprovedAt === 'number') {
+      approvedAtMs = rawApprovedAt;
+    } else if (typeof rawApprovedAt === 'string' && rawApprovedAt.length > 0) {
+      approvedAtMs = new Date(rawApprovedAt).getTime();
+    } else {
+      approvedAtMs = NaN;
+    }
     const latencyMs = isPostbackFact
-      && typeof rawApprovedAt === 'number'
-      && typeof rawOccurredAt === 'number'
-      ? rawApprovedAt - rawOccurredAt
+      && Number.isFinite(approvedAtMs)
+      && Number.isFinite(occurredAtMs)
+      ? approvedAtMs - occurredAtMs
       : -1;
     const approvalLatencyMsDelta = latencyMs >= 0 ? latencyMs : 0;
     const approvalLatencyCountDelta = latencyMs >= 0 ? 1 : 0;
