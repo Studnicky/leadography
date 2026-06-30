@@ -7,6 +7,7 @@ import type { TimingInterface } from '@studnicky/timing/interfaces';
 import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 
 import type { DagServices } from '../dags/services/DagServices.js';
+import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 
 import { CampaignEntity } from '../entities/CampaignEntity.js';
@@ -82,15 +83,37 @@ class RequiredFields {
   }
 }
 
+type IriMintResult =
+  | { 'iri': string; 'ok': true; }
+  | { 'error': string; 'ok': false };
+
+function tryForRecord(
+  iriMint: DagServices.Interface['iriMint'],
+  recordType: string,
+  requiredFields: Record<string, unknown>
+): IriMintResult {
+  try {
+    return { 'iri': iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields }), 'ok': true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { 'error': message, 'ok': false };
+  }
+}
+
+type ToQuadsResult =
+  | { 'ok': true; 'quads': ReturnType<typeof LeadographyRegistry.toQuads> }
+  | { 'error': string; 'ok': false; };
+
 function tryToQuads(
   schema: EntitySchema,
   rec: Record<string, unknown>,
   options: { 'graphIri': string; 'iriFor': (ctx: { 'depth': number; 'path': string; 'value': unknown }) => string | undefined }
-): ReturnType<typeof LeadographyRegistry.toQuads> | null {
+): ToQuadsResult {
   try {
-    return LeadographyRegistry.toQuads(schema, rec, options);
-  } catch {
-    return null;
+    return { 'ok': true, 'quads': LeadographyRegistry.toQuads(schema, rec, options) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { 'error': message, 'ok': false };
   }
 }
 
@@ -126,6 +149,8 @@ export namespace ReifyStage {
   export type RunResultType = {
     'entityCount': number;
     'quadCount': number;
+    'rejectCount': number;
+    'rejects': RejectCapture.Type[];
   };
 
   export async function run(input: RunInputType): Promise<RunResultType> {
@@ -135,7 +160,9 @@ export namespace ReifyStage {
     const shapes = LeadographyRegistry.toShacl();
     let entityCount = 0;
     let quadCount = 0;
-    let totalSkipped = 0;
+
+    const rejects: RejectCapture.Type[] = [];
+    const fileId = 'reify-stage';
 
     const total = records.length;
     let batchStart = 0;
@@ -153,19 +180,48 @@ export namespace ReifyStage {
 
       const batchDataTriples: RdfTripleType[] = [];
       const batchProvTriples: RdfTripleType[] = [];
+      const batchRejects: RejectCapture.Type[] = [];
       const generatedAtIso = new Date().toISOString();
 
-      for (const rec of batch) {
+      for (let recIdx = 0; recIdx < batch.length; recIdx++) {
+        const rec = batch[recIdx];
+        if (rec === undefined) { continue; }
+        const rowIndex = batchStart + recIdx;
         const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
+        const sourceFileId = typeof rec['sourceFileId'] === 'string' ? rec['sourceFileId'] : fileId;
+        const detectedModel = typeof rec['detectedModel'] === 'string' ? rec['detectedModel'] : null;
+
         const schema = SCHEMA_BY_TYPE.get(recordType);
         if (schema === undefined) {
-          totalSkipped++;
+          batchRejects.push({
+            'detectedModel': detectedModel,
+            'fileId': sourceFileId,
+            'rawRow': null,
+            'reason': `unknown record type '${recordType}' at reify`,
+            'rowIndex': rowIndex,
+            'stage': 'reify',
+            'timestamp': Date.now()
+          });
           continue;
         }
 
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
+
+        const iriMintResult = tryForRecord(services.iriMint, recordType, requiredFields);
+        if (!iriMintResult.ok) {
+          batchRejects.push({
+            'detectedModel': detectedModel,
+            'fileId': sourceFileId,
+            'rawRow': null,
+            'reason': iriMintResult.error,
+            'rowIndex': rowIndex,
+            'stage': 'reify',
+            'timestamp': Date.now()
+          });
+          continue;
+        }
+        const recordIri = iriMintResult.iri;
 
         const iriFor = ({ depth, value }: { 'depth': number; 'path': string; 'value': unknown }): string | undefined => {
           if (depth !== 0) { return undefined; }
@@ -175,21 +231,39 @@ export namespace ReifyStage {
           for (const key of requiredKeys) {
             rf[key] = recVal[key];
           }
-          return services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': rf });
+          const innerResult = tryForRecord(services.iriMint, recordType, rf);
+          return innerResult.ok ? innerResult.iri : undefined;
         };
 
-        const quads = tryToQuads(schema, rec, {
+        const toQuadsResult = tryToQuads(schema, rec, {
           'graphIri': LeadographyIris.dataGraph,
           'iriFor': iriFor
         });
-        if (quads === null) {
-          totalSkipped++;
+        if (!toQuadsResult.ok) {
+          batchRejects.push({
+            'detectedModel': detectedModel,
+            'fileId': sourceFileId,
+            'rawRow': null,
+            'reason': `toQuads failed at reify: ${toQuadsResult.error}`,
+            'rowIndex': rowIndex,
+            'stage': 'reify',
+            'timestamp': Date.now()
+          });
           continue;
         }
+        const { quads } = toQuadsResult;
 
         const report = LeadographyRegistry.validateWithShacl(shapes, quads);
         if (!report.conforms) {
-          totalSkipped++;
+          batchRejects.push({
+            'detectedModel': detectedModel,
+            'fileId': sourceFileId,
+            'rawRow': null,
+            'reason': 'SHACL validation failed at reify',
+            'rowIndex': rowIndex,
+            'stage': 'reify',
+            'timestamp': Date.now()
+          });
           continue;
         }
 
@@ -212,6 +286,11 @@ export namespace ReifyStage {
         quadCount += quads.length;
       }
 
+      // Accumulate batch rejects into the global list (written to dead-letter by caller).
+      for (const r of batchRejects) {
+        rejects.push(r);
+      }
+
       if (batchDataTriples.length > 0) {
         timing.event(TimingEvent.create().component('reify-stage').operation('write-data').status(TIMING_STATUS.START).build());
         await services.graphStore.addTriples(batchDataTriples, { 'graph': LeadographyIris.dataGraph });
@@ -228,14 +307,13 @@ export namespace ReifyStage {
       batchStart = batchEnd;
     }
 
-    void totalSkipped;
     logger?.info(Log.entry({
       'component': 'reify-stage',
-      'context': { 'entityCount': entityCount, 'quadCount': quadCount, 'spans': timing.getEvents() },
-      'message': `reify done entities=${entityCount} quads=${quadCount}`,
+      'context': { 'entityCount': entityCount, 'quadCount': quadCount, 'rejectCount': rejects.length, 'spans': timing.getEvents() },
+      'message': `reify done entities=${entityCount} quads=${quadCount} rejects=${rejects.length}`,
       'operation': 'complete'
     }));
-    return { 'entityCount': entityCount, 'quadCount': quadCount };
+    return { 'entityCount': entityCount, 'quadCount': quadCount, 'rejectCount': rejects.length, 'rejects': rejects };
   }
 
 }

@@ -51,10 +51,19 @@ export namespace IriMint {
    * Object key order is normalised by `Hash64.value` so field insertion order does
    * not affect the resulting IRI.
    *
+   * Throws when any required field value is null, undefined, or an empty string —
+   * a missing required field would produce a collision-prone IRI (REQ-ONT-6).
+   *
    * @returns `urn:leadography:<recordType>:<fnv1a-64-hex>`
+   * @throws {Error} when any required field value is null, undefined, or empty string
    */
   export function forRecord(args: ForRecordArgsType): string {
     const { recordType, requiredFields } = args;
+    for (const [key, value] of Object.entries(requiredFields)) {
+      if (value === null || value === undefined || value === '') {
+        throw new Error(`missing required field '${key}' for IRI minting (recordType=${recordType})`);
+      }
+    }
     const hash = Hash64.value(requiredFields);
     return `urn:leadography:${recordType}:${hash}`;
   }

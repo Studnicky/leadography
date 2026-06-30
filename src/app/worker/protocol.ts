@@ -47,8 +47,8 @@ export namespace Protocol {
   /** The four Leadography scoring tiers. Matches scoreBandTier output. */
   export type LeadTierType = 'poison' | 'scale' | 'uncertain' | 'watchlist';
 
-  /** How a geo coordinate was produced. */
-  export type GeoType = 'derived' | 'inferred' | 'provided';
+  /** How a geo coordinate was produced. 'none' means no geo is resolvable. */
+  export type GeoType = 'derived' | 'inferred' | 'none' | 'provided';
 
   /**
    * GeoSegmentMetrics — the O(1) fold accumulator for a geo × daypart ×
@@ -465,6 +465,48 @@ export namespace Protocol {
     'type': 'lineage:result';
   };
 
+  /**
+   * A single rejected-row entry from the dead-letter graph.
+   * Populated by `RejectsGraph.write` during the load and reify stages.
+   */
+  export type RejectEntryType = {
+    /** Adapter model detected at the time of rejection. */
+    'detectedModel': string;
+    /** Upload file identifier (uploadId) of the source file. */
+    'fileId': string;
+    /** Human-readable reject reason string. */
+    'reason': string;
+    /** Zero-based row index within the source file; -1 when unknown. */
+    'rowIndex': number;
+    /** Pipeline stage where the rejection occurred ('load' or 'reify'). */
+    'stage': string;
+  };
+
+  /** Aggregated reject counts for the explain-bad-data result. */
+  export type RejectAggregationType = {
+    /** Reject count keyed by reason string. */
+    'byReason': Record<string, number>;
+    /** Reject count keyed by stage name. */
+    'byStage': Record<string, number>;
+  };
+
+  /** Structured result returned by the explain-bad-data query handler. */
+  export type ExplainBadDataResultType = {
+    'aggregation': RejectAggregationType;
+    'entries': RejectEntryType[];
+    'total': number;
+  };
+
+  /**
+   * Worker→UI: explain-bad-data query result carrying reject entries and
+   * reason/stage aggregation counts from the dead-letter named graph.
+   */
+  export type ExplainBadDataResultMsgType = {
+    'queryId': string;
+    'result': ExplainBadDataResultType;
+    'type': 'explain-bad-data:result';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | AnomalyDetectedMsgType
@@ -474,6 +516,7 @@ export namespace Protocol {
     | EmbedCompleteMsgType
     | EmbedProgressMsgType
     | ExperimentResultMsgType
+    | ExplainBadDataResultMsgType
     | IngestProgressMsgType
     | LineageResultMsgType
     | InsightCatalogMsgType
@@ -667,6 +710,25 @@ export namespace Protocol {
     'type': 'lineage:query';
   };
 
+  /**
+   * UI→Worker: query the dead-letter graph for rejected rows.
+   *
+   * The worker responds with an `explain-bad-data:result` message carrying
+   * the structured reject entries and reason/stage aggregation counts.
+   *
+   * Optional filters:
+   *   `limit`  — cap on returned entries (defaults to 200 inside the worker).
+   *   `stage`  — exact stage name to filter on ('load' or 'reify').
+   */
+  export type ExplainBadDataQueryMsgType = {
+    /** Cap on the number of reject entries returned. */
+    'limit'?: number;
+    'queryId': string;
+    /** Exact stage name to filter on, e.g. 'load' or 'reify'. */
+    'stage'?: string;
+    'type': 'explain-bad-data:query';
+  };
+
   /** UI→Worker: run an experiment analyzer over the current fold/records. */
   export type ExperimentQueryMsgType = {
     'analysis': ExperimentAnalysisType;
@@ -680,6 +742,7 @@ export namespace Protocol {
     | ConfirmSourceMsgType
     | ClearMsgType
     | ExperimentQueryMsgType
+    | ExplainBadDataQueryMsgType
     | InsightListMsgType
     | InsightQueryMsgType
     | LineageQueryMsgType

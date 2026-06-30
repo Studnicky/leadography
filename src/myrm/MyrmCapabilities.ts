@@ -256,6 +256,36 @@ export namespace MyrmCapabilities {
       'type': 'query'
     },
 
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:explain-bad-data',
+        'additionalProperties': false,
+        'description': 'Args for the explain-bad-data query capability.',
+        'examples': [
+          {},
+          { 'limit': 50 },
+          { 'stage': 'load' },
+          { 'limit': 100, 'stage': 'reify' }
+        ],
+        'properties': {
+          'limit': {
+            'description': 'Maximum number of reject entries to return. Defaults to 200 when omitted.',
+            'minimum': 1,
+            'type': 'number'
+          },
+          'stage': {
+            'description': 'Exact pipeline stage to filter on (e.g. "load" or "reify"). Omit to include rejects from all stages.',
+            'type': 'string'
+          }
+        },
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks why data was rejected, what is wrong with their data, about invalid or dropped rows, or wants a summary of data quality issues. Queries the dead-letter graph for all rejected rows and returns structured entries plus aggregated reason/stage counts so Myrm can explain what went wrong and how often.',
+      'name': 'explain-bad-data',
+      'type': 'query'
+    },
+
     // ── Commands (dispatch AppEvents that update the UI) ─────────────────────
 
     {

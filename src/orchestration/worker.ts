@@ -53,11 +53,13 @@ import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.
 import { HoldoutSuggester } from '../experiments/HoldoutSuggester.js';
 import { LandingPageDiff } from '../experiments/LandingPageDiff.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
+import { RejectsGraph } from '../graph/RejectsGraph.js';
 import { Insights } from '../insights/Insights.js';
 import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
 import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
+import { TrafficJoinProjector } from '../schemas/analysis/TrafficJoinProjector.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
@@ -73,6 +75,7 @@ import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore
 import { WorkerPersistence } from './persistence/WorkerPersistence.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
+import { RejectsQuery } from './rejectsQuery.js';
 import { runIngest } from './runIngest.js';
 import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
@@ -87,6 +90,12 @@ type WorkerContextType = {
 };
 
 const workerContext = globalThis as unknown as WorkerContextType;
+
+// ── Headless-mode detection ───────────────────────────────────────────────────
+// True when running inside a real browser context (main thread or Web Worker),
+// where indexedDB is available on the global scope. False in Node.js / headless
+// test environments, which use StubEmbedder instead of TransformersEmbedder.
+const IS_BROWSER = 'indexedDB' in globalThis;
 
 // ── Module-level shared logger ────────────────────────────────────────────────
 // Two transports: the worker-context console (visible in DevTools worker scope)
@@ -187,7 +196,9 @@ class PocketCoord {
     if (centroid !== null) {
       return { 'geoType': 'inferred', 'lat': centroid.lat, 'lng': centroid.lng };
     }
-    return { 'geoType': 'inferred', 'lat': -87.978515625, 'lng': -174.462890625 };
+    // No geohash and no country centroid — geo is unresolvable. Return 'none'
+    // so map layers can exclude this pocket without dropping it from state.
+    return { 'geoType': 'none', 'lat': 0, 'lng': 0 };
   }
 }
 
@@ -615,13 +626,17 @@ class IngestAndPost {
       ctx.postMessage({ 'phase': 'reify', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
 
+    // Persist load-path parse-level rejects to the dead-letter graph now that the
+    // graph store is initialised (prepareReify wires TieredGraphStore + Comunica).
+    const reifyServices = container.services();
+    await RejectsGraph.write(rejects, reifyServices.graphStore);
+
     // Deferred REIFY stage: project quads + provenance writes for the capped sample.
     logger.debug(Log.entry({
       'component': 'worker',
       'message': 'reify-stage begin',
       'operation': 'reify-begin'
     }));
-    const reifyServices = container.services();
     const reifyResult = await ReifyStage.run({
       'batchSize': stageConfig.batchSize,
       'logger': logger,
@@ -631,10 +646,13 @@ class IngestAndPost {
       'records': activeSampleRecords,
       'services': reifyServices
     });
+    // Persist reify-level rejects to dead-letter graph.
+    await RejectsGraph.write(reifyResult.rejects, reifyServices.graphStore);
+
     logger.debug(Log.entry({
       'component': 'worker',
-      'context': { 'entityCount': reifyResult.entityCount, 'quadCount': reifyResult.quadCount },
-      'message': `reify-stage after entities=${reifyResult.entityCount} quads=${reifyResult.quadCount}`,
+      'context': { 'entityCount': reifyResult.entityCount, 'quadCount': reifyResult.quadCount, 'rejectCount': reifyResult.rejectCount },
+      'message': `reify-stage after entities=${reifyResult.entityCount} quads=${reifyResult.quadCount} rejects=${reifyResult.rejectCount}`,
       'operation': 'reify-after'
     }));
     ctx.postMessage({
@@ -679,9 +697,18 @@ class IngestAndPost {
     ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
     // Rebuild keyword index from the embed pass (more efficient than re-querying vecStore).
+    // Deduplicate by id: activeSampleRecords accumulates records from multiple uploads,
+    // and scenario-shared entities (same IRI in both everflow + meta, for example) may
+    // appear more than once — MiniSearch throws on duplicate id in addAll.
     if (embedResult.keywordDocs.length > 0) {
       keywordIndex.removeAll();
-      keywordIndex.addAll([...embedResult.keywordDocs]);
+      const seenDocIds = new Set<string>();
+      const uniqueKeywordDocs = embedResult.keywordDocs.filter((doc) => {
+        if (seenDocIds.has(doc.id)) { return false; }
+        seenDocIds.add(doc.id);
+        return true;
+      });
+      keywordIndex.addAll(uniqueKeywordDocs);
     }
 
     // Graph and vector stores remain alive for drilldown/ask queries.
@@ -717,7 +744,7 @@ class Upload {
     }));
 
     // Acquire or create the persistent service container.
-    activeContainer ??= new ServiceContainer({ 'forBrowser': true, 'logger': logger });
+    activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
     const container = activeContainer;
 
     // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
@@ -1465,7 +1492,10 @@ class ExperimentQuery {
           ? params.signal
           : 'approvedLeadRate'
       ) as CreativeAngleCorrelator.CorrelationSignalType;
-      const records = activeSampleRecords as unknown as TrafficJoinRecord.Type[];
+      const records: TrafficJoinRecord.Type[] = activeSampleRecords.flatMap((raw) => {
+        const projected = TrafficJoinProjector.fromSampleRecord(raw);
+        return projected !== null ? [projected] : [];
+      });
       rows = CreativeAngleCorrelator.correlate({
         'dimensionField': dimField,
         'records': records,
@@ -1507,6 +1537,43 @@ class ExperimentQuery {
       'rows': rows,
       'type': 'experiment:result'
     } satisfies Protocol.ExperimentResultMsgType);
+  }
+}
+
+class ExplainBadDataQueryHandler {
+  static async handle(msg: Protocol.ExplainBadDataQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'queryId': msg.queryId,
+        'result': { 'aggregation': { 'byReason': {}, 'byStage': {} }, 'entries': [], 'total': 0 },
+        'type': 'explain-bad-data:result'
+      } satisfies Protocol.ExplainBadDataResultMsgType);
+      return;
+    }
+
+    const opts: { 'limit'?: number; 'stage'?: string } = {};
+    if (msg.limit !== undefined) {
+      opts.limit = msg.limit;
+    }
+    if (msg.stage !== undefined) {
+      opts.stage = msg.stage;
+    }
+
+    let result: Protocol.ExplainBadDataResultType = {
+      'aggregation': { 'byReason': {}, 'byStage': {} },
+      'entries': [],
+      'total': 0
+    };
+    try {
+      result = await RejectsQuery.run(services.graphStore, opts);
+    } catch { /* default empty result */ }
+
+    ctx.postMessage({
+      'queryId': msg.queryId,
+      'result': result,
+      'type': 'explain-bad-data:result'
+    } satisfies Protocol.ExplainBadDataResultMsgType);
   }
 }
 
@@ -1553,7 +1620,7 @@ class Hydrate {
     activeMetrics = result.metrics;
     // Restore graph + vec when there is content in the snapshot.
     if (result.graphNQuads.length > 0) {
-      activeContainer ??= new ServiceContainer({ 'forBrowser': true, 'logger': logger });
+      activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
       await activeContainer.prepareLoad();
       await activeContainer.prepareReify();
       // Load N-Quads into graph store.
@@ -1676,6 +1743,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'lineage:query') {
     void LineageQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'explain-bad-data:query') {
+    void ExplainBadDataQueryHandler.handle(msg, workerContext);
     return;
   }
 });

@@ -80,6 +80,20 @@ class RequiredFields {
   }
 }
 
+class TryIriMint {
+  static forRecord(
+    iriMint: DagServices.Interface['iriMint'],
+    recordType: string,
+    requiredFields: Record<string, unknown>
+  ): string | null {
+    try {
+      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
+    } catch {
+      return null;
+    }
+  }
+}
+
 class EmbRecord {
   static build(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
     const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
@@ -163,7 +177,11 @@ export namespace EmbedStage {
 
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = services.iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
+        const recordIri = TryIriMint.forRecord(services.iriMint, recordType, requiredFields);
+        if (recordIri === null) {
+          // Record was rejected upstream (missing required field); skip for embedding.
+          continue;
+        }
 
         const embRecord = EmbRecord.build(rec);
         const embeddingText = EmbeddingText.render({ 'record': embRecord });

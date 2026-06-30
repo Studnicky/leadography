@@ -23,6 +23,7 @@ import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
+import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
 import { CampaignEntity } from '../../entities/CampaignEntity.js';
@@ -157,15 +158,46 @@ export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
 
     const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
     const iriFor = IriFor.build(requiredKeys, recordType, this.#iriMint);
-    const recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
 
-    const quads = LeadographyRegistry.toQuads(schema, canonical, {
-      'graphIri': LeadographyIris.dataGraph,
-      'iriFor': iriFor
-    });
+    let recordIri: string | undefined;
+    let quads: ReturnType<typeof LeadographyRegistry.toQuads>;
+
+    try {
+      recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
+      if (recordIri === undefined || recordIri === '') {
+        const reject: RejectCapture.Type = {
+          'detectedModel': state.detectedModel,
+          'fileId': state.fileId,
+          'rawRow': state.rawRow,
+          'reason': `IRI minting returned falsy for recordType=${recordType}`,
+          'rowIndex': state.rowIndex,
+          'stage': 'reify',
+          'timestamp': Date.now()
+        };
+        state.rejects.push(reject);
+        return NodeOutputBuilder.of('rejected');
+      }
+      quads = LeadographyRegistry.toQuads(schema, canonical, {
+        'graphIri': LeadographyIris.dataGraph,
+        'iriFor': iriFor
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const reject: RejectCapture.Type = {
+        'detectedModel': state.detectedModel,
+        'fileId': state.fileId,
+        'rawRow': state.rawRow,
+        'reason': `project-quads reify failed: ${message}`,
+        'rowIndex': state.rowIndex,
+        'stage': 'reify',
+        'timestamp': Date.now()
+      };
+      state.rejects.push(reject);
+      return NodeOutputBuilder.of('rejected');
+    }
 
     state.quads = quads;
-    state.recordIri = recordIri ?? null;
+    state.recordIri = recordIri;
 
     return NodeOutputBuilder.of('projected');
   }

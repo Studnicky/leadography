@@ -206,6 +206,17 @@ export namespace LeadographyIris {
   /** Base IRI for merge-correlation Activity individuals (suffix: `<hash>`). */
   export const provenanceMergeBase = 'urn:leadography:provenance:merge:' as const;
 
+  // ── Dead-letter / reject IRIs ───────────────────────────────────────────────
+
+  export const rejectClass = 'urn:leadography:entity:reject' as const;
+  export const rejectReasonPred = 'urn:leadography:predicate:rejectReason' as const;
+  export const rejectStagePred = 'urn:leadography:predicate:rejectStage' as const;
+  export const rejectFileIdPred = 'urn:leadography:predicate:rejectFileId' as const;
+  export const rejectRowIndexPred = 'urn:leadography:predicate:rejectRowIndex' as const;
+  export const rejectDetectedModelPred = 'urn:leadography:predicate:rejectDetectedModel' as const;
+  export const rejectTimestampPred = 'urn:leadography:predicate:rejectTimestamp' as const;
+  export const rejectRawRowPred = 'urn:leadography:predicate:rejectRawRow' as const;
+
   // ── Platform / source individual IRIs ───────────────────────────────────────
   // REQ-PLAT-2: each platform is modelled as a prov:Agent individual.
 
