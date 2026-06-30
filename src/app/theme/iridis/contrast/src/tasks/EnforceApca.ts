@@ -4,10 +4,11 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../../core/src/index.ts';
+import type { ApcaPairResultInterface } from '../types/Augmentation.ts';
+
 import { contrastApca, ensureContrast } from '../../../core/src/index.ts';
-import type { ApcaPairResultInterface } from '../types/augmentation.ts';
 
 // APCA Lc target selection per WCAG 3 Bronze level working draft (2023).
 // Reference: https://www.w3.org/WAI/GL/task-forces/silver/wiki/Visual_Contrast_of_Text_Subgroup
@@ -16,7 +17,7 @@ import type { ApcaPairResultInterface } from '../types/augmentation.ts';
 // Lc 45: non-text UI components (icons, separators, input borders).
 function apcaLcTarget(
   pair: ContrastPairInterface,
-  roles: Record<string, ColorRecordInterface>,
+  roles: Record<string, ColorRecordInterface>
 ): number {
   const fgRecord = roles[pair.foreground];
   const bgRecord = roles[pair.background];
@@ -44,10 +45,10 @@ export class EnforceApca implements TaskInterface {
   readonly 'name' = 'enforce:apca';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Enforce APCA (WCAG 3 draft) Lc targets: Lc 75 body text, Lc 60 fluent text, Lc 45 non-text UI.',
     'name':        'enforce:apca',
     'reads':       ['input.roles.contrastPairs', 'roles'],
-    'writes':      ['roles', 'metadata[\'contrast:apca\']'],
-    'description': 'Enforce APCA (WCAG 3 draft) Lc targets: Lc 75 body text, Lc 60 fluent text, Lc 45 non-text UI.',
+    'writes':      ['roles', 'metadata[\'contrast:apca\']']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -55,7 +56,7 @@ export class EnforceApca implements TaskInterface {
     const extraPairs = state.input.contrast?.extra ?? [];
     const allPairs: readonly ContrastPairInterface[] = [...pairs, ...extraPairs];
 
-    const apcaPairs = allPairs.filter((p) => (p.algorithm ?? 'wcag21') === 'apca');
+    const apcaPairs = allPairs.filter((p) => {return (p.algorithm ?? 'wcag21') === 'apca';});
     if (apcaPairs.length === 0) {
       return;
     }
@@ -68,8 +69,8 @@ export class EnforceApca implements TaskInterface {
 
       if (!fgRecord || !bgRecord) {
         ctx.logger.warn('EnforceApca', 'run', 'Role not found for pair', {
-          'foreground': pair.foreground,
           'background': pair.background,
+          'foreground': pair.foreground
         });
         continue;
       }
@@ -93,32 +94,32 @@ export class EnforceApca implements TaskInterface {
 
       if (current < requiredLc) {
         ctx.logger.warn('EnforceApca', 'run', 'Pair could not reach required Lc after iterations', {
-          'foreground':    pair.foreground,
-          'background':    pair.background,
-          'requiredLc':    requiredLc,
           'achievedLc':    current,
+          'background':    pair.background,
+          'foreground':    pair.foreground,
           'maxIterations': maxIterations,
+          'requiredLc':    requiredLc
         });
       }
 
       state.roles[pair.foreground] = currentFg;
 
       results.push({
-        'foreground': pair.foreground,
-        'background': pair.background,
-        'algorithm':  'apca',
-        'requiredLc': requiredLc,
-        'beforeLc':   beforeLc,
         'afterLc':    current,
+        'algorithm':  'apca',
+        'background': pair.background,
+        'beforeLc':   beforeLc,
+        'foreground': pair.foreground,
         'pass':       current >= requiredLc,
+        'requiredLc': requiredLc
       });
     }
 
     state.metadata['contrast:apca'] = { 'pairs': results };
 
     ctx.logger.debug('EnforceApca', 'run', 'Processed APCA pairs', {
-      'pairCount': results.length,
       'apcaMeta':  state.metadata['contrast:apca'],
+      'pairCount': results.length
     });
   }
 }

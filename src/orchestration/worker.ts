@@ -32,10 +32,12 @@
 
 import type { CheckpointStoreInterface } from '@studnicky/dagonizer/contracts';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
+import type { NamedNode } from 'n3';
 
 import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
 import { CircuitBreaker } from '@studnicky/resilience';
 import MiniSearch from 'minisearch';
+import { DataFactory, Store } from 'n3';
 
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
@@ -202,6 +204,53 @@ class PocketCoord {
   }
 }
 
+
+// ── Myrm session graph ────────────────────────────────────────────────────────
+
+class MyrmGraph {
+  readonly #store: Store;
+  readonly #graph: NamedNode;
+  #seq: number;
+
+  constructor(store: Store) {
+    this.#store = store;
+    this.#graph = DataFactory.namedNode('urn:leadography:graph:myrm:session');
+    this.#seq = 0;
+  }
+
+  saveTurn(turn: { 'role': 'assistant' | 'user'; 'text': string; 'ts': number }): void {
+    const id = DataFactory.namedNode(`urn:leadography:myrm:turn:${this.#seq++}`);
+    const role = DataFactory.namedNode('urn:leadography:myrm#role');
+    const textPred = DataFactory.namedNode('urn:leadography:myrm#text');
+    const tsPred = DataFactory.namedNode('urn:leadography:myrm#ts');
+    this.#store.addQuad(DataFactory.quad(id, role, DataFactory.literal(turn.role), this.#graph));
+    this.#store.addQuad(DataFactory.quad(id, textPred, DataFactory.literal(turn.text), this.#graph));
+    this.#store.addQuad(DataFactory.quad(id, tsPred, DataFactory.literal(String(turn.ts), DataFactory.namedNode('http://www.w3.org/2001/XMLSchema#integer')), this.#graph));
+  }
+
+  loadContext(): { 'role': 'assistant' | 'user'; 'text': string; 'ts': number }[] {
+    const subjects = [...new Set(
+      this.#store.getQuads(null, null, null, this.#graph).map(q => { const result = q.subject.value; return result; })
+    )];
+    const rolePred = DataFactory.namedNode('urn:leadography:myrm#role');
+    const textPred = DataFactory.namedNode('urn:leadography:myrm#text');
+    const tsPred = DataFactory.namedNode('urn:leadography:myrm#ts');
+    const turns = subjects.map(s => {
+      const sNode = DataFactory.namedNode(s);
+      const roleVal = this.#store.getObjects(sNode, rolePred, this.#graph)[0]?.value ?? 'assistant';
+      const textVal = this.#store.getObjects(sNode, textPred, this.#graph)[0]?.value ?? '';
+      const tsVal = parseInt(this.#store.getObjects(sNode, tsPred, this.#graph)[0]?.value ?? '0', 10);
+      return { 'role': roleVal as 'assistant' | 'user', 'text': textVal, 'ts': tsVal };
+    });
+    return turns.sort((a, b) => {return a.ts - b.ts;});
+  }
+
+  clear(): void {
+    this.#store.removeMatches(null, null, null, this.#graph);
+    this.#seq = 0;
+  }
+}
+
 // ── Module-level retained state ──────────────────────────────────────────────
 
 /**
@@ -240,6 +289,10 @@ const registry = new RecordRegistry();
 
 /** Blobs retained for low-confidence uploads pending user confirmation. */
 const activePendingUploads = new Map<string, { 'file': File; 'source': SourcePayload.Type }>();
+/** N3 store for Myrm conversation turns — persists for the worker lifetime. */
+const myrmStore = new Store();
+const myrmGraph = new MyrmGraph(myrmStore);
+
 
 // ── Persistence store ─────────────────────────────────────────────────────────
 
@@ -1752,6 +1805,19 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'explain-bad-data:query') {
     void ExplainBadDataQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'myrm:save-turn') {
+    myrmGraph.saveTurn(msg.turn);
+    return;
+  }
+  if (msg.type === 'myrm:load-context') {
+    const turns = myrmGraph.loadContext();
+    workerContext.postMessage({ 'turns': turns, 'type': 'myrm:context' } satisfies Protocol.MyrmContextMsgType);
+    return;
+  }
+  if (msg.type === 'myrm:clear-context') {
+    myrmGraph.clear();
     return;
   }
 });

@@ -2,16 +2,17 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { intakeHex }                              from './IntakeHex.ts';
-import { intakeRgb }                              from './IntakeRgb.ts';
 import { intakeHsl }                              from './IntakeHsl.ts';
-import { intakeOklch }                            from './IntakeOklch.ts';
+import { intakeImagePixels, isImagePixelInput }   from './IntakeImagePixels.ts';
 import { intakeLab }                              from './IntakeLab.ts';
 import { intakeNamed }                            from './IntakeNamed.ts';
-import { intakeImagePixels, isImagePixelInput }   from './IntakeImagePixels.ts';
+import { intakeOklch }                            from './IntakeOklch.ts';
 import { intakeP3 }                               from './IntakeP3.ts';
+import { intakeRgb }                              from './IntakeRgb.ts';
 
 /**
  * Non-image delegates tried in order for every scalar entry.
@@ -25,7 +26,7 @@ const SCALAR_DELEGATES = [
   intakeHsl,
   intakeOklch,
   intakeLab,
-  intakeNamed,
+  intakeNamed
 ] as const;
 
 /**
@@ -46,10 +47,10 @@ export class IntakeAny implements TaskInterface {
   readonly 'name' = 'intake:any';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Recommended default intake task. Dispatches each entry to the first matching format delegate. Throws if no delegate matches.',
     'name':        'intake:any',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Recommended default intake task. Dispatches each entry to the first matching format delegate. Throws if no delegate matches.',
+    'writes':      ['colors']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -70,9 +71,9 @@ export class IntakeAny implements TaskInterface {
           state.colors.push(record);
           matched = true;
           ctx.logger.debug('IntakeAny', 'run', 'Dispatched entry', {
-            'index':    i,
             'delegate': delegate.name,
             'hex':      record.hex,
+            'index':    i
           });
           break;
         } catch {
@@ -83,9 +84,9 @@ export class IntakeAny implements TaskInterface {
       if (!matched) {
         throw new Error(
           `intake:any — entry at index ${i} does not match any known color format. ` +
-          `Accepted formats: hex (#RGB, #RRGGBB), display-p3, {r,g,b}, {h,s,l}, ` +
-          `{l,c,h} (oklch), {l,a,b} (lab), CSS named color, ImageData. ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Accepted formats: hex (#RGB, #RRGGBB), display-p3, {r,g,b}, {h,s,l}, ' +
+          '{l,c,h} (oklch), {l,a,b} (lab), CSS named color, ImageData. ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
     }

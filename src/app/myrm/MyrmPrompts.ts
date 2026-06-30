@@ -24,12 +24,9 @@ class PocketsTable {
       .slice(0, TOP_POCKETS);
 
     const header = 'pocketId | tier | score | count | source | lat | lng';
-    const rows = top.map(p => {
-      const result = `${p.pocketId} | ${p.tier} | ${p.score.toFixed(3)} | ${p.count} | ${p.source ?? '-'} | ${p.lat.toFixed(4)} | ${p.lng.toFixed(4)}`;
-      return result;
-    });
+    const rows = top.map(p => { const result = `${p.pocketId} | ${p.tier} | ${p.score.toFixed(3)} | ${p.count} | ${p.source ?? '-'} | ${p.lat.toFixed(4)} | ${p.lng.toFixed(4)}`; return result; });
     const separator = '---------+------+-------+-------+--------+-----+----';
-    return ['Pockets (top 25 by score):', header, separator, ...rows].join('\n');
+    return `Pockets (top 25 by score):\n${header}\n${separator}\n${rows.join('\n')}`;
   }
 }
 
@@ -46,25 +43,31 @@ export namespace MyrmPrompts {
   } as const;
 
   /**
+   * Build the system prompt containing Myrm's full persona and grounding directives.
+   * Inject this as a system role message into the LLM call.
+   */
+  export function systemPrompt(): string {
+    const result = `${directives.antSeerPersona}
+${directives.citePockets}
+${directives.groundInData}
+${directives.noInvention}
+${directives.nonDestructive}
+${directives.plainLanguage}`;
+    return result;
+  }
+
+  /**
    * Render the capability catalog grouped into queries and commands.
    * Used in the step prompt so the LLM knows what it can invoke.
    */
   export function catalog(): string {
-    const commands = MyrmCapabilities.registry.filter(c => { return c.type === 'command'; });
-    const queries = MyrmCapabilities.registry.filter(c => { return c.type === 'query'; });
+    const commands = MyrmCapabilities.registry.filter(c => {return c.type === 'command';});
+    const queries = MyrmCapabilities.registry.filter(c => {return c.type === 'query';});
 
-    const commandLines = commands.map(c => { const result = `  ${c.name} — ${c.description}`;
-      return result; });
-    const queryLines = queries.map(c => { const result = `  ${c.name} — ${c.description}`;
-      return result; });
+    const commandLines = commands.map(c => { const result = `  ${c.name} — ${c.description}`; return result; }).join('\n');
+    const queryLines = queries.map(c => { const result = `  ${c.name} — ${c.description}`; return result; }).join('\n');
 
-    return [
-      'Queries (read data into your scratchpad):',
-      ...queryLines,
-      '',
-      'Commands (act on the app UI):',
-      ...commandLines
-    ].join('\n');
+    return `Queries (read data into your scratchpad):\n${queryLines}\n\nCommands (act on the app UI):\n${commandLines}`;
   }
 
   /**
@@ -103,50 +106,42 @@ export namespace MyrmPrompts {
   /**
    * Build the full ReAct step prompt.
    *
-   * Assembles: persona+directives, capability catalog, conversation, pocket
-   * summary, scratchpad, and the ReAct instruction. When forceFinal is true,
-   * instructs the model to answer immediately with action:null.
+   * Assembles: capability catalog, conversation, pocket summary, scratchpad,
+   * and the ReAct instruction. Persona and directives are delivered via the
+   * system prompt (see systemPrompt()). When forceFinal is true, instructs
+   * the model to answer immediately with action:null.
    */
   export function step(state: MyrmState, opts: { 'forceFinal': boolean }): string {
     const reactInstruction = opts.forceFinal
-      ? [
-        'You have reached your step budget. Respond now with a FINAL ANSWER ONLY.',
-        'Set action to null. Set final to your best answer given the evidence gathered so far.',
-        'Return ONLY the MyrmStep JSON object, no prose.'
-      ].join('\n')
-      : [
-        'ReAct instruction: emit thought plus EITHER:',
-        '  - action {capability, args} with final:null to invoke a capability and observe the result, OR',
-        '  - final with action:null to end the loop and return the answer to the user.',
-        'Never emit both action and final as non-null simultaneously.',
-        'Never emit both as null simultaneously.',
-        'Return ONLY the MyrmStep JSON object, no prose.'
-      ].join('\n');
+      ? 'You have reached your step budget. Respond now with a FINAL ANSWER ONLY.\nSet action to null. Set final to your best answer given the evidence gathered so far.\nReturn ONLY the MyrmStep JSON object, no prose.'
+      : 'ReAct instruction: emit thought plus EITHER:\n  - action {capability, args} with final:null to invoke a capability and observe the result, OR\n  - final with action:null to end the loop and return the answer to the user.\nNever emit both action and final as non-null simultaneously.\nNever emit both as null simultaneously.\nReturn ONLY the MyrmStep JSON object, no prose.';
 
-    return [
-      directives.antSeerPersona,
-      directives.citePockets,
-      directives.groundInData,
-      directives.noInvention,
-      directives.nonDestructive,
-      directives.plainLanguage,
-      '',
-      '--- Capability Catalog ---',
-      catalog(),
-      '',
-      '--- Conversation ---',
-      conversationBlock(state.conversation),
-      '',
-      `User question: ${state.question}`,
-      '',
-      '--- Pocket Data ---',
-      pocketSummary(state.pockets),
-      '',
-      '--- Scratchpad (prior observations) ---',
-      scratchpadBlock(state.scratchpad),
-      '',
-      reactInstruction
-    ].join('\n');
+    return `--- Capability Catalog ---
+${catalog()}
+
+--- Conversation ---
+${conversationBlock(state.conversation)}
+
+User question: ${state.question}
+
+--- Pocket Data ---
+${pocketSummary(state.pockets)}
+
+--- Scratchpad (prior observations) ---
+${scratchpadBlock(state.scratchpad)}
+
+${reactInstruction}`;
+  }
+
+  /**
+   * Build a prompt asking the LLM to summarize the conversation.
+   * Produces a summary of 500 characters or fewer.
+   */
+  export function summarizeConversation(turns: readonly MyrmTurnType[]): string {
+    const formatted = conversationBlock(turns);
+    return `Summarize this conversation in 500 characters or fewer. Be terse and factual — preserve key findings, pocketIds mentioned, and any decisions made. Output only the summary text, no preamble.
+
+${formatted}`;
   }
 
 }

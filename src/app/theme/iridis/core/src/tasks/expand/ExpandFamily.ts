@@ -4,8 +4,9 @@ import type {
   PipelineContextInterface,
   RoleDefinitionInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { clamp } from '../../math/Clamp.ts';
 import { clamp01 } from '../../math/Clamp01.ts';
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
@@ -16,9 +17,9 @@ function rangeCenter(range: readonly [number, number]): number {
 
 function deriveColor(
   source: ColorRecordInterface,
-  role: RoleDefinitionInterface,
+  role: RoleDefinitionInterface
 ): ColorRecordInterface {
-  const { l, c, h } = source.oklch;
+  const { c, h, l } = source.oklch;
 
   const targetL = role.lightnessRange ? rangeCenter(role.lightnessRange) : l;
   const targetC = role.chromaRange    ? rangeCenter(role.chromaRange)    : c;
@@ -30,7 +31,7 @@ function deriveColor(
     clamp01.apply(targetL),
     clamp.apply(0, 0.5, targetC),
     targetH,
-    source.alpha,
+    source.alpha
   );
 }
 
@@ -49,10 +50,10 @@ export class ExpandFamily implements TaskInterface {
   readonly 'name' = 'expand:family';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Derives missing roles that have derivedFrom set. Applies OKLCH deltas from the source role. Never overwrites an already-assigned role.',
     'name':        'expand:family',
     'reads':       ['roles', 'input.roles'],
-    'writes':      ['roles'],
-    'description': 'Derives missing roles that have derivedFrom set. Applies OKLCH deltas from the source role. Never overwrites an already-assigned role.',
+    'writes':      ['roles']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -75,16 +76,16 @@ export class ExpandFamily implements TaskInterface {
 
       if (!sourceColor) {
         ctx.logger.warn('ExpandFamily', 'run', 'Role derivedFrom source is not assigned', {
-          'role':        role.name,
           'derivedFrom': role.derivedFrom,
+          'role':        role.name
         });
         continue;
       }
 
       state.roles[role.name] = deriveColor(sourceColor, role);
       ctx.logger.debug('ExpandFamily', 'run', 'Derived role from source', {
-        'role':        role.name,
         'derivedFrom': role.derivedFrom,
+        'role':        role.name
       });
     }
   }

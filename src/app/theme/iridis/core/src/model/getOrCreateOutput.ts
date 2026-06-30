@@ -14,7 +14,7 @@ import type { PaletteStateInterface } from '../types/index.ts';
 
 export function getOrCreateOutput(
   state: PaletteStateInterface,
-  key:   string,
+  key:   string
 ): Record<string, unknown> {
   const existing = state.outputs[key];
   if (existing !== null && existing !== undefined) {
@@ -27,7 +27,7 @@ export function getOrCreateOutput(
 
 export function getOrCreateMetadata(
   state: PaletteStateInterface,
-  key:   string,
+  key:   string
 ): Record<string, unknown> {
   const existing = state.metadata[key];
   if (existing !== null && existing !== undefined) {

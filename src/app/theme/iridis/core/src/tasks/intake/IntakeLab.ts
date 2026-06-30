@@ -3,19 +3,20 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { clamp01 } from '../../math/Clamp01.ts';
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
-interface LabInput {
-  'l': number;
+type LabInput = {
   'a': number;
   'b': number;
-}
+  'l': number;
+};
 
 function isLabInput(v: unknown): v is LabInput {
-  if (typeof v !== 'object' || v === null) return false;
+  if (typeof v !== 'object' || v === null) {return false;}
   const o = v as Record<string, unknown>;
   return typeof o['l'] === 'number'
     && typeof o['a'] === 'number'
@@ -51,7 +52,7 @@ function labToRgb(l: number, a: number, b: number): [number, number, number] {
   let bv =  0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
 
   const linearToSrgb = (v: number): number => {
-    if (v <= 0.0031308) return 12.92 * v;
+    if (v <= 0.0031308) {return 12.92 * v;}
     return 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
   };
 
@@ -62,7 +63,7 @@ function labToRgb(l: number, a: number, b: number): [number, number, number] {
   return [
     clamp01.apply(r),
     clamp01.apply(g),
-    clamp01.apply(bv),
+    clamp01.apply(bv)
   ];
 }
 
@@ -78,10 +79,10 @@ export class IntakeLab implements TaskInterface {
   readonly 'name' = 'intake:lab';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses {l,a,b} CIE Lab D65 into ColorRecord entries. Throws on non-Lab input.',
     'name':        'intake:lab',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses {l,a,b} CIE Lab D65 into ColorRecord entries. Throws on non-Lab input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -94,7 +95,7 @@ export class IntakeLab implements TaskInterface {
       throw new Error(`intake:lab — expected {l,a,b} object, got ${typeof raw}`);
     }
 
-    const { l, a, b } = raw;
+    const { a, b, l } = raw;
     const [r, g, bv] = labToRgb(l, a, b);
     return colorRecordFactory.fromRgb(r, g, bv, 1, 'lab');
   }
@@ -108,16 +109,16 @@ export class IntakeLab implements TaskInterface {
       } catch {
         throw new Error(
           `intake:lab — entry at index ${i} is not a CIE Lab object. ` +
-          `Expected {l, a, b} without conflicting format keys (r, s, c, h). ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected {l, a, b} without conflicting format keys (r, s, c, h). ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
       state.colors.push(record);
       ctx.logger.debug('IntakeLab', 'run', 'Parsed lab value', {
-        'l': (raw as { l: number }).l,
-        'a': (raw as { a: number }).a,
-        'b': (raw as { b: number }).b,
+        'a': (raw as { 'a': number }).a,
+        'b': (raw as { 'b': number }).b,
         'hex': record.hex,
+        'l': (raw as { 'l': number }).l
       });
     }
   }

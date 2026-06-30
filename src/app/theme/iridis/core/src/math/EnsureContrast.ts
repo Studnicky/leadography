@@ -1,4 +1,5 @@
 import type { ColorRecordInterface, ContrastAlgorithmType, RgbInterface, SourceFormatType } from '../types/index.ts';
+
 import { clamp01 } from './Clamp01.ts';
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 import { oklchToRgbRaw } from './OklchToRgbRaw.ts';
@@ -15,7 +16,7 @@ const APCA_OFFSET   = 0.027;
 /** sRGB-family source formats. When the original foreground was sourced from
  *  one of these, the adjusted record must remain sRGB (no displayP3 slot).   */
 const SRGB_FORMATS: ReadonlySet<SourceFormatType> = new Set([
-  'hex', 'rgb', 'hsl', 'lab', 'named', 'imagePixel',
+  'hex', 'hsl', 'imagePixel', 'lab', 'named', 'rgb'
 ]);
 
 /** WCAG 2.1 relative luminance from a gamma-encoded sRGB triple in 0..1.
@@ -58,11 +59,11 @@ function apcaLcFromYtxt(Ytxt: number, Ybg: number): number {
   let Lc = 0;
   if (bgClamp > txtClamp) {
     Lc = (Math.pow(bgClamp, APCA_NORM_BG) - Math.pow(txtClamp, APCA_NORM_TXT)) * APCA_SCALE;
-    if (Lc < APCA_LOW_CLIP) return 0;
+    if (Lc < APCA_LOW_CLIP) {return 0;}
     Lc = Lc - APCA_OFFSET;
   } else {
     Lc = (Math.pow(bgClamp, 0.62) - Math.pow(txtClamp, 0.65)) * APCA_SCALE;
-    if (Lc > -APCA_LOW_CLIP) return 0;
+    if (Lc > -APCA_LOW_CLIP) {return 0;}
     Lc = Lc + APCA_OFFSET;
   }
   return Math.abs(Lc * 100);
@@ -90,7 +91,7 @@ export class EnsureContrast {
     foreground: ColorRecordInterface,
     background: ColorRecordInterface,
     minRatio: number,
-    algorithm: ContrastAlgorithmType = 'wcag21',
+    algorithm: ContrastAlgorithmType = 'wcag21'
   ): ColorRecordInterface {
     // Precompute background luminance once; it never changes during the loop.
     const bgRgb: RgbInterface = background.rgb;

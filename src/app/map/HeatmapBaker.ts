@@ -37,7 +37,7 @@ export class HeatmapBaker {
 
     // ── KDE accumulation ──────────────────────────────────────────────────
     for (const pocket of pockets) {
-      if (pocket.lat === 0 && pocket.lng === 0) continue;
+      if (pocket.lat === 0 && pocket.lng === 0) {continue;}
 
       const px = Math.round((pocket.lng + 180) / 360 * CANVAS_W);
       const py = Math.round((90 - pocket.lat) / 180 * CANVAS_H);
@@ -46,12 +46,12 @@ export class HeatmapBaker {
 
       for (let dy = -KERNEL_RADIUS; dy <= KERNEL_RADIUS; dy++) {
         const ny = py + dy;
-        if (ny < 0 || ny >= CANVAS_H) continue;
+        if (ny < 0 || ny >= CANVAS_H) {continue;}
         const rowOff = ny * CANVAS_W;
         const lutRowOff = (dy + KERNEL_RADIUS) * KERNEL_SIZE;
         for (let dx = -KERNEL_RADIUS; dx <= KERNEL_RADIUS; dx++) {
           const nx = px + dx;
-          if (nx < 0 || nx >= CANVAS_W) continue;
+          if (nx < 0 || nx >= CANVAS_W) {continue;}
           acc[rowOff + nx] = (acc[rowOff + nx] ?? 0) + weight * (KERNEL_LUT[lutRowOff + (dx + KERNEL_RADIUS)] ?? 0);
         }
       }
@@ -66,17 +66,17 @@ export class HeatmapBaker {
 
     const [scale, poison] = await Promise.all([
       HeatmapBaker.#toImageBitmap(scaleAcc, scaleMax, scaleColor),
-      HeatmapBaker.#toImageBitmap(poisonAcc, poisonMax, poisonColor),
+      HeatmapBaker.#toImageBitmap(poisonAcc, poisonMax, poisonColor)
     ]);
 
-    return { poison, scale };
+    return { 'poison': poison, 'scale': scale };
   }
 
   static #max(buf: Float32Array): number {
     let m = 0;
     for (let i = 0; i < buf.length; i++) {
       const v = buf[i] ?? 0;
-      if (v > m) m = v;
+      if (v > m) {m = v;}
     }
     return m;
   }
@@ -88,7 +88,7 @@ export class HeatmapBaker {
   ): Promise<ImageBitmap> {
     const canvas = new OffscreenCanvas(CANVAS_W, CANVAS_H);
     const ctx = canvas.getContext('2d');
-    if (ctx === null) throw new Error('HeatmapBaker: OffscreenCanvas 2d context unavailable');
+    if (ctx === null) {throw new Error('HeatmapBaker: OffscreenCanvas 2d context unavailable');}
     const img = ctx.createImageData(CANVAS_W, CANVAS_H);
     const [r, g, b] = color;
     if (max > 0) {

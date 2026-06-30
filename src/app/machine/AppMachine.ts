@@ -50,8 +50,8 @@ class InitialState {
       'experimentPending': null,
       'experimentResult': null,
       'groupBy': [],
-      'heatmapTextures': null,
       'gzip': false,
+      'heatmapTextures': null,
       'ingestProgress': new Map(),
       'insightCatalog': [],
       'insightPendingPreset': null,
@@ -59,6 +59,8 @@ class InitialState {
       'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
       'mapReady': false,
+      'myrmContextTurns': null,
+      'myrmExplainRequest': null,
       'narrative': null,
       'palette': null,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
@@ -73,7 +75,7 @@ class InitialState {
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'tableViews': {},
-      'targetCountry': null,
+      'targetCountries': [],
       'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
       'timeline': null,
@@ -148,6 +150,11 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'cameraTarget': null }
   };},
 
+  'CLEAR_MYRM_EXPLAIN': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'myrmExplainRequest': null }
+  };},
+
   'CLEARED': (state) => {return {
     'effects': [],
     'state': {
@@ -165,7 +172,7 @@ const REDUCERS: ReducerMapType = {
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
-      'targetCountry': state.targetCountry,
+      'targetCountries': state.targetCountries,
       'theme': state.theme,
       'thresholds': state.thresholds
       // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
@@ -253,7 +260,7 @@ const REDUCERS: ReducerMapType = {
       }
     }
     return {
-      effects,
+      'effects': effects,
       'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
     };
   },
@@ -293,22 +300,22 @@ const REDUCERS: ReducerMapType = {
 
   'GEN_CONFIG_CHANGE': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'blankFillRate': event.blankFillRate, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections, 'targetCountry': event.targetCountry }
+    'state': { ...state, 'blankFillRate': event.blankFillRate, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections, 'targetCountries': event.targetCountries }
+  };},
+
+  'GENERATE_DOWNLOAD': (state) => {return {
+    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'variant': 'streamDownload' }],
+    'state': state
+  };},
+
+  'GENERATE_INGEST': (state) => {return {
+    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'variant': 'generateAndIngest' }],
+    'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
   };},
 
   'HEATMAP_BAKED': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'heatmapTextures': { 'poison': event.poison, 'scale': event.scale } }
-  };},
-
-  'GENERATE_DOWNLOAD': (state) => {return {
-    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountry': state.targetCountry, 'variant': 'streamDownload' }],
-    'state': state
-  };},
-
-  'GENERATE_INGEST': (state) => {return {
-    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountry': state.targetCountry, 'variant': 'generateAndIngest' }],
-    'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
   };},
 
   'INGEST_PROGRESS': (state, event) => {
@@ -350,6 +357,31 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'mapReady': true }
   };},
 
+  'MYRM_CLEAR_CONTEXT': (state) => {return {
+    'effects': [{ 'variant': 'myrmClearContext' }],
+    'state': { ...state, 'myrmContextTurns': [] }
+  };},
+
+  'MYRM_CONTEXT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'myrmContextTurns': event.turns }
+  };},
+
+  'MYRM_EXPLAIN': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'myrmExplainRequest': event.context }
+  };},
+
+  'MYRM_LOAD_CONTEXT': (state) => {return {
+    'effects': [{ 'variant': 'myrmLoadContext' }],
+    'state': state
+  };},
+
+  'MYRM_SAVE_TURN': (state, event) => {return {
+    'effects': [{ 'turn': event.turn, 'variant': 'myrmSaveTurn' }],
+    'state': state
+  };},
+
   'NARRATIVE_RESULT': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'narrative': event.narrative }
@@ -363,7 +395,7 @@ const REDUCERS: ReducerMapType = {
         effects.push({ 'palette': event.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
       }
     }
-    return { effects, 'state': { ...state, 'palette': event.palette } };
+    return { 'effects': effects, 'state': { ...state, 'palette': event.palette } };
   },
 
   'PAUSE': (state) => {return {

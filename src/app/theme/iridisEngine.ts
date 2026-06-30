@@ -1,9 +1,9 @@
+import { contrastPlugin }  from './iridis/contrast/src/index.ts';
 import { Engine }          from './iridis/core/src/engine/Engine.ts';
+import { enforceContrast } from './iridis/core/src/tasks/enforce/EnforceContrast.ts';
+import { expandFamily }    from './iridis/core/src/tasks/expand/ExpandFamily.ts';
 import { intakeAny }       from './iridis/core/src/tasks/intake/IntakeAny.ts';
 import { resolveRoles }    from './iridis/core/src/tasks/resolve/ResolveRoles.ts';
-import { expandFamily }    from './iridis/core/src/tasks/expand/ExpandFamily.ts';
-import { enforceContrast } from './iridis/core/src/tasks/enforce/EnforceContrast.ts';
-import { contrastPlugin }  from './iridis/contrast/src/index.ts';
 import { stylesheetPlugin } from './iridis/stylesheet/src/index.ts';
 
 const engine = new Engine();

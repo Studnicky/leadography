@@ -2,9 +2,11 @@ import type { ColorIntentType } from './color.ts';
 
 export type ContrastAlgorithmType = 'wcag21' | 'apca';
 
-export interface RoleDefinitionInterface {
-  readonly name:           string;
-  readonly description?:   string;
+export type RoleDefinitionInterface = {
+  'chromaRange'?:    [number, number];
+  'derivedFrom'?:   string;
+  'description'?:   string;
+  'hueOffset'?:      number;
   /**
    * Canonical ontology hook for downstream semantic mapping. When set,
    * `ResolveRoles` propagates this value onto the resolved record's
@@ -24,24 +26,22 @@ export interface RoleDefinitionInterface {
    * overlay with their own role schema; that overlay's `intent` value
    * flows through identically.
    */
-  readonly intent?:        ColorIntentType;
-  readonly required?:      boolean;
-  readonly derivedFrom?:   string;
-  readonly lightnessRange?: readonly [number, number];
-  readonly chromaRange?:    readonly [number, number];
-  readonly hueOffset?:      number;
-}
+  'intent'?:        ColorIntentType;
+  'lightnessRange'?: [number, number];
+  'name':           string;
+  'required'?:      boolean;
+};
 
-export interface ContrastPairInterface {
-  readonly foreground: string;
-  readonly background: string;
-  readonly minRatio:   number;
-  readonly algorithm?: ContrastAlgorithmType;
-}
+export type ContrastPairInterface = {
+  'algorithm'?: ContrastAlgorithmType;
+  'background': string;
+  'foreground': string;
+  'minRatio':   number;
+};
 
-export interface RoleSchemaInterface {
-  readonly name:           string;
-  readonly description?:   string;
-  readonly roles:          readonly RoleDefinitionInterface[];
-  readonly contrastPairs?: readonly ContrastPairInterface[];
-}
+export type RoleSchemaInterface = {
+  'contrastPairs'?: ContrastPairInterface[];
+  'description'?:   string;
+  'name':           string;
+  'roles':          RoleDefinitionInterface[];
+};

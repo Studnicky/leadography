@@ -6,16 +6,17 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
-import { contrastWcag21 } from '../../math/ContrastWcag21.ts';
+
 import { contrastApca }   from '../../math/ContrastApca.ts';
+import { contrastWcag21 } from '../../math/ContrastWcag21.ts';
 import { ensureContrast } from '../../math/EnsureContrast.ts';
 
 function measureContrast(
   algorithm: ContrastAlgorithmType,
   fg: ColorRecordInterface,
-  bg: ColorRecordInterface,
+  bg: ColorRecordInterface
 ): number {
   if (algorithm === 'apca') {
     return contrastApca.apply(fg, bg);
@@ -34,8 +35,8 @@ function measureContrast(
  * value wins. The level is a global minimum; it never lowers a pair's ratio.
  */
 function levelFloor(level: string | undefined): number {
-  if (level === 'AAA') return 7.0;
-  if (level === 'AA')  return 4.5;
+  if (level === 'AAA') {return 7.0;}
+  if (level === 'AA')  {return 4.5;}
   return 1.0;
 }
 
@@ -43,11 +44,11 @@ export class EnforceContrast implements TaskInterface {
   readonly 'name' = 'enforce:contrast';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Checks and nudges foreground role colors to meet minRatio for each contrast pair.',
     'name':        'enforce:contrast',
     'reads':       ['roles', 'input.roles', 'input.contrast'],
-    'writes':      ['roles', 'metadata[\'core:contrastReport\']'],
     'requires':    ['contrastWcag21', 'contrastApca', 'ensureContrast'],
-    'description': 'Checks and nudges foreground role colors to meet minRatio for each contrast pair.',
+    'writes':      ['roles', 'metadata[\'core:contrastReport\']']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -70,8 +71,8 @@ export class EnforceContrast implements TaskInterface {
 
       if (!fgColor || !bgColor) {
         ctx.logger.warn('EnforceContrast', 'run', 'Contrast pair has missing role(s)', {
-          'foreground': pair.foreground,
           'background': pair.background,
+          'foreground': pair.foreground
         });
         continue;
       }
@@ -88,10 +89,10 @@ export class EnforceContrast implements TaskInterface {
 
       if (!passed) {
         ctx.logger.info('EnforceContrast', 'run', 'Pair below minimum ratio; nudging', {
-          'foreground': pair.foreground,
           'background': pair.background,
-          'ratio':      ratio,
+          'foreground': pair.foreground,
           'minRatio':   minRatio,
+          'ratio':      ratio
         });
 
         finalFg = ensureContrast.apply(fgColor, bgColor, minRatio, algo);
@@ -105,13 +106,13 @@ export class EnforceContrast implements TaskInterface {
         : ratio;
 
       report.push({
-        'foreground': pair.foreground,
-        'background': pair.background,
+        'adjusted':   adjusted,
         'algorithm':  algo,
-        'ratio':      finalRatio,
+        'background': pair.background,
+        'foreground': pair.foreground,
         'minRatio':   minRatio,
         'passed':     finalRatio >= minRatio,
-        'adjusted':   adjusted,
+        'ratio':      finalRatio
       });
     }
 

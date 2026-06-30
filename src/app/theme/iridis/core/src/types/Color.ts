@@ -65,33 +65,33 @@ export type SourceFormatType =
 
 export type ColorSpaceType = 'srgb' | 'displayP3';
 
-export interface OklchInterface {
-  readonly l: number;
-  readonly c: number;
-  readonly h: number;
-}
+export type OklchInterface = {
+  'c': number;
+  'h': number;
+  'l': number;
+};
 
-export interface RgbInterface {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-}
+export type RgbInterface = {
+  'b': number;
+  'g': number;
+  'r': number;
+};
 
 /** HSL conversion result. Hue 0-360, saturation/lightness 0-1, alpha 0-1.
  *  Distinct from RgbInterface so callers can keep the channel semantics
  *  in their type system instead of overloading triple-number tuples. */
-export interface HslResultInterface {
-  readonly h:     number;
-  readonly s:     number;
-  readonly l:     number;
-  readonly alpha: number;
-}
+export type HslResultInterface = {
+  'alpha': number;
+  'h':     number;
+  'l':     number;
+  's':     number;
+};
 
-export interface ColorHintsInterface {
-  readonly role?:   string;
-  readonly intent?: ColorIntentType;
-  readonly weight?: number;
-}
+export type ColorHintsInterface = {
+  'intent'?: ColorIntentType;
+  'role'?:   string;
+  'weight'?: number;
+};
 
 /**
  * Canonical color record. Every record allocated anywhere in iridis
@@ -128,12 +128,12 @@ export interface ColorHintsInterface {
  *    the pipeline; the schema-declared `intent` overrides intake-level
  *    intent at `resolve:roles`.
  */
-export interface ColorRecordInterface {
-  readonly oklch:        OklchInterface;
-  readonly rgb:          RgbInterface;
-  readonly hex:          string;
-  readonly alpha:        number;
-  readonly sourceFormat: SourceFormatType;
-  readonly displayP3:    RgbInterface | undefined;
-  readonly hints:        ColorHintsInterface | undefined;
-}
+export type ColorRecordInterface = {
+  'alpha':        number;
+  'displayP3':    RgbInterface | undefined;
+  'hex':          string;
+  'hints':        ColorHintsInterface | undefined;
+  'oklch':        OklchInterface;
+  'rgb':          RgbInterface;
+  'sourceFormat': SourceFormatType;
+};

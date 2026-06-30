@@ -3,20 +3,21 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { clamp01 } from '../../math/Clamp01.ts';
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
-interface HslInput {
-  'h': number;
-  's': number;
-  'l': number;
+type HslInput = {
   'a'?: number;
-}
+  'h': number;
+  'l': number;
+  's': number;
+};
 
 function isHslInput(v: unknown): v is HslInput {
-  if (typeof v !== 'object' || v === null) return false;
+  if (typeof v !== 'object' || v === null) {return false;}
   const o = v as Record<string, unknown>;
   return typeof o['h'] === 'number'
     && typeof o['s'] === 'number'
@@ -37,10 +38,10 @@ export class IntakeHsl implements TaskInterface {
   readonly 'name' = 'intake:hsl';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses {h,s,l,a?} (h: deg, s/l: 0..1 or 0..100) into ColorRecord entries. Throws on non-HSL input.',
     'name':        'intake:hsl',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses {h,s,l,a?} (h: deg, s/l: 0..1 or 0..100) into ColorRecord entries. Throws on non-HSL input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -53,8 +54,8 @@ export class IntakeHsl implements TaskInterface {
       throw new Error(`intake:hsl — expected {h,s,l} object, got ${typeof raw}`);
     }
 
-    const { h, s, l } = raw;
-    const a = typeof raw['a'] === 'number' ? raw['a'] : 1;
+    const { h, l, s } = raw;
+    const a = typeof raw.a === 'number' ? raw.a : 1;
     const alpha = a > 1 ? a / 100 : a;
     const sat = s > 1 ? s / 100 : s;
     const lig = l > 1 ? l / 100 : l;
@@ -71,14 +72,14 @@ export class IntakeHsl implements TaskInterface {
       } catch {
         throw new Error(
           `intake:hsl — entry at index ${i} is not an HSL object. ` +
-          `Expected {h, s, l, a?} with h in degrees, s/l in 0..1 or 0..100. ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected {h, s, l, a?} with h in degrees, s/l in 0..1 or 0..100. ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
-      const typed = raw as { h: number; s: number; l: number };
+      const typed = raw as { 'h': number; 'l': number; 's': number; };
       state.colors.push(record);
       ctx.logger.debug('IntakeHsl', 'run', 'Parsed hsl value', {
-        'h': typed.h, 's': typed.s, 'l': typed.l, 'hex': record.hex,
+        'h': typed.h, 'hex': record.hex, 'l': typed.l, 's': typed.s
       });
     }
   }

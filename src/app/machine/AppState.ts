@@ -10,6 +10,7 @@ import type { ColumnFiltersState, PaginationState, RowSelectionState, SortingSta
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
@@ -17,9 +18,9 @@ import type { Protocol } from '../worker/protocol.js';
 
 /** The three playback states for the timeline cursor. */
 export const PlayState = Object.freeze({
-  idle: 'idle',
-  paused: 'paused',
-  playing: 'playing',
+  'idle': 'idle',
+  'paused': 'paused',
+  'playing': 'playing'
 } as const);
 export type PlayStateType = typeof PlayState[keyof typeof PlayState];
 
@@ -89,35 +90,35 @@ export type ToastType = {
 // ── Machine enum consts ──────────────────────────────────────────────────────
 
 export const AppVariant = Object.freeze({
-  empty: 'empty',
-  ingesting: 'ingesting',
-  ready: 'ready',
+  'empty': 'empty',
+  'ingesting': 'ingesting',
+  'ready': 'ready'
 } as const);
 export type AppVariantType = typeof AppVariant[keyof typeof AppVariant];
 
 export const BottomTab = Object.freeze({
-  anomalies: 'anomalies',
+  'anomalies': 'anomalies',
   'data-gaps': 'data-gaps',
-  drilldown: 'drilldown',
-  experiments: 'experiments',
-  insights: 'insights',
-  pockets: 'pockets',
-  rejects: 'rejects',
+  'drilldown': 'drilldown',
+  'experiments': 'experiments',
+  'insights': 'insights',
+  'pockets': 'pockets',
+  'rejects': 'rejects'
 } as const);
 export type BottomTabType = typeof BottomTab[keyof typeof BottomTab];
 
 export const MapMode = Object.freeze({
   '2d': '2d',
-  '3d': '3d',
+  '3d': '3d'
 } as const);
 export type MapModeType = typeof MapMode[keyof typeof MapMode];
 
 export const StagePhase = Object.freeze({
-  embedding: 'embedding',
-  idle: 'idle',
-  loading: 'loading',
-  ready: 'ready',
-  reifying: 'reifying',
+  'embedding': 'embedding',
+  'idle': 'idle',
+  'loading': 'loading',
+  'ready': 'ready',
+  'reifying': 'reifying'
 } as const);
 export type StagePhaseType = typeof StagePhase[keyof typeof StagePhase];
 
@@ -158,8 +159,8 @@ export type AppStateType = {
   'experimentResult': ExperimentResultType | null;
 
   'groupBy': string[];
-  'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
   'gzip': boolean;
+  'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
 
   // Ingest progress: keyed by uploadId
   'ingestProgress': Map<string, Protocol.IngestProgressType>;
@@ -177,10 +178,16 @@ export type AppStateType = {
   // projection/camera changes so they never run before the style is ready.
   'mapReady': boolean;
 
+  /** Myrm conversation turns loaded from the worker session graph. null = not yet loaded. */
+  'myrmContextTurns': MyrmTurnType[] | null;
+
+  /** Pending explain-request context string for Myrm. null = no pending request. */
+  'myrmExplainRequest': string | null;
+
   // Narrative composed from evidence (null until evidence loads, cleared on selection change)
   'narrative': string | null;
-
   'palette': PaletteArtifact | null;
+
   /** Pending schema mapping proposals keyed by uploadId. */
   'pendingSchemaMapping': Map<string, SchemaMappingProposalType>;
 
@@ -196,11 +203,11 @@ export type AppStateType = {
   'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
 
   'recordCount': number;
-
   // Rejects
   'rejects': Protocol.RejectedRowType[];
   // Local-time scrubber: null = all hours, 0–23 = filter to that daypart
   'selectedDaypart': number | null;
+
   'selectedPocketId': string | null;
 
   // Generator config (DemoDataPanel state)
@@ -209,28 +216,28 @@ export type AppStateType = {
   'stage': StageContextType;
 
   'tableViews': Record<string, TableViewStateType>;
-
-  'targetCountry': string | null;
+  'targetCountries': string[];
   // Theme + derived palette
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+
   // Operator tuning
   'thresholds': Protocol.TierThresholdsType;
-
   'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
   // Transient toast notifications (e.g. anomaly alerts) + a monotonic id source
   'toasts': ToastType[];
+
   'toastSeq': number;
 
   // Trips animation
   'trips': Protocol.TripPathType[];
-
   'tripsPending': boolean;
-  'tripsVisible': boolean;
 
+  'tripsVisible': boolean;
   'ui': {
     'bottomTab': BottomTabType;
     'commandOpen': boolean;
     'sidebarOpen': boolean;
   };
+
   'variant': AppVariantType;
 };

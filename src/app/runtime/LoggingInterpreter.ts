@@ -73,7 +73,7 @@ export class LoggingInterpreter<
   }
 
   protected override onEffectError(effect: TEffect, error: Error): void {
-    const variant = (effect as { variant: string }).variant;
+    const variant = (effect as { 'variant': string }).variant;
     this.#logger.error(Log.entry({
       'component': 'app-machine',
       'context': { 'effect': variant, 'error': error.message },

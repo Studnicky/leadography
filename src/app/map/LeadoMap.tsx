@@ -158,8 +158,8 @@ export function LeadoMap(): React.JSX.Element {
   // shows the whole world.
   useEffect(() => {
     setViewState((prev) => {
-      const prevLat = (prev as { latitude?: number }).latitude ?? 20;
-      const prevLng = (prev as { longitude?: number }).longitude ?? 0;
+      const prevLat = (prev as { 'latitude'?: number }).latitude ?? 20;
+      const prevLng = (prev as { 'longitude'?: number }).longitude ?? 0;
       if (!is3D) {
         return { ...prev, 'transitionDuration': flyDuration(prevLat, prevLng, prevLat, 0), 'transitionInterpolator': new FlyToInterpolator(), 'zoom': 1.2 };
       }

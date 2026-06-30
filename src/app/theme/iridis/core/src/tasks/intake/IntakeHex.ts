@@ -3,8 +3,9 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 import { isImagePixelInput }  from './IntakeImagePixels.ts';
 
@@ -45,10 +46,10 @@ export class IntakeHex implements TaskInterface {
   readonly 'name' = 'intake:hex';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses #RRGGBB, #RGB, and 8-digit hex strings into ColorRecord entries. Throws on non-hex input.',
     'name':        'intake:hex',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses #RRGGBB, #RGB, and 8-digit hex strings into ColorRecord entries. Throws on non-hex input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -79,7 +80,7 @@ export class IntakeHex implements TaskInterface {
       // All other non-hex entries (including objects like {r,g,b}) throw with position
       // info so callers using intake:hex standalone get strict format enforcement.
       if (isImagePixelInput(raw)) {
-        ctx.logger.trace('IntakeHex', 'run', 'Skipping ImageData entry (handled by intake:imagePixels)', { index: i });
+        ctx.logger.trace('IntakeHex', 'run', 'Skipping ImageData entry (handled by intake:imagePixels)', { 'index': i });
         continue;
       }
       let record: ColorRecordInterface;
@@ -88,12 +89,12 @@ export class IntakeHex implements TaskInterface {
       } catch {
         throw new Error(
           `intake:hex — entry at index ${i} is not a hex color. ` +
-          `Expected #RGB, #RRGGBB, or #RRGGBBAA (with or without leading #). ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected #RGB, #RRGGBB, or #RRGGBBAA (with or without leading #). ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
       state.colors.push(record);
-      ctx.logger.debug('IntakeHex', 'run', 'Parsed hex value', { 'raw': raw, 'hex': record.hex });
+      ctx.logger.debug('IntakeHex', 'run', 'Parsed hex value', { 'hex': record.hex, 'raw': raw });
     }
   }
 }

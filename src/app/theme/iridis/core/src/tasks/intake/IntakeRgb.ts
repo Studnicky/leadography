@@ -3,19 +3,20 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
-interface RgbInput {
-  'r': number;
-  'g': number;
-  'b': number;
+type RgbInput = {
   'a'?: number;
-}
+  'b': number;
+  'g': number;
+  'r': number;
+};
 
 function isRgbInput(v: unknown): v is RgbInput {
-  if (typeof v !== 'object' || v === null) return false;
+  if (typeof v !== 'object' || v === null) {return false;}
   const o = v as Record<string, unknown>;
   return typeof o['r'] === 'number'
     && typeof o['g'] === 'number'
@@ -34,10 +35,10 @@ export class IntakeRgb implements TaskInterface {
   readonly 'name' = 'intake:rgb';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses {r,g,b,a?} in 0..1 or 0..255 (auto-detected by max value) into ColorRecord entries. Throws on non-RGB input.',
     'name':        'intake:rgb',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses {r,g,b,a?} in 0..1 or 0..255 (auto-detected by max value) into ColorRecord entries. Throws on non-RGB input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -51,11 +52,11 @@ export class IntakeRgb implements TaskInterface {
     }
     const o = raw as unknown as Record<string, unknown>;
     if (typeof o['h'] === 'number' || typeof o['l'] === 'number' || typeof o['c'] === 'number') {
-      throw new Error(`intake:rgb — object has conflicting format keys (h/l/c indicate a different format)`);
+      throw new Error('intake:rgb — object has conflicting format keys (h/l/c indicate a different format)');
     }
 
-    let { r, g, b } = raw;
-    const a = typeof raw['a'] === 'number' ? raw['a'] : 1;
+    let { b, g, r } = raw;
+    const a = typeof raw.a === 'number' ? raw.a : 1;
 
     if (r > 1 || g > 1 || b > 1) {
       r = r / 255;
@@ -76,13 +77,13 @@ export class IntakeRgb implements TaskInterface {
       } catch {
         throw new Error(
           `intake:rgb — entry at index ${i} is not an RGB object. ` +
-          `Expected {r, g, b, a?} with numeric channels (0..1 or 0..255). ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected {r, g, b, a?} with numeric channels (0..1 or 0..255). ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
       state.colors.push(record);
       ctx.logger.debug('IntakeRgb', 'run', 'Parsed rgb value', {
-        'r': record.rgb.r, 'g': record.rgb.g, 'b': record.rgb.b, 'hex': record.hex,
+        'b': record.rgb.b, 'g': record.rgb.g, 'hex': record.hex, 'r': record.rgb.r
       });
     }
   }

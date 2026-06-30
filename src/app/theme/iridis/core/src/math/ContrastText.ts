@@ -1,11 +1,12 @@
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 import { luminance }          from './Luminance.ts';
 
 export class ContrastText {
   readonly 'name' = 'contrastText';
 
-  apply(background: ColorRecordInterface, threshold: number = 0.179): ColorRecordInterface {
+  apply(background: ColorRecordInterface, threshold = 0.179): ColorRecordInterface {
     const lum = luminance.apply(background);
 
     if (lum > threshold) {

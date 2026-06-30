@@ -25,10 +25,10 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
-import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
+import { HeatmapBaker } from '../map/HeatmapBaker.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
-import { HeatmapBaker } from '../map/HeatmapBaker.js';
+import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
@@ -133,6 +133,9 @@ class WorkerMsgToEvent {
     if (msg.type === 'experiment:result') {
       return { 'analysis': msg.analysis, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
     }
+    if (msg.type === 'myrm:context') {
+      return { 'turns': msg.turns, 'type': 'MYRM_CONTEXT' };
+    }
     return null;
   }
 }
@@ -175,7 +178,7 @@ export class AppRuntime {
     // returns state unchanged), so this path is a last-resort safety net.
     this._bus.subscribe('event', (event) => {
       this._interpreter.send(event).catch((err) => {
-        globalThis.console.error('[AppRuntime] interpreter.send threw on', (event as { type: string }).type, err);
+        globalThis.console.error('[AppRuntime] interpreter.send threw on', (event as { 'type': string }).type, err);
       });
     });
 
@@ -237,11 +240,7 @@ export class AppRuntime {
 
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
     return {
-      'bakeHeatmap': async (effect) => {
-        const textures = await HeatmapBaker.bake(effect.pockets, effect.palette);
-        await this._bus.publish('event', { 'poison': textures.poison, 'scale': textures.scale, 'type': 'HEATMAP_BAKED' });
-      },
-      'applyCssVars': async (effect) => {
+      'applyCssVars': (effect) => {
         const STYLE_ID = 'iridis-vars';
         let el = document.getElementById(STYLE_ID);
         if (el === null) {
@@ -250,6 +249,18 @@ export class AppRuntime {
           document.head.appendChild(el);
         }
         el.textContent = effect.css;
+      },
+      'bakeHeatmap': async (effect) => {
+        const textures = await HeatmapBaker.bake(effect.pockets, effect.palette);
+        await this._bus.publish('event', { 'poison': textures.poison, 'scale': textures.scale, 'type': 'HEATMAP_BAKED' });
+      },
+      'composeNarrative': async (effect) => {
+        const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
+        const mapper = new EvidencePayloadMapper();
+        const evidencePayload = mapper.map(effect.evidence);
+        const composer = new NarrativeComposer(llm);
+        const output = await composer.compose(evidencePayload);
+        await this._bus.publish('event', { 'narrative': output.narrative, 'type': 'NARRATIVE_RESULT' });
       },
       'derivePalette': async (effect) => {
         const engineState = await iridisEngine.run({
@@ -260,14 +271,6 @@ export class AppRuntime {
         });
         const palette = buildPaletteArtifact(engineState);
         await this._bus.publish('event', { 'palette': palette, 'type': 'PALETTE_DERIVED' });
-      },
-      'composeNarrative': async (effect) => {
-        const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
-        const mapper = new EvidencePayloadMapper();
-        const evidencePayload = mapper.map(effect.evidence);
-        const composer = new NarrativeComposer(llm);
-        const output = await composer.compose(evidencePayload);
-        await this._bus.publish('event', { 'narrative': output.narrative, 'type': 'NARRATIVE_RESULT' });
       },
       'generateAndIngest': async (effect) => {
         // Re-resolve the active LLM backend before the upload batch so the
@@ -283,7 +286,7 @@ export class AppRuntime {
               'gzip': effect.gzip,
               'platform': item.platform,
               'seed': 1337,
-              ...(effect.targetCountry !== null ? { 'targetCountry': effect.targetCountry } : {})
+              ...(effect.targetCountries.length === 1 ? { 'targetCountry': effect.targetCountries[0] } : {})
             }
           });
           const uploadId = `demo-${Date.now()}-${item.platform}`;
@@ -293,6 +296,15 @@ export class AppRuntime {
           }
           this._worker.send({ 'file': file, 'type': 'upload', 'uploadId': uploadId });
         }
+      },
+      'myrmClearContext': () => {
+        this._worker.send({ 'type': 'myrm:clear-context' });
+      },
+      'myrmLoadContext': () => {
+        this._worker.send({ 'type': 'myrm:load-context' });
+      },
+      'myrmSaveTurn': (effect) => {
+        this._worker.send({ 'turn': effect.turn, 'type': 'myrm:save-turn' });
       },
       'sendWorker': async (effect) => {
         // Re-send the LLM config before each file upload so the worker always
@@ -315,7 +327,7 @@ export class AppRuntime {
               'format': item.format,
               'gzip': effect.gzip,
               'platform': item.platform,
-              ...(effect.targetCountry !== null ? { 'targetCountry': effect.targetCountry } : {})
+              ...(effect.targetCountries.length === 1 ? { 'targetCountry': effect.targetCountries[0] } : {})
             }
           });
           const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform });

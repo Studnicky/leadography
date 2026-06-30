@@ -4,13 +4,13 @@ import type { TaskInterface } from './pipeline.ts';
 export type JSONSchema = Record<string, unknown>;
 
 export interface PluginSchemaContributionInterface {
-  readonly outputs?:  Readonly<Record<string, JSONSchema>>;
-  readonly metadata?: Readonly<Record<string, JSONSchema>>;
+  readonly 'metadata'?: Readonly<Record<string, JSONSchema>>;
+  readonly 'outputs'?:  Readonly<Record<string, JSONSchema>>;
 }
 
 export interface PluginInterface {
-  readonly name:    string;
-  readonly version: string;
-  tasks(): readonly TaskInterface[];
+  readonly 'name':    string;
   schemas?(): PluginSchemaContributionInterface;
+  tasks(): readonly TaskInterface[];
+  readonly 'version': string;
 }

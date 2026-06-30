@@ -29,13 +29,13 @@ export class GamutMapSrgb {
 
   apply(l: number, c: number, h: number): GamutMapResultInterface {
     if (inSrgbGamut(l, c, h)) {
-      return { 'l': l, 'c': c, 'h': h, 'inGamut': true };
+      return { 'c': c, 'h': h, 'inGamut': true, 'l': l };
     }
     if (l <= 0) {
-      return { 'l': 0, 'c': 0, 'h': h, 'inGamut': false };
+      return { 'c': 0, 'h': h, 'inGamut': false, 'l': 0 };
     }
     if (l >= 1) {
-      return { 'l': 1, 'c': 0, 'h': h, 'inGamut': false };
+      return { 'c': 0, 'h': h, 'inGamut': false, 'l': 1 };
     }
 
     // Binary search chroma in [0, c]. Invariant: `lo` always in-gamut,
@@ -52,14 +52,14 @@ export class GamutMapSrgb {
         hi = mid;
       }
     }
-    return { 'l': l, 'c': lo, 'h': h, 'inGamut': false };
+    return { 'c': lo, 'h': h, 'inGamut': false, 'l': l };
   }
 }
 
-export interface GamutMapResultInterface extends OklchInterface {
+export type GamutMapResultInterface = OklchInterface & {
   /** `true` when the input OKLCH was already inside sRGB (no chroma reduction applied). */
-  readonly inGamut: boolean;
-}
+  'inGamut': boolean;
+};
 
 /**
  * UNCLAMPED OKLCH → linear sRGB check. A channel outside `[0, 1]`

@@ -3,17 +3,18 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../../core/src/index.ts';
-import { toCssVarName } from '../../../core/src/index.ts';
 import type { CssVarsScopedOutputInterface } from '../types/index.ts';
+
+import { toCssVarName } from '../../../core/src/index.ts';
 import { serializeP3 } from '../util/serializeP3.ts';
 
 function buildScopedCategoryBlock(
   category:    string,
   roles:       Record<string, ColorRecordInterface>,
   prefix:      string,
-  scopePrefix: string,
+  scopePrefix: string
 ): string {
   const decls = Object.entries(roles).map(([role, record]) => {
     const varName = toCssVarName(role, prefix);
@@ -42,7 +43,7 @@ function buildScopedWideGamutBlock(
   category:    string,
   roles:       Record<string, ColorRecordInterface>,
   prefix:      string,
-  scopePrefix: string,
+  scopePrefix: string
 ): string {
   const p3Decls: string[] = [];
   for (const [role, record] of Object.entries(roles)) {
@@ -51,9 +52,9 @@ function buildScopedWideGamutBlock(
       p3Decls.push(`  ${varName}: ${serializeP3(record.displayP3)};`);
     }
   }
-  if (p3Decls.length === 0) return '';
+  if (p3Decls.length === 0) {return '';}
   const selector = `[data-${scopePrefix}='${category}']`;
-  return `@supports (color: color(display-p3 0 0 0)) {\n  ${selector} {\n${p3Decls.map((d) => `  ${d}`).join('\n')}\n  }\n}`;
+  return `@supports (color: color(display-p3 0 0 0)) {\n  ${selector} {\n${p3Decls.map((d) => { const result = `  ${d}`; return result; }).join('\n')}\n  }\n}`;
 }
 
 /**
@@ -73,10 +74,10 @@ export class EmitCssVarsScoped implements TaskInterface {
   readonly 'name' = 'emit:cssVarsScoped';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Emit per-category scoped CSS custom property blocks for Vue/Capacitor use cases',
     'name':        'emit:cssVarsScoped',
     'reads':       ['roles', 'variants', 'metadata'],
-    'writes':      ['outputs.stylesheet:cssVarsScoped'],
-    'description': 'Emit per-category scoped CSS custom property blocks for Vue/Capacitor use cases',
+    'writes':      ['outputs.stylesheet:cssVarsScoped']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -106,23 +107,23 @@ export class EmitCssVarsScoped implements TaskInterface {
     // Categories without a P3 sibling fall through to sRGB on every browser.
     const parts: string[] = [];
     for (const category of Object.keys(blocks)) {
-      parts.push(blocks[category] as string);
+      parts.push(blocks[category]!);
       const p3 = wideGamut[category];
-      if (p3) parts.push(p3);
+      if (p3) {parts.push(p3);}
     }
     const full = parts.join('\n\n');
 
     const output: CssVarsScopedOutputInterface = {
       'blocks':    blocks,
-      'wideGamut': wideGamut,
       'full':      full,
+      'wideGamut': wideGamut
     };
 
     state.outputs['stylesheet:cssVarsScoped'] = output;
 
     ctx.logger.debug('EmitCssVarsScoped', 'run', 'Emitted scoped blocks', {
       'count':         Object.keys(blocks).length,
-      'wideGamutCount': Object.keys(wideGamut).length,
+      'wideGamutCount': Object.keys(wideGamut).length
     });
   }
 }

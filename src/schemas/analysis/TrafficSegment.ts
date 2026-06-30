@@ -27,13 +27,13 @@ export namespace TrafficSegment {
 
   /** Named enum for the four traffic-quality tier bands. */
   export const Tier = Object.freeze(
-    Object.fromEntries(_TIER.map((v) => [v, v])) as { readonly [K in typeof _TIER[number]]: K }
+    Object.fromEntries(_TIER.map((v) => {return [v, v];})) as { readonly [K in typeof _TIER[number]]: K }
   );
   export type TierType = typeof _TIER[number];
 
   /** Named enum for geographic resolution fidelity. */
   export const GeoType = Object.freeze(
-    Object.fromEntries(_GEO_TYPE.map((v) => [v, v])) as { readonly [K in typeof _GEO_TYPE[number]]: K }
+    Object.fromEntries(_GEO_TYPE.map((v) => {return [v, v];})) as { readonly [K in typeof _GEO_TYPE[number]]: K }
   );
   export type GeoTypeType = typeof _GEO_TYPE[number];
 

@@ -2,20 +2,21 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../../core/src/index.ts';
+import type { WcagPairResultInterface } from '../types/Augmentation.ts';
+
 import { contrastWcag21, ensureContrast } from '../../../core/src/index.ts';
 import { wcagRequiredRatio } from '../data/wcagRequiredRatio.ts';
-import type { WcagPairResultInterface } from '../types/augmentation.ts';
 
 export class EnforceWcagAa implements TaskInterface {
   readonly 'name' = 'enforce:wcagAA';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Enforce WCAG 2.1 AA contrast (4.5:1 normal text, 3:1 large/UI) on all role pairs.',
     'name':        'enforce:wcagAA',
     'reads':       ['input.roles.contrastPairs', 'roles'],
-    'writes':      ['roles', 'metadata[\'contrast:aa\']'],
-    'description': 'Enforce WCAG 2.1 AA contrast (4.5:1 normal text, 3:1 large/UI) on all role pairs.',
+    'writes':      ['roles', 'metadata[\'contrast:aa\']']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -37,8 +38,8 @@ export class EnforceWcagAa implements TaskInterface {
 
       if (!fgRecord || !bgRecord) {
         ctx.logger.warn('EnforceWcagAa', 'run', 'Role not found for pair', {
-          'foreground': pair.foreground,
           'background': pair.background,
+          'foreground': pair.foreground
         });
         continue;
       }
@@ -51,31 +52,31 @@ export class EnforceWcagAa implements TaskInterface {
 
       if (current < required) {
         ctx.logger.warn('EnforceWcagAa', 'run', 'Pair could not reach required ratio', {
-          'foreground': pair.foreground,
-          'background': pair.background,
-          'required':   required,
           'achieved':   current,
+          'background': pair.background,
+          'foreground': pair.foreground,
+          'required':   required
         });
       }
 
       state.roles[pair.foreground] = currentFg;
 
       results.push({
-        'foreground': pair.foreground,
-        'background': pair.background,
-        'algorithm':  'wcag21',
-        'required':   required,
-        'before':     before,
         'after':      current,
+        'algorithm':  'wcag21',
+        'background': pair.background,
+        'before':     before,
+        'foreground': pair.foreground,
         'pass':       current >= required,
+        'required':   required
       });
     }
 
     state.metadata['contrast:aa'] = { 'pairs': results };
 
     ctx.logger.debug('EnforceWcagAa', 'run', 'Processed pairs', {
-      'pairCount': results.length,
       'aaMeta':    state.metadata['contrast:aa'],
+      'pairCount': results.length
     });
   }
 }

@@ -5,8 +5,8 @@ import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import { TripsLayer } from '@deck.gl/geo-layers';
 import { ArcLayer, BitmapLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
-import type { Protocol } from '../worker/protocol.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { Protocol } from '../worker/protocol.js';
 
 import { GeoFilter } from './GeoFilter.js';
 import { TimelineHelpers } from './TimelineHelpers.js';

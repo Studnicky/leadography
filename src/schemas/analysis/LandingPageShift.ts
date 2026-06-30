@@ -28,7 +28,7 @@ export namespace LandingPageShift {
 
   /** Named enum for the five landing-page performance change directions. */
   export const ShiftDirection = Object.freeze(
-    Object.fromEntries(_SHIFT_DIRECTION.map((v) => [v, v])) as { readonly [K in typeof _SHIFT_DIRECTION[number]]: K }
+    Object.fromEntries(_SHIFT_DIRECTION.map((v) => {return [v, v];})) as { readonly [K in typeof _SHIFT_DIRECTION[number]]: K }
   );
   export type ShiftDirectionType = typeof _SHIFT_DIRECTION[number];
 

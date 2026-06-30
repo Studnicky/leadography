@@ -1,4 +1,5 @@
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { luminance } from './Luminance.ts';
 
 export class ContrastWcag21 {

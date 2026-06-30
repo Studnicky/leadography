@@ -1,11 +1,12 @@
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 import { deltaE2000 } from './DeltaE2000.ts';
 
-interface ClusterInterface {
-  centroid:  ColorRecordInterface;
-  weight:    number;
-}
+type ClusterInterface = {
+  'centroid':  ColorRecordInterface;
+  'weight':    number;
+};
 
 function recordWeight(record: ColorRecordInterface): number {
   const w = record.hints?.weight;
@@ -37,11 +38,11 @@ function mergeCentroids(a: ClusterInterface, b: ClusterInterface): ClusterInterf
   const bMean = (aB * wa + bB * wb) / tot;
   const C = Math.sqrt(aMean * aMean + bMean * bMean);
   let H = (Math.atan2(bMean, aMean) * 180) / Math.PI;
-  if (H < 0) H += 360;
+  if (H < 0) {H += 360;}
   const alpha = (a.centroid.alpha * wa + b.centroid.alpha * wb) / tot;
   return {
     'centroid': colorRecordFactory.fromOklch(L, C, H, alpha, 'oklch', { 'weight': tot }),
-    'weight':   tot,
+    'weight':   tot
   };
 }
 
@@ -64,7 +65,7 @@ export class ClusterDeltaEMerge {
   readonly 'name' = 'clusterDeltaEMerge';
 
   apply(colors: readonly ColorRecordInterface[], k: number): ColorRecordInterface[] {
-    if (colors.length === 0) return [];
+    if (colors.length === 0) {return [];}
     if (k < 1) {
       throw new Error('ClusterDeltaEMerge.apply: k must be a positive number');
     }
@@ -78,16 +79,16 @@ export class ClusterDeltaEMerge {
          docs) while merging existing hint keys (`role`, `intent`, etc.)
          with the stamped `weight: 1`. */
       return colors.map((c) => {
-        if (typeof c.hints?.weight === 'number' && c.hints.weight > 0) return c;
+        if (typeof c.hints?.weight === 'number' && c.hints.weight > 0) {return c;}
         const hints = { ...(c.hints ?? {}), 'weight': 1 };
         return colorRecordFactory.fromOklch(c.oklch.l, c.oklch.c, c.oklch.h, c.alpha, c.sourceFormat, hints);
       });
     }
 
-    let clusters: ClusterInterface[] = colors.map((c) => ({
+    let clusters: ClusterInterface[] = colors.map((c) => {return {
       'centroid': c,
-      'weight':   recordWeight(c),
-    }));
+      'weight':   recordWeight(c)
+    };});
 
     while (clusters.length > targetK) {
       let bestI = 0;
@@ -95,10 +96,10 @@ export class ClusterDeltaEMerge {
       let bestD = Infinity;
       for (let i = 0; i < clusters.length; i++) {
         const a = clusters[i];
-        if (a === undefined) continue;
+        if (a === undefined) {continue;}
         for (let j = i + 1; j < clusters.length; j++) {
           const b = clusters[j];
-          if (b === undefined) continue;
+          if (b === undefined) {continue;}
           // Non-finite distances (NaN from a degenerate centroid, e.g.
           // zero-chroma both sides where the deltaE branch divides by
           // C1p*C2p === 0) would silently skip the pair otherwise and,
@@ -124,17 +125,17 @@ export class ClusterDeltaEMerge {
       }
       const a = clusters[bestI];
       const b = clusters[bestJ];
-      if (a === undefined || b === undefined) break;
+      if (a === undefined || b === undefined) {break;}
       const merged = mergeCentroids(a, b);
       clusters = [
         ...clusters.slice(0, bestI),
         merged,
         ...clusters.slice(bestI + 1, bestJ),
-        ...clusters.slice(bestJ + 1),
+        ...clusters.slice(bestJ + 1)
       ];
     }
 
-    return clusters.map((cl) => cl.centroid);
+    return clusters.map((cl) => { const result = cl.centroid; return result; });
   }
 }
 

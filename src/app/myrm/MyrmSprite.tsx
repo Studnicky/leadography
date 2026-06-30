@@ -789,10 +789,76 @@ const SPRITE_CSS = `
 
 function renderFx(mood: MyrmMood.Type): React.JSX.Element | null {
   switch (mood) {
-    case 'dormant':
-    case 'idle':
+    case 'alert':
+      return (
+        <div className="fx fx-alert">
+          <div className="alert-ring"/>
+          <div className="alert-ring"/>
+          <div className="alert-ring"/>
+          <div className="alert-ring"/>
+        </div>
+      );
     case 'confused':
+    case 'dormant':
+
+    case 'idle':
       return null;
+
+    case 'deep':
+      return (
+        <div className="fx fx-orbits">
+          <div className="orbit o1"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o2"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o3"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o4"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o5"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o6"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+        </div>
+      );
+
+    case 'degraded':
+      return (
+        <div className="zzz">
+          <span>{'z'}</span>
+          <span>{'z'}</span>
+          <span>{'z'}</span>
+        </div>
+      );
+
+    case 'eureka':
+      return (
+        <div className="fx fx-eureka">
+          <div className="eureka-ring"/>
+          <div className="eureka-ring"/>
+        </div>
+      );
+
+    case 'generating':
+      return <div className="fx fx-generate"/>;
+
+    case 'hits':
+      return (
+        <div className="fx fx-radar">
+          <div className="radar-ring"/>
+          <div className="radar-ring"/>
+          <div className="radar-sweep"/>
+          <div className="sonar-dot n"/>
+          <div className="sonar-dot e"/>
+          <div className="sonar-dot s"/>
+          <div className="sonar-dot w"/>
+        </div>
+      );
+
+    case 'indexing':
+      return (
+        <div className="fx fx-index">
+          <svg viewBox="0 0 98 98" xmlns="http://www.w3.org/2000/svg" aria-hidden={true}>
+            <ellipse cx="49" cy="36" rx="42" ry="10" className="wave-ellipse"/>
+            <ellipse cx="49" cy="49" rx="44" ry="13" className="wave-ellipse"/>
+            <ellipse cx="49" cy="62" rx="42" ry="10" className="wave-ellipse"/>
+          </svg>
+        </div>
+      );
 
     case 'listening':
       return (
@@ -816,55 +882,11 @@ function renderFx(mood: MyrmMood.Type): React.JSX.Element | null {
         </div>
       );
 
-    case 'degraded':
+    case 'ping':
       return (
-        <div className="zzz">
-          <span>{'z'}</span>
-          <span>{'z'}</span>
-          <span>{'z'}</span>
-        </div>
-      );
-
-    case 'thinking':
-      return (
-        <div className="fx fx-orbits">
-          <div className="orbit o1"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o3"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o5"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-        </div>
-      );
-
-    case 'deep':
-      return (
-        <div className="fx fx-orbits">
-          <div className="orbit o1"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o2"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o3"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o4"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o5"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-          <div className="orbit o6"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
-        </div>
-      );
-
-    case 'querying':
-      return (
-        <div className="fx fx-radar">
-          <div className="radar-ring"/>
-          <div className="radar-ring"/>
-          <div className="radar-sweep"/>
-        </div>
-      );
-
-    case 'hits':
-      return (
-        <div className="fx fx-radar">
-          <div className="radar-ring"/>
-          <div className="radar-ring"/>
-          <div className="radar-sweep"/>
-          <div className="sonar-dot n"/>
-          <div className="sonar-dot e"/>
-          <div className="sonar-dot s"/>
-          <div className="sonar-dot w"/>
+        <div className="fx fx-ping">
+          <div className="ping-ring"/>
+          <div className="ping-ring"/>
         </div>
       );
 
@@ -878,28 +900,26 @@ function renderFx(mood: MyrmMood.Type): React.JSX.Element | null {
         </div>
       );
 
-    case 'indexing':
+    case 'querying':
       return (
-        <div className="fx fx-index">
-          <svg viewBox="0 0 98 98" xmlns="http://www.w3.org/2000/svg" aria-hidden={true}>
-            <ellipse cx="49" cy="36" rx="42" ry="10" className="wave-ellipse"/>
-            <ellipse cx="49" cy="49" rx="44" ry="13" className="wave-ellipse"/>
-            <ellipse cx="49" cy="62" rx="42" ry="10" className="wave-ellipse"/>
-          </svg>
+        <div className="fx fx-radar">
+          <div className="radar-ring"/>
+          <div className="radar-ring"/>
+          <div className="radar-sweep"/>
         </div>
       );
 
     case 'speaking':
       return (
         <div style={{
-          position: 'absolute',
-          right: 10,
-          top: '50%',
-          transform: 'translateY(-50%)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 5,
-          pointerEvents: 'none',
+          'display': 'flex',
+          'flexDirection': 'column',
+          'gap': 5,
+          'pointerEvents': 'none',
+          'position': 'absolute',
+          'right': 10,
+          'top': '50%',
+          'transform': 'translateY(-50%)'
         }}>
           <div className="shimmer-bar"/>
           <div className="shimmer-bar"/>
@@ -910,32 +930,12 @@ function renderFx(mood: MyrmMood.Type): React.JSX.Element | null {
         </div>
       );
 
-    case 'generating':
-      return <div className="fx fx-generate"/>;
-
-    case 'eureka':
+    case 'thinking':
       return (
-        <div className="fx fx-eureka">
-          <div className="eureka-ring"/>
-          <div className="eureka-ring"/>
-        </div>
-      );
-
-    case 'alert':
-      return (
-        <div className="fx fx-alert">
-          <div className="alert-ring"/>
-          <div className="alert-ring"/>
-          <div className="alert-ring"/>
-          <div className="alert-ring"/>
-        </div>
-      );
-
-    case 'ping':
-      return (
-        <div className="fx fx-ping">
-          <div className="ping-ring"/>
-          <div className="ping-ring"/>
+        <div className="fx fx-orbits">
+          <div className="orbit o1"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o3"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
+          <div className="orbit o5"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
         </div>
       );
   }
@@ -1007,9 +1007,9 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
 
   // Body offset: listening shifts Myrm right (bars on left), speaking shifts left.
   const myrmStyle: React.CSSProperties = {
-    ...(mood === 'listening' ? { 'position': 'relative' as const, 'left': 14 } : {}),
-    ...(mood === 'speaking'  ? { 'position': 'relative' as const, 'left': -14 } : {}),
-    ...(size !== 90 ? { 'width': size, 'height': size } : {}),
+    ...(mood === 'listening' ? { 'left': 14, 'position': 'relative' as const } : {}),
+    ...(mood === 'speaking'  ? { 'left': -14, 'position': 'relative' as const } : {}),
+    ...(size !== 90 ? { 'height': size, 'width': size } : {})
   };
 
   return (
@@ -1019,7 +1019,7 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
 
       {/* Goo / metaball filter for the lava-blob body */}
       <svg
-        style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}
+        style={{ 'height': 0, 'overflow': 'hidden', 'position': 'absolute', 'width': 0 }}
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden={true}
       >
@@ -1040,14 +1040,14 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
       <div
         className={`stage-${mood}`}
         style={{
-          'width': 160,
-          'height': 160,
-          'position': 'relative',
-          'display': 'flex',
           'alignItems': 'center',
+          'borderRadius': 6,
+          'display': 'flex',
+          'height': 160,
           'justifyContent': 'center',
           'overflow': 'hidden',
-          'borderRadius': 6,
+          'position': 'relative',
+          'width': 160
         }}
       >
         {/* Myrm creature */}

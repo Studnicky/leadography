@@ -6,8 +6,9 @@ import type {
   PipelineContextInterface,
   RgbInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { clamp } from '../../math/Clamp.ts';
 import { clamp01 } from '../../math/Clamp01.ts';
 import { gamutMapSrgb } from '../../math/GamutMapSrgb.ts';
@@ -49,10 +50,10 @@ export class IntakeP3 implements TaskInterface {
   readonly 'name' = 'intake:p3';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses CSS color(display-p3 r g b [/ alpha]) strings into ColorRecord entries with displayP3 populated.',
     'name':        'intake:p3',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses CSS color(display-p3 r g b [/ alpha]) strings into ColorRecord entries with displayP3 populated.',
+    'writes':      ['colors']
   };
 
   /**
@@ -86,14 +87,14 @@ export class IntakeP3 implements TaskInterface {
       } catch {
         throw new Error(
           `intake:p3 — entry at index ${i} is not a Display-P3 string. ` +
-          `Expected CSS color(display-p3 r g b [/ alpha]) syntax. ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected CSS color(display-p3 r g b [/ alpha]) syntax. ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
       state.colors.push(record);
       ctx.logger.debug('IntakeP3', 'run', 'Parsed display-p3 value', {
-        'raw': raw,
         'hex': record.hex,
+        'raw': raw
       });
     }
   }
@@ -113,7 +114,7 @@ function recordFromP3(
   p3G:   number,
   p3B:   number,
   alpha: number,
-  hints: ColorHintsInterface | undefined,
+  hints: ColorHintsInterface | undefined
 ): ColorRecordInterface {
   // 1. Display-P3 gamma → linear Display-P3 (sign-preserving for
   //    out-of-range floats; spec guarantees inputs in [0, 1] but be
@@ -146,33 +147,33 @@ function recordFromP3(
   if (inSrgb) {
     const encoded = linearToSrgb.apply(lsR, lsG, lsB);
     safeRgb = {
-      'r': clamp01.apply(encoded.r),
-      'g': clamp01.apply(encoded.g),
       'b': clamp01.apply(encoded.b),
+      'g': clamp01.apply(encoded.g),
+      'r': clamp01.apply(encoded.r)
     };
   } else {
     const mapped     = gamutMapSrgb.apply(oklch.l, oklch.c, oklch.h);
     const mappedLin  = oklchToLinearSrgb(mapped.l, mapped.c, mapped.h);
     const mappedSrgb = linearToSrgb.apply(mappedLin.r, mappedLin.g, mappedLin.b);
     safeRgb = {
-      'r': clamp01.apply(mappedSrgb.r),
-      'g': clamp01.apply(mappedSrgb.g),
       'b': clamp01.apply(mappedSrgb.b),
+      'g': clamp01.apply(mappedSrgb.g),
+      'r': clamp01.apply(mappedSrgb.r)
     };
   }
 
   return {
+    'alpha':        clamp01.apply(alpha),
+    'displayP3':    {
+      'b': clamp01.apply(p3B),
+      'g': clamp01.apply(p3G),
+      'r': clamp01.apply(p3R)
+    },
+    'hex':          rgbToHex.apply(safeRgb.r, safeRgb.g, safeRgb.b),
+    'hints':        hints,
     'oklch':        oklch,
     'rgb':          safeRgb,
-    'hex':          rgbToHex.apply(safeRgb.r, safeRgb.g, safeRgb.b),
-    'alpha':        clamp01.apply(alpha),
-    'sourceFormat': 'displayP3',
-    'displayP3':    {
-      'r': clamp01.apply(p3R),
-      'g': clamp01.apply(p3G),
-      'b': clamp01.apply(p3B),
-    },
-    'hints':        hints,
+    'sourceFormat': 'displayP3'
   };
 }
 
@@ -214,14 +215,14 @@ function linearSrgbToOklch(rl: number, gl: number, bl: number): OklchInterface {
   }
 
   return {
-    'l': clamp01.apply(labL),
     'c': clamp.apply(0, 0.5, c),
     'h': h % 360,
+    'l': clamp01.apply(labL)
   };
 }
 
 function signCbrt(v: number): number {
-  if (v < 0) return -Math.cbrt(-v);
+  if (v < 0) {return -Math.cbrt(-v);}
   return Math.cbrt(v);
 }
 
@@ -241,8 +242,8 @@ function oklchToLinearSrgb(l: number, c: number, h: number): RgbInterface {
   z = z * z * z;
 
   return {
-    'r': +4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z,
-    'g': -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z,
     'b': -0.0041960863 * x - 0.7034186147 * y + 1.707614701  * z,
+    'g': -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z,
+    'r': +4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z
   };
 }

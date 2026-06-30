@@ -2,7 +2,7 @@ import type { ColorRecordInterface, ContrastPairInterface } from '../../../core/
 
 function isTextPair(
   pair: ContrastPairInterface,
-  roles: Record<string, ColorRecordInterface>,
+  roles: Record<string, ColorRecordInterface>
 ): boolean {
   const fgRecord = roles[pair.foreground];
   const bgRecord = roles[pair.background];
@@ -23,7 +23,7 @@ export class WcagRequiredRatio {
   apply(
     level: 'aa' | 'aaa',
     pair: ContrastPairInterface,
-    roles: Record<string, ColorRecordInterface>,
+    roles: Record<string, ColorRecordInterface>
   ): number {
     if (pair.minRatio > 0) {
       return pair.minRatio;

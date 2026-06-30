@@ -6,10 +6,9 @@ import type React from 'react';
  */
 import { useEffect, useRef } from 'react';
 
-import { Button } from '../ui/button.js';
-
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
 
 export function TimelinePanel(): React.JSX.Element {
   const pendingPlayRef = useRef(false);

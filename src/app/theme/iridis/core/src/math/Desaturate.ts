@@ -1,4 +1,5 @@
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { clamp } from './Clamp.ts';
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 

@@ -5,8 +5,9 @@ import type {
   PipelineContextInterface,
   RoleDefinitionInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
 function rangeCenter(range: readonly [number, number]): number {
@@ -14,13 +15,13 @@ function rangeCenter(range: readonly [number, number]): number {
 }
 
 function clampToRange(value: number, range: readonly [number, number]): number {
-  if (value < range[0]) return range[0];
-  if (value > range[1]) return range[1];
+  if (value < range[0]) {return range[0];}
+  if (value > range[1]) {return range[1];}
   return value;
 }
 
 function distanceToRoleCenter(color: ColorRecordInterface, role: RoleDefinitionInterface): number {
-  const { l, c, h } = color.oklch;
+  const { c, h, l } = color.oklch;
   let distance = 0;
 
   if (role.lightnessRange) {
@@ -53,9 +54,9 @@ function distanceToRoleCenter(color: ColorRecordInterface, role: RoleDefinitionI
  */
 function nudgeIntoRole(
   candidate: ColorRecordInterface,
-  role: RoleDefinitionInterface,
+  role: RoleDefinitionInterface
 ): ColorRecordInterface {
-  const { l, c, h } = candidate.oklch;
+  const { c, h, l } = candidate.oklch;
 
   const targetL = role.lightnessRange ? clampToRange(l, role.lightnessRange) : l;
   const targetC = role.chromaRange    ? clampToRange(c, role.chromaRange)    : c;
@@ -78,7 +79,7 @@ function nudgeIntoRole(
     targetH,
     candidate.alpha,
     candidate.sourceFormat,
-    nextHints,
+    nextHints
   );
 }
 
@@ -113,10 +114,10 @@ export class ResolveRoles implements TaskInterface {
   readonly 'name' = 'resolve:roles';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Assigns colors to schema roles by hint match then OKLCH distance to range center, then nudges the assigned color into the role\'s declared ranges. Required roles are guaranteed populated and constraint-satisfying.',
     'name':        'resolve:roles',
     'reads':       ['colors', 'input.roles'],
-    'writes':      ['roles', 'metadata'],
-    'description': 'Assigns colors to schema roles by hint match then OKLCH distance to range center, then nudges the assigned color into the role\'s declared ranges. Required roles are guaranteed populated and constraint-satisfying.',
+    'writes':      ['roles', 'metadata']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -134,7 +135,7 @@ export class ResolveRoles implements TaskInterface {
       }
 
       // Hint match takes priority: explicit user intent.
-      const hintMatch = state.colors.find((c) => c.hints?.['role'] === role.name);
+      const hintMatch = state.colors.find((c) => {return c.hints?.role === role.name;});
       if (hintMatch) {
         state.roles[role.name] = nudgeIntoRole(hintMatch, role);
         ctx.logger.debug('ResolveRoles', 'run', 'Role assigned by hint match', { 'role': role.name });
@@ -147,7 +148,7 @@ export class ResolveRoles implements TaskInterface {
           state.roles[role.name] = synthesizeForRole(role);
           synthesized.push(role.name);
           ctx.logger.debug('ResolveRoles', 'run', 'Role synthesized from constraints; no input colors', {
-            'role': role.name,
+            'role': role.name
           });
         }
         continue;
@@ -169,8 +170,8 @@ export class ResolveRoles implements TaskInterface {
       if (best) {
         state.roles[role.name] = nudgeIntoRole(best, role);
         ctx.logger.debug('ResolveRoles', 'run', 'Role assigned by distance and nudged into range', {
-          'role':     role.name,
           'distance': bestDist,
+          'role':     role.name
         });
       } else if (role.required) {
         // Defensive: state.colors was non-empty above, so this only fires

@@ -29,7 +29,7 @@ export namespace DataGap {
 
   /** Named enum for the seven quality-signal dimensions. */
   export const Signal = Object.freeze(
-    Object.fromEntries(_SIGNAL.map((v) => [v, v])) as { readonly [K in typeof _SIGNAL[number]]: K }
+    Object.fromEntries(_SIGNAL.map((v) => {return [v, v];})) as { readonly [K in typeof _SIGNAL[number]]: K }
   );
   export type SignalType = typeof _SIGNAL[number];
 

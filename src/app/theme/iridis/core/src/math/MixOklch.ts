@@ -1,11 +1,12 @@
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { clamp01 } from './Clamp01.ts';
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = b - a;
-  if (diff > 180) diff -= 360;
-  if (diff < -180) diff += 360;
+  if (diff > 180) {diff -= 360;}
+  if (diff < -180) {diff += 360;}
   return ((a + diff * t) % 360 + 360) % 360;
 }
 

@@ -8,6 +8,7 @@
  * @module
  */
 
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type React from 'react';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,7 +22,9 @@ import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
 import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { OllamaModels } from '../../llm/providers/OllamaModels.js';
+import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
+import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
 import { MyrmSprite } from '../myrm/MyrmSprite.js';
 import { useMyrmMood } from '../myrm/useMyrmMood.js';
 import { useAppState } from '../react/useAppState.js';
@@ -32,6 +35,17 @@ import { Button } from '../ui/button.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
 import { Input } from '../ui/input.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
+
+// ── Module-level constants ────────────────────────────────────────────────────
+
+const MAX_CONVERSATION = 20;
+const SUMMARY_KEEP = 5;
+
+// ── Narration turn builder ────────────────────────────────────────────────────
+
+function _narrTurn(text: string): { 'transcript': []; 'turn': MyrmTurnType } {
+  return { 'transcript': [], 'turn': { 'role': 'assistant', 'text': text, 'ts': Date.now() } };
+}
 
 // ── View model ────────────────────────────────────────────────────────────────
 
@@ -242,6 +256,7 @@ export function MyrmPanel(): React.JSX.Element {
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
   const agentRef = useRef<MyrmAgent | null>(null);
+  const llmRef = useRef<LlmClientInterface | null>(null);
   const [entries, setEntries] = useState<ChatEntryType[]>([]);
   const [input, setInput] = useState('');
   const [pending, setPending] = useState(false);
@@ -252,8 +267,44 @@ export function MyrmPanel(): React.JSX.Element {
   const [stepType, setStepType] = useState<StepTypeType>(null);
   const [hasEureka, setHasEureka] = useState(false);
   const [isDegraded, setIsDegraded] = useState(true);
+  const [llmProbed, setLlmProbed] = useState(false);
   const [isAlerted, setIsAlerted] = useState(false);
   const prevToastCountRef = useRef(0);
+  const greetedRef = useRef(false);
+  const contextInitializedRef = useRef(false);
+  const isDegradedRef = useRef(true);
+
+  // Narration tracking refs
+  const pocketMilestonesHitRef = useRef<Set<number>>(new Set());
+  const prevAnomalyCountRef = useRef(0);
+  const narredFirstRejectRef = useRef(false);
+  const narredHighRejectRef = useRef(false);
+  const prevInsightKeyRef = useRef<string | null>(null);
+  const prevExperimentKeyRef = useRef<string | null>(null);
+  const prevDrilldownKeyRef = useRef<string | null>(null);
+  const prevAskHitsCountRef = useRef(0);
+  const prevDataGapsSizeRef = useRef(0);
+  const nudgedSchemaMappingIdsRef = useRef<Set<string>>(new Set());
+  const recordMilestonesHitRef = useRef<Set<number>>(new Set());
+
+  // Source confirmation nudge — fires when pipeline is stuck waiting for the user to confirm source format.
+  // The Sources accordion is collapsed by default so users often miss the confirmation UI entirely.
+  const nudgedUploadIdsRef = useRef<Set<string>>(new Set());
+  useEffect((): void => {
+    const unconfirmed = Array.from(state.pendingSourceConfirm.values()).filter((d) => { return !d.autoProceeded; });
+    if (unconfirmed.length === 0) { return; }
+    const fresh = unconfirmed.filter((d) => { return !nudgedUploadIdsRef.current.has(d.uploadId); });
+    if (fresh.length === 0) { return; }
+    fresh.forEach((d) => { nudgedUploadIdsRef.current.add(d.uploadId); });
+    const fileNames = fresh.map((d) => { const result = d.fileName;
+      return result; }).join(', ');
+    const turn: MyrmTurnType = {
+      'role': 'assistant',
+      'text': `Your upload (${fileNames}) needs a vendor format. Open the Sources section in the left panel, select the correct vendor, and click Use to continue.`,
+      'ts': Date.now()
+    };
+    setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+  }, [state.pendingSourceConfirm]);
 
   // Pipeline phase narration — Myrm speaks when ingest pipeline transitions
   const prevPhaseRef = useRef<PhaseType>('idle');
@@ -267,17 +318,57 @@ export function MyrmPanel(): React.JSX.Element {
     if (text !== null) {
       const turn: MyrmTurnType = { 'role': 'assistant', 'text': text, 'ts': Date.now() };
       setEntries((existing) => {return [...existing, { 'transcript': [], 'turn': turn }];});
+      if (phase === 'ready' && isDegradedRef.current) {
+        const hint: MyrmTurnType = {
+          'role': 'assistant',
+          'text': 'No LLM is connected yet. Open the Config tab to add a backend — that unlocks AI analysis on your pockets.',
+          'ts': Date.now() + 1
+        };
+        setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': hint }]; });
+      }
     }
   }, [state.stage.phase, state.stage.embedProgress?.total]);
+
+  // Load stored conversation turns from the worker session graph on mount.
+  useEffect((): void => {
+    dispatch({ 'type': 'MYRM_LOAD_CONTEXT' });
+  }, []);
+
+  // Initialize entries from stored context when the worker responds.
+  useEffect((): void => {
+    if (state.myrmContextTurns === null) { return; } // not yet loaded from worker
+    if (contextInitializedRef.current) { return; } // already initialized
+    contextInitializedRef.current = true;
+    if (state.myrmContextTurns.length > 0) {
+      // Restore stored conversation; suppress the default greeting
+      setEntries(state.myrmContextTurns.map((t) => { return { 'transcript': [], 'turn': t }; }));
+      greetedRef.current = true;
+    }
+    // If empty, do nothing — let the normal greeting fire
+  }, [state.myrmContextTurns]);
+
+  // Consume an explain request dispatched by a sidebar help button.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect((): void => {
+    const req = state.myrmExplainRequest;
+    if (req === null) { return; }
+    dispatch({ 'type': 'CLEAR_MYRM_EXPLAIN' });
+    void _handleSubmit(req);
+  }, [state.myrmExplainRequest]);
 
   // Probe LLM availability on mount so Myrm wakes immediately if a backend is connected.
   useEffect((): void => {
     void (async (): Promise<void> => {
       try {
         const llm = await LlmProvider.resolve();
-        setIsDegraded(llm === null || llm instanceof NoopLlmClient);
+        const degraded = llm === null || llm instanceof NoopLlmClient;
+        isDegradedRef.current = degraded;
+        setIsDegraded(degraded);
       } catch {
+        isDegradedRef.current = true;
         setIsDegraded(true);
+      } finally {
+        setLlmProbed(true);
       }
     })();
   }, []);
@@ -288,6 +379,40 @@ export function MyrmPanel(): React.JSX.Element {
     const id = setTimeout((): void => { setHasEureka(false); }, 3000);
     return (): void => { clearTimeout(id); };
   }, [hasEureka]);
+
+  // Onboarding greeting — fires once, state-aware, after LLM probe completes for data-present states.
+  useEffect((): void => {
+    if (greetedRef.current) { return; }
+    const dataAbsent = state.variant === 'empty' || state.pockets.size === 0;
+    // For data-present states wait until the LLM probe result is known.
+    if (!dataAbsent && !llmProbed) { return; }
+    greetedRef.current = true;
+
+    let text: string;
+    if (dataAbsent) {
+      text = 'Welcome. I\'m Myrm, your ant-seer. To begin, upload a vendor export — drop a CSV, JSON, or NDJSON onto the Upload panel, or pick a vendor under Demo Data and click Gen & Ingest.';
+    } else if (isDegradedRef.current) {
+      const n = state.pockets.size;
+      text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} records. Open the Config tab to connect an LLM and unlock AI analysis. I can still answer basic questions right now.`;
+    } else {
+      const n = state.pockets.size;
+      text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} records. Ask me anything. Try: "What are the top scoring pockets?" or "Show me rotten publishers."`;
+    }
+    const turn: MyrmTurnType = { 'role': 'assistant', 'text': text, 'ts': Date.now() };
+    setEntries([{ 'transcript': [], 'turn': turn }]);
+  }, [state.variant, state.pockets.size, state.recordCount, llmProbed]);
+
+  // Notify when LLM becomes available while data is already loaded.
+  const prevDegradedRef = useRef(true);
+  useEffect((): void => {
+    const wasDegrade = prevDegradedRef.current;
+    prevDegradedRef.current = isDegraded;
+    isDegradedRef.current = isDegraded;
+    if (wasDegrade && !isDegraded && state.variant === 'ready') {
+      const turn: MyrmTurnType = { 'role': 'assistant', 'text': 'LLM connected. Ask me anything and I\'ll reason over your traffic data.', 'ts': Date.now() };
+      setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+    }
+  }, [isDegraded, state.variant]);
 
   // Show alert mood for 4 s when new anomaly toasts arrive
   useEffect((): (() => void) => {
@@ -302,6 +427,151 @@ export function MyrmPanel(): React.JSX.Element {
     return (): void => { clearTimeout(id); };
   }, [state.toasts]);
 
+  // 4a. Pocket milestones
+  const POCKET_MILESTONES = [1, 10, 50, 100, 500, 1000] as const;
+  const POCKET_MILESTONE_LABELS: Record<number, string> = {
+    '1':    'First traffic patterns detected — data is flowing in.',
+    '10':   '10 pockets mapped. Traffic coverage is growing.',
+    '100':  '100 pockets mapped. Strong dataset.',
+    '1000': '1,000 pockets. Comprehensive coverage.',
+    '50':   '50 pockets. Good coverage — scores are stabilising.',
+    '500':  '500 pockets. You have deep traffic intelligence now.'
+  };
+  useEffect((): void => {
+    if (state.pockets.size === 0) { return; }
+    const toAdd: ChatEntryType[] = [];
+    for (const milestone of POCKET_MILESTONES) {
+      if (milestone <= state.pockets.size && !pocketMilestonesHitRef.current.has(milestone)) {
+        pocketMilestonesHitRef.current.add(milestone);
+        toAdd.push(_narrTurn(POCKET_MILESTONE_LABELS[milestone]));
+      }
+    }
+    if (toAdd.length > 0) {
+      setEntries((existing) => { return [...existing, ...toAdd]; });
+    }
+  }, [state.pockets.size]);
+
+  // 4b. Anomaly narration
+  useEffect((): void => {
+    if (state.anomalies.length <= prevAnomalyCountRef.current) {
+      prevAnomalyCountRef.current = state.anomalies.length;
+      return;
+    }
+    const critical = state.anomalies.filter((a) => { return a.severity === 'critical'; }).length;
+    const high = state.anomalies.filter((a) => { return a.severity === 'high'; }).length;
+    let message: string;
+    if (critical > 0) {
+      message = `${state.anomalies.length} anomalies detected — ${critical} critical. Check the Anomalies tab.`;
+    } else if (high > 0) {
+      message = `${state.anomalies.length} anomalies detected (${high} high-severity). Check the Anomalies tab.`;
+    } else {
+      message = `${state.anomalies.length} anomalies flagged. Open the Anomalies tab for details.`;
+    }
+    prevAnomalyCountRef.current = state.anomalies.length;
+    setEntries((existing) => { return [...existing, _narrTurn(message)]; });
+  }, [state.anomalies]);
+
+  // 4c. Reject narration
+  useEffect((): void => {
+    if (state.rejects.length > 0 && !narredFirstRejectRef.current) {
+      narredFirstRejectRef.current = true;
+      setEntries((existing) => { return [...existing, _narrTurn('Some rows were rejected during ingestion. Open the Rejects tab to review issues.')]; });
+    }
+    if (
+      state.recordCount > 0
+      && state.rejects.length / state.recordCount > 0.2
+      && !narredHighRejectRef.current
+    ) {
+      narredHighRejectRef.current = true;
+      setEntries((existing) => {
+        return [...existing, _narrTurn(`High reject rate — ${state.rejects.length.toLocaleString()} rows rejected of ${state.recordCount.toLocaleString()} total. Open the Rejects tab to investigate.`)];
+      });
+    }
+  }, [state.rejects.length, state.recordCount]);
+
+  // 4d. Insight result narration
+  useEffect((): void => {
+    if (state.insightResult === null) { return; }
+    const key = `${state.insightResult.preset}:${state.insightResult.rows.length}`;
+    if (key === prevInsightKeyRef.current) { return; }
+    prevInsightKeyRef.current = key;
+    setEntries((existing) => {
+      return [...existing, _narrTurn(`Insight ready: ${state.insightResult!.preset}. ${state.insightResult!.rows.length} rows returned.`)];
+    });
+  }, [state.insightResult]);
+
+  // 4e. Experiment result narration
+  useEffect((): void => {
+    if (state.experimentResult === null) { return; }
+    const key = `${state.experimentResult.analysis}:${state.experimentResult.rows.length}`;
+    if (key === prevExperimentKeyRef.current) { return; }
+    prevExperimentKeyRef.current = key;
+    setEntries((existing) => {
+      return [...existing, _narrTurn(`Experiment ${state.experimentResult!.analysis} complete — ${state.experimentResult!.rows.length.toLocaleString()} rows analyzed.`)];
+    });
+  }, [state.experimentResult]);
+
+  // 4f. Drilldown narration
+  useEffect((): void => {
+    if (state.drilldownTree === null || state.drilldownPocketId === null) { return; }
+    const key = `${state.drilldownPocketId}:${state.drilldownTree.recordCount}`;
+    if (key === prevDrilldownKeyRef.current) { return; }
+    prevDrilldownKeyRef.current = key;
+    setEntries((existing) => {
+      return [...existing, _narrTurn(`Drilldown ready — ${state.drilldownTree!.recordCount.toLocaleString()} records for pocket ${state.drilldownPocketId}.`)];
+    });
+  }, [state.drilldownTree, state.drilldownPocketId]);
+
+  // 4g. Semantic search narration
+  useEffect((): void => {
+    if (state.askHits.length === 0) { return; }
+    if (state.askHits.length === prevAskHitsCountRef.current) { return; }
+    prevAskHitsCountRef.current = state.askHits.length;
+    setEntries((existing) => {
+      return [...existing, _narrTurn(`Semantic search returned ${state.askHits.length} matching records.`)];
+    });
+  }, [state.askHits.length]);
+
+  // 4h. Data gap narration
+  useEffect((): void => {
+    if (state.dataGaps.size <= prevDataGapsSizeRef.current || state.dataGaps.size === 0) { return; }
+    prevDataGapsSizeRef.current = state.dataGaps.size;
+    const plural = state.dataGaps.size === 1 ? '' : 's';
+    setEntries((existing) => {
+      return [...existing, _narrTurn(`Data quality notice: ${state.dataGaps.size} pocket${plural} have missing signals. Open the Data Gaps tab for details.`)];
+    });
+  }, [state.dataGaps.size]);
+
+  // 4i. Schema mapping proposal narration
+  useEffect((): void => {
+    if (state.pendingSchemaMapping.size === 0) { return; }
+    const allEntries = Array.from(state.pendingSchemaMapping.values());
+    const freshEntries = allEntries.filter((m) => { return !nudgedSchemaMappingIdsRef.current.has(m.uploadId); });
+    if (freshEntries.length === 0) { return; }
+    freshEntries.forEach((m) => { nudgedSchemaMappingIdsRef.current.add(m.uploadId); });
+    const freshFileNames = freshEntries.map((m) => { const result = m.fileName;
+      return result; });
+    setEntries((existing) => {
+      return [...existing, _narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Sources to review and confirm column mappings.`)];
+    });
+  }, [state.pendingSchemaMapping]);
+
+  // 4j. Record count milestones
+  const RECORD_MILESTONES = [1000, 10000, 100000] as const;
+  useEffect((): void => {
+    if (state.recordCount === 0) { return; }
+    const toAdd: ChatEntryType[] = [];
+    for (const milestone of RECORD_MILESTONES) {
+      if (milestone <= state.recordCount && !recordMilestonesHitRef.current.has(milestone)) {
+        recordMilestonesHitRef.current.add(milestone);
+        toAdd.push(_narrTurn(`${milestone.toLocaleString()} records ingested.`));
+      }
+    }
+    if (toAdd.length > 0) {
+      setEntries((existing) => { return [...existing, ...toAdd]; });
+    }
+  }, [state.recordCount]);
+
   const mood = useMyrmMood(
     { 'error': error !== null, 'hasEureka': hasEureka, 'isAlerted': isAlerted, 'isDegraded': isDegraded, 'pending': pending, 'stepType': stepType },
     isListening
@@ -309,8 +579,9 @@ export function MyrmPanel(): React.JSX.Element {
 
   async function _handleSubmit(trimmed: string): Promise<void> {
     const userTurn: MyrmTurnType = { 'role': 'user', 'text': trimmed, 'ts': Date.now() };
+    dispatch({ 'turn': userTurn, 'type': 'MYRM_SAVE_TURN' });
     const userEntry: ChatEntryType = { 'transcript': [], 'turn': userTurn };
-    const withUser = [...entries, userEntry];
+    let withUser = [...entries, userEntry];
     setEntries(withUser);
     setInput('');
     setPending(true);
@@ -330,8 +601,34 @@ export function MyrmPanel(): React.JSX.Element {
         }
         setIsDegraded(degraded);
         agentRef.current = MyrmAgent.build({ 'llm': llm, 'queryClient': queryClient });
+        llmRef.current = llm;
       }
       const agent = agentRef.current;
+
+      // Context window management — collapse old turns into a summary when the conversation grows large
+      if (withUser.length > MAX_CONVERSATION && llmRef.current !== null) {
+        const splitAt = withUser.length - SUMMARY_KEEP;
+        const toSummarize = withUser.slice(0, splitAt);
+        const toKeep = withUser.slice(splitAt);
+        const summary = await LlmCall.text(
+          llmRef.current,
+          MyrmPrompts.summarizeConversation(toSummarize.map((e) => { const result = e.turn;
+            return result; })),
+          undefined,
+          MyrmPrompts.systemPrompt()
+        );
+        const summaryEntry: ChatEntryType = {
+          'transcript': [],
+          'turn': {
+            'role': 'assistant' as const,
+            'text': `[Summary] ${summary ?? 'conversation condensed'}`,
+            'ts': toSummarize[0].turn.ts
+          }
+        };
+        withUser = [summaryEntry, ...toKeep];
+        setEntries(withUser);
+      }
+
       const conversation = withUser.map((e) => { const result = e.turn; return result; });
       const result = await agent.run({
         'anomalies': state.anomalies,
@@ -353,6 +650,7 @@ export function MyrmPanel(): React.JSX.Element {
       const assistantTurn: MyrmTurnType = { 'role': 'assistant', 'text': result.answer, 'ts': Date.now() };
       const assistantEntry: ChatEntryType = { 'transcript': result.transcript, 'turn': assistantTurn };
       setEntries((existing) => {return [...existing, assistantEntry];});
+      dispatch({ 'turn': assistantTurn, 'type': 'MYRM_SAVE_TURN' });
 
       // Signal eureka for any successful non-empty answer
       if (result.answer.trim().length > 0) {
@@ -368,6 +666,13 @@ export function MyrmPanel(): React.JSX.Element {
     } finally {
       setPending(false);
     }
+  }
+
+  function handleClearMemory(): void {
+    setEntries([]);
+    greetedRef.current = false; // allow greeting to re-fire after clear
+    contextInitializedRef.current = false; // allow re-init on next load
+    dispatch({ 'type': 'MYRM_CLEAR_CONTEXT' });
   }
 
   const lastAssistantEntry = [...entries].reverse().find((e) => {return e.turn.role === 'assistant';});
@@ -392,6 +697,16 @@ export function MyrmPanel(): React.JSX.Element {
               No LLM connected. Configure one in Config tab.
             </div>
           )}
+
+          <div className='flex justify-end px-3 pt-1'>
+            <button
+              type='button'
+              onClick={handleClearMemory}
+              className='text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] transition-colors'
+            >
+              Clear memory
+            </button>
+          </div>
 
           <ul aria-label='Conversation' className='flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-2'>
             {entries.map((entry, i) => {

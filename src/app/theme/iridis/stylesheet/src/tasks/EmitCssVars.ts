@@ -3,10 +3,11 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../../core/src/index.ts';
-import { toCssVarName } from '../../../core/src/index.ts';
 import type { CssVarsOutputInterface } from '../types/index.ts';
+
+import { toCssVarName } from '../../../core/src/index.ts';
 import { serializeP3 } from '../util/serializeP3.ts';
 
 /**
@@ -36,33 +37,34 @@ import { serializeP3 } from '../util/serializeP3.ts';
  */
 function forcedColorsToken(record: ColorRecordInterface): string {
   switch (record.hints?.intent) {
-    case 'text':       return 'CanvasText';
-    case 'background': return 'Canvas';
     case 'accent':     return 'Highlight';
-    case 'muted':      return 'GrayText';
-    case 'critical':   return 'CanvasText';
-    case 'positive':   return 'CanvasText';
-    case 'link':       return 'LinkText';
+    case 'background': return 'Canvas';
     case 'button':     return 'ButtonFace';
+    case 'critical':   return 'CanvasText';
+    case 'link':       return 'LinkText';
+    case 'muted':      return 'GrayText';
     case 'onAccent':   return 'HighlightText';
     case 'onButton':   return 'ButtonText';
+    case 'positive':   return 'CanvasText';
+    case 'text':       return 'CanvasText';
     default:           return 'CanvasText';
   }
 }
 
 function buildDeclarations(
   roles: Record<string, ColorRecordInterface>,
-  prefix: string,
+  prefix: string
 ): string[] {
-  return Object.entries(roles).map(([role, record]) => {
+  const result = Object.entries(roles).map(([role, record]) => {
     const varName = toCssVarName(role, prefix);
     return `  ${varName}: ${record.hex};`;
   });
+  return result;
 }
 
 function buildRootBlock(
   roles: Record<string, ColorRecordInterface>,
-  prefix: string,
+  prefix: string
 ): string {
   const decls = buildDeclarations(roles, prefix);
   return `:root {\n${decls.join('\n')}\n}`;
@@ -72,7 +74,7 @@ function buildScopedBlock(
   roles: Record<string, ColorRecordInterface>,
   prefix: string,
   scopeAttr: string | undefined,
-  scopeName: string,
+  scopeName: string
 ): string {
   const decls = buildDeclarations(roles, prefix);
   const selector = scopeAttr
@@ -83,22 +85,22 @@ function buildScopedBlock(
 
 function buildDarkSchemeBlock(
   darkRoles: Record<string, ColorRecordInterface>,
-  prefix: string,
+  prefix: string
 ): string {
   const decls = buildDeclarations(darkRoles, prefix);
-  return `@media (prefers-color-scheme: dark) {\n  :root {\n${decls.map((d) => `  ${d}`).join('\n')}\n  }\n}`;
+  return `@media (prefers-color-scheme: dark) {\n  :root {\n${decls.map((d) => { const result = `  ${d}`; return result; }).join('\n')}\n  }\n}`;
 }
 
 function buildForcedColorsBlock(
   roles: Record<string, ColorRecordInterface>,
-  prefix: string,
+  prefix: string
 ): string {
   const decls = Object.entries(roles).map(([role, record]) => {
     const varName = toCssVarName(role, prefix);
     const token = forcedColorsToken(record);
     return `  ${varName}: ${token};`;
   });
-  return `@media (forced-colors: active) {\n  :root {\n${decls.map((d) => `  ${d}`).join('\n')}\n  }\n}`;
+  return `@media (forced-colors: active) {\n  :root {\n${decls.map((d) => { const result = `  ${d}`; return result; }).join('\n')}\n  }\n}`;
 }
 
 /**
@@ -118,7 +120,7 @@ function buildForcedColorsBlock(
  */
 function buildWideGamutBlock(
   roles: Record<string, ColorRecordInterface>,
-  prefix: string,
+  prefix: string
 ): string {
   const p3Decls: string[] = [];
   for (const [role, record] of Object.entries(roles)) {
@@ -127,13 +129,13 @@ function buildWideGamutBlock(
       p3Decls.push(`  ${varName}: ${serializeP3(record.displayP3)};`);
     }
   }
-  if (p3Decls.length === 0) return '';
-  return `@supports (color: color(display-p3 0 0 0)) {\n  :root {\n${p3Decls.map((d) => `  ${d}`).join('\n')}\n  }\n}`;
+  if (p3Decls.length === 0) {return '';}
+  return `@supports (color: color(display-p3 0 0 0)) {\n  :root {\n${p3Decls.map((d) => { const result = `  ${d}`; return result; }).join('\n')}\n  }\n}`;
 }
 
 function buildVarMap(
   roles: Record<string, ColorRecordInterface>,
-  prefix: string,
+  prefix: string
 ): Record<string, string> {
   const map: Record<string, string> = {};
   for (const role of Object.keys(roles)) {
@@ -147,10 +149,10 @@ export class EmitCssVars implements TaskInterface {
   readonly name = 'emit:cssVars';
 
   readonly manifest: TaskManifestInterface = {
+    'description': 'Emit CSS custom property blocks from resolved roles and variants',
     'name':        'emit:cssVars',
     'reads':       ['roles', 'variants', 'metadata'],
-    'writes':      ['outputs.stylesheet:cssVars'],
-    'description': 'Emit CSS custom property blocks from resolved roles and variants',
+    'writes':      ['outputs.stylesheet:cssVars']
   };
 
   // math() accessor satisfies PluginInterface if ever used standalone; not required here
@@ -179,13 +181,13 @@ export class EmitCssVars implements TaskInterface {
     const map   = buildVarMap(state.roles, prefix);
 
     const output: CssVarsOutputInterface = {
-      'rootBlock':    rootBlock,
-      'scopedBlock':  scopedBlock,
       'darkScheme':   darkScheme,
       'forcedColors': forcedColors,
-      'wideGamut':    wideGamut,
       'full':         full,
       'map':          map,
+      'rootBlock':    rootBlock,
+      'scopedBlock':  scopedBlock,
+      'wideGamut':    wideGamut
     };
 
     state.outputs['stylesheet:cssVars'] = output;

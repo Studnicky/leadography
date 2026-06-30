@@ -18,9 +18,9 @@ import {
   isSemverRange,
   isSequentialRange
 } from '../../drilldown/typeguards/index.js';
-import { Badge } from '../ui/badge.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Badge } from '../ui/badge.js';
 
 const DEFAULT_GROUP_BY = ['platform', 'campaignId', 'offerId', 'device'];
 
@@ -140,7 +140,7 @@ function GroupNode({ depth, node }: GroupNodePropsType): React.JSX.Element {
         className='hover:bg-[var(--surface-raised)] cursor-default'
         onClick={() => { if (hasChildren) {setExpanded(p => {return !p;});} }}
       >
-        <td className='py-1 pr-2' style={{ paddingLeft: `${depth * 16}px` }}>
+        <td className='py-1 pr-2' style={{ 'paddingLeft': `${depth * 16}px` }}>
           <span className='inline-flex items-center gap-1'>
             {hasChildren && (
               <span className='text-[10px] text-[var(--foreground-muted)] w-3 shrink-0'>

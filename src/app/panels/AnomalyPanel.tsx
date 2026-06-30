@@ -8,8 +8,8 @@
  * @module
  */
 
-import { Badge } from '../ui/badge.js';
 import { useAppState } from '../react/useAppState.js';
+import { Badge } from '../ui/badge.js';
 
 export function AnomalyPanel(): React.JSX.Element {
   const state = useAppState();

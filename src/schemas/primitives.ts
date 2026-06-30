@@ -16,7 +16,7 @@
 
 const _RECORD_TYPE = ['click_fact', 'lead_fact', 'postback_fact', 'quality_fact', 'spend_fact'] as const;
 export const RecordType = Object.freeze(
-  Object.fromEntries(_RECORD_TYPE.map((v) => [v, v])) as { readonly [K in typeof _RECORD_TYPE[number]]: K }
+  Object.fromEntries(_RECORD_TYPE.map((v) => {return [v, v];})) as { readonly [K in typeof _RECORD_TYPE[number]]: K }
 );
 export type RecordTypeType = typeof _RECORD_TYPE[number];
 export const RecordTypePrimitive = {
@@ -29,7 +29,7 @@ export const RecordTypePrimitive = {
 
 const _PLATFORM = ['cake', 'everflow', 'google', 'highlevel', 'hubspot', 'klaviyo', 'mailchimp', 'meta', 'redtrack', 'taboola', 'tiktok', 'tune'] as const;
 export const Platform = Object.freeze(
-  Object.fromEntries(_PLATFORM.map((v) => [v, v])) as { readonly [K in typeof _PLATFORM[number]]: K }
+  Object.fromEntries(_PLATFORM.map((v) => {return [v, v];})) as { readonly [K in typeof _PLATFORM[number]]: K }
 );
 export type PlatformType = typeof _PLATFORM[number];
 export const PlatformPrimitive = {
@@ -42,7 +42,7 @@ export const PlatformPrimitive = {
 
 const _STATUS = ['approved', 'disqualified', 'pending', 'qualified', 'rejected', 'unknown'] as const;
 export const Status = Object.freeze(
-  Object.fromEntries(_STATUS.map((v) => [v, v])) as { readonly [K in typeof _STATUS[number]]: K }
+  Object.fromEntries(_STATUS.map((v) => {return [v, v];})) as { readonly [K in typeof _STATUS[number]]: K }
 );
 export type StatusType = typeof _STATUS[number];
 export const StatusPrimitive = {
@@ -55,7 +55,7 @@ export const StatusPrimitive = {
 
 const _DEVICE = ['desktop', 'mobile', 'tablet', 'unknown'] as const;
 export const Device = Object.freeze(
-  Object.fromEntries(_DEVICE.map((v) => [v, v])) as { readonly [K in typeof _DEVICE[number]]: K }
+  Object.fromEntries(_DEVICE.map((v) => {return [v, v];})) as { readonly [K in typeof _DEVICE[number]]: K }
 );
 export type DeviceType = typeof _DEVICE[number];
 export const DevicePrimitive = {
@@ -68,7 +68,7 @@ export const DevicePrimitive = {
 
 const _CURRENCY = ['AUD', 'CAD', 'CHF', 'DKK', 'EUR', 'GBP', 'NOK', 'NZD', 'SEK', 'USD'] as const;
 export const Currency = Object.freeze(
-  Object.fromEntries(_CURRENCY.map((v) => [v, v])) as { readonly [K in typeof _CURRENCY[number]]: K }
+  Object.fromEntries(_CURRENCY.map((v) => {return [v, v];})) as { readonly [K in typeof _CURRENCY[number]]: K }
 );
 export type CurrencyType = typeof _CURRENCY[number];
 export const CurrencyPrimitive = {
@@ -81,7 +81,7 @@ export const CurrencyPrimitive = {
 
 const _PROVENANCE_TYPE = ['derived', 'inferred', 'provided'] as const;
 export const ProvenanceType = Object.freeze(
-  Object.fromEntries(_PROVENANCE_TYPE.map((v) => [v, v])) as { readonly [K in typeof _PROVENANCE_TYPE[number]]: K }
+  Object.fromEntries(_PROVENANCE_TYPE.map((v) => {return [v, v];})) as { readonly [K in typeof _PROVENANCE_TYPE[number]]: K }
 );
 export type ProvenanceTypeType = typeof _PROVENANCE_TYPE[number];
 export const ProvenanceTypePrimitive = {

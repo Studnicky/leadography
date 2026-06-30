@@ -34,7 +34,7 @@ export function UploadPanel(): React.JSX.Element {
           'border-2 border-dashed rounded cursor-pointer p-3 text-center transition-colors',
           isDragging
             ? 'border-[var(--primary)] bg-[var(--surface-raised)]'
-            : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]',
+            : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]'
         ].join(' ')}
         onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
         onDragLeave={() => { setIsDragging(false); }}

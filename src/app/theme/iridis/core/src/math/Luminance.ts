@@ -1,4 +1,5 @@
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { srgbToLinear } from './SrgbToLinear.ts';
 
 export class Luminance {

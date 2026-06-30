@@ -10,12 +10,12 @@ import type { LoggerInterface } from '../types/index.ts';
 export type LogLevelType = 'silent' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
 
 const LEVEL_PRIORITY: Record<LogLevelType, number> = {
-  'silent': 0,
-  'error':  1,
-  'warn':   2,
-  'info':   3,
   'debug':  4,
+  'error':  1,
+  'info':   3,
+  'silent': 0,
   'trace':  5,
+  'warn':   2
 };
 
 /**
@@ -26,12 +26,12 @@ const LEVEL_PRIORITY: Record<LogLevelType, number> = {
  * `{}` that `JSON.stringify(err)` produces.
  */
 function renderValue(value: unknown): string {
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
+  if (value === null) {return 'null';}
+  if (value === undefined) {return 'undefined';}
   const t = typeof value;
-  if (t === 'string') return value as string;
-  if (t === 'number' || t === 'boolean' || t === 'bigint') return String(value);
-  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  if (t === 'string') {return value as string;}
+  if (t === 'number' || t === 'boolean' || t === 'bigint') {return String(value);}
+  if (value instanceof Error) {return `${value.name}: ${value.message}`;}
   try { return JSON.stringify(value); }
   catch { return String(value); }
 }
@@ -44,11 +44,11 @@ function renderValue(value: unknown): string {
  * ` | ` separator.
  */
 function renderContext(context: Record<string, unknown> | undefined): string {
-  if (!context) return '';
+  if (!context) {return '';}
   const keys = Object.keys(context).sort();
-  if (keys.length === 0) return '';
+  if (keys.length === 0) {return '';}
   const parts: string[] = [];
-  for (const key of keys) parts.push(`${key}=${renderValue(context[key])}`);
+  for (const key of keys) {parts.push(`${key}=${renderValue(context[key])}`);}
   return parts.join(' ');
 }
 
@@ -59,7 +59,7 @@ function renderContext(context: Record<string, unknown> | undefined): string {
  */
 function format(scope: string, op: string, message: string, context: Record<string, unknown> | undefined): string {
   const tail = renderContext(context);
-  if (tail === '') return `[${scope}.${op}] ${message}`;
+  if (tail === '') {return `[${scope}.${op}] ${message}`;}
   return `[${scope}.${op}] ${message} | ${tail}`;
 }
 
@@ -86,27 +86,27 @@ export class ConsoleLogger implements LoggerInterface {
   }
 
   trace(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
-    if (!this.enabled('trace')) return;
+    if (!this.enabled('trace')) {return;}
     console.debug(format(scope, op, message, context));
   }
 
   debug(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
-    if (!this.enabled('debug')) return;
+    if (!this.enabled('debug')) {return;}
     console.debug(format(scope, op, message, context));
   }
 
   info(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
-    if (!this.enabled('info')) return;
+    if (!this.enabled('info')) {return;}
     console.info(format(scope, op, message, context));
   }
 
   warn(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
-    if (!this.enabled('warn')) return;
+    if (!this.enabled('warn')) {return;}
     console.warn(format(scope, op, message, context));
   }
 
   error(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
-    if (!this.enabled('error')) return;
+    if (!this.enabled('error')) {return;}
     console.error(format(scope, op, message, context));
   }
 }

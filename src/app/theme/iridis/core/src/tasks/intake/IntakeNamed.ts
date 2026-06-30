@@ -3,8 +3,9 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
 const CSS_NAMED_COLORS: Readonly<Record<string, string>> = {
@@ -155,7 +156,7 @@ const CSS_NAMED_COLORS: Readonly<Record<string, string>> = {
   'white':                '#ffffff',
   'whitesmoke':           '#f5f5f5',
   'yellow':               '#ffff00',
-  'yellowgreen':          '#9acd32',
+  'yellowgreen':          '#9acd32'
 };
 
 /**
@@ -168,10 +169,10 @@ export class IntakeNamed implements TaskInterface {
   readonly 'name' = 'intake:named';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses CSS named color strings (e.g. "rebeccapurple") into ColorRecord entries. Throws on unrecognised input.',
     'name':        'intake:named',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses CSS named color strings (e.g. "rebeccapurple") into ColorRecord entries. Throws on unrecognised input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -200,12 +201,12 @@ export class IntakeNamed implements TaskInterface {
       } catch {
         throw new Error(
           `intake:named — entry at index ${i} is not a CSS named color. ` +
-          `Expected a string like "rebeccapurple" from the CSS Color Level 4 keyword list. ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected a string like "rebeccapurple" from the CSS Color Level 4 keyword list. ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
       state.colors.push(record);
-      ctx.logger.debug('IntakeNamed', 'run', 'Parsed named color', { 'name': raw, 'hex': record.hex });
+      ctx.logger.debug('IntakeNamed', 'run', 'Parsed named color', { 'hex': record.hex, 'name': raw });
     }
   }
 }

@@ -11,7 +11,7 @@ import type { ColorRecordInterface } from '../../../core/src/index.ts';
  * fall back to the sRGB hex without an extra branch.
  */
 export function serializeP3(p3: ColorRecordInterface['displayP3']): string {
-  if (!p3) return '';
+  if (!p3) {return '';}
   const r = p3.r.toFixed(4);
   const g = p3.g.toFixed(4);
   const b = p3.b.toFixed(4);

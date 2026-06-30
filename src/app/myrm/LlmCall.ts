@@ -49,16 +49,23 @@ export namespace LlmCall {
    * @param prompt - The user-turn prompt text.
    * @param schema - A JSON Schema object with a `$id` field.
    * @param signal - Optional AbortSignal for cancellation.
+   * @param systemPrompt - Optional system prompt prepended as the first message.
    * @returns The parsed T, or null if the response is empty or not valid JSON.
    */
   export async function structured<T>(
     llm: LlmClientInterface,
     prompt: string,
     schema: Record<string, unknown> & { readonly '$id': string },
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    systemPrompt?: string
   ): Promise<T | null> {
+    const messages: PartialChatRequestType['messages'] = [
+      ...(systemPrompt !== undefined ? [{ 'content': systemPrompt, 'role': 'system' as const }] : []),
+      { 'content': prompt, 'role': 'user' as const }
+    ];
+
     const partial: PartialChatRequestType = {
-      'messages': [{ 'content': prompt, 'role': 'user' }],
+      'messages': messages,
       'outputSchema': {
         'id': schema.$id,
         'schema': schema,
@@ -80,6 +87,39 @@ export namespace LlmCall {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Call the LLM for a plain-text (non-structured) response.
+   *
+   * @param llm - The LLM client to call.
+   * @param prompt - The user-turn prompt text.
+   * @param signal - Optional AbortSignal for cancellation.
+   * @param systemPrompt - Optional system prompt prepended as the first message.
+   * @returns The text content string, or null if the response is empty.
+   */
+  export async function text(
+    llm: LlmClientInterface,
+    prompt: string,
+    signal?: AbortSignal,
+    systemPrompt?: string
+  ): Promise<string | null> {
+    const messages: PartialChatRequestType['messages'] = [
+      ...(systemPrompt !== undefined ? [{ 'content': systemPrompt, 'role': 'system' as const }] : []),
+      { 'content': prompt, 'role': 'user' as const }
+    ];
+
+    const partial: PartialChatRequestType = {
+      'messages': messages,
+      'outputSchema': { 'variant': 'none' },
+      ...(signal !== null && signal !== undefined ? { 'signal': signal } : {})
+    };
+
+    const request = ChatRequestBuilder.from(partial);
+    const response = await llm.chat(request);
+    const content = extractContent(response.message);
+
+    return content.length === 0 ? null : content;
   }
 
 }

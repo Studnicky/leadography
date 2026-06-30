@@ -3,18 +3,19 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
 interface ImagePixelInput {
   'data':   Uint8ClampedArray;
-  'width':  number;
   'height': number;
+  'width':  number;
 }
 
 export function isImagePixelInput(v: unknown): v is ImagePixelInput {
-  if (typeof v !== 'object' || v === null) return false;
+  if (typeof v !== 'object' || v === null) {return false;}
   const o = v as Record<string, unknown>;
   return o['data'] instanceof Uint8ClampedArray
     && typeof o['width'] === 'number'
@@ -38,10 +39,10 @@ export class IntakeImagePixels implements TaskInterface {
   readonly 'name' = 'intake:imagePixels';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses ImageData or {data: Uint8ClampedArray, width, height} and pushes non-transparent pixels. Throws on non-image input.',
     'name':        'intake:imagePixels',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses ImageData or {data: Uint8ClampedArray, width, height} and pushes non-transparent pixels. Throws on non-image input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -79,12 +80,12 @@ export class IntakeImagePixels implements TaskInterface {
   pushAllPixels(
     raw: unknown,
     state: PaletteStateInterface,
-    ctx: PipelineContextInterface,
+    ctx: PipelineContextInterface
   ): void {
     if (!isImagePixelInput(raw)) {
       return;
     }
-    const { data, width, height } = raw;
+    const { data, height, width } = raw;
     const pixelCount = width * height;
     let pushed = 0;
 
@@ -102,9 +103,9 @@ export class IntakeImagePixels implements TaskInterface {
     }
 
     ctx.logger.debug('IntakeImagePixels', 'pushAllPixels', 'Pushed pixels from image', {
-      'pushed': pushed,
-      'width':  width,
       'height': height,
+      'pushed': pushed,
+      'width':  width
     });
   }
 
@@ -115,7 +116,7 @@ export class IntakeImagePixels implements TaskInterface {
         // Non-image entries are skipped so that intake:imagePixels can
         // coexist in a pipeline with intake:hex / intake:any for mixed inputs.
         // Strict single-format validation is the caller's responsibility.
-        ctx.logger.trace('IntakeImagePixels', 'run', 'Skipping non-image entry', { index: i });
+        ctx.logger.trace('IntakeImagePixels', 'run', 'Skipping non-image entry', { 'index': i });
         continue;
       }
       this.pushAllPixels(raw, state, ctx);

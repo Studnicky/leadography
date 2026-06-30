@@ -1,10 +1,10 @@
+import { useAppState } from '../react/useAppState.js';
+import { useDispatch } from '../react/useDispatch.js';
 /**
  * TripsToggle — toggle click→lead motion overlay on the map.
  * @module
  */
 import { Button } from '../ui/button.js';
-import { useAppState } from '../react/useAppState.js';
-import { useDispatch } from '../react/useDispatch.js';
 
 export function TripsToggle(): React.JSX.Element {
   const state = useAppState();

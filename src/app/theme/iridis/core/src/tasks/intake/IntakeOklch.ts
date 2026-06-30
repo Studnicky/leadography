@@ -3,19 +3,20 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../types/index.ts';
+
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
-interface OklchInput {
-  'l': number;
+type OklchInput = {
+  'a'?: number;
   'c': number;
   'h': number;
-  'a'?: number;
-}
+  'l': number;
+};
 
 function isOklchInput(v: unknown): v is OklchInput {
-  if (typeof v !== 'object' || v === null) return false;
+  if (typeof v !== 'object' || v === null) {return false;}
   const o = v as Record<string, unknown>;
   return typeof o['l'] === 'number'
     && typeof o['c'] === 'number'
@@ -36,10 +37,10 @@ export class IntakeOklch implements TaskInterface {
   readonly 'name' = 'intake:oklch';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Parses {l,c,h,a?} OKLCH (l: 0..1, c: 0..0.5, h: 0..360) into ColorRecord entries. Throws on non-OKLCH input.',
     'name':        'intake:oklch',
     'reads':       ['input.colors'],
-    'writes':      ['colors'],
-    'description': 'Parses {l,c,h,a?} OKLCH (l: 0..1, c: 0..0.5, h: 0..360) into ColorRecord entries. Throws on non-OKLCH input.',
+    'writes':      ['colors']
   };
 
   /**
@@ -52,8 +53,8 @@ export class IntakeOklch implements TaskInterface {
       throw new Error(`intake:oklch — expected {l,c,h} object, got ${typeof raw}`);
     }
 
-    const { l, c, h } = raw;
-    const a = typeof raw['a'] === 'number' ? raw['a'] : 1;
+    const { c, h, l } = raw;
+    const a = typeof raw.a === 'number' ? raw.a : 1;
     return colorRecordFactory.fromOklch(l, c, h, a);
   }
 
@@ -66,14 +67,14 @@ export class IntakeOklch implements TaskInterface {
       } catch {
         throw new Error(
           `intake:oklch — entry at index ${i} is not an OKLCH object. ` +
-          `Expected {l, c, h, a?} with l: 0..1, c: 0..0.5, h: 0..360. ` +
-          `Got: ${JSON.stringify(raw)}`,
+          'Expected {l, c, h, a?} with l: 0..1, c: 0..0.5, h: 0..360. ' +
+          `Got: ${JSON.stringify(raw)}`
         );
       }
-      const typed = raw as { l: number; c: number; h: number };
+      const typed = raw as { 'c': number; 'h': number; 'l': number; };
       state.colors.push(record);
       ctx.logger.debug('IntakeOklch', 'run', 'Parsed oklch value', {
-        'l': typed.l, 'c': typed.c, 'h': typed.h, 'hex': record.hex,
+        'c': typed.c, 'h': typed.h, 'hex': record.hex, 'l': typed.l
       });
     }
   }

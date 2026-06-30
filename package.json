@@ -86,7 +86,7 @@
     "@studnicky/resilience": "^3.0.0",
     "@studnicky/system": "latest",
     "@studnicky/timing": "^3.0.0",
-    "@tailwindcss/vite": "^4.3.1",
+    "@tailwindcss/vite": "^4.3.2",
     "@tanstack/react-table": "^8.21.3",
     "@types/streamsaver": "^2.0.5",
     "ajv": "^8.20.0",

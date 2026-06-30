@@ -1,4 +1,5 @@
 import type { RgbInterface } from '../types/index.ts';
+
 import { clamp01 } from './Clamp01.ts';
 import { linearToSrgb } from './LinearToSrgb.ts';
 
@@ -35,9 +36,9 @@ export class OklchToRgbRaw {
     const encoded = linearToSrgb.apply(rLin, gLin, bLin);
 
     return {
-      'r': clamp01.apply(encoded.r),
-      'g': clamp01.apply(encoded.g),
       'b': clamp01.apply(encoded.b),
+      'g': clamp01.apply(encoded.g),
+      'r': clamp01.apply(encoded.r)
     };
   }
 }

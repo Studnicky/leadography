@@ -8,8 +8,8 @@
  * @module
  */
 
-export interface PaletteArtifact {
-  cssVars: string;
-  map: Record<string, string>;
-  rgba: Record<string, [number, number, number, number]>;
-}
+export type PaletteArtifact = {
+  'cssVars': string;
+  'map': Record<string, string>;
+  'rgba': Record<string, [number, number, number, number]>;
+};

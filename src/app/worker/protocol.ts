@@ -32,6 +32,11 @@
  *   - SourceDetectedMsgType: sample-detect result before full ingest.
  *   - ConfirmSourceMsgType: UI→Worker confirmation/override for paused uploads.
  *
+ * Myrm session graph additions:
+ *   - MyrmSaveTurnMsgType: save a single turn to the named myrm session graph.
+ *   - MyrmLoadContextMsgType / MyrmContextMsgType: load all stored turns.
+ *   - MyrmClearContextMsgType: wipe the myrm session graph.
+ *
  * @module
  */
 
@@ -39,6 +44,7 @@ import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { GroupNodeValueType } from '../../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
@@ -507,6 +513,15 @@ export namespace Protocol {
     'type': 'explain-bad-data:result';
   };
 
+  /**
+   * Worker→UI: all stored Myrm conversation turns from the session graph.
+   * Emitted in response to a myrm:load-context message.
+   */
+  export type MyrmContextMsgType = {
+    'turns': MyrmTurnType[];
+    'type': 'myrm:context';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | AnomalyDetectedMsgType
@@ -523,6 +538,7 @@ export namespace Protocol {
     | InsightResultMsgType
     | LoadCompleteMsgType
     | LoadProgressMsgType
+    | MyrmContextMsgType
     | PreparePhaseMsgType
     | QueryResultMsgType
     | ReifyCompleteMsgType
@@ -737,6 +753,22 @@ export namespace Protocol {
     'type': 'experiment:query';
   };
 
+  /** UI→Worker: persist a single Myrm conversation turn to the session graph. */
+  export type MyrmSaveTurnMsgType = {
+    'turn': MyrmTurnType;
+    'type': 'myrm:save-turn';
+  };
+
+  /** UI→Worker: request all stored Myrm session turns from the named graph. */
+  export type MyrmLoadContextMsgType = {
+    'type': 'myrm:load-context';
+  };
+
+  /** UI→Worker: wipe the Myrm session named graph entirely. */
+  export type MyrmClearContextMsgType = {
+    'type': 'myrm:clear-context';
+  };
+
   export type UiToWorkerMsgType =
     | ConfirmMappingMsgType
     | ConfirmSourceMsgType
@@ -746,6 +778,9 @@ export namespace Protocol {
     | InsightListMsgType
     | InsightQueryMsgType
     | LineageQueryMsgType
+    | MyrmClearContextMsgType
+    | MyrmLoadContextMsgType
+    | MyrmSaveTurnMsgType
     | QueryMsgType
     | RemapMsgType
     | RetuneMsgType

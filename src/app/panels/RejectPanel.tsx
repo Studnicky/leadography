@@ -8,8 +8,8 @@ import type React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
-import { Badge } from '../ui/badge.js';
 import { useAppState } from '../react/useAppState.js';
+import { Badge } from '../ui/badge.js';
 
 // ── RowItem ───────────────────────────────────────────────────────────────────
 

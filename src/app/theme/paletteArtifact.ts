@@ -1,6 +1,5 @@
 import type { PaletteStateInterface } from './iridis/core/src/types/index.ts';
 import type { CssVarsOutputInterface } from './iridis/stylesheet/src/types/index.ts';
-
 import type { PaletteArtifact } from './paletteTypes.js';
 
 function isCssVarsOutput(v: unknown): v is CssVarsOutputInterface {
@@ -13,7 +12,7 @@ export function buildPaletteArtifact(state: PaletteStateInterface): PaletteArtif
   if (!isCssVarsOutput(cssVarsOutput)) {
     throw new Error(
       'buildPaletteArtifact: state.outputs[\'stylesheet:cssVars\'] is missing or malformed. ' +
-      'Ensure the engine pipeline includes emit:cssVars.',
+      'Ensure the engine pipeline includes emit:cssVars.'
     );
   }
 
@@ -30,5 +29,5 @@ export function buildPaletteArtifact(state: PaletteStateInterface): PaletteArtif
     rgba[role] = [r, g, b, a];
   }
 
-  return { cssVars, map, rgba };
+  return { 'cssVars': cssVars, 'map': map, 'rgba': rgba };
 }

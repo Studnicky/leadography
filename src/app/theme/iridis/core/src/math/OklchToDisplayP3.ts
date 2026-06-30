@@ -49,9 +49,9 @@ export class OklchToDisplayP3 {
 
     // Display-P3 transfer function (same gamma curve as sRGB).
     return {
-      'r': encodeP3(p3rLin),
-      'g': encodeP3(p3gLin),
       'b': encodeP3(p3bLin),
+      'g': encodeP3(p3gLin),
+      'r': encodeP3(p3rLin)
     };
   }
 }

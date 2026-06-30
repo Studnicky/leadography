@@ -12,9 +12,9 @@ export class LinearToSrgb {
 
   apply(r: number, g: number, b: number): RgbInterface {
     return {
-      'r': encode(r),
-      'g': encode(g),
       'b': encode(b),
+      'g': encode(g),
+      'r': encode(r)
     };
   }
 }

@@ -1,8 +1,10 @@
 import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
+
 import type {
   ValidationErrorInterface,
-  ValidationResultInterface,
+  ValidationResultInterface
 } from '../types/index.ts';
+
 import { ColorRecordSchema }  from './ColorRecordSchema.ts';
 import { InputSchema }        from './InputSchema.ts';
 import { PaletteStateSchema } from './PaletteStateSchema.ts';
@@ -18,9 +20,9 @@ export type SchemaInterface = Record<string, unknown>;
 
 function makeAjv(): Ajv {
   const ajv = new Ajv({
-    strict:           false,
-    allErrors:        true,
-    removeAdditional: false,
+    'allErrors':        true,
+    'removeAdditional': false,
+    'strict':           false
   });
   // Register all cross-referenced schemas up front
   ajv.addSchema(ColorRecordSchema);
@@ -83,32 +85,24 @@ function normalisePath(instancePath: string, keyword: string, params: Record<str
  */
 function normaliseMessage(
   e:     ErrorObject,
-  value: unknown,
+  value: unknown
 ): string {
   const params = e.params as Record<string, unknown>;
 
   switch (e.keyword) {
-    case 'type': {
-      const expected = (params['type'] as string | string[]);
-      const expectedStr = Array.isArray(expected) ? expected.join(' | ') : expected;
-      const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
-      return `expected ${expectedStr}, got ${actual}`;
-    }
-
-    case 'required': {
-      const prop = params['missingProperty'] as string;
-      return `required property "${prop}" is missing`;
-    }
-
     case 'additionalProperties': {
       const prop = params['additionalProperty'] as string;
       return `additional property "${prop}" is not allowed`;
     }
 
-    case 'minItems': {
-      const limit  = params['limit'] as number;
-      const actual = Array.isArray(value) ? value.length : 0;
-      return `array length ${actual} is less than minItems ${limit}`;
+    case 'enum': {
+      const allowed = params['allowedValues'] as unknown[];
+      return `expected one of [${allowed.join(', ')}], got ${String(value)}`;
+    }
+
+    case 'maximum': {
+      const limit = params['limit'] as number;
+      return `${String(value)} is greater than maximum ${limit}`;
     }
 
     case 'maxItems': {
@@ -122,9 +116,10 @@ function normaliseMessage(
       return `${String(value)} is less than minimum ${limit}`;
     }
 
-    case 'maximum': {
-      const limit = params['limit'] as number;
-      return `${String(value)} is greater than maximum ${limit}`;
+    case 'minItems': {
+      const limit  = params['limit'] as number;
+      const actual = Array.isArray(value) ? value.length : 0;
+      return `array length ${actual} is less than minItems ${limit}`;
     }
 
     case 'pattern': {
@@ -132,9 +127,16 @@ function normaliseMessage(
       return `value "${String(value)}" does not match pattern ${pattern}`;
     }
 
-    case 'enum': {
-      const allowed = params['allowedValues'] as unknown[];
-      return `expected one of [${allowed.join(', ')}], got ${String(value)}`;
+    case 'required': {
+      const prop = params['missingProperty'] as string;
+      return `required property "${prop}" is missing`;
+    }
+
+    case 'type': {
+      const expected = (params['type'] as string | string[]);
+      const expectedStr = Array.isArray(expected) ? expected.join(' | ') : expected;
+      const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+      return `expected ${expectedStr}, got ${actual}`;
     }
 
     default:
@@ -191,7 +193,7 @@ export class Validator {
 
     const valid = fn(value);
     if (valid) {
-      return { 'valid': true, 'errors': [] };
+      return { 'errors': [], 'valid': true };
     }
 
     const errors: ValidationErrorInterface[] = (fn.errors ?? []).map((e) => {
@@ -199,10 +201,10 @@ export class Validator {
       const path   = normalisePath(e.instancePath, e.keyword, params);
       const actual = resolveValue(value, e.instancePath);
       const msg    = normaliseMessage(e, actual);
-      return { 'path': path, 'message': msg };
+      return { 'message': msg, 'path': path };
     });
 
-    return { 'valid': false, 'errors': errors };
+    return { 'errors': errors, 'valid': false };
   }
 
   /**

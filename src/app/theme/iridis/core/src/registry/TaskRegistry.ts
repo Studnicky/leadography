@@ -2,7 +2,7 @@ import type {
   LifecyclePhaseType,
   TaskInterface,
   TaskManifestInterface,
-  TaskRegistryInterface,
+  TaskRegistryInterface
 } from '../types/index.ts';
 
 /**
@@ -53,7 +53,8 @@ export class TaskRegistry implements TaskRegistryInterface {
   }
 
   has(name: string): boolean {
-    return this.entries.has(name);
+    const result = this.entries.has(name);
+    return result;
   }
 
   list(): readonly TaskManifestInterface[] {

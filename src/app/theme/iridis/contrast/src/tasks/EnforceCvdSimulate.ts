@@ -3,36 +3,37 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterface
 } from '../../../core/src/index.ts';
+import type { CvdPairWarningInterface } from '../types/Augmentation.ts';
+import type { CvdMatrixInterface } from '../types/index.ts';
+
 import { clamp01, contrastWcag21, linearToSrgb, srgbToLinear } from '../../../core/src/index.ts';
 import { cvdMatrices } from '../data/cvdMatrices.ts';
 import { CVD_THRESHOLDS } from '../data/cvdThresholds.ts';
-import type { CvdMatrixInterface } from '../types/index.ts';
-import type { CvdPairWarningInterface } from '../types/augmentation.ts';
 
 function applyMatrix(
   cvd: CvdMatrixInterface,
   r: number,
   g: number,
-  b: number,
+  b: number
 ): readonly [number, number, number] {
   const m = cvd.matrix;
   // Row-major: [m0 m1 m2 / m3 m4 m5 / m6 m7 m8]
-  const rp = m[0]! * r + m[1]! * g + m[2]! * b;
-  const gp = m[3]! * r + m[4]! * g + m[5]! * b;
-  const bp = m[6]! * r + m[7]! * g + m[8]! * b;
+  const rp = m[0] * r + m[1] * g + m[2] * b;
+  const gp = m[3] * r + m[4] * g + m[5] * b;
+  const bp = m[6] * r + m[7] * g + m[8] * b;
   return [
     clamp01.apply(rp),
     clamp01.apply(gp),
-    clamp01.apply(bp),
+    clamp01.apply(bp)
   ] as const;
 }
 
 function simulateColor(
   color: ColorRecordInterface,
-  cvd: CvdMatrixInterface,
-): { readonly r: number; readonly g: number; readonly b: number } {
+  cvd: CvdMatrixInterface
+): { readonly 'b': number; readonly 'g': number; readonly 'r': number; } {
   // Convert gamma-encoded sRGB → linear sRGB
   const lin = srgbToLinear.apply(color.rgb.r, color.rgb.g, color.rgb.b);
 
@@ -41,17 +42,17 @@ function simulateColor(
 
   // Convert back to gamma-encoded sRGB
   const encoded = linearToSrgb.apply(rp, gp, bp);
-  return { 'r': encoded.r, 'g': encoded.g, 'b': encoded.b };
+  return { 'b': encoded.b, 'g': encoded.g, 'r': encoded.r };
 }
 
-function simulatedLuminance(sim: { readonly r: number; readonly g: number; readonly b: number }): number {
+function simulatedLuminance(sim: { readonly 'b': number; readonly 'g': number; readonly 'r': number; }): number {
   const lin = srgbToLinear.apply(sim.r, sim.g, sim.b);
   return 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b;
 }
 
 function simulatedContrast(
-  fg: { readonly r: number; readonly g: number; readonly b: number },
-  bg: { readonly r: number; readonly g: number; readonly b: number },
+  fg: { readonly 'b': number; readonly 'g': number; readonly 'r': number; },
+  bg: { readonly 'b': number; readonly 'g': number; readonly 'r': number; }
 ): number {
   const l1 = simulatedLuminance(fg);
   const l2 = simulatedLuminance(bg);
@@ -78,10 +79,10 @@ export class EnforceCvdSimulate implements TaskInterface {
   readonly 'name' = 'enforce:cvdSimulate';
 
   readonly 'manifest': TaskManifestInterface = {
+    'description': 'Advisory CVD simulation against published thresholds: protanopia, deuteranopia, tritanopia, achromatopsia. Warns but does not auto-fix.',
     'name':        'enforce:cvdSimulate',
     'reads':       ['input.roles.contrastPairs', 'roles'],
-    'writes':      ['metadata[\'contrast:cvd\']'],
-    'description': 'Advisory CVD simulation against published thresholds: protanopia, deuteranopia, tritanopia, achromatopsia. Warns but does not auto-fix.',
+    'writes':      ['metadata[\'contrast:cvd\']']
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
@@ -121,26 +122,26 @@ export class EnforceCvdSimulate implements TaskInterface {
         }
 
         const warning: CvdPairWarningInterface = {
-          'foreground':                  pair.foreground,
           'background':                  pair.background,
           'cvdType':                     cvd.name,
-          'originalLuminanceContrast':   originalContrast,
-          'simulatedLuminanceContrast':  simContrast,
           'drop':                        drop,
           'dropThreshold':               threshold.dropMagnitude,
+          'foreground':                  pair.foreground,
           'minSimulatedContrast':        threshold.minSimulatedContrast,
+          'originalLuminanceContrast':   originalContrast,
+          'simulatedLuminanceContrast':  simContrast
         };
         warnings.push(warning);
         ctx.logger.warn('EnforceCvdSimulate', 'run', 'CVD advisory: pair fails perceptual-stability threshold', {
-          'foreground':         pair.foreground,
           'background':         pair.background,
           'cvdType':            cvd.name,
-          'originalContrast':   originalContrast,
-          'simulatedContrast':  simContrast,
           'drop':               drop,
           'dropThreshold':      threshold.dropMagnitude,
+          'foreground':         pair.foreground,
           'minSimulatedContrast': threshold.minSimulatedContrast,
+          'originalContrast':   originalContrast,
           'reason':             exceedsDrop ? 'drop' : 'floor',
+          'simulatedContrast':  simContrast
         });
       }
     }
@@ -148,8 +149,8 @@ export class EnforceCvdSimulate implements TaskInterface {
     state.metadata['contrast:cvd'] = { 'warnings': warnings };
 
     ctx.logger.debug('EnforceCvdSimulate', 'run', 'CVD simulation complete', {
-      'warningCount': warnings.length,
       'cvdMeta':      state.metadata['contrast:cvd'],
+      'warningCount': warnings.length
     });
   }
 }

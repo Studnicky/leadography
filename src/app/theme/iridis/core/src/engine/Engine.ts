@@ -4,16 +4,17 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   PluginInterface,
-  TaskInterface,
+  TaskInterface
 } from '../types/index.ts';
-import { TaskRegistry }        from '../registry/TaskRegistry.ts';
-import { consoleLogger }       from './ConsoleLogger.ts';
-import { Validator }           from '../model/Validator.ts';
+
 import { InputSchema }         from '../model/InputSchema.ts';
-import { PluginSchema }        from '../model/PluginSchema.ts';
 import { PaletteStateSchema }  from '../model/PaletteStateSchema.ts';
+import { PluginSchema }        from '../model/PluginSchema.ts';
 import { RoleSchemaSchema }    from '../model/RoleSchemaSchema.ts';
 import { TaskManifestSchema }  from '../model/TaskManifestSchema.ts';
+import { Validator }           from '../model/Validator.ts';
+import { TaskRegistry }        from '../registry/TaskRegistry.ts';
+import { consoleLogger }       from './ConsoleLogger.ts';
 
 /**
  * The single composition root of the iridis pipeline. An Engine owns one
@@ -77,13 +78,13 @@ export class Engine implements EngineInterface {
     if (!pluginResult.valid) {
       const first = pluginResult.errors[0];
       throw new Error(
-        `Engine.adopt: plugin invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+        `Engine.adopt: plugin invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
       );
     }
 
     if (this.adoptedPlugins.has(plugin.name)) {
       console.warn(
-        `Engine.adopt: plugin '${plugin.name}' (v${plugin.version}) is already adopted; re-adopting will overwrite its tasks`,
+        `Engine.adopt: plugin '${plugin.name}' (v${plugin.version}) is already adopted; re-adopting will overwrite its tasks`
       );
     }
     this.adoptedPlugins.add(plugin.name);
@@ -94,7 +95,7 @@ export class Engine implements EngineInterface {
         if (!manifestResult.valid) {
           const first = manifestResult.errors[0];
           throw new Error(
-            `Engine.adopt: task '${task.name}' manifest invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+            `Engine.adopt: task '${task.name}' manifest invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
           );
         }
       }
@@ -115,7 +116,7 @@ export class Engine implements EngineInterface {
         for (const [slot, schema] of Object.entries(contrib.outputs)) {
           if (!this.validator.tryCompile(schema)) {
             throw new Error(
-              `Engine.adopt: plugin '${plugin.name}' contributed malformed output schema for slot '${slot}'`,
+              `Engine.adopt: plugin '${plugin.name}' contributed malformed output schema for slot '${slot}'`
             );
           }
           this.outputSchemas.set(slot, schema);
@@ -126,7 +127,7 @@ export class Engine implements EngineInterface {
         for (const [slot, schema] of Object.entries(contrib.metadata)) {
           if (!this.validator.tryCompile(schema)) {
             throw new Error(
-              `Engine.adopt: plugin '${plugin.name}' contributed malformed metadata schema for slot '${slot}'`,
+              `Engine.adopt: plugin '${plugin.name}' contributed malformed metadata schema for slot '${slot}'`
             );
           }
           this.metadataSchemas.set(slot, schema);
@@ -156,7 +157,7 @@ export class Engine implements EngineInterface {
     }
 
     for (let i = 0; i < order.length; i++) {
-      const name     = order[i] as string;
+      const name     = order[i]!;
       const task     = this.tasks.resolve(name);
       const requires = task.manifest?.requires;
 
@@ -176,20 +177,20 @@ export class Engine implements EngineInterface {
 
         if (depIndex === -1) {
           throw new Error(
-            `Engine.pipeline: task '${name}' requires '${dep}', which is missing from the pipeline entirely`,
+            `Engine.pipeline: task '${name}' requires '${dep}', which is missing from the pipeline entirely`
           );
         }
 
         if (depIndex >= i) {
           throw new Error(
-            `Engine.pipeline: task '${name}' requires '${dep}', which must appear earlier in the pipeline`,
+            `Engine.pipeline: task '${name}' requires '${dep}', which must appear earlier in the pipeline`
           );
         }
       }
     }
 
     this.order    = order;
-    this.sequence = order.map((name) => this.tasks.resolve(name));
+    this.sequence = order.map((name) => { const result = this.tasks.resolve(name); return result; });
   }
 
   /**
@@ -210,7 +211,7 @@ export class Engine implements EngineInterface {
     if (!inputResult.valid) {
       const first = inputResult.errors[0];
       throw new Error(
-        `Engine.run: input invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+        `Engine.run: input invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
       );
     }
 
@@ -219,25 +220,25 @@ export class Engine implements EngineInterface {
       if (!rolesResult.valid) {
         const first = rolesResult.errors[0];
         throw new Error(
-          `Engine.run: input.roles invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+          `Engine.run: input.roles invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
         );
       }
     }
 
     const state: PaletteStateInterface = {
-      'input':    input,
-      'runtime':  { ...input.runtime },
       'colors':   [],
-      'roles':    {},
-      'variants': {},
-      'outputs':  {},
+      'input':    input,
       'metadata': { ...input.metadata },
+      'outputs':  {},
+      'roles':    {},
+      'runtime':  { ...input.runtime },
+      'variants': {}
     };
     const ctx: PipelineContextInterface = {
       'engine':    this,
-      'tasks':     this.tasks,
       'logger':    consoleLogger,
       'startedAt': Date.now(),
+      'tasks':     this.tasks
     };
 
     for (const hook of this.tasks.hooks('onRunStart')) {
@@ -246,8 +247,8 @@ export class Engine implements EngineInterface {
 
     if (this.sequence === null) {
       this.sequence = this.order.length > 0
-        ? this.order.map((name) => this.tasks.resolve(name))
-        : this.tasks.list().map((manifest) => this.tasks.resolve(manifest.name));
+        ? this.order.map((name) => { const result = this.tasks.resolve(name); return result; })
+        : this.tasks.list().map((manifest) => { const result = this.tasks.resolve(manifest.name); return result; });
     }
 
     for (const task of this.sequence) {
@@ -265,7 +266,7 @@ export class Engine implements EngineInterface {
     if (!stateResult.valid) {
       const first = stateResult.errors[0];
       throw new Error(
-        `Engine.run: output state invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+        `Engine.run: output state invalid: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
       );
     }
 
@@ -277,7 +278,7 @@ export class Engine implements EngineInterface {
         if (!slotResult.valid) {
           const first = slotResult.errors[0];
           throw new Error(
-            `Engine.run: outputs['${slot}'] failed plugin schema: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+            `Engine.run: outputs['${slot}'] failed plugin schema: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
           );
         }
       }
@@ -291,7 +292,7 @@ export class Engine implements EngineInterface {
         if (!slotResult.valid) {
           const first = slotResult.errors[0];
           throw new Error(
-            `Engine.run: metadata['${slot}'] failed plugin schema: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`,
+            `Engine.run: metadata['${slot}'] failed plugin schema: ${first !== undefined ? `${first.path}: ${first.message}` : 'unknown error'}`
           );
         }
       }

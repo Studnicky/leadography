@@ -1,13 +1,13 @@
 import type { CvdType } from '../../../core/src/index.ts';
 
-export interface CvdMatrixInterface {
-  readonly 'name':   CvdType;
+export type CvdMatrixInterface = {
   /** Row-major 3×3 matrix applied to linear sRGB [R, G, B] → [R', G', B'] */
-  readonly 'matrix': readonly [
+  'matrix': [
     number, number, number,
     number, number, number,
-    number, number, number,
+    number, number, number
   ];
-}
+  'name':   CvdType;
+};
 
-export type * from './augmentation.ts';
+export type * from './Augmentation.ts';

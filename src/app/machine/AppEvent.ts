@@ -12,6 +12,7 @@ import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
@@ -41,7 +42,7 @@ type GenSelectionType = {
 
 export type AppEventType =
   // ── UI events ───────────────────────────────────────────────────────────
-  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountry': string | null; 'type': 'GEN_CONFIG_CHANGE'; }
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountries': string[]; 'type': 'GEN_CONFIG_CHANGE'; }
   | { 'type': 'GENERATE_DOWNLOAD' }
   | { 'type': 'GENERATE_INGEST' }
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
@@ -113,4 +114,11 @@ export type AppEventType =
   | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
   | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }
   | { 'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects'; 'type': 'SET_BOTTOM_TAB'; }
-  | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; };
+  | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; }
+  // ── Myrm session graph events ──────────────────────────────────────────────
+  | { 'turns': MyrmTurnType[]; 'type': 'MYRM_CONTEXT'; }
+  | { 'type': 'MYRM_LOAD_CONTEXT'; }
+  | { 'turn': MyrmTurnType; 'type': 'MYRM_SAVE_TURN'; }
+  | { 'type': 'MYRM_CLEAR_CONTEXT'; }
+  | { 'context': string; 'type': 'MYRM_EXPLAIN'; }
+  | { 'type': 'CLEAR_MYRM_EXPLAIN'; };

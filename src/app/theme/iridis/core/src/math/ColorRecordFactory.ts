@@ -3,8 +3,9 @@ import type {
   ColorRecordInterface,
   OklchInterface,
   RgbInterface,
-  SourceFormatType,
+  SourceFormatType
 } from '../types/index.ts';
+
 import { clamp } from './Clamp.ts';
 import { clamp01 } from './Clamp01.ts';
 import { gamutMapSrgb } from './GamutMapSrgb.ts';
@@ -14,7 +15,7 @@ import { rgbToHex } from './RgbToHex.ts';
 import { srgbToLinear } from './SrgbToLinear.ts';
 
 function rgbToOklchRaw(r: number, g: number, b: number): OklchInterface {
-  const { r: rl, g: gl, b: bl } = srgbToLinear.apply(r, g, b);
+  const { 'b': bl, 'g': gl, 'r': rl } = srgbToLinear.apply(r, g, b);
 
   let x = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl;
   let y = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl;
@@ -35,9 +36,9 @@ function rgbToOklchRaw(r: number, g: number, b: number): OklchInterface {
   }
 
   return {
-    'l': clamp01.apply(labL),
     'c': clamp.apply(0, 0.5, c),
     'h': h % 360,
+    'l': clamp01.apply(labL)
   };
 }
 
@@ -68,7 +69,7 @@ function hslToRgbRaw(h: number, s: number, l: number): RgbInterface {
     r = c; g = 0; b = x;
   }
 
-  return { 'r': clamp01.apply(r + m), 'g': clamp01.apply(g + m), 'b': clamp01.apply(b + m) };
+  return { 'b': clamp01.apply(b + m), 'g': clamp01.apply(g + m), 'r': clamp01.apply(r + m) };
 }
 
 /**
@@ -133,33 +134,33 @@ export class ColorRecordFactory {
     l:            number,
     c:            number,
     h:            number,
-    alpha:        number             = 1,
+    alpha             = 1,
     sourceFormat: SourceFormatType   = 'oklch',
-    hints:        ColorHintsInterface | undefined = undefined,
+    hints:        ColorHintsInterface | undefined = undefined
   ): ColorRecordInterface {
     const mapped = gamutMapSrgb.apply(l, c, h);
     const rgb    = oklchToRgbRaw.apply(mapped.l, mapped.c, mapped.h);
 
-    let displayP3: { 'r': number; 'g': number; 'b': number } | undefined;
+    let displayP3: { 'b': number; 'g': number; 'r': number; } | undefined;
     if (!mapped.inGamut) {
       const p3 = oklchToDisplayP3.apply(l, c, h);
       displayP3 = {
-        'r': clamp01.apply(p3.r),
-        'g': clamp01.apply(p3.g),
         'b': clamp01.apply(p3.b),
+        'g': clamp01.apply(p3.g),
+        'r': clamp01.apply(p3.r)
       };
     } else {
       displayP3 = undefined;
     }
 
     return {
-      'oklch':        { 'l': clamp01.apply(l), 'c': clamp.apply(0, 0.5, c), 'h': ((h % 360) + 360) % 360 },
-      'rgb':          rgb,
-      'hex':          rgbToHex.apply(rgb.r, rgb.g, rgb.b),
       'alpha':        clamp01.apply(alpha),
-      'sourceFormat': sourceFormat,
       'displayP3':    displayP3,
+      'hex':          rgbToHex.apply(rgb.r, rgb.g, rgb.b),
       'hints':        hints,
+      'oklch':        { 'c': clamp.apply(0, 0.5, c), 'h': ((h % 360) + 360) % 360, 'l': clamp01.apply(l) },
+      'rgb':          rgb,
+      'sourceFormat': sourceFormat
     };
   }
 
@@ -178,19 +179,19 @@ export class ColorRecordFactory {
     r:            number,
     g:            number,
     b:            number,
-    alpha:        number             = 1,
+    alpha             = 1,
     sourceFormat: SourceFormatType   = 'rgb',
-    hints:        ColorHintsInterface | undefined = undefined,
+    hints:        ColorHintsInterface | undefined = undefined
   ): ColorRecordInterface {
     const oklch = rgbToOklchRaw(r, g, b);
     return {
-      'oklch':        oklch,
-      'rgb':          { 'r': clamp01.apply(r), 'g': clamp01.apply(g), 'b': clamp01.apply(b) },
-      'hex':          rgbToHex.apply(r, g, b),
       'alpha':        clamp01.apply(alpha),
-      'sourceFormat': sourceFormat,
       'displayP3':    undefined,
+      'hex':          rgbToHex.apply(r, g, b),
       'hints':        hints,
+      'oklch':        oklch,
+      'rgb':          { 'b': clamp01.apply(b), 'g': clamp01.apply(g), 'r': clamp01.apply(r) },
+      'sourceFormat': sourceFormat
     };
   }
 
@@ -211,7 +212,7 @@ export class ColorRecordFactory {
     hex:           string,
     alphaOverride: number | undefined = undefined,
     sourceFormat:  SourceFormatType   = 'hex',
-    hints:         ColorHintsInterface | undefined = undefined,
+    hints:         ColorHintsInterface | undefined = undefined
   ): ColorRecordInterface {
     const cleaned = hex.replace(/^#/, '');
     if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(cleaned)) {
@@ -226,13 +227,13 @@ export class ColorRecordFactory {
     const alpha = alphaOverride !== undefined ? alphaOverride : parsedAlpha;
     const oklch = rgbToOklchRaw(r, g, b);
     return {
-      'oklch':        oklch,
-      'rgb':          { 'r': r, 'g': g, 'b': b },
-      'hex':          `#${cleaned.slice(0, 6).toLowerCase()}`,
       'alpha':        clamp01.apply(alpha),
-      'sourceFormat': sourceFormat,
       'displayP3':    undefined,
+      'hex':          `#${cleaned.slice(0, 6).toLowerCase()}`,
       'hints':        hints,
+      'oklch':        oklch,
+      'rgb':          { 'b': b, 'g': g, 'r': r },
+      'sourceFormat': sourceFormat
     };
   }
 
@@ -246,9 +247,9 @@ export class ColorRecordFactory {
     h:            number,
     s:            number,
     l:            number,
-    alpha:        number             = 1,
+    alpha             = 1,
     sourceFormat: SourceFormatType   = 'hsl',
-    hints:        ColorHintsInterface | undefined = undefined,
+    hints:        ColorHintsInterface | undefined = undefined
   ): ColorRecordInterface {
     const rgb = hslToRgbRaw(h, s, l);
     return this.fromRgb(rgb.r, rgb.g, rgb.b, alpha, sourceFormat, hints);

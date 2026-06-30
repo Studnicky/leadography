@@ -1,5 +1,6 @@
 // APCA-W3 0.0.98G-4g formula: https://github.com/Myndex/SAPC-APCA
 import type { ColorRecordInterface } from '../types/index.ts';
+
 import { srgbToLinear } from './SrgbToLinear.ts';
 
 function fgLuminance(r: number, g: number, b: number): number {
@@ -41,11 +42,11 @@ export class ContrastApca {
     let Lc = 0;
     if (bgClamp > txtClamp) {
       Lc = (Math.pow(bgClamp, SA98G_NORM_BG) - Math.pow(txtClamp, SA98G_NORM_TXT)) * SA98G_SCALE;
-      if (Lc < SA98G_LOW_CLIP) return 0;
+      if (Lc < SA98G_LOW_CLIP) {return 0;}
       Lc = Lc - SA98G_OFFSET;
     } else {
       Lc = (Math.pow(bgClamp, 0.62) - Math.pow(txtClamp, 0.65)) * SA98G_SCALE;
-      if (Lc > -SA98G_LOW_CLIP) return 0;
+      if (Lc > -SA98G_LOW_CLIP) {return 0;}
       Lc = Lc + SA98G_OFFSET;
     }
 

@@ -28,7 +28,7 @@ export namespace TrafficPocketScore {
 
   /** Named enum for the four traffic-quality tier bands. */
   export const Tier = Object.freeze(
-    Object.fromEntries(_TIER.map((v) => [v, v])) as { readonly [K in typeof _TIER[number]]: K }
+    Object.fromEntries(_TIER.map((v) => {return [v, v];})) as { readonly [K in typeof _TIER[number]]: K }
   );
   export type TierType = typeof _TIER[number];
 
