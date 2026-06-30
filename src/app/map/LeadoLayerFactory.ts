@@ -8,6 +8,7 @@ import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@de
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { GeoFilter } from './GeoFilter.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
 // ── Layer data shapes (module-private) ────────────────────────────────────────
@@ -100,12 +101,15 @@ export class LeadoLayerFactory {
     'tripsVisible': boolean;
   }): Layer[] {
     const layers: Layer[] = LeadoLayerFactory.basemap(args.countries);
+    // Exclude unresolvable-geo pockets from all map layers. They remain in
+    // application state for drilldown/lists/insights.
+    const mapped = GeoFilter.partition(args.pockets).plottable;
     // Heat layers render beneath arc + node overlays so points remain readable.
-    layers.push(...LeadoLayerFactory.heatmap(args.pockets));
-    layers.push(LeadoLayerFactory.arcs(args.pockets));
-    layers.push(LeadoLayerFactory.nodes(args.pockets));
+    layers.push(...LeadoLayerFactory.heatmap(mapped));
+    layers.push(LeadoLayerFactory.arcs(mapped));
+    layers.push(LeadoLayerFactory.nodes(mapped));
     if (args.selectedPocketId !== null) {
-      layers.push(LeadoLayerFactory.highlight(args.pockets, args.selectedPocketId));
+      layers.push(LeadoLayerFactory.highlight(mapped, args.selectedPocketId));
     }
     if (args.timeline !== null) {
       layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range));

@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { DaypartFilter } from './DaypartFilter.js';
+import { GeoFilter } from './GeoFilter.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WORLD_COUNTRIES } from './worldCountries.js';
@@ -72,9 +74,7 @@ export function LeadoMap(): React.JSX.Element {
   const rafRef = useRef<number | null>(null);
   const is3D = state.mapMode === '3d';
   const allPockets = Array.from(state.pockets.values());
-  const pockets = state.selectedDaypart === null
-    ? allPockets
-    : allPockets.filter((p) => { return p.daypart === String(state.selectedDaypart); });
+  const pockets = DaypartFilter.filter(allPockets, state.selectedDaypart);
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
 
@@ -144,7 +144,7 @@ export function LeadoMap(): React.JSX.Element {
       if (!is3D) {
         return { ...prev, 'transitionDuration': 600, 'zoom': 1.2 };
       }
-      const ps = pocketsRef.current;
+      const ps = GeoFilter.partition(pocketsRef.current).plottable;
       const lat = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lat; }, 0) / ps.length : prev.latitude;
       const lng = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lng; }, 0) / ps.length : prev.longitude;
       return { ...prev, 'latitude': lat, 'longitude': lng, 'transitionDuration': 600, 'zoom': 0.4 };
