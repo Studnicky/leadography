@@ -47,8 +47,8 @@ function PhaseRow({ label, phase, progress, unit, visibleIn }: PhaseRowPropsType
   }
   const counts = Progress.format(progress);
   return (
-    <p>
-      <strong>{label}</strong>{counts !== '' ? ` — ${counts} ${unit}` : '…'}
+    <p className="font-mono text-[11px] text-[var(--foreground)] py-0.5">
+      <strong className="font-semibold">{label}</strong>{counts !== '' ? ` — ${counts} ${unit}` : '…'}
     </p>
   );
 }
@@ -64,8 +64,8 @@ export function StageStatus(): React.JSX.Element | null {
   }
 
   return (
-    <section aria-label="Pipeline status">
-      <h4>Pipeline</h4>
+    <section aria-label="Pipeline status" className="border-b border-[var(--border-subtle)] px-3 py-2.5">
+      <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Pipeline</h4>
 
       <PhaseRow
         label="Loading"
@@ -76,7 +76,7 @@ export function StageStatus(): React.JSX.Element | null {
       />
 
       {(phase === 'reifying' || phase === 'embedding' || phase === 'ready') && (
-        <p>Map ready — {state.recordCount.toLocaleString()} records</p>
+        <p className="text-[12px] text-[var(--foreground)] py-0.5">Map ready — {state.recordCount.toLocaleString()} records</p>
       )}
 
       <PhaseRow
@@ -95,7 +95,7 @@ export function StageStatus(): React.JSX.Element | null {
         visibleIn={['embedding']}
       />
 
-      {phase === 'ready' && <p>Index ready — ask and insights enabled</p>}
+      {phase === 'ready' && <p className="text-[12px] text-[var(--foreground)] py-0.5">Index ready — ask and insights enabled</p>}
     </section>
   );
 }

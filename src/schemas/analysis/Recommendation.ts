@@ -23,6 +23,15 @@ const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
 export namespace Recommendation {
 
+  // Private tuple — source of truth for the Tier enum; drives FromSchema inference.
+  const _TIER = ['poison', 'scale', 'uncertain', 'watchlist'] as const;
+
+  /** Named enum for the four traffic-quality tier bands. */
+  export const Tier = Object.freeze(
+    Object.fromEntries(_TIER.map((v) => [v, v])) as { readonly [K in typeof _TIER[number]]: K }
+  );
+  export type TierType = typeof _TIER[number];
+
   export const Schema = {
     '$id': 'urn:leadography:analysis:recommendation',
     'additionalProperties': false,
@@ -67,7 +76,7 @@ export namespace Recommendation {
       },
       'tier': {
         'description': 'The quality tier this pocket was classified into based on its composite score and the configured thresholds. "scale" = strong quality, increase spend; "watchlist" = borderline, monitor closely; "uncertain" = insufficient data, hold; "poison" = low quality or fraud signal, cut immediately.',
-        'enum': ['poison', 'scale', 'uncertain', 'watchlist']
+        'enum': _TIER
       }
     },
     'required': [

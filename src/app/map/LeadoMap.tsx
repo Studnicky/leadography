@@ -2,7 +2,9 @@ import type { GlobeViewState, MapViewState, PickingInfo } from '@deck.gl/core';
 
 import { _GlobeView, FlyToInterpolator, MapView } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
@@ -30,10 +32,10 @@ const INITIAL_VIEW_STATE: ViewStateType = {
 // ── Toggle button style (stable reference) ────────────────────────────────────
 
 const TOGGLE_STYLE: React.CSSProperties = {
-  'background': 'rgba(4, 8, 15, 0.85)',
-  'border': '1px solid #1a3050',
+  'background': 'color-mix(in srgb, var(--background) 85%, transparent)',
+  'border': '1px solid var(--border)',
   'borderRadius': '4px',
-  'color': '#4a8abf',
+  'color': 'var(--primary)',
   'cursor': 'pointer',
   'fontFamily': 'monospace',
   'fontSize': '11px',
@@ -47,12 +49,21 @@ const TOGGLE_STYLE: React.CSSProperties = {
   'zIndex': 10
 };
 
+// ── Haversine-based transition duration ────────────────────────────────────
+// Short hops animate faster than long ones. Scales 0 km → 0 ms (min 150),
+// ~20 000 km (half circumference) → 1 200 ms.
+function flyDuration(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number): number => { return d * Math.PI / 180; };
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(150, Math.min(1200, distKm / 20000 * 1200));
+}
+
 const CONTAINER_STYLE: React.CSSProperties = {
-  'background': '#04080f',
-  // Concrete height so the deck.gl canvas has a size to render into (the app
-  // shell has no fixed layout yet); viewport-relative keeps it large and stable.
-  'height': '72vh',
-  'minHeight': '480px',
+  'background': 'var(--background)',
+  'height': '100%',
   'position': 'relative',
   'width': '100%'
 };
@@ -73,8 +84,14 @@ export function LeadoMap(): React.JSX.Element {
   const { animTimeMs } = usePlaybackController();
   const rafRef = useRef<number | null>(null);
   const is3D = state.mapMode === '3d';
-  const allPockets = Array.from(state.pockets.values());
-  const pockets = DaypartFilter.filter(allPockets, state.selectedDaypart);
+  const allPockets = useMemo(
+    () => { const result = Array.from(state.pockets.values()); return result; },
+    [state.pockets]
+  );
+  const pockets = useMemo(
+    () => { const result = DaypartFilter.filter(allPockets, state.selectedDaypart); return result; },
+    [allPockets, state.selectedDaypart]
+  );
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
 
@@ -141,28 +158,39 @@ export function LeadoMap(): React.JSX.Element {
   // shows the whole world.
   useEffect(() => {
     setViewState((prev) => {
+      const prevLat = (prev as { latitude?: number }).latitude ?? 20;
+      const prevLng = (prev as { longitude?: number }).longitude ?? 0;
       if (!is3D) {
-        return { ...prev, 'transitionDuration': 600, 'zoom': 1.2 };
+        return { ...prev, 'transitionDuration': flyDuration(prevLat, prevLng, prevLat, 0), 'transitionInterpolator': new FlyToInterpolator(), 'zoom': 1.2 };
       }
       const ps = GeoFilter.partition(pocketsRef.current).plottable;
-      const lat = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lat; }, 0) / ps.length : prev.latitude;
-      const lng = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lng; }, 0) / ps.length : prev.longitude;
-      return { ...prev, 'latitude': lat, 'longitude': lng, 'transitionDuration': 600, 'zoom': 0.4 };
+      const lat = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lat; }, 0) / ps.length : prevLat;
+      const lng = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lng; }, 0) / ps.length : prevLng;
+      return { ...prev, 'latitude': lat, 'longitude': lng, 'transitionDuration': flyDuration(prevLat, prevLng, lat, lng), 'transitionInterpolator': new FlyToInterpolator(), 'zoom': 0.4 };
     });
   }, [is3D]);
 
-  const layers = LeadoLayerFactory.build({
-    'animTimeMs': animTimeMs,
-    'countries': WORLD_COUNTRIES,
-    'currentTime': currentTime,
-    'drilldownMapScope': state.drilldownMapScope,
-    'pockets': pockets,
-    'selectedPocketId': state.selectedPocketId,
-    'timeline': state.timeline,
-    'trips': state.trips,
-    'tripsVisible': state.tripsVisible
-  });
-  const view = is3D ? new _GlobeView({ 'id': 'globe' }) : new MapView({ 'id': 'map' });
+  const palette: PaletteArtifact['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
+  const layers = useMemo(
+    () => { const result = LeadoLayerFactory.build({
+      'animTimeMs': animTimeMs,
+      'countries': WORLD_COUNTRIES,
+      'currentTime': currentTime,
+      'drilldownMapScope': state.drilldownMapScope,
+      'heatmapTextures': state.heatmapTextures,
+      'palette': palette,
+      'pockets': pockets,
+      'selectedPocketId': state.selectedPocketId,
+      'timeline': state.timeline,
+      'trips': state.trips,
+      'tripsVisible': state.tripsVisible
+    }); return result; },
+    [animTimeMs, currentTime, state.heatmapTextures, is3D, state.drilldownMapScope, palette, pockets, state.selectedPocketId, state.timeline, state.trips, state.tripsVisible]
+  );
+  const view = useMemo(
+    () => {return is3D ? new _GlobeView({ 'id': 'globe' }) : new MapView({ 'id': 'map', 'repeat': true });},
+    [is3D]
+  );
 
   return (
     <div style={CONTAINER_STYLE}>
@@ -174,6 +202,7 @@ export function LeadoMap(): React.JSX.Element {
           if (id !== null) {
             dispatchRef.current({ 'pocketId': id, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
             dispatchRef.current({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+            dispatchRef.current({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
           }
         }}
         onLoad={() => { dispatchRef.current({ 'type': 'MAP_READY' }); }}

@@ -14,3 +14,6 @@ src/**/*.d.ts.map
 
 # codebase-memory-mcp local index (re-index locally; do not commit)
 .codebase-memory/
+
+# Reference template clone (harvested from, not part of this repo; has its own .git)
+_kit-shadcn-admin/

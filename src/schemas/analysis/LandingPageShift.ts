@@ -23,6 +23,15 @@ const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
 export namespace LandingPageShift {
 
+  // Private tuple — source of truth for the ShiftDirection enum; drives FromSchema inference.
+  const _SHIFT_DIRECTION = ['declined', 'dropped', 'improved', 'new', 'unchanged'] as const;
+
+  /** Named enum for the five landing-page performance change directions. */
+  export const ShiftDirection = Object.freeze(
+    Object.fromEntries(_SHIFT_DIRECTION.map((v) => [v, v])) as { readonly [K in typeof _SHIFT_DIRECTION[number]]: K }
+  );
+  export type ShiftDirectionType = typeof _SHIFT_DIRECTION[number];
+
   export const Schema = {
     '$id': 'urn:leadography:experiments:landing-page-shift',
     'additionalProperties': false,
@@ -65,7 +74,7 @@ export namespace LandingPageShift {
       },
       'shiftDirection': {
         'description': 'Direction of the performance change for this page. "improved" means delta > 0.005; "declined" means delta < -0.005; "unchanged" means delta is within ±0.005 or not computable; "new" means the page only appears in the after snapshot; "dropped" means the page only appears in the before snapshot.',
-        'enum': ['declined', 'dropped', 'improved', 'new', 'unchanged']
+        'enum': _SHIFT_DIRECTION
       }
     },
     'required': [

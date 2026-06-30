@@ -11,6 +11,8 @@ import type { SourceDetectionType } from '../machine/AppState.js';
 
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -47,28 +49,39 @@ function DetectionRow({ detection }: DetectionRowProps): React.JSX.Element {
   const label = `${detection.fileName} — ${detection.detectedModel} (${detection.recordType}) · ${(detection.confidence * 100).toFixed(0)}%`;
 
   if (detection.autoProceeded) {
-    return <li>{label}</li>;
+    return (
+      <li className="text-[12px] text-[var(--foreground-muted)] py-0.5 list-none">
+        {label}
+      </li>
+    );
   }
 
   return (
-    <li>
-      <span>{label}</span>
-      <select
-        value={selectedModel}
-        onChange={e => { setSelectedModel(e.target.value); }}
-      >
-        {VENDOR_OPTIONS.map(opt => {return (
-          <option key={opt} value={opt}>{opt}</option>
-        );})}
-      </select>
-      <button
-        type='button'
-        onClick={() => {
-          dispatch({ 'model': selectedModel, 'type': 'CONFIRM_SOURCE', 'uploadId': detection.uploadId });
-        }}
-      >
-        Confirm
-      </button>
+    <li className="list-none">
+      <div className="bg-[var(--surface-raised)] rounded p-2 space-y-2">
+        <p className="text-[11px] text-[var(--foreground)] leading-snug">{label}</p>
+        <div className="flex items-center gap-2">
+          <Select value={selectedModel} onValueChange={setSelectedModel}>
+            <SelectTrigger size="sm" className="flex-1 text-[11px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {VENDOR_OPTIONS.map(opt => {return (
+                <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+              );})}
+            </SelectContent>
+          </Select>
+          <Button
+            type='button'
+            size="sm"
+            onClick={() => {
+              dispatch({ 'model': selectedModel, 'type': 'CONFIRM_SOURCE', 'uploadId': detection.uploadId });
+            }}
+          >
+            Confirm
+          </Button>
+        </div>
+      </div>
     </li>
   );
 }
@@ -83,9 +96,9 @@ export function SourceConfirmPanel(): React.JSX.Element | null {
   }
 
   return (
-    <section aria-label='Source Confirmation'>
-      <h3>Confirm Source</h3>
-      <ul>
+    <section aria-label='Source Confirmation' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
+      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Confirm Source</h3>
+      <ul className="space-y-2 p-0">
         {Array.from(state.pendingSourceConfirm.values()).map(detection => {return (
           <DetectionRow key={detection.uploadId} detection={detection} />
         );})}

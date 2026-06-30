@@ -16,6 +16,9 @@ import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
+import { Checkbox } from '../ui/checkbox.js';
+import { Label } from '../ui/label.js';
 
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
@@ -128,14 +131,13 @@ function _renderField(
 
   if (ctrl.type === 'boolean') {
     return (
-      <label key={field.path} title={field.description}>
-        <input
+      <div key={field.path} className="flex items-center gap-2 py-0.5" title={field.description}>
+        <Checkbox
           checked={value as boolean}
-          type='checkbox'
-          onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.checked, config)); }}
+          onCheckedChange={(checked) => { dispatch(_buildSetConfig(field.path, checked === true, config)); }}
         />
-        {' '}{field.label}
-      </label>
+        <Label className="text-[12px] text-[var(--foreground)] font-normal">{field.label}</Label>
+      </div>
     );
   }
 
@@ -143,44 +145,56 @@ function _renderField(
     const step = _numStep(ctrl);
     const useSlider = ctrl.max !== undefined && ctrl.max <= 1;
     return (
-      <label key={field.path} title={field.description}>
-        {field.label}: {(value as number).toFixed(step < 1 ? 2 : 0)}
+      <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] text-[var(--foreground-muted)]">{field.label}</span>
+          <span className="font-mono text-[11px] text-[var(--foreground)]">
+            {(value as number).toFixed(step < 1 ? 2 : 0)}
+          </span>
+        </div>
         <input
           max={ctrl.max}
           min={ctrl.min}
           step={step}
           type={useSlider ? 'range' : 'number'}
           value={value as number}
+          className={
+            useSlider
+              ? 'w-full accent-[var(--primary)]'
+              : 'w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring'
+          }
           onChange={(e) => { dispatch(_buildSetConfig(field.path, Number(e.target.value), config)); }}
         />
-      </label>
+      </div>
     );
   }
 
   if (ctrl.type === 'enum') {
     return (
-      <label key={field.path} title={field.description}>
-        {field.label}:
+      <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+        <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
         <select
+          className="w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
           value={value as string}
           onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, config)); }}
         >
           {ctrl.options.map((opt) => { return <option key={opt} value={opt}>{opt}</option>; })}
         </select>
-      </label>
+      </div>
     );
   }
 
   // string
   return (
-    <label key={field.path} title={field.description}>
-      {field.label}:
+    <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+      <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
       <input
         type='text'
         value={value as string}
+        className="w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
         onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, config)); }}
       />
-    </label>
+    </div>
   );
 }
 
@@ -207,8 +221,8 @@ function _renderSubGrouped(
   return order.map((mid) => {
     const subFields = byMid.get(mid) ?? [];
     return (
-      <fieldset key={mid}>
-        <legend>{mid}</legend>
+      <fieldset key={mid} className="border border-[var(--border-subtle)] rounded p-2 mb-1.5">
+        <legend className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--foreground-muted)] px-1">{mid}</legend>
         {subFields.map((f) => { const result = _renderField(f, config, dispatch);
           return result; })}
       </fieldset>
@@ -223,14 +237,14 @@ export function TuningPanel(): React.JSX.Element {
   const dispatch = useDispatch();
 
   return (
-    <section aria-label='Tuning'>
-      <h3>Tuning</h3>
+    <section aria-label='Tuning' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
+      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Tuning</h3>
       {CONFIG_GROUPS.map((group) => {
         const hasSubGroups = group.fields.length > 0
           && group.fields.every((f) => { return f.path.split('.').length === 3; });
         return (
-          <section aria-label={_humanizeGroupKey(group.group)} key={group.group} title={group.groupDescription}>
-            <h4>{_humanizeGroupKey(group.group)}</h4>
+          <section aria-label={_humanizeGroupKey(group.group)} key={group.group} title={group.groupDescription} className="mb-2">
+            <h4 className="text-[11px] font-medium text-[var(--foreground-muted)] mb-1">{_humanizeGroupKey(group.group)}</h4>
             {hasSubGroups
               ? _renderSubGrouped(group.fields, state.config, dispatch)
               : group.fields.map((f) => { const result = _renderField(f, state.config, dispatch);
@@ -239,25 +253,30 @@ export function TuningPanel(): React.JSX.Element {
           </section>
         );
       })}
-      <button type='button' onClick={() => { dispatch({ 'type': 'RETUNE' }); }}>Apply</button>
-      <button
-        type='button'
-        onClick={() => {
-          dispatch({
-            'config': {
-              'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
-              'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
-              'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
-              'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
-              'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
-              'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
-              'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
-            },
-            'type': 'SET_CONFIG'
-          });
-          dispatch({ 'type': 'RETUNE' });
-        }}
-      >Reset</button>
+      <div className="flex gap-2 mt-2">
+        <Button type='button' size="sm" className="flex-1" onClick={() => { dispatch({ 'type': 'RETUNE' }); }}>Apply</Button>
+        <Button
+          type='button'
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={() => {
+            dispatch({
+              'config': {
+                'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
+                'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
+                'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
+                'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+                'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+                'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+                'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
+              },
+              'type': 'SET_CONFIG'
+            });
+            dispatch({ 'type': 'RETUNE' });
+          }}
+        >Reset</Button>
+      </div>
     </section>
   );
 }

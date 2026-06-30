@@ -23,12 +23,13 @@ export function DaypartScrubber(): React.JSX.Element {
   const selected = state.selectedDaypart;
 
   return (
-    <div>
-      <label htmlFor='daypart-range'>
+    <div className='absolute bottom-3 left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
+      <label htmlFor='daypart-range' className='text-[11px] font-mono text-[var(--foreground)] min-w-[80px]'>
         {selected === null ? 'All hours' : DaypartLabel.format(selected)}
       </label>
       <input
         id='daypart-range'
+        className='w-32 accent-[var(--primary)]'
         max={23}
         min={0}
         onChange={(e) => {
@@ -40,10 +41,11 @@ export function DaypartScrubber(): React.JSX.Element {
       />
       {selected !== null && (
         <button
+          className='text-[11px] font-mono text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors'
           onClick={() => { dispatch({ 'daypart': null, 'type': 'SET_DAYPART' }); }}
           type='button'
         >
-          All hours
+          ×
         </button>
       )}
     </div>

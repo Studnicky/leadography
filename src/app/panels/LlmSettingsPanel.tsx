@@ -18,15 +18,23 @@ import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
 import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { OllamaModels } from '../../llm/providers/OllamaModels.js';
+import { Badge } from '../ui/badge.js';
+import { Button } from '../ui/button.js';
+import { Input } from '../ui/input.js';
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
-/** Map a backend's availability to a short human-readable status string. */
 function _statusLabel(b: BackendAvailabilityType): string {
   if (b.runnable) { return 'Ready'; }
   if (b.needsAction === 'api-key') { return 'Needs key'; }
   if (b.needsAction === 'download') { return 'Needs download'; }
   return b.hint ?? 'Unavailable';
+}
+
+function _statusClass(b: BackendAvailabilityType): string {
+  if (b.runnable) { return 'bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent'; }
+  if (b.needsAction !== undefined) { return 'bg-[var(--severity-medium)]/20 text-[var(--severity-medium)] border-transparent'; }
+  return 'bg-[var(--surface-raised)] text-[var(--foreground-muted)] border-transparent';
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -36,7 +44,7 @@ export function LlmSettingsPanel(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [keys, setKeys] = useState<Partial<Record<ProviderIdType, string>>>(() => { const result = ApiKeyStore.load();
     return result; });
-  const [activeId, setActiveId] = useState<ProviderIdType | null>(() => { const result = ActiveBackend.load();
+  const [activeId, setActiveId] = useState<ProviderIdType | 'none' | null>(() => { const result = ActiveBackend.load();
     return result; });
   const [ollamaModel, setOllamaModel] = useState<string>(() => { const result = OllamaModels.loadModel();
     return result; });
@@ -82,73 +90,76 @@ export function LlmSettingsPanel(): React.JSX.Element {
 
   return (
     <section aria-label='LLM settings'>
-      <h3>LLM Backend</h3>
+      <h3 className='text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)]'>LLM Backend</h3>
 
-      <section aria-label='Backend status'>
-        <h4>Backends</h4>
+      <div aria-label='Backend status' className='flex flex-col gap-1'>
+        <p className='text-[11px] font-medium text-[var(--foreground-muted)]'>Backends</p>
         {loading ? (
-          <p>Checking backends...</p>
+          <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse'>Checking backends…</p>
         ) : (
-          <ul>
+          <ul className='flex flex-col gap-1.5'>
             {backends.map((b) => {
               return (
-                <li key={b.id}>
-                  <strong>{b.displayName}</strong>
-                  {' — '}
-                  <span>{_statusLabel(b)}</span>
+                <li key={b.id} className='flex flex-col gap-1'>
+                  <div className='flex items-center gap-2'>
+                    <span className='text-[12px] text-[var(--foreground)] font-medium flex-1'>{b.displayName}</span>
+                    <Badge className={_statusClass(b)}>{_statusLabel(b)}</Badge>
+                  </div>
                   {b.needsAction === 'api-key' && (
-                    <label>
-                      {' '}API key:
-                      <input
+                    <label className='flex flex-col gap-0.5'>
+                      <span className='text-[10px] text-[var(--foreground-muted)]'>API key</span>
+                      <Input
                         type='password'
                         value={keys[b.id] ?? ''}
                         onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
                         onBlur={handleKeyBlur}
+                        className='h-6 text-[11px]'
                       />
                     </label>
                   )}
                   {b.id === 'ollama' && (
-                    <label>
-                      {' '}Model:
-                      <input
+                    <label className='flex flex-col gap-0.5'>
+                      <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                      <Input
                         type='text'
                         value={ollamaModel}
                         onChange={(e) => { handleOllamaModelChange(e.target.value); }}
                         onBlur={(e) => { handleOllamaModelChange(e.target.value); }}
+                        className='h-6 text-[11px] font-mono'
                       />
                     </label>
                   )}
                   {b.hint !== undefined && b.hint.length > 0 && (
-                    <small>{' '}{b.hint}</small>
+                    <span className='text-[10px] text-[var(--foreground-faint)]'>{b.hint}</span>
                   )}
                 </li>
               );
             })}
           </ul>
         )}
-        <button type='button' onClick={recheck}>Re-check</button>
-      </section>
+        <Button type='button' variant='outline' size='sm' onClick={recheck} className='mt-1 self-start h-6 text-[11px]'>
+          Re-check
+        </Button>
+      </div>
 
-      <section aria-label='Active backend'>
-        <h4>Active Backend</h4>
-        <label>
-          Backend:
-          <select
-            value={activeId ?? ''}
-            onChange={(e) => { handleActiveChange(e.target.value); }}
-          >
-            <option value=''>Auto-pick</option>
-            {runnableBackends.map((b) => {
-              return (
-                <option key={b.id} value={b.id}>{b.displayName}</option>
-              );
-            })}
-          </select>
-        </label>
+      <div aria-label='Active backend' className='flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-2'>
+        <p className='text-[11px] font-medium text-[var(--foreground-muted)]'>Active Backend</p>
+        <select
+          value={activeId ?? ''}
+          onChange={(e) => { handleActiveChange(e.target.value); }}
+          className='w-full h-7 rounded border border-[var(--border)] bg-[var(--surface-raised)] text-[12px] text-[var(--foreground)] px-2 focus:outline-none focus:border-[var(--primary)]'
+        >
+          <option value=''>Auto-pick</option>
+          {runnableBackends.map((b) => {
+            return (
+              <option key={b.id} value={b.id}>{b.displayName}</option>
+            );
+          })}
+        </select>
         {activeId === null && (
-          <small>No backend selected — best available will be used.</small>
+          <span className='text-[10px] text-[var(--foreground-faint)]'>No backend selected — best available will be used.</span>
         )}
-      </section>
+      </div>
     </section>
   );
 }

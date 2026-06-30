@@ -2,11 +2,11 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core';
 import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
-import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
-import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
+import { ArcLayer, BitmapLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type { Protocol } from '../worker/protocol.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 
 import { GeoFilter } from './GeoFilter.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
@@ -47,23 +47,39 @@ const NODE_RADIUS_METERS_PER_SQRT = 9000;
 
 const HIGHLIGHT_MIN_PIXELS = 10;
 
-// Dark operator basemap (worldmonitor look).
-const OCEAN_COLOR: Color = [6, 12, 22, 255];
-const LAND_COLOR: Color = [17, 26, 41, 255];
-const LAND_LINE_COLOR: Color = [42, 58, 84, 160];
-
-const TIER_COLORS: Record<Protocol.LeadTierType, Color> = {
-  'poison': [220, 50, 50],
-  'scale': [0, 200, 120],
-  'uncertain': [255, 150, 40],
-  'watchlist': [255, 205, 60]
+// Fallback constants used when palette is null or missing a key.
+const FALLBACK_TIER: Record<Protocol.LeadTierType, Color> = {
+  'poison': [220, 50, 50, 235],
+  'scale': [0, 200, 120, 235],
+  'uncertain': [255, 150, 40, 235],
+  'watchlist': [255, 205, 60, 235]
 };
+const FALLBACK_OCEAN: Color = [6, 12, 22, 255];
+const FALLBACK_LAND: Color = [17, 26, 41, 255];
+const FALLBACK_LAND_LINE: Color = [42, 58, 84, 160];
+/** Tier base or faint color from palette with FALLBACK_TIER fallback. */
+function nodeFill(pocket: PocketType, palette: PaletteArtifact['rgba']): Color {
+  const tierKey: Record<Protocol.LeadTierType, string> = {
+    'poison': 'tier-poison-base',
+    'scale': 'tier-scale-base',
+    'uncertain': 'tier-uncertain-base',
+    'watchlist': 'tier-watchlist-base'
+  };
+  const faintKey: Record<Protocol.LeadTierType, string> = {
+    'poison': 'tier-poison-faint',
+    'scale': 'tier-scale-faint',
+    'uncertain': 'tier-uncertain-faint',
+    'watchlist': 'tier-watchlist-faint'
+  };
+  const key = pocket.geoType === 'inferred' ? faintKey[pocket.tier] : tierKey[pocket.tier];
+  return palette[key] ?? FALLBACK_TIER[pocket.tier];
+}
 
-/** Tier color at an alpha that encodes geo fidelity — inferred reads fainter. */
-function nodeFill(pocket: PocketType): Color {
-  const base = TIER_COLORS[pocket.tier];
-  const alpha = pocket.geoType === 'inferred' ? 110 : 235;
-  return [base[0], base[1], base[2], alpha];
+/** Tier base color from palette with FALLBACK_TIER fallback. */
+function tierColor(tier: Protocol.LeadTierType, palette: PaletteArtifact['rgba'] | null): Color {
+  if (palette === null) { return FALLBACK_TIER[tier]; }
+  const key = `tier-${tier}-base`;
+  return palette[key] ?? FALLBACK_TIER[tier];
 }
 
 // Whole-earth quad → a dark sphere/ocean fill under the land on the globe, and a
@@ -71,20 +87,6 @@ function nodeFill(pocket: PocketType): Color {
 const OCEAN_POLYGON: [number, number][] = [
   [-180, -89.9], [180, -89.9], [180, 89.9], [-180, 89.9]
 ];
-
-// Heatmap color ramps: transparent → vivid, 3-stop. Low-weight pixels stay
-// fully transparent so the basemap shows through; only dense clusters glow.
-const HEAT_SCALE_COLORS: Color[] = [
-  [0, 200, 120, 0],
-  [0, 200, 120, 140],
-  [0, 220, 140, 230]
-];
-const HEAT_POISON_COLORS: Color[] = [
-  [220, 50, 50, 0],
-  [220, 50, 50, 140],
-  [240, 70, 70, 230]
-];
-const HEAT_RADIUS_PX = 40;
 
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
@@ -94,36 +96,36 @@ export class LeadoLayerFactory {
     'countries': FeatureCollection<Geometry> | null;
     'currentTime': number;
     'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
+    'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
+    'palette': PaletteArtifact['rgba'] | null;
     'pockets': PocketType[];
     'selectedPocketId': string | null;
     'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
     'trips': Protocol.TripPathType[];
     'tripsVisible': boolean;
   }): Layer[] {
-    const layers: Layer[] = LeadoLayerFactory.basemap(args.countries);
-    // Exclude unresolvable-geo pockets from all map layers. They remain in
-    // application state for drilldown/lists/insights.
+    const pal = args.palette ?? null;
+    const layers: Layer[] = LeadoLayerFactory.basemap(args.countries, pal);
     const mapped = GeoFilter.partition(args.pockets).plottable;
-    // Heat layers render beneath arc + node overlays so points remain readable.
-    layers.push(...LeadoLayerFactory.heatmap(mapped));
-    layers.push(LeadoLayerFactory.arcs(mapped));
-    layers.push(LeadoLayerFactory.nodes(mapped));
+    layers.push(...LeadoLayerFactory.heatmap(args.heatmapTextures));
+    layers.push(LeadoLayerFactory.arcs(mapped, pal));
+    layers.push(LeadoLayerFactory.nodes(mapped, pal));
     if (args.selectedPocketId !== null) {
       layers.push(LeadoLayerFactory.highlight(mapped, args.selectedPocketId));
     }
     if (args.timeline !== null) {
-      layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range));
+      layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range, pal));
     }
     if (args.drilldownMapScope !== null) {
-      layers.push(LeadoLayerFactory.drilldownScopeLayer(args.drilldownMapScope.points));
+      layers.push(LeadoLayerFactory.drilldownScopeLayer(args.drilldownMapScope.points, pal));
     }
     if (args.tripsVisible && args.trips.length > 0) {
-      layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime));
+      layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime, pal));
     }
     return layers;
   }
 
-  static trips(trips: Protocol.TripPathType[], currentTime: number): Layer {
+  static trips(trips: Protocol.TripPathType[], currentTime: number, palette: PaletteArtifact['rgba'] | null): Layer {
     const data: TripDatumType[] = trips.map((t) => {
       return {
         'path': [[t.fromLng, t.fromLat], [t.toLng, t.toLat]] as [number, number][],
@@ -134,7 +136,7 @@ export class LeadoLayerFactory {
       'currentTime': currentTime,
       'data': data,
       'fadeTrail': true,
-      'getColor': [0, 200, 255, 200],
+      'getColor': palette?.['map-trips'] ?? [0, 200, 255, 200],
       'getPath': (d) => { const result = d.path;
         return result; },
       'getTimestamps': (d) => { const result = d.timestamps;
@@ -147,10 +149,13 @@ export class LeadoLayerFactory {
   }
 
   /** Dark ocean sphere + country landmasses — the worldmonitor-style backdrop. */
-  static basemap(countries: FeatureCollection<Geometry> | null): Layer[] {
+  static basemap(countries: FeatureCollection<Geometry> | null, palette: PaletteArtifact['rgba'] | null): Layer[] {
+    const oceanColor: Color = palette?.['map-ocean'] ?? FALLBACK_OCEAN;
+    const landColor: Color = palette?.['map-land'] ?? FALLBACK_LAND;
+    const landLineColor: Color = palette?.['map-land-line'] ?? FALLBACK_LAND_LINE;
     const ocean = new SolidPolygonLayer<{ 'polygon': [number, number][] }>({
       'data': [{ 'polygon': OCEAN_POLYGON }],
-      'getFillColor': OCEAN_COLOR,
+      'getFillColor': oceanColor,
       'getPolygon': (d) => { const result = d.polygon; return result; },
       'id': 'basemap-ocean',
       'pickable': false
@@ -160,8 +165,8 @@ export class LeadoLayerFactory {
     }
     const land = new GeoJsonLayer<Feature<Geometry>>({
       'data': countries,
-      'getFillColor': LAND_COLOR,
-      'getLineColor': LAND_LINE_COLOR,
+      'getFillColor': landColor,
+      'getLineColor': landLineColor,
       'getLineWidth': 1,
       'id': 'basemap-land',
       'lineWidthMinPixels': 0.5,
@@ -172,36 +177,26 @@ export class LeadoLayerFactory {
   }
 
   /**
-   * Scale-vs-poison density heatmaps. Two kernel-density layers — one per
-   * extreme tier — weighted by pocket score. Renders beneath nodes so point
-   * picking is unaffected. Pockets of other tiers (uncertain/watchlist) are
-   * intentionally excluded: the heat map is a density signal for the two
-   * decisive tiers only.
+   * Pre-baked heatmap textures rendered as georeferenced bitmap layers.
+   * Two BitmapLayer instances (scale and poison) covering the full world extent.
+   * Returns an empty array when textures have not yet been computed.
    */
-  static heatmap(pockets: PocketType[]): Layer[] {
-    const scale = pockets.filter((p) => { return p.tier === 'scale'; });
-    const poison = pockets.filter((p) => { return p.tier === 'poison'; });
-
+  private static heatmap(
+    textures: { 'poison': ImageBitmap; 'scale': ImageBitmap } | null
+  ): Layer[] {
+    if (textures === null) { return []; }
     return [
-      new HeatmapLayer<PocketType>({
-        'colorRange': HEAT_SCALE_COLORS,
-        'data': scale,
-        'getPosition': (d) => { return [d.lng, d.lat]; },
-        'getWeight': (d) => { const result = d.score;
-          return result; },
+      new BitmapLayer({
+        'bounds': [-180, -90, 180, 90],
         'id': 'heat-scale',
-        'pickable': false,
-        'radiusPixels': HEAT_RADIUS_PX
+        'image': textures.scale,
+        'opacity': 0.65
       }),
-      new HeatmapLayer<PocketType>({
-        'colorRange': HEAT_POISON_COLORS,
-        'data': poison,
-        'getPosition': (d) => { return [d.lng, d.lat]; },
-        'getWeight': (d) => { const result = d.score;
-          return result; },
+      new BitmapLayer({
+        'bounds': [-180, -90, 180, 90],
         'id': 'heat-poison',
-        'pickable': false,
-        'radiusPixels': HEAT_RADIUS_PX
+        'image': textures.poison,
+        'opacity': 0.65
       })
     ];
   }
@@ -211,10 +206,11 @@ export class LeadoLayerFactory {
    * always visible when zoomed out, scaling up as the user zooms in. Inferred
    * geo is fainter and ring-outlined so it never reads as a precise pocket.
    */
-  static nodes(pockets: PocketType[]): Layer {
+  static nodes(pockets: PocketType[], palette: PaletteArtifact['rgba'] | null): Layer {
+    const pal = palette ?? {};
     const props: ScatterplotLayerProps<PocketType> = {
       'data': pockets,
-      'getFillColor': (d: PocketType) => { const result = nodeFill(d); return result; },
+      'getFillColor': (d: PocketType) => { const result = nodeFill(d, pal); return result; },
       'getLineColor': [255, 255, 255, 90],
       'getPosition': (d: PocketType) => { return [d.lng, d.lat, 0]; },
       'getRadius': (d: PocketType) => { return Math.sqrt(Math.max(1, d.count)) * NODE_RADIUS_METERS_PER_SQRT; },
@@ -229,13 +225,13 @@ export class LeadoLayerFactory {
     return new ScatterplotLayer(props);
   }
 
-  static arcs(pockets: PocketType[]): Layer {
+  static arcs(pockets: PocketType[], palette: PaletteArtifact['rgba'] | null): Layer {
     const data = LeadoLayerFactory.arcData(pockets);
     const props: ArcLayerProps<ArcDatumType> = {
       'data': data,
-      'getSourceColor': (d: ArcDatumType) => { const c = TIER_COLORS[d.tier]; return [c[0], c[1], c[2], 70]; },
+      'getSourceColor': (d: ArcDatumType) => { const c = tierColor(d.tier, palette); return [c[0], c[1], c[2], 70]; },
       'getSourcePosition': (d: ArcDatumType) => { const result = d.sourcePosition; return result; },
-      'getTargetColor': (d: ArcDatumType) => { const c = TIER_COLORS[d.tier]; return [c[0], c[1], c[2], 70]; },
+      'getTargetColor': (d: ArcDatumType) => { const c = tierColor(d.tier, palette); return [c[0], c[1], c[2], 70]; },
       'getTargetPosition': (d: ArcDatumType) => { const result = d.targetPosition; return result; },
       'getWidth': 1,
       'id': 'pocket-arcs',
@@ -273,7 +269,8 @@ export class LeadoLayerFactory {
   static timelineCentroids(
     buckets: Protocol.TimelineBucketType[],
     animTimeMs: number,
-    range: { 'maxMs': number; 'minMs': number }
+    range: { 'maxMs': number; 'minMs': number },
+    palette: PaletteArtifact['rgba'] | null
   ): Layer {
     const halfLifeMs = (range.maxMs - range.minMs) / 12;
     const data: TimelineCentroidDatumType[] = [];
@@ -285,7 +282,7 @@ export class LeadoLayerFactory {
     const props: ScatterplotLayerProps<TimelineCentroidDatumType> = {
       'data': data,
       'getFillColor': (d: TimelineCentroidDatumType) => {
-        const base = TIER_COLORS[d.centroid.tier];
+        const base = tierColor(d.centroid.tier, palette);
         const opacity = TimelineHelpers.burstOpacity(animTimeMs - d.tMs, halfLifeMs);
         return [base[0], base[1], base[2], opacity];
       },
@@ -307,10 +304,10 @@ export class LeadoLayerFactory {
    * in cyan above the normal pocket nodes. Visible only when drilldownMapScope
    * is non-null (i.e. a drilldown:map result has arrived).
    */
-  static drilldownScopeLayer(points: Protocol.MapPointType[]): Layer {
+  static drilldownScopeLayer(points: Protocol.MapPointType[], palette: PaletteArtifact['rgba'] | null): Layer {
     const props: ScatterplotLayerProps<Protocol.MapPointType> = {
       'data': points,
-      'getFillColor': [0, 220, 255, 200],
+      'getFillColor': palette?.['map-drilldown-scope'] ?? [0, 220, 255, 200],
       'getPosition': (d: Protocol.MapPointType) => { return [d.lng, d.lat, 0]; },
       'getRadius': (d: Protocol.MapPointType) => {
         return Math.sqrt(Math.max(1, d.magnitude ?? 1)) * NODE_RADIUS_METERS_PER_SQRT;

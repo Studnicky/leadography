@@ -13,6 +13,7 @@ import type { SchemaMappingProposalType } from '../machine/AppState.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -77,25 +78,30 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
   }
 
   return (
-    <div>
-      <p>File: {proposal.fileName}</p>
+    <div className="bg-[var(--surface-raised)] rounded p-2 mb-2 space-y-2">
+      <p className="text-[11px] text-[var(--foreground)]">
+        <span className="text-[var(--foreground-muted)]">File:</span> {proposal.fileName}
+      </p>
       {proposal.fingerprintGuess !== null && (
-        <p>Best vendor match: {proposal.fingerprintGuess}</p>
+        <p className="text-[11px] text-[var(--foreground-muted)]">
+          Best vendor match: <span className="text-[var(--foreground)]">{proposal.fingerprintGuess}</span>
+        </p>
       )}
-      <table>
+      <table className="w-full text-[11px] border-collapse">
         <thead>
           <tr>
-            <th>Source Column</th>
-            <th>Proposed Predicate</th>
-            <th>Confidence</th>
+            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Column</th>
+            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Predicate</th>
+            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1">Conf</th>
           </tr>
         </thead>
         <tbody>
           {proposal.columns.map(col => {return (
-            <tr key={col.column}>
-              <td>{col.column}</td>
-              <td>
+            <tr key={col.column} className="border-t border-[var(--border-subtle)]">
+              <td className="py-1 pr-2 text-[var(--foreground)] font-mono align-middle">{col.column}</td>
+              <td className="py-1 pr-2 align-middle">
                 <select
+                  className="w-full h-7 rounded border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
                   value={mapping[col.column] ?? ''}
                   onChange={e => { handleChange(col.column, e.target.value); }}
                 >
@@ -105,16 +111,16 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
                   );})}
                 </select>
               </td>
-              <td>
+              <td className="py-1 text-[var(--foreground-muted)] font-mono align-middle">
                 {col.confidence !== null ? `${(col.confidence * 100).toFixed(0)}%` : '—'}
               </td>
             </tr>
           );})}
         </tbody>
       </table>
-      <button type='button' onClick={handleConfirm}>
+      <Button type='button' size="sm" className="w-full" onClick={handleConfirm}>
         Confirm Mapping
-      </button>
+      </Button>
     </div>
   );
 }
@@ -129,8 +135,8 @@ export function SchemaMappingPanel(): React.JSX.Element | null {
   }
 
   return (
-    <section aria-label='Schema Mapping'>
-      <h3>Map Columns to Predicates</h3>
+    <section aria-label='Schema Mapping' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
+      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Map Columns to Predicates</h3>
       {Array.from(state.pendingSchemaMapping.values()).map(proposal => {return (
         <ProposalForm key={proposal.uploadId} proposal={proposal} />
       );})}

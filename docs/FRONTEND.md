@@ -149,3 +149,22 @@ from state. Myrm `run-experiment` command capability triggers the panel.
 Layout, CSS, visual design, the operator-shell rail arrangement, and the time-of-day
 visual polish — all after contents and settings are proven. Post-contest FE items are in
 [FUTURE](./FUTURE.md).
+
+## UI framework & theming (exploration: `explore/frontend-tools`)
+
+The deferred styling/visual layer is being taken up on the `explore/frontend-tools`
+branch. Plan: adopt the `shadcn-admin` kit (React 19 + Tailwind v4 + shadcn/ui) as the
+**view layer over the existing FSM**, and drive a **user-selectable palette via iridis**
+so every surface — chrome, charts, deck.gl map, Myrm — recolors from one engine run.
+
+- [UI-FRAMEWORK](./UI-FRAMEWORK.md) — component-by-component restyle map, the
+  view-is-a-projection / dispatch-sink rules (consistent with [RT-3] "pure FSM, no
+  callbacks"), the additive `AppState`/`AppEvent`/`AppEffect` for theme/palette/tableViews,
+  and the iridis theming engine (§5).
+- [DRILLDOWN](./DRILLDOWN.md) — end-to-end data flow and how drilldown binds to TanStack
+  tables, Recharts, and the map.
+- [MYRM-DESIGN](./MYRM-DESIGN.md) — Myrm's on-screen appearance + mood FSM.
+
+The panels already exist and are FSM-wired (bare semantic HTML), so the work is
+**restyling + wiring theming**, not rebuilding. Colour becomes state: the palette is an
+iridis run dispatched as an FSM effect — a presentation layer, never a re-ingest ([RT-7]).

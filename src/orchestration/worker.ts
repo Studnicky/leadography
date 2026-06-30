@@ -930,8 +930,13 @@ class Query {
   static async handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): Promise<void> {
     const bucket = activeMetrics[msg.pocketId];
     if (bucket === undefined) {
+      // For drilldown queries return an empty payload (not null) so the FSM can
+      // resolve drilldownPocketId and stop showing "Loading drilldown…".
+      const emptyPayload: Protocol.DrilldownPayloadType | null = msg.queryVariant === 'drilldown'
+        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'sampleIris': [] }
+        : null;
       ctx.postMessage({
-        'payload': null,
+        'payload': emptyPayload,
         'queryId': msg.queryId,
         'type': 'query:result'
       } satisfies Protocol.QueryResultMsgType);

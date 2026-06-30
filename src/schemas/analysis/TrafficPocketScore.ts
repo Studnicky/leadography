@@ -23,6 +23,15 @@ const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
 export namespace TrafficPocketScore {
 
+  // Private tuple — source of truth for the Tier enum; drives FromSchema inference.
+  const _TIER = ['poison', 'scale', 'uncertain', 'watchlist'] as const;
+
+  /** Named enum for the four traffic-quality tier bands. */
+  export const Tier = Object.freeze(
+    Object.fromEntries(_TIER.map((v) => [v, v])) as { readonly [K in typeof _TIER[number]]: K }
+  );
+  export type TierType = typeof _TIER[number];
+
   export const Schema = {
     '$id': 'urn:leadography:analysis:traffic-pocket-score',
     'additionalProperties': false,
@@ -111,7 +120,7 @@ export namespace TrafficPocketScore {
       },
       'tier': {
         'description': 'Four-tier traffic-quality band derived from the composite score and the configured threshold floors. "scale" = high-quality, increase spend; "watchlist" = borderline, monitor closely; "uncertain" = insufficient signal, hold budget; "poison" = fraudulent or low-quality, cut immediately. Null until the first scoring cycle.',
-        'enum': ['poison', 'scale', 'uncertain', 'watchlist', null]
+        'enum': [..._TIER, null]
       },
       'trafficQuality': {
         'description': 'Weighted composite traffic-quality score in [0, 1], computed from the seven named signals. Positive signals (validity, monetization, platformTruth, cadence) contribute to the base; penalty signals (contamination, suppression, delayedValue) are subtracted. Higher is better. Null until the first scoring cycle.',

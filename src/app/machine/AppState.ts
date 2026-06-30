@@ -1,18 +1,27 @@
+/// <reference lib="dom" />
 /**
  * AppState — the single immutable state shape for the Leadography FSM.
  *
  * @module
  */
 
+import type { ColumnFiltersState, PaginationState, RowSelectionState, SortingState } from '@tanstack/react-table';
+
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 
 /** The three playback states for the timeline cursor. */
-export type PlayStateType = 'idle' | 'paused' | 'playing';
+export const PlayState = Object.freeze({
+  idle: 'idle',
+  paused: 'paused',
+  playing: 'playing',
+} as const);
+export type PlayStateType = typeof PlayState[keyof typeof PlayState];
 
 type EvidenceLoadStateType =
   | { 'status': 'idle' }
@@ -59,8 +68,15 @@ export type StageProgressType = { 'processed': number; 'total': number | undefin
 export type StageContextType = {
   'embedProgress': StageProgressType;
   'loadProgress': StageProgressType;
-  'phase': 'embedding' | 'idle' | 'loading' | 'ready' | 'reifying';
+  'phase': StagePhaseType;
   'reifyProgress': StageProgressType;
+};
+
+export type TableViewStateType = {
+  'columnFilters': ColumnFiltersState;
+  'pagination': PaginationState;
+  'rowSelection': RowSelectionState;
+  'sorting': SortingState;
 };
 
 /** A transient in-app notification rendered as a toast popup. */
@@ -69,6 +85,41 @@ export type ToastType = {
   'message': string;
   'severity': 'critical' | 'high' | 'info';
 };
+
+// ── Machine enum consts ──────────────────────────────────────────────────────
+
+export const AppVariant = Object.freeze({
+  empty: 'empty',
+  ingesting: 'ingesting',
+  ready: 'ready',
+} as const);
+export type AppVariantType = typeof AppVariant[keyof typeof AppVariant];
+
+export const BottomTab = Object.freeze({
+  anomalies: 'anomalies',
+  'data-gaps': 'data-gaps',
+  drilldown: 'drilldown',
+  experiments: 'experiments',
+  insights: 'insights',
+  pockets: 'pockets',
+  rejects: 'rejects',
+} as const);
+export type BottomTabType = typeof BottomTab[keyof typeof BottomTab];
+
+export const MapMode = Object.freeze({
+  '2d': '2d',
+  '3d': '3d',
+} as const);
+export type MapModeType = typeof MapMode[keyof typeof MapMode];
+
+export const StagePhase = Object.freeze({
+  embedding: 'embedding',
+  idle: 'idle',
+  loading: 'loading',
+  ready: 'ready',
+  reifying: 'reifying',
+} as const);
+export type StagePhaseType = typeof StagePhase[keyof typeof StagePhase];
 
 export type AppStateType = {
   // Anomaly detection
@@ -107,6 +158,7 @@ export type AppStateType = {
   'experimentResult': ExperimentResultType | null;
 
   'groupBy': string[];
+  'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
   'gzip': boolean;
 
   // Ingest progress: keyed by uploadId
@@ -120,7 +172,7 @@ export type AppStateType = {
   /** PocketIds whose totalCount is below the minimum confidence sample. */
   'lowSamplePocketIds': Set<string>;
   // Map mode
-  'mapMode': '2d' | '3d';
+  'mapMode': MapModeType;
   // True once the basemap style has loaded (style.load → MAP_READY); gates
   // projection/camera changes so they never run before the style is ready.
   'mapReady': boolean;
@@ -128,8 +180,10 @@ export type AppStateType = {
   // Narrative composed from evidence (null until evidence loads, cleared on selection change)
   'narrative': string | null;
 
+  'palette': PaletteArtifact | null;
   /** Pending schema mapping proposals keyed by uploadId. */
   'pendingSchemaMapping': Map<string, SchemaMappingProposalType>;
+
   /** Detected source info keyed by uploadId. Includes both auto-proceeded and paused uploads. */
   'pendingSourceConfirm': Map<string, SourceDetectionType>;
 
@@ -145,17 +199,20 @@ export type AppStateType = {
 
   // Rejects
   'rejects': Protocol.RejectedRowType[];
-
   // Local-time scrubber: null = all hours, 0–23 = filter to that daypart
   'selectedDaypart': number | null;
   'selectedPocketId': string | null;
+
   // Generator config (DemoDataPanel state)
   'selections': GenSelectionType[];
 
   'stage': StageContextType;
 
-  'targetCountry': string | null;
+  'tableViews': Record<string, TableViewStateType>;
 
+  'targetCountry': string | null;
+  // Theme + derived palette
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
   // Operator tuning
   'thresholds': Protocol.TierThresholdsType;
 
@@ -166,8 +223,14 @@ export type AppStateType = {
 
   // Trips animation
   'trips': Protocol.TripPathType[];
+
   'tripsPending': boolean;
   'tripsVisible': boolean;
 
-  'variant': 'empty' | 'ingesting' | 'ready';
+  'ui': {
+    'bottomTab': BottomTabType;
+    'commandOpen': boolean;
+    'sidebarOpen': boolean;
+  };
+  'variant': AppVariantType;
 };

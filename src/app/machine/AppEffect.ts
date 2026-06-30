@@ -20,4 +20,7 @@ export type AppEffectType =
   | { 'message': Protocol.UiToWorkerMsgType; 'variant': 'sendWorker'; }
   | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountry': string | null; 'variant': 'streamDownload'; }
   | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountry': string | null; 'variant': 'generateAndIngest'; }
-  | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; };
+  | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; }
+  | { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string; 'variant': 'derivePalette'; }
+  | { 'css': string; 'variant': 'applyCssVars'; }
+  | { 'palette': Record<string, [number, number, number, number]>; 'pockets': Protocol.GeoSegmentMetricsType[]; 'variant': 'bakeHeatmap'; };

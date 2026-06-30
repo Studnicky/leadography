@@ -72,6 +72,23 @@ export class LoggingInterpreter<
     }));
   }
 
+  protected override onEffectError(effect: TEffect, error: Error): void {
+    const variant = (effect as { variant: string }).variant;
+    this.#logger.error(Log.entry({
+      'component': 'app-machine',
+      'context': { 'effect': variant, 'error': error.message },
+      'message': `effect handler threw on ${variant}: ${error.message}`,
+      'operation': 'fsm-effect-error'
+    }));
+    // Persist to sessionStorage so the crash is visible even on page reload.
+    try {
+      const prev = globalThis.sessionStorage.getItem('fsm-effect-errors') ?? '[]';
+      const arr: unknown[] = JSON.parse(prev);
+      arr.push({ 'error': error.message, 'stack': error.stack?.slice(0, 500), 'ts': Date.now(), 'variant': variant });
+      globalThis.sessionStorage.setItem('fsm-effect-errors', JSON.stringify(arr.slice(-10)));
+    } catch { /* storage not available */ }
+  }
+
   protected override onEnterState(state: TState): void {
     this.#logger.debug(Log.entry({
       'component': 'app-machine',

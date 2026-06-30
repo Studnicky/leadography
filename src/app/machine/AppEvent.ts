@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * AppEvent — the full discriminated union of FSM inputs.
  *
@@ -13,7 +14,9 @@ import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { TableViewStateType } from './AppState.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -101,4 +104,13 @@ export type AppEventType =
   | { 'analysis': Protocol.ExperimentAnalysisType; 'params': Protocol.ExperimentQueryParamsType; 'queryId': string; 'type': 'RUN_EXPERIMENT'; }
   | { 'analysis': Protocol.ExperimentAnalysisType; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
   // ── Narrative events ───────────────────────────────────────────────────────
-  | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; };
+  | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
+  // ── Theme events ───────────────────────────────────────────────────────────
+  | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
+  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
+  | { 'poison': ImageBitmap; 'scale': ImageBitmap; 'type': 'HEATMAP_BAKED'; }
+  // ── UI events ──────────────────────────────────────────────────────────────
+  | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
+  | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }
+  | { 'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects'; 'type': 'SET_BOTTOM_TAB'; }
+  | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; };

@@ -160,6 +160,13 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
       : '0000';
     provenance['geohash'] = { 'agent': 'enrich-geo:geohash', 'provenanceType': 'derived' };
 
+    // Write geohash back to the canonical record so SegmentFoldGather saves it
+    // in the sample ring. ReifyStage then emits lead:geohash via GeoPointBlock's
+    // x-jt-predicate, enabling DrilldownQuery's required triple to match.
+    if (state.row.canonicalRecord !== null && typeof state.row.canonicalRecord === 'object') {
+      state.row.canonicalRecord['geohash'] = enrichment.geohash;
+    }
+
     for (const [field, tag] of Object.entries(provenance)) {
       enrichment.provenance[field] = tag;
     }
