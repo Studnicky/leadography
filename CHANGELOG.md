@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+### Changed
+
+### Fixed
+
+## [1.0.0] - 2026-06-30
+
 ### Features
 
 - **Myrm AI agent** — bounded ReAct agent (Dagonizer DAG runner) with 17-mood sprite FSM, cursor-gazing, and degraded-first LLM detection
@@ -29,3 +37,5 @@
 - `occurredAtUtc` normalized in `DecodeEdgeGuardNode`; `TrafficJoinProjector` replaces unsafe cast
 - Map `FLY_TO` gated on `mapReady` to prevent camera changes before style load
 - No-geo pockets excluded from map plot instead of rendering a sentinel pin
+
+[1.0.0]: v1.0.0
