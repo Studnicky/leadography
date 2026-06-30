@@ -2,6 +2,7 @@
  * TripsToggle — toggle click→lead motion overlay on the map.
  * @module
  */
+import { Button } from '../ui/button.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 
@@ -26,9 +27,19 @@ export function TripsToggle(): React.JSX.Element {
     label = 'show click→lead motion';
   }
 
+  const activeClass = state.tripsVisible
+    ? 'border-[var(--primary)] text-[var(--primary)]'
+    : '';
+
   return (
-    <button onClick={handleToggle} type='button'>
+    <Button
+      className={`absolute bottom-3 right-14 z-10 bg-[var(--surface)]/90 backdrop-blur-sm ${activeClass}`}
+      onClick={handleToggle}
+      size='sm'
+      type='button'
+      variant='outline'
+    >
       {label}
-    </button>
+    </Button>
   );
 }

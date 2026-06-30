@@ -36,43 +36,72 @@ export function App(): React.JSX.Element {
 function AppShell(): React.JSX.Element {
   const [bottomTab, setBottomTab] = useState<BottomTabType>('drilldown');
   return (
-    <main>
+    <>
       <ToastHost />
-      <aside>
-        <StageStatus />
-        <UploadPanel />
-        <SourceConfirmPanel />
-        <SchemaMappingPanel />
-        <DemoDataPanel />
-        <TuningPanel />
-        <DataControlsPanel />
-        <LlmSettingsPanel />
-      </aside>
-      <section>
-        <LeadoMap />
-        <DaypartScrubber />
-        <TripsToggle />
-        <TimelinePanel />
-      </section>
-      <aside>
-        <MyrmPanel />
-        <PocketsPanel />
-        <AskPanel />
-      </aside>
-      <footer>
-        <nav>
-          <button type='button' onClick={() => { const result = setBottomTab('drilldown'); return result; }}>Drilldown</button>
-          <button type='button' onClick={() => { const result = setBottomTab('rejects'); return result; }}>Rejects</button>
-          <button type='button' onClick={() => { const result = setBottomTab('data-gaps'); return result; }}>Data Gaps</button>
-          <button type='button' onClick={() => { const result = setBottomTab('anomalies'); return result; }}>Anomalies</button>
-          <button type='button' onClick={() => { const result = setBottomTab('experiments'); return result; }}>Experiments</button>
-        </nav>
-        {bottomTab === 'drilldown' && <DrilldownPanel />}
-        {bottomTab === 'rejects' && <RejectPanel />}
-        {bottomTab === 'data-gaps' && <DataGapPanel />}
-        {bottomTab === 'anomalies' && <AnomalyPanel />}
-        {bottomTab === 'experiments' && <ExperimentsPanel />}
-      </footer>
-    </main>
+      <main className='grid grid-cols-[260px_1fr_300px] grid-rows-[1fr_35vh] h-dvh overflow-hidden bg-[var(--background)]'>
+        <aside className='col-start-1 row-start-1 overflow-y-auto border-r border-[var(--border)] flex flex-col gap-0'>
+          <StageStatus />
+          <UploadPanel />
+          <SourceConfirmPanel />
+          <SchemaMappingPanel />
+          <DemoDataPanel />
+          <TuningPanel />
+          <DataControlsPanel />
+          <LlmSettingsPanel />
+        </aside>
+        <section className='col-start-2 row-start-1 relative overflow-hidden'>
+          <LeadoMap />
+          <DaypartScrubber />
+          <TripsToggle />
+          <TimelinePanel />
+        </section>
+        <aside className='col-start-3 row-start-1 overflow-y-auto border-l border-[var(--border)] flex flex-col'>
+          <MyrmPanel />
+          <PocketsPanel />
+          <AskPanel />
+        </aside>
+        <footer className='col-span-3 row-start-2 border-t border-[var(--border)] flex flex-col overflow-hidden'>
+          <nav className='flex gap-0 border-b border-[var(--border)] bg-[var(--surface)]'>
+            <button
+              type='button'
+              data-active={bottomTab === 'drilldown'}
+              onClick={() => { setBottomTab('drilldown'); }}
+              className='px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)] hover:text-[var(--foreground)] border-b-2 border-transparent data-[active=true]:border-[var(--primary)] data-[active=true]:text-[var(--primary)]'
+            >Drilldown</button>
+            <button
+              type='button'
+              data-active={bottomTab === 'rejects'}
+              onClick={() => { setBottomTab('rejects'); }}
+              className='px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)] hover:text-[var(--foreground)] border-b-2 border-transparent data-[active=true]:border-[var(--primary)] data-[active=true]:text-[var(--primary)]'
+            >Rejects</button>
+            <button
+              type='button'
+              data-active={bottomTab === 'data-gaps'}
+              onClick={() => { setBottomTab('data-gaps'); }}
+              className='px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)] hover:text-[var(--foreground)] border-b-2 border-transparent data-[active=true]:border-[var(--primary)] data-[active=true]:text-[var(--primary)]'
+            >Data Gaps</button>
+            <button
+              type='button'
+              data-active={bottomTab === 'anomalies'}
+              onClick={() => { setBottomTab('anomalies'); }}
+              className='px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)] hover:text-[var(--foreground)] border-b-2 border-transparent data-[active=true]:border-[var(--primary)] data-[active=true]:text-[var(--primary)]'
+            >Anomalies</button>
+            <button
+              type='button'
+              data-active={bottomTab === 'experiments'}
+              onClick={() => { setBottomTab('experiments'); }}
+              className='px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)] hover:text-[var(--foreground)] border-b-2 border-transparent data-[active=true]:border-[var(--primary)] data-[active=true]:text-[var(--primary)]'
+            >Experiments</button>
+          </nav>
+          <div className='flex-1 overflow-y-auto p-0'>
+            {bottomTab === 'drilldown' && <DrilldownPanel />}
+            {bottomTab === 'rejects' && <RejectPanel />}
+            {bottomTab === 'data-gaps' && <DataGapPanel />}
+            {bottomTab === 'anomalies' && <AnomalyPanel />}
+            {bottomTab === 'experiments' && <ExperimentsPanel />}
+          </div>
+        </footer>
+      </main>
+    </>
   );
 }

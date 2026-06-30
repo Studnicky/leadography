@@ -13,6 +13,10 @@ import { Generators } from '../../generators/index.js';
 import { CountryCentroid } from '../../geo/CountryCentroid.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
+import { Checkbox } from '../ui/checkbox.js';
+import { Label } from '../ui/label.js';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -57,40 +61,48 @@ export function DemoDataPanel(): React.JSX.Element {
   };
 
   return (
-    <section aria-label='Demo data'>
-      <h3>Demo Data</h3>
+    <section aria-label='Demo data' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
+      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Demo Data</h3>
 
-      <div role='group' aria-label='Platform selection'>
+      <div role='group' aria-label='Platform selection' className="space-y-1.5 mb-3">
         {PLATFORMS.map(p => {
           const sel = selections.find(s => { return s.platform === p.id; });
           const checked = sel !== undefined;
           return (
-            <div key={p.id}>
-              <label>
-                <input
-                  type='checkbox'
+            <div key={p.id} className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={`platform-${p.id}`}
                   checked={checked}
                   disabled={isIngesting}
-                  onChange={() => { handleToggle(p.id, p.format); }}
+                  onCheckedChange={() => { handleToggle(p.id, p.format); }}
                 />
-                {p.label}
-              </label>
+                <Label htmlFor={`platform-${p.id}`} className="text-[12px] text-[var(--foreground)] font-normal">
+                  {p.label}
+                </Label>
+              </div>
               {checked && sel !== undefined && (
-                <div>
-                  <select
+                <div className="flex items-center gap-2 pl-6">
+                  <Select
                     value={sel.format}
-                    disabled={isIngesting}
-                    onChange={e => { handleFormat(p.id, e.target.value as FileFormat.Type); }}
+                    onValueChange={(v) => { handleFormat(p.id, v as FileFormat.Type); }}
                   >
-                    {FORMATS.map(f => {return <option key={f} value={f}>{f}</option>;})}
-                  </select>
+                    <SelectTrigger size="sm" disabled={isIngesting} className="w-24 text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {FORMATS.map(f => {return <SelectItem key={f} value={f}>{f}</SelectItem>;})}
+                    </SelectContent>
+                  </Select>
                   <input
                     type='number'
                     min={1}
                     value={sel.weightPct}
                     disabled={isIngesting}
+                    className="w-14 h-8 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring disabled:opacity-50"
                     onChange={e => { handleWeight(p.id, Number(e.target.value)); }}
                   />
+                  <span className="text-[11px] text-[var(--foreground-muted)]">%</span>
                 </div>
               )}
             </div>
@@ -98,84 +110,110 @@ export function DemoDataPanel(): React.JSX.Element {
         })}
       </div>
 
-      <label>
-        Total rows: {count.toLocaleString()}
-        <input
-          type='range'
-          min={0}
-          max={MAX_COUNT}
-          step={500}
-          value={count}
-          disabled={isIngesting}
-          onChange={e => { dispatch({ 'blankFillRate': blankFillRate, 'count': Number(e.target.value), 'gzip': gzip, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' }); }}
-        />
-      </label>
-
-      <label>
-        <input
-          type='checkbox'
-          checked={gzip}
-          disabled={isIngesting}
-          onChange={e => { dispatch({ 'blankFillRate': blankFillRate, 'count': count, 'gzip': e.target.checked, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' }); }}
-        />
-        Gzip output
-      </label>
-
-      <label>
-        Target country:
-        <select
-          value={targetCountry ?? ''}
-          disabled={isIngesting}
-          onChange={e => {
-            const val = e.target.value;
-            dispatch({ 'blankFillRate': blankFillRate, 'count': count, 'gzip': gzip, 'selections': selections, 'targetCountry': val === '' ? null : val, 'type': 'GEN_CONFIG_CHANGE' });
-          }}
-        >
-          <option value=''>Mixed (default)</option>
-          {COUNTRY_CODES.map(code => {return <option key={code} value={code}>{code}</option>;})}
-        </select>
-      </label>
-
-      <label>
-        Blank-fill %: {blankFillRate === null ? 'Auto (10–30%)' : `${Math.round(blankFillRate * 100)}%`}
-        <input
-          type='checkbox'
-          checked={blankFillRate === null}
-          disabled={isIngesting}
-          onChange={e => {
-            const next = e.target.checked ? null : 0.1;
-            dispatch({ 'blankFillRate': next, 'count': count, 'gzip': gzip, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' });
-          }}
-        />
-        Auto
-        {blankFillRate !== null && (
+      <div className="space-y-3">
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              Total rows
+            </Label>
+            <span className="font-mono text-[11px] text-[var(--foreground)]">{count.toLocaleString()}</span>
+          </div>
           <input
             type='range'
             min={0}
-            max={90}
-            step={1}
-            value={Math.round(blankFillRate * 100)}
+            max={MAX_COUNT}
+            step={500}
+            value={count}
             disabled={isIngesting}
-            onChange={e => { dispatch({ 'blankFillRate': Number(e.target.value) / 100, 'count': count, 'gzip': gzip, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            className="w-full accent-[var(--primary)] disabled:opacity-50"
+            onChange={e => { dispatch({ 'blankFillRate': blankFillRate, 'count': Number(e.target.value), 'gzip': gzip, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' }); }}
           />
-        )}
-      </label>
+        </div>
 
-      <div>
-        <button
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="gzip"
+            checked={gzip}
+            disabled={isIngesting}
+            onCheckedChange={(c) => { dispatch({ 'blankFillRate': blankFillRate, 'count': count, 'gzip': c === true, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' }); }}
+          />
+          <Label htmlFor="gzip" className="text-[12px] text-[var(--foreground)] font-normal">Gzip output</Label>
+        </div>
+
+        <div>
+          <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
+            Target country
+          </Label>
+          <select
+            className="w-full h-8 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring disabled:opacity-50"
+            value={targetCountry ?? ''}
+            disabled={isIngesting}
+            onChange={e => {
+              const val = e.target.value;
+              dispatch({ 'blankFillRate': blankFillRate, 'count': count, 'gzip': gzip, 'selections': selections, 'targetCountry': val === '' ? null : val, 'type': 'GEN_CONFIG_CHANGE' });
+            }}
+          >
+            <option value=''>Mixed (default)</option>
+            {COUNTRY_CODES.map(code => {return <option key={code} value={code}>{code}</option>;})}
+          </select>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              Blank-fill
+            </Label>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-[11px] text-[var(--foreground)]">
+                {blankFillRate === null ? 'Auto (10–30%)' : `${Math.round(blankFillRate * 100)}%`}
+              </span>
+              <Checkbox
+                id="blank-auto"
+                checked={blankFillRate === null}
+                disabled={isIngesting}
+                onCheckedChange={(c) => {
+                  const next = c === true ? null : 0.1;
+                  dispatch({ 'blankFillRate': next, 'count': count, 'gzip': gzip, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' });
+                }}
+              />
+              <Label htmlFor="blank-auto" className="text-[11px] text-[var(--foreground-muted)] font-normal">Auto</Label>
+            </div>
+          </div>
+          {blankFillRate !== null && (
+            <input
+              type='range'
+              min={0}
+              max={90}
+              step={1}
+              value={Math.round(blankFillRate * 100)}
+              disabled={isIngesting}
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'blankFillRate': Number(e.target.value) / 100, 'count': count, 'gzip': gzip, 'selections': selections, 'targetCountry': targetCountry, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="flex gap-2 mt-3">
+        <Button
           type='button'
+          variant="outline"
+          size="sm"
+          className="flex-1"
           disabled={isIngesting || selections.length === 0 || count === 0}
           onClick={() => { dispatch({ 'type': 'GENERATE_DOWNLOAD' }); }}
         >
           Download
-        </button>
-        <button
+        </Button>
+        <Button
           type='button'
+          size="sm"
+          className="flex-1"
           disabled={isIngesting || selections.length === 0 || count === 0}
           onClick={() => { dispatch({ 'type': 'GENERATE_INGEST' }); }}
         >
           {isIngesting ? 'Ingesting…' : 'Gen & Ingest'}
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -6,6 +6,8 @@ import type React from 'react';
  */
 import { useEffect, useRef } from 'react';
 
+import { Button } from '../ui/button.js';
+
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 
@@ -24,13 +26,18 @@ export function TimelinePanel(): React.JSX.Element {
 
   if (timeline === null) {
     return (
-      <div>
-        <button type="button" onClick={() => {
-          pendingPlayRef.current = true;
-          dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
-        }}>
+      <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
+        <Button
+          onClick={() => {
+            pendingPlayRef.current = true;
+            dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
+          }}
+          size='sm'
+          type='button'
+          variant='outline'
+        >
           Load timeline
-        </button>
+        </Button>
       </div>
     );
   }
@@ -40,23 +47,36 @@ export function TimelinePanel(): React.JSX.Element {
   const dateLabel = new Date(playCursorMs).toLocaleString();
 
   return (
-    <div>
-      <button type="button" onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}>
-        {isPlaying ? 'Pause' : 'Play'}
-      </button>
-      <button type="button" onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}>
-        Stop
-      </button>
+    <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
+      <Button
+        className='h-6 w-6'
+        onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
+        size='icon'
+        type='button'
+        variant='ghost'
+      >
+        {isPlaying ? '⏸' : '▶'}
+      </Button>
+      <Button
+        className='h-6 w-6'
+        onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}
+        size='icon'
+        type='button'
+        variant='ghost'
+      >
+        ⏹
+      </Button>
       <input
-        type="range"
-        min={range.minMs}
+        className='w-32 accent-[var(--primary)]'
         max={range.maxMs}
-        value={playCursorMs}
+        min={range.minMs}
         onChange={(e) => {
           dispatch({ 'cursorMs': Number(e.target.value), 'type': 'SEEK' });
         }}
+        type='range'
+        value={playCursorMs}
       />
-      <span>{dateLabel}</span>
+      <span className='text-[10px] font-mono text-[var(--foreground-muted)] ml-1 whitespace-nowrap'>{dateLabel}</span>
     </div>
   );
 }

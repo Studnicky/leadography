@@ -23,6 +23,8 @@ import { useMyrmMood } from '../myrm/useMyrmMood.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
+import { Button } from '../ui/button.js';
+import { Input } from '../ui/input.js';
 
 // ── View model ────────────────────────────────────────────────────────────────
 
@@ -157,29 +159,41 @@ export function MyrmPanel(): React.JSX.Element {
   }
 
   return (
-    <section aria-label="Ask Myrm">
-      <h3>Ask Myrm</h3>
+    <section aria-label="Ask Myrm" className="flex flex-col h-full">
+      <h3 className="sr-only">Ask Myrm</h3>
 
-      <MyrmSprite mood={mood}/>
+      <div className="flex justify-center py-3">
+        <MyrmSprite mood={mood}/>
+      </div>
 
-      <ul aria-label="Conversation">
+      <ul aria-label="Conversation" className="flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-2">
         {entries.map((entry, i) => {
+          const isUser = entry.turn.role === 'user';
           return (
-            <li key={String(i)}>
-              <strong>{entry.turn.role === 'user' ? 'You' : 'Myrm'}</strong>
-              {': '}
-              {entry.turn.text}
+            <li key={String(i)} className={isUser ? 'ml-8' : 'mr-8'}>
+              <div className="text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] mb-0.5 font-bold">
+                {isUser ? 'You' : 'Myrm'}
+              </div>
+              <div className={
+                isUser
+                  ? 'px-3 py-1.5 rounded-lg bg-[var(--primary-dim)] text-[12px]'
+                  : 'px-3 py-1.5 rounded-lg bg-[var(--surface-raised)] text-[12px]'
+              }>
+                {entry.turn.text}
+              </div>
               {entry.turn.role === 'assistant' && entry.transcript.length > 0 && (
-                <details>
-                  <summary>{"Myrm's reasoning"}</summary>
-                  {entry.transcript.map((step, j) => {
-                    return (
-                      <div key={String(j)}>
-                        <p>{step.thought}</p>
-                        {step.action !== null && <p>{'→ '}{step.action.capability}</p>}
-                      </div>
-                    );
-                  })}
+                <details className="mt-1">
+                  <summary className="text-[11px] text-[var(--foreground-muted)] cursor-pointer">{"Myrm's reasoning"}</summary>
+                  <div className="text-[11px] text-[var(--foreground-muted)] mt-1 pl-2">
+                    {entry.transcript.map((step, j) => {
+                      return (
+                        <div key={String(j)}>
+                          <p>{step.thought}</p>
+                          {step.action !== null && <p>{'→ '}{step.action.capability}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </details>
               )}
             </li>
@@ -187,24 +201,32 @@ export function MyrmPanel(): React.JSX.Element {
         })}
       </ul>
 
-      {pending && <p>Myrm is thinking…</p>}
+      {pending && <p className="text-[11px] text-[var(--foreground-muted)] px-3 animate-pulse">Myrm is thinking…</p>}
 
-      {error !== null && <p role="alert">{error}</p>}
+      {error !== null && (
+        <p role="alert" className="px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)] text-[11px] rounded mx-3">
+          {error}
+        </p>
+      )}
 
-      <form onSubmit={(e) => {
-        e.preventDefault();
-        if (input.trim() === '' || pending) { return; }
-        void _handleSubmit(input.trim());
-      }}>
-        <input
+      <form
+        className="border-t border-[var(--border)] p-2 flex gap-1.5 mt-auto"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (input.trim() === '' || pending) { return; }
+          void _handleSubmit(input.trim());
+        }}
+      >
+        <Input
           type="text"
           value={input}
           placeholder="Ask Myrm about your traffic…"
+          className="text-[12px]"
           onChange={(e) => { const result = setInput(e.target.value); return result; }}
           onFocus={() => { setIsListening(true); }}
           onBlur={() => { setIsListening(false); }}
         />
-        <button type="submit" disabled={input.trim() === '' || pending}>Send</button>
+        <Button type="submit" size="sm" disabled={input.trim() === '' || pending}>Send</Button>
       </form>
     </section>
   );
