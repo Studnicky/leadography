@@ -67,7 +67,19 @@ export function MyrmPanel(): React.JSX.Element {
   const [isListening, setIsListening] = useState(false);
   const [stepType, setStepType] = useState<StepTypeType>(null);
   const [hasEureka, setHasEureka] = useState(false);
-  const [isDegraded, setIsDegraded] = useState(false);
+  const [isDegraded, setIsDegraded] = useState(true);
+
+  // Probe LLM availability on mount so Myrm wakes immediately if a backend is connected.
+  useEffect((): void => {
+    void (async (): Promise<void> => {
+      try {
+        const llm = await LlmProvider.resolve();
+        setIsDegraded(llm === null || llm instanceof NoopLlmClient);
+      } catch {
+        setIsDegraded(true);
+      }
+    })();
+  }, []);
 
   // Clear eureka after 3 s
   useEffect((): (() => void) | void => {

@@ -9,8 +9,8 @@
  *   4. stage phase signals   → processing / indexing
  *   5. critical anomaly      → alert
  *   6. input focused         → listening
- *   7. no LLM resolved       → degraded
- *   8. no data loaded        → dormant
+ *   7. no data loaded        → dormant
+ *   8. no LLM resolved       → degraded
  *   9. default               → idle
  *
  * @module
@@ -68,11 +68,11 @@ export function useMyrmMood(
   if (isListening) {
     return 'listening';
   }
-  if (agentStatus.isDegraded) {
-    return 'degraded';
-  }
   if (state.variant === 'empty') {
     return 'dormant';
+  }
+  if (agentStatus.isDegraded) {
+    return 'degraded';
   }
 
   return 'idle';
