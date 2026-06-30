@@ -1,3 +1,5 @@
+import path from 'node:path'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -7,5 +9,32 @@ export default defineConfig({
     outDir: 'dist',
     target: 'es2020',
   },
-  plugins: [react()],
+  // Comunica (and other node-targeted deps pulled into the worker) reference the
+  // Node `global` object, which does not exist in a browser/worker context and
+  // throws `global is not defined` at module-evaluation time — killing the worker
+  // before it can boot. Map `global` to `globalThis` for app/worker source AND
+  // for the dev dep pre-bundler (which optimizes deps with a separate esbuild pass).
+  define: {
+    global: 'globalThis',
+  },
+  optimizeDeps: {
+    esbuildOptions: {
+      define: {
+        global: 'globalThis',
+      },
+    },
+  },
+  // The pipeline worker is a module worker (`new Worker(url, { type: 'module' })`).
+  // ES format lets the worker bundle code-split — required once the worker lazily
+  // imports the optional SqliteVecStore (wa-sqlite). The default `iife` forbids
+  // code-splitting and fails the build.
+  worker: {
+    format: 'es',
+  },
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
+  plugins: [tailwindcss(), react()],
 })

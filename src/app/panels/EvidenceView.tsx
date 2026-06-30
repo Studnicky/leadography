@@ -1,6 +1,11 @@
 /**
  * EvidenceView — renders the evidence load state from machine state.
  *
+ * Displays the top-level verdict (tier / confidence / sample / threshold) plus
+ * a per-signal breakdown from `inputs` so the operator can see exactly why a
+ * pocket was flagged. Dimension keys (platform, offer, device, day-part) are
+ * rendered as context; metric keys are grouped below as signal values.
+ *
  * @module
  */
 
@@ -8,11 +13,127 @@ import React from 'react';
 
 import { useAppState } from '../react/useAppState.js';
 
+// ── Label + format tables ────────────────────────────────────────────────────
+
+type MetricFormat = 'count' | 'currency' | 'percent';
+
+const DIMENSION_LABELS: ReadonlyMap<string, string> = new Map([
+  ['daypart', 'Day Part'],
+  ['device', 'Device'],
+  ['offerId', 'Offer'],
+  ['platform', 'Platform']
+]);
+
+type MetricDescriptor = {
+  readonly 'format': MetricFormat;
+  readonly 'label': string;
+};
+
+const METRIC_DESCRIPTORS: ReadonlyMap<string, MetricDescriptor> = new Map([
+  ['approvedLeadRate',  { 'format': 'percent',  'label': 'Approved Lead Rate' }],
+  ['clickCount',        { 'format': 'count',    'label': 'Clicks' }],
+  ['cpl',               { 'format': 'currency', 'label': 'Cost Per Lead' }],
+  ['leadCount',         { 'format': 'count',    'label': 'Leads' }],
+  ['margin',            { 'format': 'percent',  'label': 'Margin' }],
+  ['revenuePerLead',    { 'format': 'currency', 'label': 'Revenue Per Lead' }],
+  ['spend',             { 'format': 'currency', 'label': 'Spend' }]
+]);
+
+const KNOWN_KEYS: ReadonlySet<string> = new Set([
+  ...DIMENSION_LABELS.keys(),
+  ...METRIC_DESCRIPTORS.keys()
+]);
+
+// ── Value formatters ─────────────────────────────────────────────────────────
+
+class Metric {
+  static format(value: unknown, format: MetricFormat): string {
+    if (typeof value !== 'number' || !isFinite(value)) { return '—'; }
+    if (format === 'count') { return value.toLocaleString(); }
+    if (format === 'currency') { return `$${value.toFixed(2)}`; }
+    // percent
+    return `${(value * 100).toFixed(1)}%`;
+  }
+}
+
+/** Convert a camelCase key to a human-readable label as a fallback. */
+function humanizeKey(key: string): string {
+  const result = key
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/^[a-z]/, c => { const result = c.toUpperCase(); return result; });
+  return result;
+}
+
+// ── Sub-components ───────────────────────────────────────────────────────────
+
+interface InputsBreakdownInterface {
+  readonly 'inputs': Record<string, unknown>;
+}
+
+function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Element | null {
+  const keys = Object.keys(inputs);
+  if (keys.length === 0) { return null; }
+
+  // Dimension context rows (string values)
+  const dimensionRows = [...DIMENSION_LABELS.entries()].flatMap(([key, label]) => {
+    if (!(key in inputs)) { return []; }
+    const val = inputs[key];
+    if (val === null || val === undefined || val === '') { return []; }
+    return [<React.Fragment key={key}><dt>{label}</dt><dd>{String(val)}</dd></React.Fragment>];
+  });
+
+  // Known metric rows
+  const metricRows = [...METRIC_DESCRIPTORS.entries()].flatMap(([key, desc]) => {
+    if (!(key in inputs)) { return []; }
+    const formatted = Metric.format(inputs[key], desc.format);
+    return [<React.Fragment key={key}><dt>{desc.label}</dt><dd>{formatted}</dd></React.Fragment>];
+  });
+
+  // Unknown keys — render generically so future additions are visible
+  const unknownRows = keys
+    .filter(k => {return !KNOWN_KEYS.has(k);})
+    .flatMap(k => {
+      const val = inputs[k];
+      if (val === null || val === undefined) { return []; }
+      const display = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      return [
+        <React.Fragment key={k}>
+          <dt>{humanizeKey(k)}</dt><dd>{display}</dd>
+        </React.Fragment>
+      ];
+    });
+
+  const hasDimensions = dimensionRows.length > 0;
+  const hasMetrics = metricRows.length > 0 || unknownRows.length > 0;
+
+  if (!hasDimensions && !hasMetrics) { return null; }
+
+  return (
+    <>
+      {hasDimensions && (
+        <section aria-label="Pocket context">
+          <h5>Context</h5>
+          <dl>{dimensionRows}</dl>
+        </section>
+      )}
+      {hasMetrics && (
+        <section aria-label="Signal breakdown">
+          <h5>Signals</h5>
+          <dl>{metricRows}{unknownRows}</dl>
+        </section>
+      )}
+    </>
+  );
+}
+
+// ── Public component ─────────────────────────────────────────────────────────
+
 export function EvidenceView(): React.JSX.Element {
   const state = useAppState();
   const ev = state.evidence;
+  const narrative = state.narrative;
 
-  if (ev.status === 'idle') {return <></>;}
+  if (ev.status === 'idle') { return <></>; }
 
   return (
     <section aria-label="Evidence">
@@ -20,12 +141,27 @@ export function EvidenceView(): React.JSX.Element {
       {ev.status === 'loading' && <p>Loading…</p>}
       {ev.status === 'error' && <p>Error: {ev.message}</p>}
       {ev.status === 'loaded' && (
-        <dl>
-          <dt>Tier</dt><dd>{ev.evidence.tier}</dd>
-          <dt>Confidence</dt><dd>{(ev.evidence.confidence * 100).toFixed(0)}%</dd>
-          <dt>Sample</dt><dd>{ev.evidence.sampleSize.toLocaleString()} records</dd>
-          <dt>Threshold</dt><dd>{ev.evidence.thresholdCrossed}</dd>
-        </dl>
+        <>
+          <dl>
+            <dt>Tier</dt><dd>{ev.evidence.tier}</dd>
+            <dt>Confidence</dt><dd>{(ev.evidence.confidence * 100).toFixed(0)}%</dd>
+            <dt>Sample</dt><dd>{ev.evidence.sampleSize.toLocaleString()} records</dd>
+            <dt>Threshold</dt><dd>{ev.evidence.thresholdCrossed}</dd>
+          </dl>
+          <InputsBreakdown inputs={ev.evidence.inputs} />
+          {narrative !== null && (
+            <section aria-label="Narrative">
+              <h5>Narrative</h5>
+              <p>{narrative}</p>
+            </section>
+          )}
+          {narrative === null && (
+            <section aria-label="Narrative">
+              <h5>Narrative</h5>
+              <p>Composing…</p>
+            </section>
+          )}
+        </>
       )}
     </section>
   );

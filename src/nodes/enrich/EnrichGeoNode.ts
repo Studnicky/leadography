@@ -23,6 +23,7 @@ import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RowState } from '../../dags/state/RowState.js';
 import type { RowEnrichState } from './RowEnrichState.js';
 
+import { Geohash } from '../../dimensions/geohash.js';
 import { CoordTimezone } from '../../geo/CoordTimezone.js';
 
 // ── Output ports ─────────────────────────────────────────────────────────────
@@ -47,6 +48,7 @@ function readString(record: Record<string, unknown>, key: string): string | null
 function emptyEnrichment(): RowState.EnrichmentType {
   return {
     'country': null,
+    'geohash': null,
     'lat': null,
     'lng': null,
     'localHour': null,
@@ -100,16 +102,16 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
     const provenance: Record<string, RowState.FieldProvenanceType> = {};
 
     if (srcLat !== null) {
-      provenance['lat'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['lat'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
     if (srcLng !== null) {
-      provenance['lng'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['lng'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
     if (srcCountry !== null) {
-      provenance['country'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['country'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
     if (srcTimezone !== null) {
-      provenance['timezone'] = { 'agent': 'source', 'kind': 'provided' };
+      provenance['timezone'] = { 'agent': 'source', 'provenanceType': 'provided' };
     }
 
     // ── Forward path: coords → derive timezone + country ───────────────────
@@ -119,7 +121,7 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
         const derived = this.geo.timezoneFromCoords(srcLat, srcLng);
         if (derived !== null) {
           timezone = derived;
-          provenance['timezone'] = { 'agent': 'enrich-geo:timezoneFromCoords', 'kind': 'derived' };
+          provenance['timezone'] = { 'agent': 'enrich-geo:timezoneFromCoords', 'provenanceType': 'derived' };
         }
       }
 
@@ -129,7 +131,7 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
         const derivedCountry = resolved.country !== '' ? resolved.country : null;
         if (derivedCountry !== null) {
           country = derivedCountry;
-          provenance['country'] = { 'agent': 'enrich-geo:CoordTimezone', 'kind': 'derived' };
+          provenance['country'] = { 'agent': 'enrich-geo:CoordTimezone', 'provenanceType': 'derived' };
         }
       }
     }
@@ -140,8 +142,8 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
       if (centroid !== null) {
         lat = centroid.lat;
         lng = centroid.lng;
-        provenance['lat'] = { 'agent': 'enrich-geo:centroid', 'kind': 'inferred' };
-        provenance['lng'] = { 'agent': 'enrich-geo:centroid', 'kind': 'inferred' };
+        provenance['lat'] = { 'agent': 'enrich-geo:centroid', 'provenanceType': 'inferred' };
+        provenance['lng'] = { 'agent': 'enrich-geo:centroid', 'provenanceType': 'inferred' };
       }
     }
 
@@ -150,6 +152,20 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
     enrichment.lat = lat;
     enrichment.lng = lng;
     enrichment.timezone = timezone;
+
+    // Geohash-4 derived from resolved lat/lng — '0000' when coords absent.
+    // Matches the precision and fallback used by ScoreRecordNode and drilldownFromGraph.
+    enrichment.geohash = lat !== null && lng !== null
+      ? Geohash.encode(lat, lng, 4)
+      : '0000';
+    provenance['geohash'] = { 'agent': 'enrich-geo:geohash', 'provenanceType': 'derived' };
+
+    // Write geohash back to the canonical record so SegmentFoldGather saves it
+    // in the sample ring. ReifyStage then emits lead:geohash via GeoPointBlock's
+    // x-jt-predicate, enabling DrilldownQuery's required triple to match.
+    if (state.row.canonicalRecord !== null && typeof state.row.canonicalRecord === 'object') {
+      state.row.canonicalRecord['geohash'] = enrichment.geohash;
+    }
 
     for (const [field, tag] of Object.entries(provenance)) {
       enrichment.provenance[field] = tag;

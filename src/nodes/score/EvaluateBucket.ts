@@ -1,0 +1,266 @@
+/**
+ * EvaluateBucket — pure per-bucket scoring derivation.
+ *
+ * Reconstructs a `GeoSegmentMetrics.MetricsType` from a bucket's stored raw
+ * inputs (counters + bounded click/CPL series) and a config slice
+ * (`signals`, `tierThresholds`, `sourceEval`). No mutation, no I/O —
+ * deterministic for a given input.
+ *
+ * This is the single source of per-bucket scoring shared by two callers:
+ *   - `SegmentFoldGather.recomputeMetrics` at fold time (with `CONFIG_DEFAULTS`
+ *     so ingest behaviour is byte-identical across config reloads).
+ *   - The worker's recalc-on-config-change path, which re-derives every stored
+ *     bucket's metrics from the live config WITHOUT re-ingesting.
+ *
+ * ## Signal computation
+ *
+ * Seven signals are derived from stored counters and series:
+ *
+ *   validity      = (validContactCount/leadCount) × (approvedCount/qualityTotal)
+ *                   null when either denominator is 0
+ *   monetization  = spend>0 → min(1, (revenue+saleValue)/spend / ROAS_TARGET)
+ *                   else if cplSeries.length>=MIN_CV_OBSERVATIONS →
+ *                     max(0, 1 − min(1, |cplDeviation|))
+ *                   null otherwise
+ *   platformTruth = 1 − |reportedConversions − postbackCount| /
+ *                     max(reportedConversions, postbackCount, 1)
+ *                   null when both are 0
+ *   cadence       = min(1, cv / (2 × CV_THRESHOLD))  over non-zero click entries
+ *                   (near-zero CV = bot-regular = low authenticity)
+ *                   null when fewer than MIN_CV_OBSERVATIONS non-zero entries
+ *   contamination = min(1, (rejectedCount+duplicateCount)/totalCount + spikeBoost)
+ *                   null when totalCount=0 and no spike
+ *   suppression   = (unsubscribeCount+complaintCount)/totalCount
+ *                   null when totalCount=0
+ *   delayedValue  = min(1, meanApprovalLatencyMs / LATENCY_TARGET_MS)
+ *                   null when approvalLatencyCount=0
+ *
+ * @module
+ */
+
+import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
+import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
+import { Kalman } from '../../scoring/internal/kalman.js';
+import { PatternOfLife } from '../../scoring/internal/patternOfLife.js';
+import { Metrics } from '../../scoring/Metrics.js';
+import { TrafficQuality } from '../../scoring/TrafficQuality.js';
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+/** Minimum total records for full sample-size confidence score. */
+const MIN_CONFIDENCE_SAMPLE = 30;
+
+/** Minimum observations for cadence CV computation or CPL deviation. */
+const MIN_CV_OBSERVATIONS = 3;
+
+/** Target ROAS for monetization normalization: ROAS=2 → monetization=1.0. */
+const ROAS_TARGET = 2;
+
+/** Reference approval latency for delayedValue normalization (7 days in ms). */
+const LATENCY_TARGET_MS = 7 * 24 * 3600 * 1000;
+
+// ── EvaluateBucket ────────────────────────────────────────────────────────────
+
+export namespace EvaluateBucket {
+
+  /** Input for {@link EvaluateBucket.evaluate}. */
+  export type InputType = {
+    /** Bounded rolling click-delta series for Kalman spike detection. */
+    'clickSeries': number[];
+    /** Additive count accumulators for the bucket. */
+    'counters': GeoSegmentMetrics.CountersType;
+    /**
+     * Bounded rolling CPL observations. Must already include the current CPL
+     * (callers append before evaluating); this function never mutates it.
+     */
+    'cplSeries': number[];
+    /** Per-signal weight + enable configuration. */
+    'signals': ConfigEntity.Type['signals'];
+    /** Source-evaluation detection thresholds (cadence, drift, spike). */
+    'sourceEval': ConfigEntity.Type['sourceEval'];
+    /** Tier-band threshold floors. */
+    'tierThresholds': ConfigEntity.Type['tierThresholds'];
+  };
+
+  /**
+   * Derive the full metric set for a bucket from its stored counters and
+   * series under the supplied config. Pure: no inputs are mutated.
+   */
+  export function evaluate(input: InputType): GeoSegmentMetrics.MetricsType {
+    const { clickSeries, counters, cplSeries, 'signals': signalsConfig, 'sourceEval': sourceEval, tierThresholds } = input;
+
+    // ── CPL ────────────────────────────────────────────────────────────────────
+
+    const currentCpl = Metrics.cpl({ 'leads': counters.leadCount, 'spend': counters.spend });
+
+    // ── Kalman spike detection ─────────────────────────────────────────────────
+
+    // Peak |spikeScore| across the whole series — a burst anywhere in the bucket
+    // is the fraud signal, not just one at the final entry. (Kalman cold-start
+    // gives a small spikeScore thanks to the large initial covariance, so the
+    // early states do not produce false positives.)
+    let spikeScore: number | null = null;
+    if (clickSeries.length > 0) {
+      const states = Kalman.overSeries(clickSeries);
+      let maxAbs = 0;
+      states.forEach((st) => {
+        const a = Math.abs(st.spikeScore);
+        if (a > maxAbs) { maxAbs = a; }
+      });
+      spikeScore = maxAbs;
+    }
+    const absSpike = spikeScore ?? 0;
+    const spikeBoost: number =
+      absSpike > sourceEval.driftSigma
+        ? Math.min(sourceEval.spikeContaminationMax, (absSpike - sourceEval.driftSigma) * sourceEval.spikeContaminationSlope)
+        : 0;
+
+    // ── Signal: validity ───────────────────────────────────────────────────────
+    // validContactRate × approvedLeadRate; null when either denominator is 0.
+
+    const qualityTotal = counters.postbackCount > 0
+      ? counters.postbackCount
+      : counters.leadCount;
+
+    const vcr: number | null = counters.leadCount > 0
+      ? counters.validContactCount / counters.leadCount
+      : null;
+
+    const alr: number | null = qualityTotal > 0
+      ? counters.approvedCount / qualityTotal
+      : null;
+
+    const validitySignal: number | null =
+      vcr !== null && alr !== null ? vcr * alr : null;
+
+    // ── Signal: monetization ───────────────────────────────────────────────────
+    // spend > 0 → ROAS path; else CPL deviation path; null when neither available.
+
+    let monetizationSignal: number | null = null;
+    if (counters.spend > 0) {
+      const totalRevenue = counters.revenue + counters.saleValue;
+      const roas = totalRevenue / counters.spend;
+      monetizationSignal = Math.min(1, roas / ROAS_TARGET);
+    } else if (cplSeries.length >= MIN_CV_OBSERVATIONS && currentCpl !== null) {
+      const baseline = PatternOfLife.baseline(cplSeries);
+      const cplDeviation = PatternOfLife.deviation(currentCpl, baseline);
+      monetizationSignal = Math.max(0, 1 - Math.min(1, Math.abs(cplDeviation)));
+    }
+
+    // ── Signal: platformTruth ──────────────────────────────────────────────────
+    // Agreement between platform-reported conversions and actual postback count.
+
+    let platformTruthSignal: number | null = null;
+    const maxConv = Math.max(counters.reportedConversions, counters.postbackCount);
+    if (maxConv > 0) {
+      const discrepancy = Math.abs(counters.reportedConversions - counters.postbackCount);
+      platformTruthSignal = 1 - Math.min(1, discrepancy / maxConv);
+    }
+
+    // ── Signal: cadence ────────────────────────────────────────────────────────
+    // Authenticity from click-volume CV. Near-zero CV is the bot signal (machine-
+    // regular cadence) → LOW authenticity; human-like irregularity raises it.
+    // (High-CV bursts are caught separately by the contamination/Kalman signal.)
+
+    let cadenceSignal: number | null = null;
+    const nonZeroClicks = clickSeries.filter(v => {return v > 0;});
+    if (nonZeroClicks.length >= MIN_CV_OBSERVATIONS) {
+      const mean = nonZeroClicks.reduce((s, v) => {return s + v;}, 0) / nonZeroClicks.length;
+      if (mean > 0) {
+        const variance = nonZeroClicks.reduce((s, v) => {return s + (v - mean) ** 2;}, 0) / nonZeroClicks.length;
+        const std = Math.sqrt(variance);
+        const cv = std / mean;
+        cadenceSignal = Math.min(1, cv / (2 * sourceEval.cvThreshold));
+      } else {
+        // All clicks are 0 but passed the filter — shouldn't happen; treat as null.
+        cadenceSignal = null;
+      }
+    }
+
+    // ── Signal: contamination ──────────────────────────────────────────────────
+    // (rejected + duplicate) / total + Kalman spike boost.
+
+    let contaminationSignal: number | null = null;
+    if (counters.totalCount > 0 || spikeBoost > 0) {
+      const baseContamination = counters.totalCount > 0
+        ? (counters.rejectedCount + counters.duplicateCount) / counters.totalCount
+        : 0;
+      contaminationSignal = Math.min(1, baseContamination + spikeBoost);
+    }
+
+    // ── Signal: suppression ────────────────────────────────────────────────────
+    // (unsubscribe + complaint) / totalCount.
+
+    let suppressionSignal: number | null = null;
+    if (counters.totalCount > 0) {
+      suppressionSignal = (counters.unsubscribeCount + counters.complaintCount) / counters.totalCount;
+    }
+
+    // ── Signal: delayedValue ───────────────────────────────────────────────────
+    // Mean approval latency relative to LATENCY_TARGET_MS.
+
+    let delayedValueSignal: number | null = null;
+    if (counters.approvalLatencyCount > 0) {
+      const meanLatencyMs = counters.approvalLatencyMsSum / counters.approvalLatencyCount;
+      delayedValueSignal = Math.min(1, meanLatencyMs / LATENCY_TARGET_MS);
+    }
+
+    // ── Signal values aggregate ────────────────────────────────────────────────
+
+    const signalValues: TrafficQuality.SignalValuesType = {
+      'cadence': cadenceSignal,
+      'contamination': contaminationSignal,
+      'delayedValue': delayedValueSignal,
+      'monetization': monetizationSignal,
+      'platformTruth': platformTruthSignal,
+      'suppression': suppressionSignal,
+      'validity': validitySignal
+    };
+
+    // ── Composite ──────────────────────────────────────────────────────────────
+
+    const hasAnySignal = Object.values(signalValues).some(v => {return v !== null;});
+
+    let tier: GeoSegmentMetrics.MetricsType['tier'] = null;
+    let trafficQuality: number | null = null;
+    let signalsBreakdown: GeoSegmentMetrics.SignalsBreakdownType | null = null;
+
+    if (hasAnySignal) {
+      const result = TrafficQuality.composite({
+        'signals': signalValues,
+        'signalsConfig': signalsConfig,
+        'thresholds': tierThresholds
+      });
+      tier = result.tier;
+      trafficQuality = result.score;
+      signalsBreakdown = { ...signalValues };
+    }
+
+    // ── Derived scalar metrics ─────────────────────────────────────────────────
+
+    const approvedLeadRate = alr;
+    const margin = Metrics.margin({ 'payout': counters.payout, 'revenue': counters.revenue });
+    const revenuePerLead = Metrics.revenuePerLead({ 'leads': counters.leadCount, 'revenue': counters.revenue });
+
+    // ── Confidence ─────────────────────────────────────────────────────────────
+    // 60% sample size + 40% signal completeness (non-null / 7).
+
+    const sampleScore = Math.min(1, counters.totalCount / MIN_CONFIDENCE_SAMPLE);
+    const nonNullSignalCount = Object.values(signalValues).filter(v => {return v !== null;}).length;
+    const completeness = nonNullSignalCount / 7;
+    const confidence = 0.6 * sampleScore + 0.4 * completeness;
+
+    return {
+      'approvedLeadRate': approvedLeadRate,
+      'confidence': confidence,
+      'cpl': currentCpl,
+      'margin': counters.revenue > 0 || counters.payout > 0 ? margin : null,
+      'revenuePerLead': revenuePerLead,
+      'signals': signalsBreakdown,
+      'tier': tier,
+      'trafficQuality': trafficQuality
+    };
+  }
+
+}

@@ -45,6 +45,7 @@ const LAT_PRED = DataFactory.namedNode(LeadographyIris.latitudePred);
 const LNG_PRED = DataFactory.namedNode(LeadographyIris.longitudePred);
 const COUNTRY_PRED = DataFactory.namedNode(LeadographyIris.countryPred);
 const TIMEZONE_PRED = DataFactory.namedNode(LeadographyIris.timezonePred);
+const GEOHASH_PRED = DataFactory.namedNode(LeadographyIris.geohashPred);
 const XSD_INTEGER = DataFactory.namedNode(`${LeadographyIris.XSD}integer`);
 const XSD_DECIMAL = DataFactory.namedNode(`${LeadographyIris.XSD}decimal`);
 
@@ -91,30 +92,37 @@ export class ProjectEnrichmentNode extends ScalarNode<NormalizeFlowState, Output
     }
 
     // latitude — project only when enrichment-inferred (centroid), not when provided by adapter
-    if (enrichment.lat !== null && prov['lat']?.kind !== 'provided') {
+    if (enrichment.lat !== null && prov['lat']?.provenanceType !== 'provided') {
       state.quads.push(
         DataFactory.quad(subject, LAT_PRED, DataFactory.literal(String(enrichment.lat), XSD_DECIMAL), DATA_GRAPH)
       );
     }
 
     // longitude — same rule as latitude
-    if (enrichment.lng !== null && prov['lng']?.kind !== 'provided') {
+    if (enrichment.lng !== null && prov['lng']?.provenanceType !== 'provided') {
       state.quads.push(
         DataFactory.quad(subject, LNG_PRED, DataFactory.literal(String(enrichment.lng), XSD_DECIMAL), DATA_GRAPH)
       );
     }
 
     // country — project only when derived from coordinates, not when provided by adapter
-    if (enrichment.country !== null && prov['country']?.kind !== 'provided') {
+    if (enrichment.country !== null && prov['country']?.provenanceType !== 'provided') {
       state.quads.push(
         DataFactory.quad(subject, COUNTRY_PRED, DataFactory.literal(enrichment.country), DATA_GRAPH)
       );
     }
 
     // timezone — project only when derived from coordinates
-    if (enrichment.timezone !== null && prov['timezone']?.kind !== 'provided') {
+    if (enrichment.timezone !== null && prov['timezone']?.provenanceType !== 'provided') {
       state.quads.push(
         DataFactory.quad(subject, TIMEZONE_PRED, DataFactory.literal(enrichment.timezone), DATA_GRAPH)
+      );
+    }
+
+    // geohash — always emit; '0000' is a valid fallback value for coord-absent records
+    if (enrichment.geohash !== null) {
+      state.quads.push(
+        DataFactory.quad(subject, GEOHASH_PRED, DataFactory.literal(enrichment.geohash), DATA_GRAPH)
       );
     }
 

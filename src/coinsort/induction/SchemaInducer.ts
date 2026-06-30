@@ -32,18 +32,18 @@ export namespace SchemaInducer {
 
   // ── Namespace-private helpers ──────────────────────────────────────────
 
-  const TYPE_PROPERTY_MAP: Record<ShapeObservationAccumulator.PrimitiveKindType, JsonSchemaPropertyType> = {
+  const TYPE_PROPERTY_MAP: Record<ShapeObservationAccumulator.PrimitiveCategoryType, JsonSchemaPropertyType> = {
     'boolean': { 'type': 'boolean' },
     'date': { 'format': 'date-time', 'type': 'string' },
     'number': { 'type': 'number' },
     'string': { 'type': 'string' }
   };
 
-  function toProperty(types: ShapeObservationAccumulator.PrimitiveKindType[]): JsonSchemaPropertyType {
+  function toProperty(types: ShapeObservationAccumulator.PrimitiveCategoryType[]): JsonSchemaPropertyType {
     if (types.length === 1) {
-      const kind = types[0];
-      if (kind !== undefined) {
-        return TYPE_PROPERTY_MAP[kind];
+      const category = types[0];
+      if (category !== undefined) {
+        return TYPE_PROPERTY_MAP[category];
       }
     }
     return { 'type': 'string' };
@@ -55,7 +55,7 @@ export namespace SchemaInducer {
    * Derives a Draft-07 JSON Schema from field statistics.
    *
    * Fields present in `threshold` fraction of rows appear in `required`.
-   * Each field's `type` (or `format`) is resolved from the primitive kinds
+   * Each field's `type` (or `format`) is resolved from the primitive categories
    * observed across all rows.
    */
   export function induce(opts: InduceOptsType): JsonSchemaType {

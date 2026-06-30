@@ -30,24 +30,59 @@
  * @module
  */
 
+import type { CheckpointStoreInterface } from '@studnicky/dagonizer/contracts';
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
+import type { NamedNode } from 'n3';
+
+import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
+import { CircuitBreaker } from '@studnicky/resilience';
 import MiniSearch from 'minisearch';
+import { DataFactory, Store } from 'n3';
 
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
+import type { SourcePayload } from '../dags/state/SourcePayload.js';
 import type { GroupNodeType } from '../drilldown/types/index.js';
+import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
+import type { DataGap } from '../schemas/analysis/DataGap.js';
+import type { TrafficJoinRecord } from '../schemas/analysis/TrafficJoinRecord.js';
+import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
 
-import { HierarchicalGrouper } from '../drilldown/modules/HierarchicalGrouper.js';
+import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
+import { DrillDown } from '../drilldown/modules/DrillDown.js';
+import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.js';
+import { HoldoutSuggester } from '../experiments/HoldoutSuggester.js';
+import { LandingPageDiff } from '../experiments/LandingPageDiff.js';
 import { CountryCentroid } from '../geo/CountryCentroid.js';
+import { RejectsGraph } from '../graph/RejectsGraph.js';
 import { Insights } from '../insights/Insights.js';
-import { LeadographyIris } from '../ontology/LeadographyIris.js';
+import { NoopLlmClient } from '../llm/NoopLlmClient.js';
+import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
+import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
+import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
+import { TrafficJoinProjector } from '../schemas/analysis/TrafficJoinProjector.js';
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
+import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
+import { ComputeDataGaps } from './computeDataGaps.js';
+import { DrilldownQuery } from './DrilldownQuery.js';
 import { EmbedStage } from './EmbedStage.js';
+import { InducedAdapter } from './InducedAdapter.js';
+import { InductionPass } from './inductionPass.js';
+import { LineageQuery } from './lineageQuery.js';
+import { Log } from './Log.js';
+import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
+import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore.js';
+import { WorkerPersistence } from './persistence/WorkerPersistence.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
+import { RejectsQuery } from './rejectsQuery.js';
 import { runIngest } from './runIngest.js';
+import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
+import { TimelineQuery } from './timelineQuery.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
@@ -58,6 +93,31 @@ type WorkerContextType = {
 
 const workerContext = globalThis as unknown as WorkerContextType;
 
+// ── Headless-mode detection ───────────────────────────────────────────────────
+// True when running inside a real browser context (main thread or Web Worker),
+// where indexedDB is available on the global scope. False in Node.js / headless
+// test environments, which use StubEmbedder instead of TransformersEmbedder.
+const IS_BROWSER = 'indexedDB' in globalThis;
+
+// ── Module-level shared logger ────────────────────────────────────────────────
+// Two transports: the worker-context console (visible in DevTools worker scope)
+// AND a FunctionTransport that forwards every record to the main thread as a
+// `log` message, so the page console (and tooling) sees the worker timeline.
+
+const logger = Logger.create({
+  'level': 'debug',
+  'transports': [
+    ConsoleTransport.create({ 'level': 'debug' }),
+    FunctionTransport.create((record) => {
+      workerContext.postMessage({ 'level': String(record.level), 'line': safeStringify(record), 'type': 'log' });
+    })
+  ]
+});
+
+// Boot breadcrumb: fires at worker module-load time. If this never reaches the
+// main thread, the worker module itself failed to load/execute.
+logger.info(Log.entry({ 'component': 'worker', 'message': 'worker module loaded' }));
+
 // ── Geohash-4 decoder ────────────────────────────────────────────────────────
 
 const GH_ALPHABET = '0123456789bcdefghjkmnpqrstuvwxyz';
@@ -66,6 +126,31 @@ for (let i = 0; i < GH_ALPHABET.length; i++) {
   const ch = GH_ALPHABET[i];
   if (ch !== undefined) {
     GH_CHAR_MAP[ch] = i;
+  }
+}
+
+// ── CSV sample parser for schema induction ────────────────────────────────────
+
+class SampleCsv {
+  static parse(text: string, maxRows: number): Record<string, string>[] {
+    const lines = text.split(/\r?\n/);
+    if (lines.length < 2) { return []; }
+    const headers = (lines[0] ?? '').split(',').map(h => { const result = h.trim().replace(/^"|"$/g, ''); return result; });
+    const rows: Record<string, string>[] = [];
+    for (let i = 1; i < lines.length && rows.length < maxRows; i++) {
+      const line = lines[i] ?? '';
+      if (line.trim().length === 0) { continue; }
+      const values = line.split(',').map(v => { const result = v.trim().replace(/^"|"$/g, ''); return result; });
+      const row: Record<string, string> = {};
+      for (let j = 0; j < headers.length; j++) {
+        const key = headers[j];
+        if (key !== undefined && key.length > 0) {
+          row[key] = values[j] ?? '';
+        }
+      }
+      rows.push(row);
+    }
+    return rows;
   }
 }
 
@@ -95,17 +180,74 @@ class Geohash4 {
 
 // ── Pocket coordinate resolution ─────────────────────────────────────────────
 
+type PocketCoordType = { 'geoType': Protocol.GeoType; 'lat': number; 'lng': number };
+
 class PocketCoord {
-  static resolve(country: string, geohash: string): { 'lat': number; 'lng': number } {
+  static resolve(country: string, geohash: string): PocketCoordType {
+    // A real geohash-4 cell (not the '0000' no-geo sentinel) comes from the
+    // record's own coordinates → derived geo at cell precision. Prefer it over
+    // the coarser country centroid.
+    if (geohash !== '0000') {
+      const gh4 = Geohash4.decode(geohash);
+      if (gh4 !== null) {
+        return { 'geoType': 'derived', 'lat': gh4.lat, 'lng': gh4.lng };
+      }
+    }
+    // No usable cell: fall back to the country centroid — inferred, country-level.
     const centroid = CountryCentroid.lookup({ 'country': country });
     if (centroid !== null) {
-      return centroid;
+      return { 'geoType': 'inferred', 'lat': centroid.lat, 'lng': centroid.lng };
     }
-    const gh4 = Geohash4.decode(geohash);
-    if (gh4 !== null) {
-      return gh4;
-    }
-    return { 'lat': -87.978515625, 'lng': -174.462890625 };
+    // No geohash and no country centroid — geo is unresolvable. Return 'none'
+    // so map layers can exclude this pocket without dropping it from state.
+    return { 'geoType': 'none', 'lat': 0, 'lng': 0 };
+  }
+}
+
+
+// ── Myrm session graph ────────────────────────────────────────────────────────
+
+class MyrmGraph {
+  readonly #store: Store;
+  readonly #graph: NamedNode;
+  #seq: number;
+
+  constructor(store: Store) {
+    this.#store = store;
+    this.#graph = DataFactory.namedNode('urn:leadography:graph:myrm:session');
+    this.#seq = 0;
+  }
+
+  saveTurn(turn: { 'role': 'assistant' | 'user'; 'text': string; 'ts': number }): void {
+    const id = DataFactory.namedNode(`urn:leadography:myrm:turn:${this.#seq++}`);
+    const role = DataFactory.namedNode('urn:leadography:myrm#role');
+    const textPred = DataFactory.namedNode('urn:leadography:myrm#text');
+    const tsPred = DataFactory.namedNode('urn:leadography:myrm#ts');
+    this.#store.addQuad(DataFactory.quad(id, role, DataFactory.literal(turn.role), this.#graph));
+    this.#store.addQuad(DataFactory.quad(id, textPred, DataFactory.literal(turn.text), this.#graph));
+    this.#store.addQuad(DataFactory.quad(id, tsPred, DataFactory.literal(String(turn.ts), DataFactory.namedNode('http://www.w3.org/2001/XMLSchema#integer')), this.#graph));
+  }
+
+  loadContext(): { 'role': 'assistant' | 'user'; 'text': string; 'ts': number }[] {
+    const subjects = [...new Set(
+      this.#store.getQuads(null, null, null, this.#graph).map(q => { const result = q.subject.value; return result; })
+    )];
+    const rolePred = DataFactory.namedNode('urn:leadography:myrm#role');
+    const textPred = DataFactory.namedNode('urn:leadography:myrm#text');
+    const tsPred = DataFactory.namedNode('urn:leadography:myrm#ts');
+    const turns = subjects.map(s => {
+      const sNode = DataFactory.namedNode(s);
+      const roleVal = this.#store.getObjects(sNode, rolePred, this.#graph)[0]?.value ?? 'assistant';
+      const textVal = this.#store.getObjects(sNode, textPred, this.#graph)[0]?.value ?? '';
+      const tsVal = parseInt(this.#store.getObjects(sNode, tsPred, this.#graph)[0]?.value ?? '0', 10);
+      return { 'role': roleVal as 'assistant' | 'user', 'text': textVal, 'ts': tsVal };
+    });
+    return turns.sort((a, b) => {return a.ts - b.ts;});
+  }
+
+  clear(): void {
+    this.#store.removeMatches(null, null, null, this.#graph);
+    this.#seq = 0;
   }
 }
 
@@ -145,6 +287,81 @@ let keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
 /** FIFO record IRI registry for cap-based eviction. Default cap: 10 000. */
 const registry = new RecordRegistry();
 
+/** Blobs retained for low-confidence uploads pending user confirmation. */
+const activePendingUploads = new Map<string, { 'file': File; 'source': SourcePayload.Type }>();
+/** N3 store for Myrm conversation turns — persists for the worker lifetime. */
+const myrmStore = new Store();
+const myrmGraph = new MyrmGraph(myrmStore);
+
+
+// ── Persistence store ─────────────────────────────────────────────────────────
+
+class PersistenceStoreBoot {
+  static async open(): Promise<PersistenceStoreInterface> {
+    try {
+      const store = IndexedDbPersistenceStore.open();
+      await store.connect();
+      return store;
+    } catch {
+      const store = new InMemoryPersistenceStore();
+      await store.connect();
+      return store;
+    }
+  }
+}
+let persistenceStore: PersistenceStoreInterface | null = null;
+
+// ── LLM config (received from the main thread) ────────────────────────────────
+
+
+/**
+ * Latest LLM backend config forwarded from the main thread via `set-llm-config`.
+ * Null until the first `set-llm-config` message arrives.
+ *
+ * The main thread resolves `LlmProvider.resolveConfig()` (which reads
+ * localStorage) before each upload and posts the serialisable descriptor here
+ * so the worker can instantiate a real adapter without touching localStorage.
+ */
+let activeLlmConfig: LlmWorkerConfigType | null = null;
+
+/**
+ * Constructs a live `LlmClientInterface` from the worker's active LLM config.
+ *
+ * On success: returns `ProviderInstantiator.instantiate(...)` wrapped in
+ * `ResilientLlmClient` (retry + circuit-breaker).
+ *
+ * Degradation paths:
+ *   - config is null → NoopLlmClient (no backend configured / headless).
+ *   - instantiate throws → NoopLlmClient.
+ *     Common causes: `gemini-nano` requires `window.ai` which is absent in a
+ *     Web Worker; `web-llm` requires WebGPU / DOM APIs unavailable in workers.
+ *     Both degrade gracefully rather than crashing the pipeline.
+ */
+class WorkerLlmFactory {
+  static create(config: LlmWorkerConfigType | null): NoopLlmClient | ResilientLlmClient {
+    if (config === null) {
+      return new NoopLlmClient();
+    }
+    try {
+      const adapter = ProviderInstantiator.instantiate(config.providerId, {
+        'apiKeys': config.apiKeys,
+        ...(config.model !== undefined ? { 'model': config.model } : {})
+      });
+      const circuit = CircuitBreaker.builder()
+        .withFailureThreshold(5)
+        .withResetTimeoutMs(60_000)
+        .build();
+      return new ResilientLlmClient(adapter, circuit, {
+        'baseBackoffMs': 200,
+        'maxAttempts': 3,
+        'maxBackoffMs': 5_000
+      });
+    } catch {
+      return new NoopLlmClient();
+    }
+  }
+}
+
 // ── Active services accessor ──────────────────────────────────────────────────
 
 /**
@@ -178,7 +395,7 @@ function bucketToPocket(
     'count': bucket.counters.totalCount,
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
     'device': bucket.dimensionKey.device,
-    'geoKind': 'inferred',
+    'geoType': coord.geoType,
     'h3Cell': bucket.dimensionKey.geohash,
     'lat': coord.lat,
     'lng': coord.lng,
@@ -204,13 +421,24 @@ class FoldAccumulator {
       if (existing === undefined) {
         target[key] = { ...bucket, 'sampleIris': [...bucket.sampleIris] };
       } else {
+        existing.counters.approvalLatencyCount += bucket.counters.approvalLatencyCount;
+        existing.counters.approvalLatencyMsSum += bucket.counters.approvalLatencyMsSum;
         existing.counters.approvedCount += bucket.counters.approvedCount;
         existing.counters.clickCount += bucket.counters.clickCount;
+        existing.counters.complaintCount += bucket.counters.complaintCount;
+        existing.counters.duplicateCount += bucket.counters.duplicateCount;
         existing.counters.leadCount += bucket.counters.leadCount;
+        existing.counters.payout += bucket.counters.payout;
         existing.counters.postbackCount += bucket.counters.postbackCount;
+        existing.counters.refundValue += bucket.counters.refundValue;
         existing.counters.rejectedCount += bucket.counters.rejectedCount;
+        existing.counters.reportedConversions += bucket.counters.reportedConversions;
+        existing.counters.revenue += bucket.counters.revenue;
+        existing.counters.saleValue += bucket.counters.saleValue;
         existing.counters.spend += bucket.counters.spend;
         existing.counters.totalCount += bucket.counters.totalCount;
+        existing.counters.unsubscribeCount += bucket.counters.unsubscribeCount;
+        existing.counters.validContactCount += bucket.counters.validContactCount;
         const remaining = 20 - existing.sampleIris.length;
         if (remaining > 0) {
           existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
@@ -262,7 +490,37 @@ function postAggregateDelta(ctx: WorkerContextType): void {
   for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
     pockets.push(bucketToPocket(pocketId, bucket));
   }
-  ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': pockets } satisfies Protocol.AggregateDeltaMsgType);
+  ctx.postMessage({ 'pockets': pockets, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
+}
+
+function postDataGaps(ctx: WorkerContextType, minBaselineSamples: number): void {
+  const result = ComputeDataGaps.fromFold(activeMetrics, minBaselineSamples);
+  const allGaps: DataGap.Type[] = [];
+  for (const bucketGaps of result.gaps.values()) {
+    for (const gap of bucketGaps) {
+      allGaps.push(gap);
+    }
+  }
+  ctx.postMessage({
+    'gaps': allGaps,
+    'globalWarnings': result.globalWarnings,
+    'lowSamplePocketIds': [...result.lowSamplePocketIds],
+    'type': 'data:gap'
+  } satisfies Protocol.DataGapsMsgType);
+}
+
+function postAnomalies(ctx: WorkerContextType): void {
+  const pockets: AnomalyDetector.ScoredPocketType[] = [];
+  for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
+    pockets.push({ 'metrics': bucket.metrics, 'pocketId': pocketId });
+  }
+  const anomalies = AnomalyDetector.detect(pockets);
+  // Anomalies surface as an in-app toast via the ANOMALIES_DETECTED FSM event —
+  // no external delivery (no Slack/Discord; consistent with RT-1 zero-origin).
+  ctx.postMessage({
+    'anomalies': anomalies,
+    'type': 'anomaly:detected'
+  } satisfies Protocol.AnomalyDetectedMsgType);
 }
 
 // ── DrilldownGroupNode serialization ─────────────────────────────────────────
@@ -301,6 +559,7 @@ class DrilldownSerializer {
       'grouped': grouped,
       'property': node.property,
       'recordCount': recordCount,
+      'richValue': node.value,
       'value': valueStr
     };
   }
@@ -308,46 +567,51 @@ class DrilldownSerializer {
 
 // ── Message handlers ─────────────────────────────────────────────────────────
 
-class Upload {
-  static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
-    // Acquire or create the persistent service container.
-    activeContainer ??= new ServiceContainer({ 'forBrowser': true });
-    const container = activeContainer;
-
-    // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
-    // No TieredGraphStore, no Comunica, no embedder on the load path.
-    const loadWasPrepared = container.loadPrepared;
-    if (!loadWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'load', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
-    }
-    await container.prepareLoad();
-    if (!loadWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'load', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
-    }
-
-    const services = container.services();
-
-    const source = {
-      'fileId': msg.uploadId,
-      'fileName': msg.file.name,
-      'formatHint': null,
-      'mimeType': msg.file.type.length > 0 ? msg.file.type : null,
-      'sizeBytes': msg.file.size,
-      'source': msg.file as Blob,
-      'uploadedAt': Date.now()
-    };
-
-    // Resolve adaptive load-stage knobs (allow set-cap override for recordClamp).
-    const stageConfig = StageConfig.resolve();
+/**
+ * Runs the full ingest pipeline for a single source and posts all progress,
+ * completion, reify, and embed messages. Called both from the initial upload
+ * path (after auto-proceed) and from `ConfirmSource` after the user confirms
+ * a low-confidence detection.
+ */
+class IngestAndPost {
+  static async run(opts: {
+    'checkpointStore': CheckpointStoreInterface;
+    'ctx': WorkerContextType;
+    'forcedModel'?: string;
+    'llmClient': LlmClientInterface;
+    'services': DagServices.Interface;
+    'source': SourcePayload.Type;
+    'stageConfig': StageConfig.ResolvedType;
+    'uploadId': string;
+  }): Promise<void> {
+    const { checkpointStore, ctx, forcedModel, llmClient, services, source, stageConfig, uploadId } = opts;
 
     // Run the LOAD-only path: no RDF quad projection, no graphio chain, no SPARQL.
-    // The in-memory fold accumulator + capped sample ring are the source of truth.
-    const { metrics, rejects, sampleRecords } = await runIngest({
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': uploadId },
+      'message': `run-ingest begin uploadId=${uploadId}`,
+      'operation': 'run-ingest-begin'
+    }));
+    const ingestArgs: Parameters<typeof runIngest>[0] = {
+      'checkpointStore': checkpointStore,
       'graph': false,
+      'llmClient': llmClient,
+      'logger': logger,
       'services': services,
       'sources': [source],
       'stageConfig': stageConfig
-    });
+    };
+    if (forcedModel !== undefined) {
+      ingestArgs.forcedModel = forcedModel;
+    }
+    const { metrics, rejects, sampleRecords } = await runIngest(ingestArgs);
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': uploadId },
+      'message': `run-ingest after uploadId=${uploadId}`,
+      'operation': 'run-ingest-after'
+    }));
 
     // Merge this upload's fold deltas into the persistent accumulator.
     FoldAccumulator.merge(activeMetrics, metrics);
@@ -368,92 +632,350 @@ class Upload {
 
     // Post load:progress — single snapshot for Wave 1.
     ctx.postMessage({
-      'kind': 'load:progress',
-      'processed': recordCount
+      'processed': recordCount,
+      'type': 'load:progress'
     } satisfies Protocol.LoadProgressMsgType);
 
     // Post the full aggregate (ensures UI is reconciled after fold merge).
     postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
+    postAnomalies(ctx);
 
     // Post load:complete — signals the UI that the load stage is done and
     // the sample ring is stable for the deferred reify/embed stage (Wave 2).
     ctx.postMessage({
-      'kind': 'load:complete',
       'recordCount': recordCount,
-      'sampleCount': activeSampleRecords.length
+      'sampleCount': activeSampleRecords.length,
+      'type': 'load:complete'
     } satisfies Protocol.LoadCompleteMsgType);
 
     // Post individual reject rows.
     for (const reject of rejects) {
       ctx.postMessage({
-        'kind': 'reject:row',
         'row': {
           'raw': reject.rawRow ?? {},
           'reason': reject.reason,
           'rowIndex': reject.rowIndex ?? 0,
-          'uploadId': msg.uploadId
-        }
+          'uploadId': uploadId
+        },
+        'type': 'reject:row'
       } satisfies Protocol.RejectRowMsgType);
+    }
+
+    // Snapshot container reference — guard against clear arriving mid-flight.
+    const container = activeContainer;
+    if (container === null) {
+      return;
     }
 
     // ── prepare:reify — dynamically imports TieredGraphStore + Comunica. ──
     // First time this runs (after load completes), Comunica is initialised.
     const reifyWasPrepared = container.reifyPrepared;
     if (!reifyWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'reify', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'reify', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
     await container.prepareReify();
     if (!reifyWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'reify', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'reify', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
 
-    // Deferred REIFY stage: project quads + provenance writes for the capped sample.
+    // Persist load-path parse-level rejects to the dead-letter graph now that the
+    // graph store is initialised (prepareReify wires TieredGraphStore + Comunica).
     const reifyServices = container.services();
+    await RejectsGraph.write(rejects, reifyServices.graphStore);
+
+    // Deferred REIFY stage: project quads + provenance writes for the capped sample.
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'message': 'reify-stage begin',
+      'operation': 'reify-begin'
+    }));
     const reifyResult = await ReifyStage.run({
       'batchSize': stageConfig.batchSize,
+      'logger': logger,
       'onProgress': ({ processed, total }) => {
-        ctx.postMessage({ 'kind': 'reify:progress', 'processed': processed, 'total': total } satisfies Protocol.ReifyProgressMsgType);
+        ctx.postMessage({ 'processed': processed, 'total': total, 'type': 'reify:progress' } satisfies Protocol.ReifyProgressMsgType);
       },
       'records': activeSampleRecords,
       'services': reifyServices
     });
+    // Persist reify-level rejects to dead-letter graph.
+    await RejectsGraph.write(reifyResult.rejects, reifyServices.graphStore);
+
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'entityCount': reifyResult.entityCount, 'quadCount': reifyResult.quadCount, 'rejectCount': reifyResult.rejectCount },
+      'message': `reify-stage after entities=${reifyResult.entityCount} quads=${reifyResult.quadCount} rejects=${reifyResult.rejectCount}`,
+      'operation': 'reify-after'
+    }));
     ctx.postMessage({
       'entityCount': reifyResult.entityCount,
-      'kind': 'reify:complete',
-      'quadCount': reifyResult.quadCount
+      'quadCount': reifyResult.quadCount,
+      'type': 'reify:complete'
     } satisfies Protocol.ReifyCompleteMsgType);
 
     // ── prepare:embed — dynamically imports InMemoryVecStore + embedder. ──
     // In browser mode this loads ONNX WASM and calls embedder.connect().
     const embedWasPrepared = container.embedPrepared;
     if (!embedWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'embed', 'status': 'start' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'embed', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
     await container.prepareEmbed();
     if (!embedWasPrepared) {
-      ctx.postMessage({ 'kind': 'prepare:phase', 'phase': 'embed', 'status': 'done' } satisfies Protocol.PreparePhaseMsgType);
+      ctx.postMessage({ 'phase': 'embed', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
 
     // Deferred EMBED stage: batch embed + vector upsert for the capped sample.
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'message': 'embed-stage begin',
+      'operation': 'embed-begin'
+    }));
     const embedServices = container.services();
     const embedResult = await EmbedStage.run({
       'batchSize': stageConfig.batchSize,
+      'logger': logger,
       'onProgress': ({ processed, total }) => {
-        ctx.postMessage({ 'kind': 'embed:progress', 'processed': processed, 'total': total } satisfies Protocol.EmbedProgressMsgType);
+        ctx.postMessage({ 'processed': processed, 'total': total, 'type': 'embed:progress' } satisfies Protocol.EmbedProgressMsgType);
       },
       'records': activeSampleRecords,
       'services': embedServices
     });
-    ctx.postMessage({ 'kind': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'vectorCount': embedResult.vectorCount },
+      'message': `embed-stage after vectors=${embedResult.vectorCount}`,
+      'operation': 'embed-after'
+    }));
+    ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
     // Rebuild keyword index from the embed pass (more efficient than re-querying vecStore).
+    // Deduplicate by id: activeSampleRecords accumulates records from multiple uploads,
+    // and scenario-shared entities (same IRI in both everflow + meta, for example) may
+    // appear more than once — MiniSearch throws on duplicate id in addAll.
     if (embedResult.keywordDocs.length > 0) {
       keywordIndex.removeAll();
-      keywordIndex.addAll([...embedResult.keywordDocs]);
+      const seenDocIds = new Set<string>();
+      const uniqueKeywordDocs = embedResult.keywordDocs.filter((doc) => {
+        if (seenDocIds.has(doc.id)) { return false; }
+        seenDocIds.add(doc.id);
+        return true;
+      });
+      keywordIndex.addAll(uniqueKeywordDocs);
     }
 
     // Graph and vector stores remain alive for drilldown/ask queries.
     // disposeAll() is called only on clear (not between phases).
+
+    // Persist durable state after each successful upload.
+    if (persistenceStore !== null) {
+      const graphStoreForPersist = container.graphStoreInstance();
+      const vecStoreForPersist = container.vecStoreInstance();
+      if (graphStoreForPersist !== null && vecStoreForPersist !== null) {
+        const graphNQuads = await graphStoreForPersist.serializeHotToNQuads();
+        const vecSnapshot = vecStoreForPersist.serialize();
+        const keywordJson = JSON.stringify(keywordIndex.toJSON());
+        await WorkerPersistence.persist(
+          persistenceStore,
+          activeMetrics,
+          graphNQuads,
+          vecSnapshot,
+          keywordJson
+        );
+      }
+    }
+  }
+}
+
+class Upload {
+  static async handle(msg: Protocol.UploadMsgType, ctx: WorkerContextType): Promise<void> {
+    logger.info(Log.entry({
+      'component': 'worker',
+      'context': { 'uploadId': msg.uploadId },
+      'message': `upload received uploadId=${msg.uploadId}`,
+      'operation': 'upload'
+    }));
+
+    // Acquire or create the persistent service container.
+    activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
+    const container = activeContainer;
+
+    // ── prepare:load — constructs geo/time/scoring/adapters/coinsort. ─────
+    // No TieredGraphStore, no Comunica, no embedder on the load path.
+    const loadWasPrepared = container.loadPrepared;
+    if (!loadWasPrepared) {
+      ctx.postMessage({ 'phase': 'load', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
+    }
+    await container.prepareLoad();
+    if (!loadWasPrepared) {
+      ctx.postMessage({ 'phase': 'load', 'status': 'done', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
+    }
+
+    const services = container.services();
+
+    const source: SourcePayload.Type = {
+      'fileId': msg.uploadId,
+      'fileName': msg.file.name,
+      'formatHint': null,
+      'mimeType': msg.file.type.length > 0 ? msg.file.type : null,
+      'sizeBytes': msg.file.size,
+      'source': msg.file as Blob,
+      'uploadedAt': Date.now()
+    };
+
+    // Run cheap sample-detect before committing to full ingest.
+    const detection = await SampleDetect.detect({ 'adapters': services.adapters, 'blob': msg.file });
+    const autoProceeded = detection.confidence >= services.config.llmConfidenceThreshold;
+
+    ctx.postMessage({
+      'autoProceeded': autoProceeded,
+      'confidence': detection.confidence,
+      'detectedModel': detection.model,
+      'fileName': msg.file.name,
+      'recordType': detection.recordType,
+      'type': 'source:detected',
+      'uploadId': msg.uploadId
+    } satisfies Protocol.SourceDetectedMsgType);
+
+    if (!autoProceeded) {
+      activePendingUploads.set(msg.uploadId, { 'file': msg.file, 'source': source });
+
+      // Run induction pass for unknown/ambiguous detections.
+      if (detection.model === 'unknown' || detection.model === 'ambiguous') {
+        const slice = msg.file.slice(0, 65536);
+        const text = await slice.text();
+        const firstChar = text.trimStart()[0];
+        const isCsv = firstChar !== '[' && firstChar !== '{';
+        if (isCsv) {
+          const inducedRows = SampleCsv.parse(text, 20);
+          if (inducedRows.length > 0) {
+            const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+            const inductionResult = await InductionPass.run({
+              'adapters': services.adapters,
+              'fileName': msg.file.name,
+              'llmClient': llmClient,
+              'rows': inducedRows,
+              'totalRows': inducedRows.length,
+              'uploadId': msg.uploadId
+            });
+            ctx.postMessage({
+              'columns': inductionResult.columns,
+              'fileName': msg.file.name,
+              'fingerprintGuess': inductionResult.fingerprintGuess,
+              'inducedSchemaId': inductionResult.inducedSchemaId,
+              'type': 'schema:proposed',
+              'uploadId': msg.uploadId
+            } satisfies Protocol.SchemaProposedMsgType);
+          }
+        }
+      }
+
+      return;
+    }
+
+    // Resolve adaptive load-stage knobs (allow set-cap override for recordClamp).
+    const stageConfig = StageConfig.resolve();
+    // Construct an LLM client from the latest config received from the main
+    // thread. Degrades to NoopLlmClient when no config is present or when
+    // instantiation throws (e.g. gemini-nano / web-llm require main-thread APIs).
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const checkpointStore = await openCheckpointStore();
+
+    await IngestAndPost.run({
+      'checkpointStore': checkpointStore,
+      'ctx': ctx,
+      'llmClient': llmClient,
+      'services': services,
+      'source': source,
+      'stageConfig': stageConfig,
+      'uploadId': msg.uploadId
+    });
+  }
+}
+
+class ConfirmSource {
+  static async handle(msg: Protocol.ConfirmSourceMsgType, ctx: WorkerContextType): Promise<void> {
+    const pending = activePendingUploads.get(msg.uploadId);
+    if (pending === undefined) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'uploadId': msg.uploadId },
+        'message': `confirm-source for unknown uploadId=${msg.uploadId}`,
+        'operation': 'confirm-source-miss'
+      }));
+      return;
+    }
+    activePendingUploads.delete(msg.uploadId);
+
+    if (activeContainer === null) {
+      return; // Container cleared before confirm arrived.
+    }
+    const services = activeContainer.services();
+    const stageConfig = StageConfig.resolve();
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const checkpointStore = await openCheckpointStore();
+
+    await IngestAndPost.run({
+      'checkpointStore': checkpointStore,
+      'ctx': ctx,
+      'forcedModel': msg.model,
+      'llmClient': llmClient,
+      'services': services,
+      'source': pending.source,
+      'stageConfig': stageConfig,
+      'uploadId': msg.uploadId
+    });
+  }
+}
+
+class ConfirmMapping {
+  static async handle(msg: Protocol.ConfirmMappingMsgType, ctx: WorkerContextType): Promise<void> {
+    const pending = activePendingUploads.get(msg.uploadId);
+    if (pending === undefined) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'uploadId': msg.uploadId },
+        'message': `confirm-mapping for unknown uploadId=${msg.uploadId}`,
+        'operation': 'confirm-mapping-miss'
+      }));
+      return;
+    }
+    activePendingUploads.delete(msg.uploadId);
+
+    if (activeContainer === null) {
+      return;
+    }
+
+    const services = activeContainer.services();
+    const stageConfig = StageConfig.resolve();
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const checkpointStore = await openCheckpointStore();
+
+    const inducedServices: DagServices.Interface = {
+      'adapters': new InducedAdapter.Decorator(services.adapters, msg.mapping),
+      ...(services.bus !== undefined ? { 'bus': services.bus } : {}),
+      'coinsort': services.coinsort,
+      'config': services.config,
+      'embedder': services.embedder,
+      'geo': services.geo,
+      'graphStore': services.graphStore,
+      'iriMint': services.iriMint,
+      'llm': services.llm,
+      'scoring': services.scoring,
+      'time': services.time,
+      'vecStore': services.vecStore
+    };
+
+    await IngestAndPost.run({
+      'checkpointStore': checkpointStore,
+      'ctx': ctx,
+      'forcedModel': InducedAdapter.ADAPTER_ID,
+      'llmClient': llmClient,
+      'services': inducedServices,
+      'source': pending.source,
+      'stageConfig': stageConfig,
+      'uploadId': msg.uploadId
+    });
   }
 }
 
@@ -461,15 +983,20 @@ class Query {
   static async handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): Promise<void> {
     const bucket = activeMetrics[msg.pocketId];
     if (bucket === undefined) {
+      // For drilldown queries return an empty payload (not null) so the FSM can
+      // resolve drilldownPocketId and stop showing "Loading drilldown…".
+      const emptyPayload: Protocol.DrilldownPayloadType | null = msg.queryVariant === 'drilldown'
+        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'sampleIris': [] }
+        : null;
       ctx.postMessage({
-        'kind': 'query:result',
-        'payload': null,
-        'queryId': msg.queryId
+        'payload': emptyPayload,
+        'queryId': msg.queryId,
+        'type': 'query:result'
       } satisfies Protocol.QueryResultMsgType);
       return;
     }
 
-    if (msg.type === 'evidence' || msg.type === 'provenance') {
+    if (msg.queryVariant === 'evidence' || msg.queryVariant === 'provenance') {
       const coord = PocketCoord.resolve(
         bucket.dimensionKey.country,
         bucket.dimensionKey.geohash
@@ -507,15 +1034,18 @@ class Query {
         'tier': tier
       };
       ctx.postMessage({
-        'kind': 'query:result',
         'payload': evidence,
-        'queryId': msg.queryId
+        'queryId': msg.queryId,
+        'type': 'query:result'
       } satisfies Protocol.QueryResultMsgType);
       return;
     }
 
-    // type === 'drilldown' — fetch records from graph and run HierarchicalGrouper
-    const groupRoot = await Query.drilldownFromGraph(msg, bucket);
+    // type === 'drilldown' — fetch records from graph and run DrillDown
+    if (msg.queryVariant !== 'drilldown') {
+      return;
+    }
+    const { groupRoot, mapPoints } = await Query.drilldownFromGraph(msg, bucket);
     const drilldown: Protocol.DrilldownPayloadType = {
       'counters': { ...bucket.counters },
       'groupRoot': groupRoot,
@@ -523,57 +1053,41 @@ class Query {
       'sampleIris': [...bucket.sampleIris]
     };
     ctx.postMessage({
-      'kind': 'query:result',
       'payload': drilldown,
-      'queryId': msg.queryId
+      'queryId': msg.queryId,
+      'type': 'query:result'
     } satisfies Protocol.QueryResultMsgType);
+    // Post the parallel map-points message for this drilldown.
+    ctx.postMessage({
+      'points': mapPoints,
+      'queryId': msg.queryId,
+      'type': 'drilldown:map'
+    } satisfies Protocol.DrilldownMapResultMsgType);
+    return;
   }
 
   private static async drilldownFromGraph(
-    msg: Protocol.QueryMsgType,
+    msg: Protocol.DrilldownQueryMsgType,
     bucket: GeoSegmentMetrics.Type
-  ): Promise<Protocol.DrilldownGroupNodeType | null> {
+  ): Promise<{ 'groupRoot': Protocol.DrilldownGroupNodeType | null; 'mapPoints': Protocol.MapPointType[] }> {
     const services = ActiveServices.get();
-    if (services === null || bucket.sampleIris.length === 0) {
-      return null;
+    if (services === null) {
+      return { 'groupRoot': null, 'mapPoints': [] };
     }
+    const dk = bucket.dimensionKey;
 
-    // Build VALUES clause from the bucket's sample IRIs
-    const iriTerms: string[] = [];
-    for (const iri of bucket.sampleIris) {
-      iriTerms.push(`<${iri}>`);
-    }
-    const valuesClause = iriTerms.join('\n    ');
-
-    const sparql = `
-SELECT ?record ?recordKind ?platform ?country ?device ?offerId ?status ?spend ?localHour ?region ?campaignId ?lat ?lng
-WHERE {
-  VALUES ?record {
-    ${valuesClause}
-  }
-  GRAPH <${LeadographyIris.dataGraph}> {
-    OPTIONAL { ?record <${LeadographyIris.recordKindPred}> ?recordKind }
-    OPTIONAL { ?record <${LeadographyIris.platformPred}> ?platform }
-    OPTIONAL { ?record <${LeadographyIris.countryPred}> ?country }
-    OPTIONAL { ?record <${LeadographyIris.devicePred}> ?device }
-    OPTIONAL { ?record <${LeadographyIris.offerIdPred}> ?offerId }
-    OPTIONAL { ?record <${LeadographyIris.statusPred}> ?status }
-    OPTIONAL { ?record <${LeadographyIris.spendPred}> ?spend }
-    OPTIONAL { ?record <${LeadographyIris.localHourPred}> ?localHour }
-    OPTIONAL { ?record <${LeadographyIris.regionPred}> ?region }
-    OPTIONAL { ?record <${LeadographyIris.campaignIdPred}> ?campaignId }
-    OPTIONAL { ?record <${LeadographyIris.latitudePred}> ?lat }
-    OPTIONAL { ?record <${LeadographyIris.longitudePred}> ?lng }
-  }
-}
-`.trim();
+    // Exhaustive query keyed on the pocket's full dimension key. Pushed-down
+    // FILTERs (platform, geohash, country, localHour, device, offerId, region)
+    // replace the prior client-side dimMatch block; the returned row set is
+    // exactly the pocket membership, with no post-query JS filtering required.
+    const sparql = DrilldownQuery.build(dk);
 
     let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
     try {
       result = await services.graphStore.sparqlSelect(sparql);
     } catch { /* default null */ }
     if (result === null || !result.success || result.data === null) {
-      return null;
+      return { 'groupRoot': null, 'mapPoints': [] };
     }
 
     // Build one DataRecord per IRI (multiple bindings per IRI due to OPTIONAL joins)
@@ -602,16 +1116,26 @@ WHERE {
       }
     }
 
-    const records = [...recordMap.values()];
-    if (records.length === 0) {
-      return null;
+    // All rows returned by the pushed-down query are pocket members — no
+    // client-side post-filter required.
+    const records: Record<string, unknown>[] = [...recordMap.values()];
+    // Build map points from the filtered records.
+    const mapPoints: Protocol.MapPointType[] = [];
+    for (const rec of records) {
+      const lat = Number(rec['lat']);
+      const lng = Number(rec['lng']);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        mapPoints.push({ 'lat': lat, 'lng': lng, 'magnitude': undefined, 'tier': undefined });
+      }
     }
 
-    const groupBy = msg.groupBy ?? ['platform', 'campaignId', 'offerId', 'device'];
-    const grouper = new HierarchicalGrouper();
-    const tree = grouper.group(records, { 'propertyPriority': groupBy });
+    if (records.length === 0) {
+      return { 'groupRoot': null, 'mapPoints': [] };
+    }
 
-    return DrilldownSerializer.serialize(tree);
+    const tree = new DrillDown().group(records, msg.drilldownConfig);
+
+    return { 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints };
   }
 }
 
@@ -621,8 +1145,8 @@ class SemanticQuery {
     if (services === null) {
       ctx.postMessage({
         'hits': [],
-        'kind': 'semantic:result',
-        'queryId': msg.queryId
+        'queryId': msg.queryId,
+        'type': 'semantic:result'
       } satisfies Protocol.SemanticResultMsgType);
       return;
     }
@@ -651,8 +1175,8 @@ class SemanticQuery {
 
     ctx.postMessage({
       'hits': semanticHits,
-      'kind': 'semantic:result',
-      'queryId': msg.queryId
+      'queryId': msg.queryId,
+      'type': 'semantic:result'
     } satisfies Protocol.SemanticResultMsgType);
   }
 }
@@ -663,9 +1187,9 @@ class InsightQuery {
     if (services === null) {
       ctx.postMessage({
         'columns': [],
-        'kind': 'insight:result',
         'queryId': msg.queryId,
-        'rows': []
+        'rows': [],
+        'type': 'insight:result'
       } satisfies Protocol.InsightResultMsgType);
       return;
     }
@@ -689,9 +1213,9 @@ class InsightQuery {
 
     ctx.postMessage({
       'columns': columns,
-      'kind': 'insight:result',
       'queryId': msg.queryId,
-      'rows': rows
+      'rows': rows,
+      'type': 'insight:result'
     } satisfies Protocol.InsightResultMsgType);
   }
 }
@@ -717,15 +1241,20 @@ class InsightList {
       };
     });
     ctx.postMessage({
-      'kind': 'insight:catalog',
       'presets': summaries,
-      'queryId': msg.queryId
+      'queryId': msg.queryId,
+      'type': 'insight:catalog'
     } satisfies Protocol.InsightCatalogMsgType);
   }
 }
 
 class Clear {
   static async handle(_msg: Protocol.ClearMsgType, ctx: WorkerContextType): Promise<void> {
+    logger.info(Log.entry({
+      'component': 'worker',
+      'message': 'clear received',
+      'operation': 'clear'
+    }));
     // Dispose all services and drop the container; the next upload creates fresh ones.
     if (activeContainer !== null) {
       await activeContainer.disposeAll();
@@ -733,14 +1262,18 @@ class Clear {
     }
     activeMetrics = {};
     activeSampleRecords = [];
+    activePendingUploads.clear();
     registry.clear();
     keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
       'fields': ['text'],
       'idField': 'id',
       'storeFields': ['id', 'text']
     });
-    ctx.postMessage({ 'kind': 'cleared' } satisfies Protocol.ClearedMsgType);
-    ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': [] } satisfies Protocol.AggregateDeltaMsgType);
+    ctx.postMessage({ 'type': 'cleared' } satisfies Protocol.ClearedMsgType);
+    ctx.postMessage({ 'pockets': [], 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
+    if (persistenceStore !== null) {
+      await WorkerPersistence.clear(persistenceStore);
+    }
   }
 }
 
@@ -762,28 +1295,59 @@ class SetCap {
     }
 
     postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
+    postAnomalies(ctx);
   }
 }
 
-class Retune {
-  static handle(msg: Protocol.RetuneMsgType, ctx: WorkerContextType): void {
-    const { thresholds } = msg;
+/**
+ * Validate tier-threshold ordering once (same predicate scoreBandTier enforces)
+ * so the recalc loop never calls into a throwing classifier — keeps the hot
+ * loop free of a per-iteration try-catch.
+ */
+function thresholdsValid(t: ConfigEntity.Type['tierThresholds']): boolean {
+  return t.poisonFloor >= 0
+    && t.scaleFloor <= 1
+    && t.poisonFloor <= t.watchFloor
+    && t.watchFloor <= t.scaleFloor;
+}
+
+/**
+ * Re-derive every stored bucket's metrics from the fold accumulator using the
+ * supplied config — NO re-ingest. The raw `counters`, `clickSeries`, and
+ * `cplSeries` retained per bucket are sufficient to reconstruct the full
+ * composite (`trafficQuality`), tiering, and confidence via the same
+ * `EvaluateBucket.evaluate` used at fold time.
+ *
+ * Applied immediately from stored data:
+ *   - `scoringWeights` — projected onto the composite weights → changes `trafficQuality`.
+ *   - `tierThresholds` — re-bands the recomputed score into tiers.
+ *   - `sourceEval.driftSigma` — sigma cutoff for the Kalman spike gate.
+ *
+ * Ingest-only (NOT applied here; take effect on the NEXT upload):
+ *   - `performance` (batchSizeMax/Min, recordClampMax/Min) — batch/ring sizing.
+ *   - `identity` / `llm` — co-reference and LLM-gate during decode.
+ *   - the remaining `sourceEval` knobs — upstream source-cadence windows.
+ */
+class Recalc {
+  static fromConfig(config: ConfigEntity.Type, ctx: WorkerContextType): void {
+    // Invalid threshold ordering would make EvaluateBucket throw; abort cleanly.
+    if (!thresholdsValid(config.tierThresholds)) {
+      return;
+    }
+
     const updated: Protocol.GeoSegmentMetricsType[] = [];
 
     for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
-      const score = bucket.metrics.trafficQuality ?? 0;
-      let tier: Protocol.LeadTierType;
-      if (score < thresholds.poisonFloor) {
-        tier = 'poison';
-      } else if (score < thresholds.watchFloor) {
-        tier = 'watchlist';
-      } else if (score < thresholds.scaleFloor) {
-        tier = 'uncertain';
-      } else {
-        tier = 'scale';
-      }
-
-      bucket.metrics.tier = tier;
+      // Recompute the full metric set from stored counters + series.
+      bucket.metrics = EvaluateBucket.evaluate({
+        'clickSeries': bucket.clickSeries,
+        'counters': bucket.counters,
+        'cplSeries': bucket.cplSeries,
+        'signals': config.signals,
+        'sourceEval': config.sourceEval,
+        'tierThresholds': config.tierThresholds
+      });
 
       const coord = PocketCoord.resolve(
         bucket.dimensionKey.country,
@@ -793,7 +1357,7 @@ class Retune {
         'count': bucket.counters.totalCount,
         'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
         'device': bucket.dimensionKey.device,
-        'geoKind': 'inferred',
+        'geoType': coord.geoType,
         'h3Cell': bucket.dimensionKey.geohash,
         'lat': coord.lat,
         'lng': coord.lng,
@@ -801,15 +1365,150 @@ class Retune {
         'page': bucket.dimensionKey.page,
         'pocketId': pocketId,
         'sampleIris': [...bucket.sampleIris],
-        'score': score,
+        'score': bucket.metrics.trafficQuality ?? 0,
         'source': bucket.dimensionKey.platform,
-        'tier': tier
+        'tier': bucket.metrics.tier ?? 'uncertain'
       });
     }
 
     if (updated.length > 0) {
-      ctx.postMessage({ 'kind': 'aggregate:delta', 'pockets': updated } satisfies Protocol.AggregateDeltaMsgType);
+      ctx.postMessage({ 'pockets': updated, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
     }
+    postDataGaps(ctx, config.sourceEval.minBaselineSamples);
+    postAnomalies(ctx);
+  }
+}
+
+/** Legacy narrow retune — delegates to the generalized Recalc. */
+class Retune {
+  static handle(msg: Protocol.RetuneMsgType, ctx: WorkerContextType): void {
+    // Build a minimal config from the retune message, filling non-recalc
+    // groups from defaults (they are not used by Recalc.fromConfig).
+    const config: ConfigEntity.Type = {
+      ...ConfigEntity.CONFIG_DEFAULTS,
+      'signals': msg.signals,
+      'tierThresholds': msg.thresholds
+    };
+    Recalc.fromConfig(config, ctx);
+  }
+}
+
+class SetConfig {
+  static handle(msg: Protocol.SetConfigMsgType, ctx: WorkerContextType): void {
+    Recalc.fromConfig(msg.config, ctx);
+  }
+}
+
+class SetLlmConfig {
+  static handle(msg: Protocol.SetLlmConfigMsgType): void {
+    activeLlmConfig = msg.config;
+  }
+}
+
+class TripsQuery {
+  static async handle(msg: Protocol.TripsQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'degenerateCount': 0,
+        'queryId': msg.queryId,
+        'trips': [],
+        'type': 'trips:result'
+      } satisfies Protocol.TripsResultMsgType);
+      return;
+    }
+
+    const sparql = `
+SELECT ?clickId ?clickLat ?clickLng ?clickTime ?leadLat ?leadLng ?leadTime
+WHERE {
+  GRAPH <urn:leadography:graph:data> {
+    ?click <urn:leadography:predicate:recordType> "click_fact" .
+    ?click <urn:leadography:predicate:clickId> ?clickId .
+    ?click <urn:leadography:predicate:latitude> ?clickLat .
+    ?click <urn:leadography:predicate:longitude> ?clickLng .
+    ?click <urn:leadography:predicate:occurredAt> ?clickTime .
+
+    ?lead <urn:leadography:predicate:recordType> "lead_fact" .
+    ?lead <urn:leadography:predicate:clickId> ?clickId .
+    ?lead <urn:leadography:predicate:latitude> ?leadLat .
+    ?lead <urn:leadography:predicate:longitude> ?leadLng .
+    ?lead <urn:leadography:predicate:occurredAt> ?leadTime .
+  }
+}
+LIMIT 500
+`.trim();
+
+    let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
+    try {
+      result = await services.graphStore.sparqlSelect(sparql);
+    } catch { /* default null */ }
+
+    const trips: Protocol.TripPathType[] = [];
+    let degenerateCount = 0;
+    const COORD_EPSILON = 0.001;
+
+    if (result !== null && result.success && result.data !== null) {
+      for (const binding of result.data) {
+        const bm = binding.bindings;
+        const clickLatV = bm['clickLat'];
+        const clickLngV = bm['clickLng'];
+        const clickTimeV = bm['clickTime'];
+        const leadLatV = bm['leadLat'];
+        const leadLngV = bm['leadLng'];
+        const leadTimeV = bm['leadTime'];
+        if (clickLatV === undefined || clickLngV === undefined || clickTimeV === undefined ||
+            leadLatV === undefined || leadLngV === undefined || leadTimeV === undefined) {
+          continue;
+        }
+        const fromLat = Number(clickLatV.value);
+        const fromLng = Number(clickLngV.value);
+        const toLat = Number(leadLatV.value);
+        const toLng = Number(leadLngV.value);
+        const startMs = new Date(clickTimeV.value).getTime();
+        const endMs = new Date(leadTimeV.value).getTime();
+        if (!Number.isFinite(fromLat) || !Number.isFinite(fromLng) ||
+            !Number.isFinite(toLat) || !Number.isFinite(toLng) ||
+            Number.isNaN(startMs) || Number.isNaN(endMs)) {
+          continue;
+        }
+        if (Math.abs(fromLat - toLat) < COORD_EPSILON && Math.abs(fromLng - toLng) < COORD_EPSILON) {
+          degenerateCount++;
+          continue;
+        }
+        trips.push({ 'endMs': endMs, 'fromLat': fromLat, 'fromLng': fromLng, 'startMs': startMs, 'toLat': toLat, 'toLng': toLng });
+      }
+    }
+
+    logger.info(Log.entry({
+      'component': 'worker',
+      'context': { 'degenerateCount': degenerateCount, 'queryId': msg.queryId, 'tripCount': trips.length },
+      'message': `trips:query complete trips=${trips.length} degenerate=${degenerateCount}`,
+      'operation': 'trips-query'
+    }));
+
+    ctx.postMessage({
+      'degenerateCount': degenerateCount,
+      'queryId': msg.queryId,
+      'trips': trips,
+      'type': 'trips:result'
+    } satisfies Protocol.TripsResultMsgType);
+  }
+}
+
+class TimelineQueryHandler {
+  static async handle(msg: Protocol.TimelineQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'buckets': [],
+        'queryId': msg.queryId,
+        'range': { 'maxMs': 0, 'minMs': 0 },
+        'type': 'timeline:result'
+      } satisfies Protocol.TimelineResultMsgType);
+      return;
+    }
+    const result = await TimelineQuery.handle(services.graphStore, logger, msg.queryId);
+    ctx.postMessage(result satisfies Protocol.TimelineResultMsgType);
   }
 }
 
@@ -823,45 +1522,304 @@ class Remap {
   }
 }
 
+class ExperimentQuery {
+  static handle(msg: Protocol.ExperimentQueryMsgType, ctx: WorkerContextType): void {
+    const { analysis, params, queryId } = msg;
+    let rows: Protocol.ExperimentRowType[] = [];
+
+    if (analysis === 'holdout') {
+      const pockets: HoldoutSuggester.PocketSummaryType[] = [];
+      for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
+        pockets.push({
+          'confidence': bucket.metrics.confidence,
+          'pocketId': pocketId,
+          'sampleSize': bucket.counters.totalCount,
+          'tier': bucket.metrics.tier ?? null,
+          'trafficQuality': bucket.metrics.trafficQuality
+        });
+      }
+      rows = HoldoutSuggester.suggest(pockets);
+    } else if (analysis === 'creative') {
+      const dimField = (
+        typeof params.dimensionField === 'string' && params.dimensionField.length > 0
+          ? params.dimensionField
+          : 'platform'
+      ) as CreativeAngleCorrelator.DimensionFieldType;
+      const sig = (
+        typeof params.signal === 'string' && params.signal.length > 0
+          ? params.signal
+          : 'approvedLeadRate'
+      ) as CreativeAngleCorrelator.CorrelationSignalType;
+      const records: TrafficJoinRecord.Type[] = activeSampleRecords.flatMap((raw) => {
+        const projected = TrafficJoinProjector.fromSampleRecord(raw);
+        return projected !== null ? [projected] : [];
+      });
+      rows = CreativeAngleCorrelator.correlate({
+        'dimensionField': dimField,
+        'records': records,
+        'signal': sig
+      });
+    } else {
+      // landing — split sample records into before/after time-halves by index
+      const mid = Math.floor(activeSampleRecords.length / 2);
+
+      const buildSnapshots = (recs: Record<string, unknown>[]): LandingPageDiff.PageSnapshotType[] => {
+        const groups = new Map<string | null, { 'approved': number; 'total': number }>();
+        for (const r of recs) {
+          const url = typeof r['landingPageUrl'] === 'string' ? r['landingPageUrl'] : null;
+          const acc = groups.get(url) ?? { 'approved': 0, 'total': 0 };
+          acc.total += 1;
+          if (r['leadQualityStatus'] === 'approved') { acc.approved += 1; }
+          groups.set(url, acc);
+        }
+        const result: LandingPageDiff.PageSnapshotType[] = [];
+        for (const [url, acc] of groups) {
+          result.push({
+            'approvedLeadRate': acc.total === 0 ? null : acc.approved / acc.total,
+            'landingPageUrl': url,
+            'sampleSize': acc.total
+          });
+        }
+        return result;
+      };
+
+      rows = LandingPageDiff.diff({
+        'after': buildSnapshots(activeSampleRecords.slice(mid)),
+        'before': buildSnapshots(activeSampleRecords.slice(0, mid))
+      });
+    }
+
+    ctx.postMessage({
+      'analysis': analysis,
+      'queryId': queryId,
+      'rows': rows,
+      'type': 'experiment:result'
+    } satisfies Protocol.ExperimentResultMsgType);
+  }
+}
+
+class ExplainBadDataQueryHandler {
+  static async handle(msg: Protocol.ExplainBadDataQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'queryId': msg.queryId,
+        'result': { 'aggregation': { 'byReason': {}, 'byStage': {} }, 'entries': [], 'total': 0 },
+        'type': 'explain-bad-data:result'
+      } satisfies Protocol.ExplainBadDataResultMsgType);
+      return;
+    }
+
+    const opts: { 'limit'?: number; 'stage'?: string } = {};
+    if (msg.limit !== undefined) {
+      opts.limit = msg.limit;
+    }
+    if (msg.stage !== undefined) {
+      opts.stage = msg.stage;
+    }
+
+    let result: Protocol.ExplainBadDataResultType = {
+      'aggregation': { 'byReason': {}, 'byStage': {} },
+      'entries': [],
+      'total': 0
+    };
+    try {
+      result = await RejectsQuery.run(services.graphStore, opts);
+    } catch { /* default empty result */ }
+
+    ctx.postMessage({
+      'queryId': msg.queryId,
+      'result': result,
+      'type': 'explain-bad-data:result'
+    } satisfies Protocol.ExplainBadDataResultMsgType);
+  }
+}
+
+class LineageQueryHandler {
+  static async handle(msg: Protocol.LineageQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'entries': [],
+        'queryId': msg.queryId,
+        'type': 'lineage:result'
+      } satisfies Protocol.LineageResultMsgType);
+      return;
+    }
+
+    let entries: Protocol.LineageEntryType[] = [];
+    try {
+      entries = await LineageQuery.run(msg.entityIri, services.graphStore);
+    } catch { /* default [] */ }
+
+    ctx.postMessage({
+      'entries': entries,
+      'queryId': msg.queryId,
+      'type': 'lineage:result'
+    } satisfies Protocol.LineageResultMsgType);
+  }
+}
+
+// ── Boot hydration ────────────────────────────────────────────────────────────
+
+class Hydrate {
+  static async boot(ctx: typeof workerContext): Promise<void> {
+    persistenceStore = await PersistenceStoreBoot.open();
+    const result = await WorkerPersistence.hydrate(persistenceStore);
+    if (result === null) {
+      return;
+    }
+    logger.info(Log.entry({
+      'component': 'worker',
+      'message': 'hydrating persisted state',
+      'operation': 'hydrate'
+    }));
+    // Restore fold accumulator.
+    activeMetrics = result.metrics;
+    // Restore graph + vec when there is content in the snapshot.
+    if (result.graphNQuads.length > 0) {
+      activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
+      await activeContainer.prepareLoad();
+      await activeContainer.prepareReify();
+      // Load N-Quads into graph store.
+      const graphStore = activeContainer.graphStoreInstance();
+      if (graphStore !== null) {
+        await graphStore.loadNQuads(result.graphNQuads);
+      }
+      // Prepare embed phase, then populate the live vec store from snapshot.
+      await activeContainer.prepareEmbed();
+      const liveVec = activeContainer.vecStoreInstance();
+      if (liveVec !== null) {
+        for (const [colName, colSnap] of Object.entries(result.vecSnapshot.collections)) {
+          await liveVec.createCollection(colName, colSnap.dimensions);
+          const embeddedItems = colSnap.items.map((snap) => {
+            return {
+              'id': snap.id,
+              'vector': new Float32Array(snap.vector),
+              ...(snap.text !== undefined ? { 'text': snap.text } : {}),
+              ...(snap.metadata !== undefined ? { 'metadata': snap.metadata } : {})
+            };
+          });
+          if (embeddedItems.length > 0) {
+            await liveVec.upsert(colName, embeddedItems);
+          }
+        }
+      }
+    }
+    // Restore keyword index from persisted JSON.
+    if (result.keywordJson !== '{}') {
+      try {
+        keywordIndex = MiniSearch.loadJSON<{ 'id': string; 'text': string }>(result.keywordJson, {
+          'fields': ['text'],
+          'idField': 'id',
+          'storeFields': ['id', 'text']
+        });
+      } catch { /* ignore corrupt index — start fresh */ }
+    }
+    // Re-post the aggregate so the UI reflects persisted state immediately.
+    postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
+    postAnomalies(ctx);
+  }
+}
+
 // ── Message dispatcher ───────────────────────────────────────────────────────
 
 workerContext.addEventListener('message', (event: MessageEvent) => {
   const msg = event.data as Protocol.UiToWorkerMsgType;
 
-  if (msg.kind === 'upload') {
+  logger.debug(Log.entry({
+    'component': 'worker',
+    'context': { 'type': msg.type },
+    'message': `message received type=${msg.type}`,
+    'operation': 'dispatch'
+  }));
+
+  if (msg.type === 'upload') {
     void Upload.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'query') {
+  if (msg.type === 'confirm-source') {
+    void ConfirmSource.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'confirm-mapping') {
+    void ConfirmMapping.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'query') {
     void Query.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'semantic:query') {
+  if (msg.type === 'semantic:query') {
     void SemanticQuery.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'insight:query') {
+  if (msg.type === 'insight:query') {
     void InsightQuery.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'insight:list') {
+  if (msg.type === 'insight:list') {
     InsightList.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'clear') {
+  if (msg.type === 'clear') {
     void Clear.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'set-cap') {
+  if (msg.type === 'set-cap') {
     void SetCap.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'retune') {
+  if (msg.type === 'retune') {
     Retune.handle(msg, workerContext);
     return;
   }
-  if (msg.kind === 'remap') {
+  if (msg.type === 'set-config') {
+    SetConfig.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'remap') {
     Remap.handle(msg, workerContext);
     return;
   }
+  if (msg.type === 'set-llm-config') {
+    SetLlmConfig.handle(msg);
+    return;
+  }
+  if (msg.type === 'trips:query') {
+    void TripsQuery.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'timeline:query') {
+    void TimelineQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'experiment:query') {
+    ExperimentQuery.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'lineage:query') {
+    void LineageQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'explain-bad-data:query') {
+    void ExplainBadDataQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'myrm:save-turn') {
+    myrmGraph.saveTurn(msg.turn);
+    return;
+  }
+  if (msg.type === 'myrm:load-context') {
+    const turns = myrmGraph.loadContext();
+    workerContext.postMessage({ 'turns': turns, 'type': 'myrm:context' } satisfies Protocol.MyrmContextMsgType);
+    return;
+  }
+  if (msg.type === 'myrm:clear-context') {
+    myrmGraph.clear();
+    return;
+  }
 });
+
+void Hydrate.boot(workerContext);

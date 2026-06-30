@@ -117,7 +117,16 @@ export class ParseJsonNode extends ScalarNode<IngestUploadState, ParseJsonOutput
     return null;
   }
 
-  /** Converts a `Record<string, unknown>` row to `Record<string, string>`. */
+  /**
+   * Converts a `Record<string, unknown>` row to `Record<string, string>`.
+   *
+   * Performs one level of nested-object flattening: when a top-level value is
+   * a plain object (not null, not an array), its entries are written using the
+   * `parentKey.childKey` convention. This preserves vendor formats like TUNE's
+   * `{ "Stat": { "datetime": "...", "offer_id": "..." } }` → flat
+   * `{ "Stat.datetime": "...", "Stat.offer_id": "..." }` that adapter detection
+   * schemas and decode logic expect.
+   */
   private static toStringRow(record: Record<string, unknown>): Record<string, string> {
     const row: Record<string, string> = {};
     const keys = Object.keys(record);
@@ -128,7 +137,25 @@ export class ParseJsonNode extends ScalarNode<IngestUploadState, ParseJsonOutput
         continue;
       }
       const val: unknown = record[key];
-      if (val !== null && val !== undefined) {
+      if (
+        val !== null &&
+        val !== undefined &&
+        typeof val === 'object' &&
+        !Array.isArray(val)
+      ) {
+        // One-level flatten: { "Stat": { "datetime": "..." } } → { "Stat.datetime": "..." }
+        const nested = val as Record<string, unknown>;
+        const nestedKeys = Object.keys(nested);
+        const nestedLen = nestedKeys.length;
+        for (let j = 0; j < nestedLen; j += 1) {
+          const nk = nestedKeys[j];
+          if (nk === undefined) {
+            continue;
+          }
+          const nv: unknown = nested[nk];
+          row[`${key}.${nk}`] = (nv !== null && nv !== undefined) ? String(nv) : '';
+        }
+      } else if (val !== null && val !== undefined) {
         row[key] = String(val);
       } else {
         row[key] = '';

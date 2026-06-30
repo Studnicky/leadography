@@ -8,10 +8,12 @@
 export namespace GeneratorOptions {
 
   export type Type = {
+    'blankFillRate'?: number;
     'chaos'?: number;
     'count': number;
     'gzip'?: boolean;
     'seed'?: number;
+    'targetCountry'?: string;
   };
 
 }

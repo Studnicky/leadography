@@ -217,7 +217,7 @@ export namespace Klaviyo {
     'id': 'klaviyo',
     'label': 'Klaviyo',
     'mimeType': 'text/csv',
-    'recordKinds': ['quality_fact'],
+    'recordTypes': ['quality_fact'],
     'rows': (input) => {
       const result = emitRows(input);
       return result;

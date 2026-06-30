@@ -51,14 +51,14 @@ flowchart LR
 
 ## 2. Operational substrate
 
-The execution spine outside the DAG layer uses `@studnicky/*` substrate
-(already dependencies): `@studnicky/errors` and `@studnicky/timing` for typed
-errors and high-resolution metrics; `@studnicky/context`
-(`AsyncLocalStorage`-backed) to preserve trace IDs across async graph boundaries;
+The execution spine outside the DAG layer uses `@studnicky/*` substrate.
+Present: `@studnicky/errors` (typed errors) and `@studnicky/json` (codec and
+schema-validation primitives).
+To be adopted (REMEDIATION P1/P2): `@studnicky/timing` (high-resolution metrics);
+`@studnicky/context` (`AsyncLocalStorage`-backed trace-ID propagation);
 `@studnicky/concurrency` and `@studnicky/resilience` (semaphore, circuit breaker,
-token bucket) for bounded, protected execution; `@studnicky/json` and
-`@studnicky/types` for codec and schema-validation primitives;
-`@studnicky/sample-buffer` for bounded rolling-window metrics.
+token bucket) for bounded, protected execution; `@studnicky/types`;
+`@studnicky/sample-buffer` (bounded rolling-window metrics).
 
 ## 3. Orchestration & resilient ingestion — Dagonizer
 
@@ -79,11 +79,11 @@ exact topology.
   per-record results into bounded parent accumulators (`GeoSegmentMetrics`,
   source×daypart accumulators, a capped sample ring). This is what makes the map
   update live and keeps memory flat regardless of upload size.
-- **Flow nodes** (`@studnicky/dagonizer-patterns-flow`): `PredicateGateNode`
-  (scale-vs-poison routing), `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode`
-  (aggregation).
-- **Checkpointing**: `IndexedDbCheckpointStore`
-  (`@studnicky/dagonizer-store-indexeddb`) as the browser-durable default, with
+- **Flow nodes** (to be adopted from `@studnicky/dagonizer-patterns-flow` —
+  REMEDIATION P4): `PredicateGateNode` (scale-vs-poison routing),
+  `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode` (aggregation).
+- **Checkpointing** (to be added: `@studnicky/dagonizer-store-indexeddb` —
+  REMEDIATION P7): `IndexedDbCheckpointStore` as the browser-durable default, with
   resume after abort; `MemoryCheckpointStore` for the demo. `EventStreamSource`'s
   resumable producer covers large streamed CSVs.
 
@@ -101,10 +101,11 @@ surface (`src/entities/SpendEntity.ts`, etc.).
   graph.
 - **Unknown CSVs**: `squashage` `ShapeObservationAccumulator.fold` +
   `SchemaInducer.materialize` (both pure, dependency-free) induce a candidate
-  JSON-Schema from headers + sample rows, surfaced in the left-rail mapping panel
-  for the operator to confirm. Platform fingerprinting ports the Jaccard
-  column-key approach from `PropertyFingerprintClassifierNode` as a plain function
-  (overlap of a CSV's headers against per-platform key fingerprints).
+  JSON-Schema from headers + sample rows; `SchemaMappingPanel` surfaces the mapping
+  for operator confirmation; `InducedAdapter` ingests under the confirmed field map.
+  Platform fingerprinting ports the Jaccard column-key approach from
+  `PropertyFingerprintClassifierNode` as a plain function (overlap of a CSV's
+  headers against per-platform key fingerprints).
 
 The greenfield ad record kinds (`spend_fact`, `click_fact`, `lead_fact`,
 `postback_fact`, `quality_fact`) — realized as the `SpendEntity` … `QualityEntity`
@@ -128,7 +129,7 @@ in Leadography (`src/entities`, `src/domain`); the field lists are in
 - **Spatial/temporal bucketing** lifts the pure internals from
   `quadrascope/packages/dimensions` — `Geohash.encode(lat, lon, precision)` for
   coarse regional heat keys and `H3.encode(lat, lon, resolution)` for hexagonal
-  pocket keys (which feed deck.gl's `H3HexagonLayer` directly), plus the
+  pocket keys (future: will feed deck.gl's `H3HexagonLayer`), plus the
   ISO→`YYYY-MM-DD` and hour-bin patterns for the time axis.
 
 ## 6. Join, identity & storage — TieredGraphStore
@@ -137,11 +138,11 @@ Joining spend → click → lead → postback across files is an identity proble
 Leadography resolves the strongest available key (`transaction_id`, `click_id`,
 `gclid`, `subid`, `lead_id`; second-tier `fbclid` / `ttclid` / `offer_id` /
 landing-page; fallback campaign×geo×local-time-bucket) and records the edges in
-`TieredGraphStore` (`@noocodec/bot-graph`, already a dependency).
+`TieredGraphStore` (local `src/graph/` implementation; `@noocodec/bot-graph` is unpublished and not a dependency).
 
 - **`oneTier()`** — in-process N3, browser/dev/demo. The MVP default.
-- **`threeTier()`** — N3 hot + Oxigraph warm + Fuseki cold, for production. Same
-  `GraphStoreAdapterInterface`, so the swap is configuration, not a rewrite.
+- **`threeTier()`** — N3 hot + Oxigraph warm + Fuseki cold — **DEFERRED**
+  (post-contest; not yet implemented). Same `GraphStoreAdapterInterface` when built.
 - Named graphs partition by upload/platform; reification quads carry the join
   edges; `sparqlSelect` / `sparqlConstruct` serve join and aggregation queries;
   `serializeHotToNQuads` hydrates a browser session.
@@ -161,20 +162,26 @@ pure and liftable.
   `Kalman` (`spikeScore > 2`) for adaptive daypart burst detection;
   `Trend` (`bucketize`, `velocity`, `acceleration`) for rolling pocket
   windows.
-- **Reliability composite** — `SourceEvaluator`'s four-dimension weighted score,
-  Admiralty bucket mapping, and cold-start guard, **remapped** from source
-  reliability to traffic quality: lead-validity, monetization-consistency,
-  contamination/burst, cadence-realism (full mapping and formula in
-  [TRD.md](./TRD.md) §"Scoring design").
+- **Signal-intelligence composite** — seven configurable signals, each `{ weight,
+  enabled }` in `ConfigEntity.signals`: positive signals — `validity`
+  (valid-contact × approved-lead rate), `monetization` (real ROAS/margin),
+  `platformTruth` (reported vs real conversions), `cadence` (click-interval
+  authenticity); penalty signals — `contamination` (reject + dup + Kalman burst),
+  `suppression` (unsubscribe + complaint), `delayedValue` (approval latency).
+  Composite = Σ(enabled positive · w) / Σw − Σ(enabled penalty · w), tier-banded.
+  Computed in `src/nodes/score/EvaluateBucket.ts` from the fold's counters + click/CPL
+  series; the Kalman/PatternOfLife/cadence math is active. `GeoSegmentMetrics.MetricsType.signals`
+  carries the per-signal breakdown; `margin`/`revenuePerLead` are real values, not
+  placeholders (full mapping and formula in [TRD.md](./TRD.md) §"Scoring design").
 - **Banding** — `scoreBandTier`, extended from 3 bands to Leadography's 4 tiers
   (scale / watchlist / uncertain / poison).
 - **Greenfield media metrics** — CPL, RPC, revenue-per-lead, delayed-value ratio,
   estimated margin do not exist in the workspace; they are authored natively as
   calculation nodes that feed the dimensions above.
-- **Drilldown grouping** — Drilldown `DataAnalyzer` + `HierarchicalGrouper` +
-  `matcherHandlers` (pure, dependency-free) group pockets by
-  campaign → creative → page → offer for the bottom panel, with O(1)
-  expand/collapse via `buildPathIndex`.
+- **Drilldown grouping** — `DrillDown` (with `dimensions/time.ts` temporal
+  bucketing, CIDR/semver/range/date buckets) is the live drilldown path in
+  `worker.ts drilldownFromGraph`. A pure, dependency-free module from the
+  leftovers drilldown library.
 
 Every score emits a deterministic **evidence block**: the inputs, the sample size,
 the confidence, and the threshold it crossed.
@@ -182,17 +189,35 @@ the confidence, and the threshold it crossed.
 ## 8. Presentation & LLM explanation
 
 - **Strict interpolation.** Evidence blocks are locked into a fixed template before
-  reaching the model. A single Dagonizer LLM adapter
-  (`dagonizer-adapter-anthropic`, or `gemini-nano` / `web-llm` for in-browser)
-  rephrases the deterministic findings in operator language. The model is never
-  the system of record for a score; with no evidence, it has nothing to say.
+  reaching the model. `LlmProvider` resolves the backend through a 9-provider
+  BackendMatrix priority chain: gemini-nano → web-llm → groq → cerebras →
+  gemini-api → anthropic → mistral → openrouter → ollama; the first available
+  backend wins. The model rephrases the deterministic findings in operator language;
+  it is never the system of record for a score; with no evidence, it has nothing to say.
 - **Map UI.** The terminus is a WebGL map. `worldmonitor` is a **visual/interaction
-  reference only** — it is AGPL-3.0, so no code is ported (and its `DeckGLMap.ts` is too
-  domain-coupled to import besides); Leadography reproduces the look with a fresh
-  `LeadoMap` on the permissive stack: `maplibre-gl` base canvas + `MapboxOverlay`
-  bridging `deck.gl` layers — `HeatmapLayer` (score gradient), `H3HexagonLayer` (pocket
-  hexagons by score), `ScatterplotLayer` (records), `TripsLayer` (click→lead motion) —
-  with a PMTiles basemap wired from `@protomaps/basemaps` + `pmtiles` directly.
+  reference only** — it is AGPL-3.0, so no code is ported; Leadography reproduces the
+  look with a fresh `LeadoMap` (MIT stack only): `@deck.gl/react` `<DeckGL>` with
+  `MapView` (2D mercator) and the experimental `_GlobeView` (3D globe), toggled via the
+  `views` prop on `SET_MAP_MODE`. Basemap: deck.gl `GeoJsonLayer` of bundled
+  `world-atlas` country polygons over a dark-ocean `SolidPolygonLayer` — no maplibre,
+  no PMTiles, no tile server. Data layers: `ScatterplotLayer` nodes with pixel-clamped
+  LOD (`radiusUnits:'meters'` + `radiusMinPixels`/`radiusMaxPixels`, radius ∝ √count)
+  so nodes stay visible at any zoom; `ArcLayer` flows; highlight ring for the selected
+  pocket. `MAP_READY` fires from deck's `onLoad`; `FLY_TO` is gated on `mapReady`; the
+  globe reframes onto the data centroid on 3D toggle. Map files:
+  `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`.
+- **Conversational agent — Myrm.** `src/myrm/` + `src/app/myrm/`.
+  A bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
+  registry (`MyrmCapabilities`) of 11 query capabilities (evidence, drilldown,
+  provenance, semantic-search, insight-rows, list-insights, list-pockets,
+  describe-schema, list-anomalies, explain-pocket, trace-lineage) and 12 command
+  capabilities (navigate, select, open-drilldown, set-group-by, set-map-mode,
+  show-insight, show-search, tune-config, set-thresholds, retune, export-download,
+  run-experiment) that map to `AppEvents` via `MyrmActions`. Non-destructive —
+  never clears, uploads, generates, or caps state. The chat surface is `MyrmPanel`;
+  the agent runs on the main thread, reads worker data through `WorkerQueryClient`,
+  and dispatches its command events through the runtime. With no LLM backend present
+  it degrades to a deterministic top-pocket summary.
 - **Operator shell.** Map-first canvas framed by dense, readable panels: left
   (upload / schema map / filters), right (flagged pockets / evidence /
   recommendations), bottom (drilldown table). Progressive disclosure on zoom;
@@ -206,25 +231,22 @@ clean seams for the roadmap — the "extensible architecture" the contest reward
 
 **Ships for the contest (core):** Dagonizer ingest DAG · `@studnicky/json-tology`
 canonical records · browser-safe geo/timezone enrich · key-based join · `oneTier` graph ·
-ported deterministic scoring · evidence blocks · in-browser LLM (forced-tool
+7-signal configurable deterministic scoring · evidence blocks · in-browser LLM (forced-tool
 classification + explanation) · real-time in-browser embedding + semantic "ask-your-data"
-search · deck.gl map + panels · sample-dataset loader.
+search · deck.gl `MapView`/`_GlobeView` map (no maplibre) + panels · sample-dataset loader.
 
 **Left open by the architecture (roadmap):**
 
 - `threeTier` graph (Oxigraph + Fuseki) with full RDF reification and lineage —
   same adapter interface, so it is a config swap.
-- Persistent / at-scale vector store (`sqlite-vec` / vec0) and cross-account semantic
-  corpora — the in-browser in-memory semantic index ships in the **core** (see
-  [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md) §8b); this
-  roadmap item is only the scale/persistence path.
+- Native vec0 KNN at scale — `SqliteVecStore` (`wa-sqlite`) ships as a headless/Node
+  option (`vectorStore: 'sqlite'`); the in-browser in-memory semantic index is the
+  core (see [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md)
+  §8b). Native `vec0` KNN replaces the JS cosine scan for production scale.
 - Direct platform & postback connectors — `ripperoni`'s HTTP/DAG stack is the
   closest fit, and connector pulls reuse the same scatter source contract as file
   uploads.
-- Anomaly alerting and Slack/Discord delivery.
-- Resumable large-import DAG runs with HITL gates.
-- Narrative/persona contextualization (`sybil`) for richer explanation — strictly
-  downstream of, and gated by, the deterministic evidence.
+- OPFS multi-device sync and persistent multi-session / multi-user accounts.
 
 These are additive against the canonical model and the DAG/adapter seams; none
 requires reworking the core.

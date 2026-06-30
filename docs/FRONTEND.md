@@ -1,233 +1,170 @@
-# Leadography — Front-End Design
+# Leadography — Front-End
 
-> Part of the Leadography doc set ([PRD](./PRD.md) · [TRD](./TRD.md) ·
-> [ARCHITECTURE](./ARCHITECTURE.md) · [INGEST-PIPELINE](./INGEST-PIPELINE.md) ·
-> [GRAPH-STORE](./GRAPH-STORE.md)). This document plans the map-first operator UI: the
-> runtime architecture, shell, map, state model, surfaces, and the inferred/unspoken
-> requirements drawn from a full review of the doc set.
+> This document is the build descriptor for the front-end work. It describes what
+> is delivered and what is planned. The front end is built out after the substrate
+> (ingest pipeline, scoring, graph store) is stable.
+>
+> **Build standard:** every interactive component lands first in a plain, unstyled
+> front end, wired into the FSM dispatch/reducer. Visual design and CSS styling are
+> out of scope until the interaction layer is proven.
+>
+> What is delivered: the pure-FSM runtime, the worker bridge, the deck.gl map
+> (MapView/GlobeView) with tier-coloured LOD-clamped pockets, the 7-signal
+> `TuningPanel` driven by `SchemaIntrospect.configFields()`, the Myrm conversational
+> agent panel, the schema-mapping confirm surface (`SchemaMappingPanel` + `InducedAdapter`),
+> anomaly detection toast + `AnomalyPanel`, `ExperimentsPanel`, `NarrativeComposer`
+> (evidence-gated, fires on evidence load and via Myrm `explain-pocket`), and
+> `DataGapPanel` (data-gap warnings). Open tickets: [STATUS](./STATUS.md); execution
+> DAG: [PARALLEL-WORK](./PARALLEL-WORK.md).
 
-## 0. Stack decision
+## Binding runtime constraints (still govern all FE work)
 
-- **Framework:** React (hooks).
-- **Map:** deck.gl 9.2 over `maplibre-gl` 5, bridged via `MapboxOverlay`
-  (`@deck.gl/mapbox`) — the same framework-agnostic bridge worldmonitor uses, so the
-  map is imperative and React owns only the shell. `@deck.gl/react <DeckGL>` is the
-  fallback if a fully-React-managed map is preferred later.
-- **State:** Zustand stores (lightweight, worker-message-friendly).
-- **Bundler:** Vite. **Basemap:** PMTiles via `@protomaps/basemaps` + `pmtiles` with
-  OpenFreeMap (no API key), wired from the libraries' own APIs directly. worldmonitor is
-  AGPL-3.0, so it is a **look/interaction reference only — no worldmonitor code is
-  copied** (see [TRD](./TRD.md) "Reuse approach & licensing").
+- **[RT-1] Pure-static, zero backend.** GitHub Pages target. Every layer is
+  browser-capable: Dagonizer ingest, `TieredGraphStore.oneTier` (N3 + Comunica),
+  deck.gl, and the LLM. No serverless functions, no API keys, no origin server.
+- **[RT-2] Pipeline runs in a Web Worker.** The worker owns the graph store, the vector
+  index, and the bounded fold; it streams delta messages to the main thread. The UI
+  never writes to the store.
+- **[RT-3] Pure FSM, no callbacks.** Every interaction is a deterministic bus dispatch
+  through the state machine (`src/app/machine`), so events can be cleanly forwarded to
+  different sources. No ad-hoc callbacks.
+- **[RT-4] Worker ⇄ UI protocol.** `src/app/worker/protocol.ts`. Discriminate messages
+  on `type` (never `kind`). New surfaces extend it additively.
+- **[RT-5] In-browser LLM only, graceful degradation.** `LlmProvider` resolves backends
+  via a 9-provider BackendMatrix priority chain: gemini-nano → web-llm → groq → cerebras →
+  gemini-api → anthropic → mistral → openrouter → ollama → deterministic output with no
+  narration. Narration is always a presentation layer over already-computed evidence; the
+  product never depends on it and never calls an origin. No `SharedArrayBuffer` (no
+  COOP/COEP) — standard Web Workers.
+- **[RT-6] Browser build.** `tsconfig.app.json` (`dom` lib, `react-jsx`). No `node:fs` in
+  any browser-reachable module — uploads stream from `File`/`Blob`. Basemap is a deck.gl
+  `GeoJsonLayer` of bundled `world-atlas` country polygons over a `SolidPolygonLayer` dark
+  ocean — no maplibre, no tile server, no API key.
+- **[RT-7] Recalc from stored data.** A settings change re-derives outputs from the
+  worker's already-stored fold/graph — never a re-ingest.
 
-## 1. Runtime architecture (client-only SPA)
+## Remaining FE requirements
 
-- **[RT-1] Pure-static, zero backend — GitHub Pages is the target.** Every layer is
-  browser-capable: Dagonizer ingest, `TieredGraphStore.oneTier` (N3), IndexedDb
-  checkpointing, deck.gl, **and** the LLM ([RT-4]). The objective is full application
-  usage served entirely from GitHub Pages — no serverless functions, no API keys, no
-  origin server. *(Inferred — [FIU-1].)*
-- **[RT-2] Pipeline runs in a Web Worker.** CSV parse → normalize → enrich → score is
-  CPU-heavy and must not block the map. Run the ingest DAG via Dagonizer's
-  `dagonizer-executor-web` (Web Worker pool). The worker owns the graph store and the
-  fold aggregates; it streams **delta messages** to the main thread. *(Inferred —
-  [FIU-2].)*
-- **[RT-3] Message protocol (worker → UI).** `ingest:progress` (counts, rejects),
-  `aggregate:delta` (changed pockets/cells, batched ~10–20 Hz to avoid render thrash),
-  `reject:row` (captured bad row), `query:result` (drilldown / evidence / provenance
-  responses to UI requests). UI → worker: `upload`, `remap`, `query`, `retune`.
-- **[RT-4] LLM narration runs in-browser — no server, ever.** Dagonizer ships the
-  adapters for this: `dagonizer-adapter-gemini-nano` (Chrome's built-in on-device
-  Prompt API — zero download, zero key) and `dagonizer-adapter-web-llm` (a WebGPU model
-  loaded and run client-side). The explainer prefers Chrome built-in AI when present,
-  falls back to a WebGPU `web-llm` model, and falls back again to the deterministic
-  evidence block with no narration where neither is available. The narration is always
-  a presentation layer over already-computed evidence; the product never depends on it
-  and never calls out to an origin. *(Inferred — [FIU-3].)*
-- **[RT-5] Build targets.** Two tsconfigs: the portable pipeline/domain (current strict
-  config) and the browser app (`lib: ["dom","dom.iterable","esnext"]`, `jsx: react-jsx`
-  already set). No `node:fs` in any browser-reachable module — uploads read from
-  `File`/`Blob` streams. *(Inferred — [FIU-4].)*
+### Settings & self-description (delivered)
 
-## 2. App shell & layout
+`TuningPanel` generates its controls and help text from `SchemaIntrospect.configFields()`
+(`FE-CFG-1`/`FE-CFG-2`). Every knob change dispatches `SET_CONFIG` → worker recalc
+without re-ingest (`RT-7`). All config fields, entity fields, derived-analysis schemas,
+and LLM schemas carry `description`/`examples`.
 
-Operator console, not a wizard — everything updates live as rows are accepted
-([INGESTION-RESEARCH](./INGESTION-RESEARCH.md) UX). Worldmonitor visual direction:
-map-first canvas framed by dense, readable panels.
+### Conversational agent — Myrm (delivered)
 
-```
-┌──────────────┬───────────────────────────────┬────────────────────┐
-│ LEFT RAIL    │            MAP (center)        │ RIGHT RAIL         │
-│ • Upload     │  heat / hex pockets / points   │ • Flagged pockets  │
-│ • Demo data  │  + local-time scrubber         │ • Evidence pane    │
-│ • Schema map │  + score legend                │ • Recommendations  │
-│ • Filters    │                                │ • Data-gap warnings│
-│ • Tuning     │                                │                    │
-├──────────────┴───────────────────────────────┴────────────────────┤
-│ BOTTOM PANEL — drilldown table (campaign → creative → page → offer)│
-│              + rejected-rows inspector (tab)                        │
-└────────────────────────────────────────────────────────────────────┘
-```
+- **[FE-MYRM-1] Myrm surface.** `MyrmPanel` (`src/app/panels/MyrmPanel.tsx`) hosts a
+  multi-turn chat that runs the `MyrmAgent` bounded ReAct loop (`src/app/myrm/`;
+  `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (11 query capabilities:
+  evidence, drilldown, provenance, semantic-search, insight-rows, list-insights,
+  list-pockets, describe-schema, list-anomalies, explain-pocket, trace-lineage;
+  12 command capabilities: navigate, select, open-drilldown, set-group-by, set-map-mode,
+  show-insight, show-search, tune-config, set-thresholds, retune, export-download,
+  run-experiment) mapped to `AppEvents` via `MyrmActions` and dispatched through the
+  runtime. Non-destructive (never clears, uploads, generates, or caps). The agent reads
+  worker data via `WorkerQueryClient` (exposed by `AppRuntime`) and resolves its LLM from
+  `LlmProvider`, degrading to a deterministic top-pocket summary with no backend.
+  See [STATUS](./STATUS.md) T3.2.
 
-Compact stat rail near the map (StarMapper influence): mapped leads · profitable
-regions · poison regions · unknown regions. Progressive disclosure on zoom; visible
-status framing for live / cached / low-confidence states.
+### Source-type confirm & schema mapping
 
-## 3. Map design
+- **[FE-5a] Source-type confirm surface (delivered).** The worker runs a cheap
+  sample-detect pass on each uploaded file (first 64 KB, up to 20 rows,
+  deterministic coin-sort), emits `source:detected { detectedModel, recordType,
+  confidence }`, and auto-proceeds when `confidence >= llmConfidenceThreshold`
+  (all 12 known vendors classify at 1.0). Low-confidence uploads pause for user
+  confirmation via `SourceConfirmPanel`.
 
-The map reproduces the **worldmonitor.app** operator look — dense, layered deck.gl over
-a dark maplibre basemap — built on those permissive primitives directly (worldmonitor is
-a visual reference only; no AGPL code is ported, [§0]). The "read like a weather map"
-framing in the [PRD](./PRD.md) is the *reading intent* — glanceable conditions at a
-glance, interrogated via the local-time scrubber and the "ask-your-data" query ([S7]) —
-delivered through this worldmonitor-style visual language, not a literal weather
-rendering.
+### [S1-COLUMNS] Per-column schema mapping (delivered)
 
-- **[MAP-1] Layers** (deck.gl): `HeatmapLayer` (score density), `H3HexagonLayer`
-  (pockets coloured by tier), `ScatterplotLayer` (provided-geo records), `TripsLayer`
-  (click→lead motion). Tier color encodes `scale / watchlist / uncertain / poison`.
-- **[MAP-2] Inferred-geo handling (unspoken, critical).** Records whose coordinates are
-  an **inferred** country/region centroid must NOT render as precise pins — that would
-  present inference as fact. They aggregate to a country/region hexagon, rendered
-  distinctly (translucent / hatched) from provided-geo points. The map legend
-  distinguishes provided vs derived vs inferred geo. *(Inferred — [FIU-5]; enforces
-  [INGEST-PIPELINE](./INGEST-PIPELINE.md) P4/REQ-PROV.)*
-- **[MAP-3] Local-time scrubber (unspoken).** Because "2 a.m. Arizona ≠ 2 a.m. London,"
-  the time control operates in each pocket's **local** time. Scrubbing a daypart
-  re-aggregates pockets by local hour. This is a first-class affordance, not a filter
-  checkbox. *(Inferred — [FIU-6].)*
-- **[MAP-4] Reads aggregates, not the graph.** The map binds to the in-memory fold
-  aggregates ([GRAPH-STORE](./GRAPH-STORE.md) §1); it never queries N3 per frame.
-  Selecting a hex issues a bounded `query` for drilldown/evidence.
-- **[MAP-5] The map is an answer surface.** A semantic-search hit ([S7]) drives an
-  animated `flyTo` + rotate + highlight to the matching data — the user asks and the map
-  responds, rather than panning to hunt.
+`ShapeObservationAccumulator` + `SchemaInducer` (coinsort induction) run on
+unknown uploads to produce a candidate field map. `SchemaMappingPanel` surfaces
+the mapping for operator confirmation — an editable grid showing detected column
+headers alongside the proposed canonical field map. `InducedAdapter` ingests the
+file under the confirmed map; a `remap` protocol message triggers re-ingest under
+a corrected field map. The worker retains the upload blob (keyed by `uploadId`)
+through the confirm lifecycle.
 
-## 4. State model (Zustand)
+### Provenance & confidence
 
-Stores, all fed by worker deltas ([RT-3]):
+- **[PROV-UI-1] Provenance affordances.** Every enriched field reports provided /
+  derived / inferred (from the provenance graph); inferred values are never presented as
+  hard fact.
+- **[PROV-UI-2] Inferred geo at its fidelity (delivered).** Pockets carry a real
+  `geoType` (`derived`/`inferred`); `PocketCoord` prefers the record's actual
+  geohash-4 cell over the coarse country centroid; inferred-geo pockets render distinctly
+  (fainter) so inference is never shown as precise.
+- **[PROV-UI-3] Data-gap warnings (delivered).** `DataGapPanel` lists per-pocket data
+  gaps and global surface warnings (e.g. no postback file uploaded); low-sample-size
+  pockets are labelled prominently. Wired in `App.tsx` as the `data-gaps` bottom tab.
+  See [STATUS](./STATUS.md) T4.2.
 
-- `ingestStore` — per-upload status, counts, throughput, reject count.
-- `aggregateStore` — the pocket/cell aggregates driving map + counters + pockets list
-  (the hot path; replaced/patched by `aggregate:delta`).
-- `viewStore` — viewport, active filters (dimension slice), local-time window, selected
-  pocket. Serializable for shareable view state ([FIU-11]).
-- `evidenceStore` — lazily-loaded evidence/provenance/drilldown for the selected pocket
-  (cold path; populated by `query:result`).
-- `rejectStore` — captured bad rows for the inspector.
-- `tuningStore` — scoring thresholds/weights (calibration knobs, §5).
+### Map content (behavior, not styling)
 
-Map/UI updates are batched: the worker coalesces `aggregate:delta` and the store
-applies them on an animation frame to keep the map at 60fps under load.
+- **[MAP-2] Inferred-geo distinct (delivered)** — `geoType` drives the faint rendering
+  of inferred-centroid pockets.
+- **[MAP-HEAT] Scale-vs-poison density (delivered)** — two `HeatmapLayer` passes
+  beneath the scatter nodes: scale pockets in green, poison pockets in red, both
+  weighted by pocket score. Renders kernel-density concentration for the two
+  decisive tiers; uncertain/watchlist pockets are excluded from the heat layer.
+- **[MAP-3] Local-time scrubber (delivered)** — `SET_DAYPART` filters the map to a
+  pocket-local hour (0–23) from already-streamed pockets, client-side (RT-7).
+- **[MAP-TRIPS] Click→lead motion (delivered)** — `TripsLayer` animates click→lead
+  trip paths (lead records carry a realistic intra-geohash-4-cell geo offset from their
+  click so the motion is visible without disturbing pocket aggregation).
+- **[MAP-PLAY] Absolute-time playback (delivered)** — a `TimelinePanel` transport
+  (play/pause/seek) over the data's `occurredAt` range; a local rAF clock animates each
+  time bucket's centroids (burst bright → exponential fade) while the worker-derived
+  timeline drives auto-navigation (`FLY_TO` to the largest centroid per bucket) so users
+  watch campaigns spread across the map. The rAF clock is presentation-only; `SEEK`
+  (throttled) and `FLY_TO` are FSM dispatches (RT-3).
+- **[MAP-DRILLDOWN] Map follows drilldown (delivered)** — drilling a pocket emits the
+  drilled records' geo points (`drilldown:map` → `drilldownMapScope`); the map renders
+  the drilled-down data; `CLOSE_DRILLDOWN` clears the scope.
 
-## 5. Key surfaces
+### Anomaly detection (delivered)
 
-- **[S1] Upload + schema-mapping.** Drag-drop → worker fingerprints the platform
-  (Jaccard column-key match) → induced/proposed column→canonical mapping shown for
-  confirm/edit → accepted rows stream immediately. Non-blocking. *(REQ-GEN, squashage
-  induction.)*
-- **[S2] Demo-data generator panel.** Generates the chaotic vendor export files
-  ([INGEST-PIPELINE](./INGEST-PIPELINE.md) REQ-GEN-*) and **downloads** them for the
-  user to inspect, then re-upload. Generators never feed the pipeline directly.
-  *(Inferred surface — [FIU-7].)*
-- **[S3] Rejected-rows inspector.** Captured bad/ambiguous rows are first-class: inspect
-  the raw row + reason, fix the mapping, re-run without losing the session. *(REQ-DAG-1;
-  inferred surface — [FIU-8].)*
-- **[S4] Flagged-pockets list + evidence pane.** Selecting a pocket loads its
-  deterministic evidence block (inputs, sample size, confidence, threshold crossed) and
-  optional LLM narration. Every input value shows its **provenance badge**
-  (provided / derived / inferred). *(PRD; [GRAPH-STORE](./GRAPH-STORE.md) READ-2/3.)*
-- **[S5] Drilldown table.** Drilldown `HierarchicalGrouper` over the pocket's records,
-  `propertyPriority: [campaign, creative, page, offer]`, expand/collapse via
-  `buildPathIndex`.
-- **[S6] Tuning panel (calibration knobs — required, not optional).** `scoreBandTier`
-  floors and the dimension weights are operator-adjustable; retuning re-scores from the
-  retained aggregates without re-ingesting. *(Inferred — [FIU-9]; CLAUDE.md "never
-  minimize calibration knobs.")*
-- **[S7] "Ask your data" (semantic search → map).** A natural-language box: query →
-  worker embeds it (same in-browser embedder) → hybrid kNN over the vector index
-  ([GRAPH-STORE](./GRAPH-STORE.md) §8a) → ranked records / entities / pockets with
-  back-ref IRIs. Selecting a result sets `viewStore` selection, and the map **flies and
-  rotates to** the match's geo location and **highlights** it (pulse the hex, spotlight
-  the point, dim the rest); the evidence pane loads it. This replaces browsing with
-  asking. Degrades to keyword FTS over `embeddingText` when no embedder is present; an
-  optional forced-tool RAG step narrates the retrieved evidence ([RT-4]). *(Inferred —
-  [FIU-12].)*
+`AnomalyDetector` (`src/alerts/AnomalyDetector.ts`) runs z-score anomaly detection and
+fires `ANOMALIES_DETECTED` into the FSM. `ToastHost` surfaces a popup notification;
+`AnomalyPanel` (wired as the `anomalies` bottom tab) lists detected anomalies grouped by
+severity. No Slack/Discord delivery.
 
-## 6. Provenance & "fill, never invent" in the UI
+### Narrative (delivered)
 
-- **[PROV-UI-1]** Every enriched field renders its provenance kind: provided (solid),
-  derived (annotated), inferred (low-confidence styling). Hover shows the activity
-  (agent, time, fidelity) from the provenance graph.
-- **[PROV-UI-2]** Inferred geo is shown at the fidelity it has (country/region region,
-  not a pin) — [MAP-2].
-- **[PROV-UI-3] Data-gap warnings.** Missing surfaces (e.g. no postback file uploaded →
-  downstream value unknown for these pockets) are surfaced prominently, not hidden;
-  low-confidence pockets are labelled, never silently dropped. *(PRD "Confidence and
-  data gaps.")*
+`NarrativeComposer` (`src/narrative/NarrativeComposer.ts`) composes evidence-gated
+narratives with a deterministic fallback when no LLM is available. It fires on evidence
+load via `AppRuntime` (output surfaced in `EvidenceView`) and on `explain-pocket` via
+`MyrmCapabilityExecutor` (output surfaced in Myrm chat).
 
-## 7. Cross-panel synchronization (the core interaction)
+### Experiments panel (delivered)
 
-The product *is* the synchronized surfaces. A single selection/filter propagates:
-left-rail filter → narrows the active dimension slice → map re-projects the geo view →
-pockets list re-ranks → selecting a pocket → evidence pane + drilldown table load that
-pocket's records → provenance badges resolve. The local-time scrubber re-aggregates all
-of the above in pocket-local time. Keep one source of truth (`viewStore` selection +
-`aggregateStore` data); panels are projections of it.
+`HoldoutSuggester`, `CreativeAngleCorrelator`, and `LandingPageDiff`
+(`src/experiments/`) back `ExperimentsPanel` (wired as the `experiments` bottom tab).
+Dispatches `RUN_EXPERIMENT` events; reads `experimentResult` and `experimentPending`
+from state. Myrm `run-experiment` command capability triggers the panel.
 
-## 8. Build & deploy (GitHub Pages, pure static)
+## Deferred (not now)
 
-- Vite SPA; browser tsconfig (`lib: dom`); Web Worker entry for the pipeline
-  (`dagonizer-executor-web`) and a second utility worker for generators. **No
-  serverless functions** — the entire app, including LLM narration ([RT-4]), is static
-  assets served from GitHub Pages.
-- **[DEPLOY-1] Pages specifics.** Set Vite `base: '/leadography/'` (project-pages
-  subpath); add a `404.html` SPA fallback (or use hash routing) since Pages has no
-  server-side rewrite; commit a `.nojekyll` file so hashed asset dirs are served.
-- **[DEPLOY-2] No cross-origin isolation.** GitHub Pages cannot send COOP/COEP headers,
-  so nothing in the design may require `SharedArrayBuffer`. The chosen paths avoid it:
-  standard Web Workers (not SAB-threaded), WebGPU `web-llm` (WebGPU needs no COOP/COEP),
-  and Chrome built-in AI (no download, no headers). Pick web-llm builds/models that run
-  WebGPU-only.
-- **[DEPLOY-3] Capability degradation is graceful.** WebGPU/Chrome-AI absent → no
-  narration, full deterministic product. The app states the active LLM backend (built-in
-  / web-llm / none) in the status framing.
-- The pipeline/domain packages stay framework-free and Node+browser portable so they
-  remain reusable post-contest ([PRD](./PRD.md) "Reusability").
+Layout, CSS, visual design, the operator-shell rail arrangement, and the time-of-day
+visual polish — all after contents and settings are proven. Post-contest FE items are in
+[FUTURE](./FUTURE.md).
 
-## 9. Inferred & unspoken requirements (this layer)
+## UI framework & theming (exploration: `explore/frontend-tools`)
 
-- **[FIU-1]** Client-only static SPA — all substrate is browser-capable; no backend for
-  the core demo.
-- **[FIU-2]** Pipeline runs in a Web Worker so the map stays responsive; UI binds to
-  streamed fold deltas.
-- **[FIU-3]** LLM narration runs in-browser only (Chrome built-in AI → WebGPU web-llm →
-  none); the product degrades to deterministic evidence with no LLM and never calls a
-  server.
-- **[FIU-4]** Browser build target + DOM lib + no `node:fs` in the upload path.
-- **[FIU-5]** Inferred-centroid geo must not render as precise pins; provided vs derived
-  vs inferred geo are visually distinct.
-- **[FIU-6]** Time controls operate in pocket-local time (the "2 a.m." requirement is a
-  UI affordance, not just a data note).
-- **[FIU-7]** The demo-data generators are a UI surface that produces **downloadable**
-  files the user re-uploads — not an auto-feed.
-- **[FIU-8]** Rejected rows are a first-class inspect/remap/re-run surface.
-- **[FIU-9]** Scoring thresholds/weights are operator-tunable calibration knobs.
-- **[FIU-10]** Every enriched value carries a visible provenance affordance; nothing
-  inferred is presented as hard fact.
-- **[FIU-11]** View state (filters, viewport, selection, local-time window) is
-  serializable for shareable presets.
-- **[FIU-12]** Semantic Q&A is a first-class surface: a natural-language query drives a
-  map fly-to + highlight, not a list the user reconciles by hand. Real-time in-browser
-  embedding makes the index queryable moments after upload.
+The deferred styling/visual layer is being taken up on the `explore/frontend-tools`
+branch. Plan: adopt the `shadcn-admin` kit (React 19 + Tailwind v4 + shadcn/ui) as the
+**view layer over the existing FSM**, and drive a **user-selectable palette via iridis**
+so every surface — chrome, charts, deck.gl map, Myrm — recolors from one engine run.
 
-## 10. Open decisions
+- [UI-FRAMEWORK](./UI-FRAMEWORK.md) — component-by-component restyle map, the
+  view-is-a-projection / dispatch-sink rules (consistent with [RT-3] "pure FSM, no
+  callbacks"), the additive `AppState`/`AppEvent`/`AppEffect` for theme/palette/tableViews,
+  and the iridis theming engine (§5).
+- [DRILLDOWN](./DRILLDOWN.md) — end-to-end data flow and how drilldown binds to TanStack
+  tables, Recharts, and the map.
+- [MYRM-DESIGN](./MYRM-DESIGN.md) — Myrm's on-screen appearance + mood FSM.
 
-- LLM narration is **resolved**: in-browser only — Chrome built-in AI
-  (`dagonizer-adapter-gemini-nano`) preferred, WebGPU `web-llm`
-  (`dagonizer-adapter-web-llm`) fallback, deterministic-only as final fallback. No
-  backend ([RT-4], [DEPLOY-1..3]).
-- Which `web-llm` model to bundle/lazy-load (size vs quality, WebGPU-only). Recommend a
-  small instruct model, lazy-loaded on first narration request so initial paint is fast.
-- Whether the demo-data generators run in the ingest worker or a separate utility
-  worker. Recommendation: a separate utility worker so generation never contends with an
-  active ingest run.
+The panels already exist and are FSM-wired (bare semantic HTML), so the work is
+**restyling + wiring theming**, not rebuilding. Colour becomes state: the palette is an
+iridis run dispatched as an FSM effect — a presentation layer, never a re-ingest ([RT-7]).

@@ -103,9 +103,10 @@ clean canonical model with a credible connector roadmap. See
 Load the sample dataset. Within minutes the map flags at least three non-obvious
 pockets — a cheap-looking source that's quietly poisoning a region, a
 high-CPL daypart that's the most profitable on the board, a geo where reported
-and real performance invert. Click any flag: the evidence pane shows the numbers,
-the sample size, the confidence, and why. It reads as a working operator tool, not
-a mockup.
+and real performance invert. Click any flag: the evidence pane shows the tier, sample size, confidence score,
+and the threshold that triggered the flag. Per-signal detail (the individual inputs
+behind each score component) is the planned next layer of the evidence view. It
+reads as a working operator tool, not a mockup.
 
 ## The wedge beyond the contest
 

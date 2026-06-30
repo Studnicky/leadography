@@ -15,6 +15,17 @@ export namespace FieldExtraction {
   export const Schema = {
     '$id': 'urn:leadography:llm:field-extraction',
     'additionalProperties': false,
+    'description': 'Fired when typed field values must be extracted from unstructured source text and deterministic parsing has failed. Return the original source text verbatim and a map of extracted field names to their typed values. Return null for the fields map if no fields can be extracted, and null for sourceText if no text was provided.',
+    'examples': [
+      {
+        'fields': { 'amount': 42.5, 'name': 'Alice', 'verified': true },
+        'sourceText': 'Alice spent $42.50 and was verified'
+      },
+      {
+        'fields': null,
+        'sourceText': null
+      }
+    ],
     'properties': {
       'fields': {
         'anyOf': [
@@ -30,9 +41,13 @@ export namespace FieldExtraction {
             'type': 'object'
           },
           { 'type': 'null' }
-        ]
+        ],
+        'description': 'A map of field names to their extracted values. Values may be string, number, boolean, or null when a specific field cannot be extracted. Return null for this property if no fields can be extracted at all.'
       },
-      'sourceText': { 'anyOf': [{ 'type': 'string' }, { 'type': 'null' }] }
+      'sourceText': {
+        'anyOf': [{ 'type': 'string' }, { 'type': 'null' }],
+        'description': 'The original unstructured source text passed for extraction, returned verbatim. Return null if no source text was provided.'
+      }
     },
     'required': ['fields', 'sourceText'],
     'type': 'object'

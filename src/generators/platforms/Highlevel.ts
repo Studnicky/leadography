@@ -22,6 +22,7 @@ import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
+import { GeoOffset } from '../internal/GeoOffset.js';
 import { Rng } from '../internal/Rng.js';
 import { Values } from '../internal/Values.js';
 import { FieldSchemas } from '../schemas/FieldSchemas.js';
@@ -131,6 +132,10 @@ const emitRows = async function* (input: {
     const phoneValid = isRotten ? prng.bool({ 'probability': 0.25 }) : prng.bool({ 'probability': 0.88 });
     const dnd = isRotten ? prng.bool({ 'probability': 0.45 }) : prng.bool({ 'probability': 0.08 });
 
+    // Lead geo offset: CRM form address diverges from click IP centroid by a few km.
+    // Drawn from prng (not rng) — keeps the main rng stream (Lead Value, etc.) unchanged.
+    const leadGeo = GeoOffset.lead(geo.lat, geo.lng, prng);
+
     // Pipeline stage from findings
     let pipelineStage: string;
     if (isRotten || truth === 'disqualified') {
@@ -215,7 +220,9 @@ const emitRows = async function* (input: {
       'Email Valid': emailValidCell,
       'First Name': Chaos.maybeDrop({ 'probability': chaos * 0.03, 'rng': rng, 'value': firstName }),
       'Last Name': Chaos.maybeDrop({ 'probability': chaos * 0.03, 'rng': rng, 'value': lastName }),
+      'Latitude': leadGeo.lat,
       'Lead Value': leadValueCell,
+      'Longitude': leadGeo.lng,
       'Phone': Chaos.maybeDrop({ 'probability': chaos * 0.06, 'rng': rng, 'value': phoneCell }),
       'Phone Valid': phoneValidCell,
       'Pipeline Stage': pipelineStage,
@@ -237,7 +244,7 @@ export namespace Highlevel {
     'id': 'highlevel',
     'label': 'GoHighLevel',
     'mimeType': 'text/csv',
-    'recordKinds': ['lead_fact', 'quality_fact'],
+    'recordTypes': ['lead_fact', 'quality_fact'],
     'rows': (input) => {
       const result = emitRows(input);
       return result;

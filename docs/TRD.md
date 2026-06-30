@@ -17,7 +17,7 @@ in [ARCHITECTURE.md](./ARCHITECTURE.md); the ingestion model is in
 
 The contest stack stays simple and ships in a browser:
 
-- **frontend** — map-first web app (`deck.gl` over `maplibre-gl`)
+- **frontend** — map-first web app (deck.gl `MapView`/`_GlobeView`, no maplibre)
 - **ingestion** — drag-and-drop; CSV day-0, JSON/NDJSON first-class internally;
   streamed through a Dagonizer scatter-gather pipeline that yields partial results
 - **orchestration** — Dagonizer DAGs for the import → score → explain flow, with
@@ -26,7 +26,7 @@ The contest stack stays simple and ships in a browser:
   validation/coercion
 - **geo + time** — the browser-safe geo decoder from Dagonizer's Cartographer
 - **storage** — graph backend (`TieredGraphStore`) for cross-upload join edges and
-  reification; `oneTier` (in-memory N3) for the demo, `threeTier` for production
+  reification; `oneTier` (in-memory N3) for the demo; `threeTier` is **DEFERRED** (post-contest)
 - **analysis** — deterministic scoring first (ported `shortslop` stimulus math),
   LLM explanation second
 - **primitives** — `@studnicky/*` substrate before reaching into app-specific code
@@ -40,14 +40,14 @@ flagged pocket.
 
 For implementation decisions, in order:
 
-1. `@studnicky/*` substrate for generic primitives (already dependencies)
+1. `@studnicky/*` substrate for generic primitives (`@studnicky/errors` and `@studnicky/json` are present; others planned — see REMEDIATION P1/P2)
 2. **Dagonizer** for orchestration **and** the browser-safe geo decoder
 3. `@studnicky/json-tology` for canonical schemas, validation, and coercion
 4. **quadrascope** `Geohash.encode` / `H3.encode` (ported) internals for pocket bucketing
 5. **shortslop** stimulus math (ported) for traffic-quality scoring
 6. **leftovers** drilldown modules for the bottom-panel grouping
 7. **squashage** induction for unknown-CSV schema proposal
-8. `@noocodec/bot-graph` `TieredGraphStore` for join-edge storage
+8. `TieredGraphStore` for join-edge storage (local `src/graph/` implementation; `@noocodec/bot-graph` is unpublished and not a dependency)
 9. **worldmonitor** for map-UI interaction patterns only (AGPL — visual reference,
    no code copied; see below)
 
@@ -105,16 +105,15 @@ Copy as pattern:
 - `services/EventStreamSource.ts` — the resumable `AsyncIterable<Record>` producer,
   for streaming large CSVs rather than materializing them.
 
-Install and subclass from `@studnicky/dagonizer-patterns-flow`:
+To be adopted from `@studnicky/dagonizer-patterns-flow` (REMEDIATION P4; not yet a dependency):
 
 - `PredicateGateNode` — gate scale-vs-poison routing.
 - `ReduceNode`, `DedupeByKeyNode`, `GroupByFieldNode` — the aggregation step.
 
-Checkpointing (Leadography runs in the browser): use
-`IndexedDbCheckpointStore` from `@studnicky/dagonizer-store-indexeddb` as the
-durable default (HITL/resume-ready); `OpfsCheckpointStore` where OPFS is
-available; `MemoryCheckpointStore` for the in-memory demo. `SqliteStore` is
-Node-only — skip for the web build.
+Checkpointing: `IndexedDbCheckpointStore` (browser, `@studnicky/dagonizer-store-indexeddb`)
+and `MemoryCheckpointStore` (headless) are wired via `Dagonizer.resume` — an aborted
+ingest captures a checkpoint at the interrupted cursor and resumes from it on the next run.
+`SqliteStore` is Node-only — not used in the browser build.
 
 Skip for MVP: the LLM adapter/embedder packages except one explanation adapter
 (below); `dagonizer-patterns-graph` / `RdfStore` (no SPARQL in the score path);
@@ -155,7 +154,7 @@ Lift the pure bucket-key generators (zero external deps) from
 
 - `Geohash.encode(lat, lon, precision)` — geohash cell key for coarse regional heat.
 - `H3.encode(lat, lon, resolution)` — H3 hexagon key for pocket display
-  (pairs directly with deck.gl's `H3HexagonLayer`).
+  (pairs with deck.gl's `H3HexagonLayer` — future layer).
 
 For the time axis, the ported `Time.isoToDay` (ISO → `YYYY-MM-DD`) and
 `Time.isoToHourBin` cover daypart keys. The full
@@ -168,11 +167,13 @@ out of scope.
 ### 4. Canonical schema, validation, coercion — json-tology
 
 `@studnicky/json-tology` is already a dependency. Its native schema pattern is a
-plain `as const` JSON-Schema object plus `InferType<typeof Schema>`; Leadography
+plain `as const` JSON-Schema object plus `FromSchema<typeof Schema>`; Leadography
 wraps each in a `namespace` for a single import surface
 (`src/entities/SpendEntity.ts`):
 
 ```ts
+import type { FromSchema } from '../schemas/FromSchema.js';
+
 export namespace SpendEntity {
   export const Schema = {
     $id: 'urn:leadography:entity:spend',
@@ -180,7 +181,7 @@ export namespace SpendEntity {
     properties: { campaignId: { $ref: ... }, date: { $ref: ... }, spend: { $ref: ... } },
     required: ['campaignId', 'date', 'spend'],
   } as const;
-  export type Type = InferType<typeof Schema>;
+  export type Type = FromSchema<typeof Schema>;
 }
 ```
 
@@ -237,13 +238,15 @@ LLM `detect-model` fallback covers the still-ambiguous case. Skip `EntityIndex.b
 
 ### 6. Join & storage — TieredGraphStore
 
-Leadography already depends on `@noocodec/bot-graph` and uses
-`TieredGraphStore.oneTier()` in its demo. Use it as the join-edge and reification
-store:
+The graph store is a LOCAL implementation in `src/graph/`
+(`TieredGraphStore.oneTier()`); `@noocodec/bot-graph` is not a dependency
+(unpublished; future packaging planned). Use `TieredGraphStore.oneTier()` as the
+join-edge and reification store for the demo:
 
 - `oneTier(log?)` — N3-only, in-process, browser/dev/test. The demo default.
-- `threeTier(config, log?)` — N3 hot + Oxigraph warm + Fuseki cold, for
-  production. Same `GraphStoreAdapterInterface`.
+- `threeTier(config, log?)` — N3 hot + Oxigraph warm + Fuseki cold —
+  **DEFERRED** (post-contest; not yet implemented). Same `GraphStoreAdapterInterface`
+  when built.
 - Key methods: `connect` / `disconnect`, `addTriples(triples, { graph })`,
   `getTriples(pattern)`, `sparqlSelect` / `sparqlConstruct` / `sparqlUpdate`,
   `coldLoadNamedGraph`, `serializeHotToNQuads` (browser hydration).
@@ -295,53 +298,46 @@ Mirror the topology, reimplement the nodes: the `sourceeval` DAG shape
 but the node classes are entangled with shortslop's runtime — rebuild them as
 Leadography Dagonizer nodes.
 
-### 8. Drilldown grouping — leftovers
+### 8. Drilldown grouping
 
-Lift directly (pure, dependency-free) from `leftovers/drilldown/src/modules/`:
+From `leftovers/drilldown/src/modules/` (adapted into `src/drilldown/`, zero runtime
+dependencies):
 
-- `DataAnalyzer.analyze(records, options)` → `{ properties, recommendedGrouping }`
-  — samples records, discovers groupable properties, recommends a grouping order
-  by ascending cardinality.
-- `HierarchicalGrouper` — `group(records, { propertyPriority })` → `GroupNode`
-  tree; `buildPathIndex` / `findNodeByPath` for O(1) expand/collapse navigation;
-  numeric range grouping built in.
+- `DrillDown` — unified recursive multi-level grouping engine. Combines explicit
+  rules (with temporal bucketing, CIDR/semver/range/date handlers) and auto property
+  ordering into a single recursive driver. The live path in `worker.ts drilldownFromGraph`.
+- `DataAnalyzer.analyze(records, options)` → `{ properties, recommendedGrouping }`.
 - `matcherHandlers` / `matcherHandlersByType` — CIDR / semver / date / range
-  handlers for grouping within a pocket.
-- `RulesProcessor` — `process(records, rules)` for explicit bucket definitions
-  (date ranges, numeric spend bands), `generateRules` to auto-derive them, and
-  `flattenToGroups(tree)` to yield leaf record arrays ready to render as table
-  rows.
-
-For the bottom-panel drilldown, feed joined records with
-`propertyPriority: ['campaign_id', 'creative_id', 'page_id', 'offer_id']`. The
-package (`@noocodec/drilldown`) has zero runtime dependencies — copy `src/`
-directly into Leadography.
+  handlers.
 
 ### 9. Explanation — Dagonizer LLM adapter
 
 Deterministic evidence blocks are composed into a fixed template, then summarized
-by a single LLM adapter (`dagonizer-adapter-anthropic`, or
-`dagonizer-adapter-gemini-nano` / `web-llm` for an in-browser option). The model
-phrases the evidence in operator language; it is never the system of record for a
-score. (See ARCHITECTURE §7.)
+via `LlmProvider`, which resolves the backend through a 9-provider BackendMatrix
+priority chain: gemini-nano → web-llm → groq → cerebras → gemini-api → anthropic →
+mistral → openrouter → ollama; the first available backend wins. The model phrases
+the evidence in operator language; it is never the system of record for a score.
+(See ARCHITECTURE §7.)
 
-### 10. Visualization — deck.gl over maplibre (worldmonitor as reference)
+### 10. Visualization — deck.gl MapView/\_GlobeView (worldmonitor as reference)
 
 `worldmonitor` is a visual/interaction reference, **not a code donor** — it is
-**AGPL-3.0**, so no worldmonitor code is copied (and its `DeckGLMap.ts` is coupled to
-60+ geopolitical domain types besides). Reproduce its look on the same permissive
-library stack with a fresh `LeadoMap` component (~150 lines):
+**AGPL-3.0**, so no worldmonitor code is copied. Leadography reproduces the look on
+the permissive library stack with a fresh `LeadoMap` component:
 
-- install `deck.gl ^9.2` + `@deck.gl/aggregation-layers` + `@deck.gl/geo-layers` +
-  `@deck.gl/mapbox` + `maplibre-gl ^5` + `@protomaps/basemaps`
-- `maplibre-gl` base canvas + `MapboxOverlay` to bridge deck.gl layers
-- `HeatmapLayer` (score gradient), `H3HexagonLayer` (pocket hexagons coloured by
-  scale/poison score), `ScatterplotLayer` (individual records), `TripsLayer`
-  (click→lead flow/motion)
-- wire the PMTiles dark basemap from `maplibre-gl` + `@protomaps/basemaps` + `pmtiles`
-  **directly** via their own APIs (register the pmtiles protocol, build a style, point
-  at OpenFreeMap or CARTO dark-matter for a no-API-key demo) — reimplemented from the
-  library docs, not copied from worldmonitor
+- `@deck.gl/react` `<DeckGL>` with `MapView` (2D mercator) and the experimental
+  `_GlobeView` (3D globe), toggled via the `views` prop on `SET_MAP_MODE`
+- Basemap: `GeoJsonLayer` of bundled `world-atlas` country polygons over a dark-ocean
+  `SolidPolygonLayer` — **no maplibre-gl, no `@deck.gl/mapbox`, no PMTiles, no tile
+  server**
+- `ScatterplotLayer` nodes with pixel-clamped LOD (`radiusUnits:'meters'` +
+  `radiusMinPixels`/`radiusMaxPixels`, radius ∝ √count) so nodes stay visible at any
+  zoom; `ArcLayer` flows; highlight ring for the selected pocket
+- `MAP_READY` fires from deck's `onLoad`; `FLY_TO` is gated on `mapReady`; the globe
+  reframes onto the data centroid on 3D toggle
+- Map files: `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`
+- Retired: `maplibre-gl`, `@deck.gl/mapbox`, `MapCamera`, `DarkBasemapStyle`,
+  protomaps/PMTiles basemap
 
 ## Leadography domain model
 
@@ -372,29 +368,39 @@ contamination risk, sample-size confidence, variance/stability, threshold-band
 classification. LLM second — summarize why a pocket matters in operator language,
 never the system of record for the score.
 
-### Traffic-quality dimensions (remapped from shortslop source-eval)
+### 7-signal intelligence model (`ConfigEntity.signals`)
 
-| shortslop dimension | Leadography dimension       | Signal                                                                      |
-| ------------------- | --------------------------- | --------------------------------------------------------------------------- |
-| competence          | lead-validity               | valid-contact rate × approved-lead rate                                     |
-| trustworthiness     | monetization-consistency    | RPL/RPC stability vs the pocket's own baseline (`1 −                        | cplDeviation | `) |
-| manipulation        | contamination / burst-fraud | click/impression bursts via `Trend.bucketize` + Kalman `spikeScore` |
-| authenticity        | cadence-realism             | near-zero inter-click CV (bot signal) + unsubscribe/complaint anomaly       |
+Each signal is `{ weight, enabled }` in the canonical config, so operators can tune
+or disable any signal without code changes. Computed in `src/nodes/score/EvaluateBucket.ts`
+from the fold's counters + click/CPL series. `GeoSegmentMetrics.MetricsType.signals`
+carries the per-signal breakdown.
 
-Composite (same shape as shortslop's `reliabilityScore`):
+**Positive signals (boost score):**
+
+| Signal | Measures |
+| --- | --- |
+| `validity` | valid-contact rate × approved-lead rate |
+| `monetization` | real ROAS / margin (revenue-per-lead − cost-per-lead) |
+| `platformTruth` | reported conversions vs real postback conversions |
+| `cadence` | click-interval authenticity (inter-click CV realism) |
+
+**Penalty signals (reduce score):**
+
+| Signal | Measures |
+| --- | --- |
+| `contamination` | reject + dup rate + Kalman burst `spikeScore` |
+| `suppression` | unsubscribe + complaint anomaly |
+| `delayedValue` | approval latency (value arrives late or not at all) |
+
+Composite:
 
 ```
-pocketScore = wValidity·(validContactRate·approvedLeadRate)
-            + wMonetization·(1 − |cplDeviation|)
-            + wCadence·authenticityScore
-            − wContamination·contaminationScore
+pocketScore = Σ(enabled positive · w) / Σw  −  Σ(enabled penalty · w)
 ```
 
-`scoreBandTier` (4-tier extension) maps `pocketScore` to scale / watchlist /
-uncertain / poison; the Admiralty grade gives a secondary label. Greenfield
-media-buying metrics (CPL, RPC, revenue-per-lead, delayed-value ratio, estimated
-margin) do not exist anywhere in the workspace and are authored natively as
-calculation nodes that feed these dimensions.
+`scoreBandTier` (4-tier) maps `pocketScore` to scale / watchlist / uncertain / poison;
+the Admiralty grade gives a secondary label. `margin` and `revenuePerLead` are real
+values computed from the fold's counters — not placeholders.
 
 ## Geo-timezone extraction & post-contest packaging
 
@@ -415,12 +421,12 @@ Substrate-backed execution throughout.
 
 ### Post-contest hardening (roadmap)
 
-`threeTier` graph (Oxigraph + Fuseki) with reification; embeddings/vector
-semantic search; direct platform and postback connectors (the `ripperoni` HTTP/DAG
-stack is the closest fit); anomaly alerting and Slack/Discord delivery; resumable
-large-import DAG runs; richer graph lineage; automated holdout/retest. The clean
-`GraphStoreAdapterInterface` and Dagonizer DAG seams make each of these additive,
-which is the "extensible architecture" the contest rewards.
+`threeTier` graph (Oxigraph + Fuseki) with reification; native vec0 KNN
+(`SqliteVecStore` ships as a headless option; native KNN replaces JS cosine scan for
+production scale); direct platform and postback connectors (the `ripperoni` HTTP/DAG
+stack is the closest fit); OPFS multi-device sync and persistent multi-session accounts.
+The clean `GraphStoreAdapterInterface` and Dagonizer DAG seams make each of these
+additive, which is the "extensible architecture" the contest rewards.
 
 ## Risks
 

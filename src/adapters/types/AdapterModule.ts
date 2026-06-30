@@ -25,7 +25,7 @@ export namespace AdapterModule {
     'encode': (input: { 'record': Record<string, unknown> }) => Record<string, string>;
     'fieldMap': ReadonlyMap<string, string>;
     'id': string;
-    'recordKinds': string[];
+    'recordTypes': string[];
   };
 
 }

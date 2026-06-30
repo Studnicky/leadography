@@ -24,12 +24,14 @@
  */
 
 import type { EmbedderInterface } from '@studnicky/dagonizer/adapter';
+import type { EventBus } from '@studnicky/event-bus';
 
 import type { AdapterModule } from '../../adapters/types/AdapterModule.js';
 import type { MultiSchemaValidationResultType } from '../../coinsort/types/MultiSchemaValidationResultType.js';
 import type { TieredGraphStore } from '../../graph/TieredGraphStore.js';
 import type { SourceEvaluator } from '../../scoring/SourceEvaluator.js';
 import type { VectorStoreInterface } from '../../semantic/types/VectorStoreInterface.js';
+import type { PipelineBusTopicMapType } from './PipelineBusTopicMap.js';
 
 export namespace DagServices {
 
@@ -120,15 +122,15 @@ export namespace DagServices {
    */
   export interface IriMintInterface {
     /**
-     * Mint a deterministic activity IRI from a kind and ordered seed parts.
-     * @returns `urn:leadography:<kind>:<fnv1a-32-hex>`
+     * Mint a deterministic activity IRI from an activityType and ordered seed parts.
+     * @returns `urn:leadography:<activityType>:<fnv1a-32-hex>`
      */
-    forActivity(args: { 'kind': string; 'seedParts': string[] }): string;
+    forActivity(args: { 'activityType': string; 'seedParts': string[] }): string;
     /**
-     * Mint a deterministic record IRI from a kind and the required-fields object.
-     * @returns `urn:leadography:<kind>:<fnv1a-32-hex>`
+     * Mint a deterministic record IRI from a recordType and the required-fields object.
+     * @returns `urn:leadography:<recordType>:<fnv1a-32-hex>`
      */
-    forRecord(args: { 'kind': string; 'requiredFields': Record<string, unknown> }): string;
+    forRecord(args: { 'recordType': string; 'requiredFields': Record<string, unknown> }): string;
   }
 
   /**
@@ -211,6 +213,15 @@ export namespace DagServices {
   export interface Interface {
     /** Vendor adapter registry: all(), byId(), classify(). */
     readonly 'adapters': AdaptersInterface;
+    /**
+     * Optional pipeline event bus for bus-driven, off-path embedding (REQ-EMBED-1).
+     * When present, VectorSinkNode publishes entity:settled instead of embedding
+     * inline, making the embedding subscriber run off the per-row critical path.
+     * Callers that set up the bus must await `bus.drain()` after the DAG completes
+     * to ensure all pending embeddings finish before querying the vector store.
+     * Absent in load-only paths and in tests that do not require bus wiring.
+     */
+    readonly 'bus'?: EventBus<PipelineBusTopicMapType>;
     /** Coin-sort classifier over the 12 vendor detection schemas. */
     readonly 'coinsort': CoinsortInterface;
     /** Threshold and collection-name constants. */

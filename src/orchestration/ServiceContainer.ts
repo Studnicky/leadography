@@ -9,9 +9,11 @@
  *                    NO embedder. Fast — safe on the hot upload path.
  *   prepareReify() — dynamically imports + constructs TieredGraphStore
  *                    (N3 + Comunica). Called after load completes.
- *   prepareEmbed() — dynamically imports + constructs InMemoryVecStore and
- *                    the embedder (TransformersEmbedder in browser, StubEmbedder
- *                    headless). Calls connect() on both. Called after reify.
+ *   prepareEmbed() — dynamically imports + constructs the configured vector
+ *                    store backend ('memory' → InMemoryVecStore, 'sqlite' →
+ *                    SqliteVecStore with MemoryVFS fallback) and the embedder
+ *                    (TransformersEmbedder in browser, StubEmbedder headless).
+ *                    Calls connect() on both. Called after reify.
  *
  * Dispose methods free resources but do not have to be called between
  * reify and embed — the worker keeps graph + vec alive for drilldown/ask
@@ -25,9 +27,12 @@
  */
 
 import type { EmbedderInterface } from '@studnicky/dagonizer/adapter';
+import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
+import type { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
+import type { SqliteVecStore } from '../semantic/SqliteVecStore.js';
 import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
 
 import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
@@ -37,9 +42,11 @@ import { GeohashTzMap } from '../geo/GeohashTzMap.js';
 import { IriMint } from '../graph/IriMint.js';
 import { Decode } from '../llm/Decode.js';
 import { Route } from '../llm/Route.js';
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { LocalTime } from '../time/LocalTime.js';
 import { NumberLocale } from '../time/NumberLocale.js';
+import { Log } from './Log.js';
 import { StubEmbedder } from './StubEmbedder.js';
 
 // ── Module-level constants (light — pure JS, no I/O, no heavy construction) ──
@@ -55,10 +62,10 @@ const DETECTION_SCHEMAS: Record<string, Record<string, unknown> & { '$id': strin
 const COINSORT_VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
 
 const SERVICE_CONFIG: DagServices.ConfigType = {
-  'corefAmbiguousMin': 0.6,
-  'corefAutoThreshold': 0.9,
-  'llmConfidenceThreshold': 0.7,
-  'vectorCollection': 'leadography-records'
+  'corefAmbiguousMin': ConfigEntity.CONFIG_DEFAULTS.identity.corefAmbiguousMin,
+  'corefAutoThreshold': ConfigEntity.CONFIG_DEFAULTS.identity.corefAutoThreshold,
+  'llmConfidenceThreshold': ConfigEntity.CONFIG_DEFAULTS.llm.llmConfidenceThreshold,
+  'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
 };
 
 // ── Guard classes — throw on any access when service is not yet prepared ─────
@@ -140,7 +147,9 @@ class VecStoreGuard {
 
 export class ServiceContainer {
 
+  readonly #config: ConfigEntity.Type;
   readonly #forBrowser: boolean;
+  readonly #logger: Logger | null;
 
   // ── Phase flags ──────────────────────────────────────────────────────────
 
@@ -164,9 +173,12 @@ export class ServiceContainer {
 
   #embedder: EmbedderInterface | null = null;
   #vecStore: VectorStoreInterface | null = null;
+  #vecStoreImpl: InMemoryVecStore | null = null;
 
-  constructor(options?: { 'forBrowser'?: boolean }) {
+  constructor(options?: { 'config'?: ConfigEntity.Type; 'forBrowser'?: boolean; 'logger'?: Logger; }) {
+    this.#config = options?.config ?? ConfigEntity.CONFIG_DEFAULTS;
     this.#forBrowser = options?.forBrowser === true;
+    this.#logger = options?.logger ?? null;
   }
 
   // ── Phase-readiness accessors ─────────────────────────────────────────────
@@ -194,6 +206,13 @@ export class ServiceContainer {
     if (this.#loadPrepared) {
       return Promise.resolve();
     }
+
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-load start',
+      'operation': 'prepare-load',
+      'status': 'in_progress'
+    }));
 
     const geoMap = new GeohashTzMap();
 
@@ -241,6 +260,11 @@ export class ServiceContainer {
     };
 
     this.#loadPrepared = true;
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-load done',
+      'operation': 'prepare-load'
+    }));
     return Promise.resolve();
   }
 
@@ -256,13 +280,28 @@ export class ServiceContainer {
     if (!this.#loadPrepared) {
       throw new Error('ServiceContainer: call prepareLoad() before prepareReify()');
     }
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-reify start',
+      'operation': 'prepare-reify',
+      'status': 'in_progress'
+    }));
     const { 'TieredGraphStore': TGS } = await import('../graph/TieredGraphStore.js');
-    this.#graphStore = TGS.oneTier();
+    this.#graphStore = this.#logger !== null ? TGS.oneTier(this.#logger) : TGS.oneTier();
     this.#reifyPrepared = true;
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-reify done',
+      'operation': 'prepare-reify'
+    }));
   }
 
   /**
    * Dynamically import, construct, and connect the embedder and vector store.
+   * The vector store backend is selected from `config.performance.vectorStore`:
+   *   - 'memory' (default): InMemoryVecStore — embeddings in RAM.
+   *   - 'sqlite': SqliteVecStore — persisted via wa-sqlite (IndexedDB in browser,
+   *     MemoryVFS headless). Falls back to InMemoryVecStore on connect failure.
    * In browser mode (`forBrowser: true`), loads TransformersEmbedder (ONNX WASM).
    * In headless mode, uses StubEmbedder (zero vectors, no I/O).
    * Calls connect() on both services before returning. Idempotent.
@@ -275,10 +314,49 @@ export class ServiceContainer {
       throw new Error('ServiceContainer: call prepareLoad() before prepareEmbed()');
     }
 
-    const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
-    const vecStore = new InMemoryVecStore();
-    await vecStore.connect();
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-embed start',
+      'operation': 'prepare-embed',
+      'status': 'in_progress'
+    }));
+
+    const vectorStoreBackend = this.#config.performance.vectorStore;
+    let vecStore: VectorStoreInterface;
+
+    if (vectorStoreBackend === 'sqlite') {
+      try {
+        const { SqliteVecStore } = await import('../semantic/SqliteVecStore.js');
+        const sqliteStore: SqliteVecStore = new SqliteVecStore('leadography-vec');
+        await sqliteStore.connect();
+        vecStore = sqliteStore;
+        // #vecStoreImpl stays null — vecStoreInstance() returns null for sqlite backend
+      } catch (err) {
+        this.#logger?.warn(Log.entry({
+          'component': 'service-container',
+          'message': `SqliteVecStore failed to connect — falling back to InMemoryVecStore: ${String(err)}`,
+          'operation': 'prepare-embed'
+        }));
+        const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
+        const memStore = new InMemoryVecStore();
+        await memStore.connect();
+        vecStore = memStore;
+        this.#vecStoreImpl = memStore;
+      }
+    } else {
+      const { InMemoryVecStore } = await import('../semantic/InMemoryVecStore.js');
+      const memStore = new InMemoryVecStore();
+      await memStore.connect();
+      vecStore = memStore;
+      this.#vecStoreImpl = memStore;
+    }
     this.#vecStore = vecStore;
+
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-embed vec-store connected',
+      'operation': 'prepare-embed'
+    }));
 
     if (this.#forBrowser) {
       const { TransformersEmbedder } = await import('../semantic/TransformersEmbedder.js');
@@ -292,6 +370,11 @@ export class ServiceContainer {
     }
 
     this.#embedPrepared = true;
+    this.#logger?.info(Log.entry({
+      'component': 'service-container',
+      'message': 'prepare-embed done',
+      'operation': 'prepare-embed'
+    }));
   }
 
   // ── Lifecycle — dispose ──────────────────────────────────────────────────
@@ -302,11 +385,21 @@ export class ServiceContainer {
    * for explicit teardown when the graph is no longer needed.
    */
   async disposeReify(): Promise<void> {
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-reify start',
+      'operation': 'dispose-reify'
+    }));
     if (this.#graphStore !== null) {
       await this.#graphStore.disconnect();
       this.#graphStore = null;
     }
     this.#reifyPrepared = false;
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-reify done',
+      'operation': 'dispose-reify'
+    }));
   }
 
   /**
@@ -315,6 +408,11 @@ export class ServiceContainer {
    * it is available for explicit teardown when vectors are no longer needed.
    */
   async disposeEmbed(): Promise<void> {
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-embed start',
+      'operation': 'dispose-embed'
+    }));
     if (this.#embedder !== null) {
       await this.#embedder.disconnect();
       this.#embedder = null;
@@ -323,7 +421,13 @@ export class ServiceContainer {
       await this.#vecStore.disconnect();
       this.#vecStore = null;
     }
+    this.#vecStoreImpl = null;
     this.#embedPrepared = false;
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-embed done',
+      'operation': 'dispose-embed'
+    }));
   }
 
   /**
@@ -331,6 +435,11 @@ export class ServiceContainer {
    * The worker calls this on `clear` to free graph + vector memory.
    */
   async disposeAll(): Promise<void> {
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-all start',
+      'operation': 'dispose-all'
+    }));
     await this.disposeEmbed();
     await this.disposeReify();
     this.#coinsort = null;
@@ -339,6 +448,29 @@ export class ServiceContainer {
     this.#scoring = null;
     this.#time = null;
     this.#loadPrepared = false;
+    this.#logger?.debug(Log.entry({
+      'component': 'service-container',
+      'message': 'dispose-all done',
+      'operation': 'dispose-all'
+    }));
+  }
+
+  // ── Concrete-type accessors (for serialization) ───────────────────────────
+
+  /**
+   * Returns the underlying `TieredGraphStore` instance when the reify phase
+   * has been prepared, or `null` before `prepareReify()` completes.
+   */
+  graphStoreInstance(): TieredGraphStore | null {
+    return this.#graphStore;
+  }
+
+  /**
+   * Returns the underlying `InMemoryVecStore` instance when the embed phase
+   * has been prepared, or `null` before `prepareEmbed()` completes.
+   */
+  vecStoreInstance(): InMemoryVecStore | null {
+    return this.#vecStoreImpl;
   }
 
   // ── Services accessor ─────────────────────────────────────────────────────

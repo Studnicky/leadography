@@ -100,7 +100,7 @@ export class EmitProvenanceGraphNode extends ScalarNode<GraphioRowState, Output>
           'activityType': `enrich:${fieldName}`,
           'agent': fieldProv.agent,
           'annotations': {
-            'provenanceKind': { 'datatype': 'string', 'value': fieldProv.kind }
+            'provenanceType': { 'datatype': 'string', 'value': fieldProv.provenanceType }
           },
           'generatedAtIso': generatedAtIso,
           'subjectIri': recordIri

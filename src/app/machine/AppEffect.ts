@@ -8,6 +8,7 @@
 
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { Protocol } from '../worker/protocol.js';
 
 type GenSelectionType = {
@@ -18,5 +19,12 @@ type GenSelectionType = {
 
 export type AppEffectType =
   | { 'message': Protocol.UiToWorkerMsgType; 'variant': 'sendWorker'; }
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'streamDownload'; }
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'generateAndIngest'; };
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountries': string[]; 'variant': 'streamDownload'; }
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountries': string[]; 'variant': 'generateAndIngest'; }
+  | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; }
+  | { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string; 'variant': 'derivePalette'; }
+  | { 'css': string; 'variant': 'applyCssVars'; }
+  | { 'palette': Record<string, [number, number, number, number]>; 'pockets': Protocol.GeoSegmentMetricsType[]; 'variant': 'bakeHeatmap'; }
+  | { 'variant': 'myrmLoadContext'; }
+  | { 'turn': MyrmTurnType; 'variant': 'myrmSaveTurn'; }
+  | { 'variant': 'myrmClearContext'; };

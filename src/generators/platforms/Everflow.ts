@@ -2,6 +2,12 @@
  * Everflow — mock generator for Everflow conversion report CSV exports.
  * Produces postback_fact + click_fact rows in the vendor's native column order.
  *
+ * Each scenario click generates two rows:
+ *   (1) A standalone click row — Click Date present, Conversion Date empty,
+ *       no payout/revenue/status. Decoded as click_fact.
+ *   (2) A conversion row — both Click Date and Conversion Date present.
+ *       Decoded as postback_fact.
+ *
  * Three planted findings flow through:
  *   Finding 1 — rottenPublisherSubid clicks → Status=Rejected, Payout=0.00.
  *   Finding 2 — Phoenix geo in local evening (18–22 h) → Status=Approved with
@@ -18,6 +24,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
@@ -68,6 +75,9 @@ const emitRows = async function* (input: {
   const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
+  // Per-run optional-field emptiness rate — sampled once, applied to every optional column.
+  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+
   const clicks = scenario.clicksForPlatform('everflow');
   const campaignMap = new Map(
     scenario.campaigns.map((c) => {
@@ -110,9 +120,31 @@ const emitRows = async function* (input: {
     const conversionDelayMs = rng.int({ 'max': 90 * 60_000, 'min': 5 * 60_000 });
     const conversionEpochMs = click.epochMs + conversionDelayMs;
 
+    // Approval timestamp — emitted only for approved conversions.
+    // Delay is 1–48 h after conversion, so latency is non-trivial and varies per row.
+    const approvalDelayMs = truth === 'approved'
+      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
+      : 0;
+    const approvalDate = truth === 'approved'
+      ? new Date(conversionEpochMs + approvalDelayMs).toISOString()
+      : null;
+
     const conversionId = `ev_${rng.int({ 'max': 9_999_999, 'min': 1_000_000 })}`;
     const affiliateId = rng.int({ 'max': 9999, 'min': 1000 });
     const affiliateName = rng.pick({ 'items': AFFILIATE_NAMES });
+
+    // ── Geo / device / IP — per-click, shared across click_fact and postback_fact ──
+    const geo = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
+    const device = rng.pick({ 'items': Breakdown.DEVICE_POOL });
+    const ip = Breakdown.ipv4({ 'rng': rng });
+
+    // OPTIONAL geo/device/IP columns — emptied at per-run rate.
+    const geoCountry = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.country });
+    const geoRegion = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.region });
+    const geoCity = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.city });
+    const geoZip = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.postalCode });
+    const geoDevice = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': device });
+    const geoIp = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': ip });
 
     const payoutCell = (chaos > 0 && rng.bool({ 'probability': chaos * 0.2 }))
       ? Chaos.garbleNumber({ 'rng': rng, 'value': rawPayout })
@@ -122,20 +154,21 @@ const emitRows = async function* (input: {
       ? Chaos.garbleNumber({ 'rng': rng, 'value': rawRevenue })
       : rawRevenue.toFixed(2);
 
-    const sub1 = Chaos.maybeDrop({
-      'probability': chaos * 0.08,
+    // REQUIRED sub-parameter (campaign join key — never dropped).
+    const sub1 = click.campaignId;
+
+    // OPTIONAL sub-parameters — emptied at per-run rate.
+    const sub2 = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': click.clickId });
+    const sub3 = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': click.subid });
+    const sub4 = Chaos.maybeDrop({
+      'probability': emptyRate,
       'rng': rng,
-      'value': click.campaignId
+      'value': `trf_${String(rng.int({ 'max': 999, 'min': 100 }))}`
     });
-    const sub2 = Chaos.maybeDrop({
-      'probability': chaos * 0.05,
+    const sub5 = Chaos.maybeDrop({
+      'probability': emptyRate,
       'rng': rng,
-      'value': click.clickId
-    });
-    const sub3 = Chaos.maybeDrop({
-      'probability': chaos * 0.12,
-      'rng': rng,
-      'value': click.subid
+      'value': `cre_${String(rng.int({ 'max': 999, 'min': 100 }))}`
     });
 
     const clickDate = Dates.mixedFormat({
@@ -151,47 +184,97 @@ const emitRows = async function* (input: {
       'styles': ['iso_datetime_z', 'sql', 'us_slash']
     });
 
+    // Standalone click row — Conversion Date is empty so the adapter classifies
+    // this as click_fact. All conversion-specific fields are null/empty.
     yield {
       'Affiliate': affiliateName,
       'Affiliate ID': affiliateId,
+      'Approval Date': null,
+      'City': geoCity,
+      'Click Date': clickDate,
+      'Conversion Date': null,
+      'Conversion ID': null,
+      'Country': geoCountry,
+      'Currency': 'USD',
+      'Device': geoDevice,
+      'IP': geoIp,
+      'Offer': offerName,
+      'Offer ID': offerId,
+      'Payout': null,
+      'Region (State)': geoRegion,
+      'Revenue': null,
+      'Status': null,
+      'Sub1': sub1,
+      'Sub2': sub2,
+      'Sub3': sub3,
+      'Sub4': sub4,
+      'Sub5': sub5,
+      'Transaction ID': click.transactionId,
+      'Zip': geoZip
+    };
+    emitted += 1;
+
+    if (emitted >= target) {
+      break;
+    }
+
+    // Conversion row — both Click Date and Conversion Date present; adapter
+    // classifies this as postback_fact. Approval Date is set for approved rows.
+    yield {
+      'Affiliate': affiliateName,
+      'Affiliate ID': affiliateId,
+      'Approval Date': approvalDate,
+      'City': geoCity,
       'Click Date': clickDate,
       'Conversion Date': convDate,
       'Conversion ID': conversionId,
+      'Country': geoCountry,
       'Currency': 'USD',
+      'Device': geoDevice,
+      'IP': geoIp,
       'Offer': offerName,
       'Offer ID': offerId,
       'Payout': payoutCell,
+      'Region (State)': geoRegion,
       'Revenue': revenueCell,
       'Status': status,
       'Sub1': sub1,
       'Sub2': sub2,
       'Sub3': sub3,
-      'Sub4': null,
-      'Sub5': null,
-      'Transaction ID': click.transactionId
+      'Sub4': sub4,
+      'Sub5': sub5,
+      'Transaction ID': click.transactionId,
+      'Zip': geoZip
     };
     emitted += 1;
 
-    // Chaos: duplicate row (status=Pending, 0.00 payout)
+    // Chaos: duplicate row (status=Pending, 0.00 payout, no approval)
     if (chaos > 0 && rng.bool({ 'probability': chaos * 0.06 }) && emitted < target) {
       yield {
         'Affiliate': affiliateName,
         'Affiliate ID': affiliateId,
+        'Approval Date': null,
+        'City': geoCity,
         'Click Date': clickDate,
         'Conversion Date': convDate,
         'Conversion ID': `${conversionId}_dup`,
+        'Country': geoCountry,
         'Currency': 'USD',
+        'Device': geoDevice,
+        'IP': geoIp,
         'Offer': offerName,
         'Offer ID': offerId,
         'Payout': '0.00',
+        'Region (State)': geoRegion,
         'Revenue': '0.00',
         'Status': 'Pending',
         'Sub1': sub1,
         'Sub2': sub2,
         'Sub3': sub3,
-        'Sub4': null,
-        'Sub5': null,
-        'Transaction ID': click.transactionId
+        'Sub4': sub4,
+        'Sub5': sub5,
+        'Transaction ID': click.transactionId,
+        'Zip': geoZip
       };
       emitted += 1;
     }
@@ -205,7 +288,7 @@ export namespace Everflow {
     'id': 'everflow',
     'label': 'Everflow',
     'mimeType': 'text/csv',
-    'recordKinds': ['postback_fact', 'click_fact'],
+    'recordTypes': ['postback_fact', 'click_fact'],
     'rows': emitRows
   };
 }

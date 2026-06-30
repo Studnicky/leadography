@@ -32,31 +32,53 @@ export namespace ScoreContribution {
    * Per-record contribution written to state metadata by `ScoreRecordNode`.
    * Carries additive counter deltas and the dimension key identifying the
    * target `GeoSegmentMetrics` bucket. Per-record quality signals are included
-   * when the record kind yields quality metrics; null otherwise.
+   * when the record type yields quality metrics; null otherwise.
    */
   export type Type = {
+    /** Count of postback_fact records with valid approval latency (0 or 1). */
+    'approvalLatencyCountDelta': number;
+    /** Approval latency in ms for this postback_fact (0 when absent or negative). */
+    'approvalLatencyMsDelta': number;
     /** Count of approved postback / quality events (0 or 1 per record). */
     'approvedDelta': number;
     /** Count of click events: 1 for click_fact; 0 otherwise. */
     'clickDelta': number;
+    /** 1 if quality_fact with complaint === true; 0 otherwise. */
+    'complaintDelta': number;
     /** Dimension combination that uniquely identifies the target bucket. */
     'dimensionKey': GeoSegmentMetrics.DimensionKeyType;
+    /** 1 if lead_fact with duplicateFlag === true; 0 otherwise. */
+    'duplicateDelta': number;
     /** Count of lead_fact records (0 or 1). */
     'leadDelta': number;
-    /** Weighted composite quality score [0–1]; null for non-quality record kinds. */
+    /** PostbackEntity.payout (> 0) or 0. */
+    'payoutDelta': number;
+    /** Weighted composite quality score [0–1]; null for non-quality record types. */
     'perRecordComposite': number | null;
-    /** Four-tier quality band; null for non-quality record kinds. */
+    /** Four-tier quality band; null for non-quality record types. */
     'perRecordTier': 'poison' | 'scale' | 'uncertain' | 'watchlist' | null;
     /** Count of postback_fact records (0 or 1). */
     'postbackDelta': number;
     /** Canonical IRI for sampleIris sampling; null when not yet minted. */
     'recordIri': string | null;
+    /** QualityEntity.refundValue (> 0) or 0. */
+    'refundValueDelta': number;
     /** Count of rejected postback / quality records (0 or 1). */
     'rejectedDelta': number;
+    /** SpendEntity.reportedConversions (floored, > 0) or 0. */
+    'reportedConversionsDelta': number;
+    /** PostbackEntity.revenue (> 0) or 0. */
+    'revenueDelta': number;
+    /** QualityEntity.saleValue (> 0) or 0. */
+    'saleValueDelta': number;
     /** Spend delta from a spend_fact record in the bucket currency (USD). */
     'spendDelta': number;
     /** Always 1: one record, one total-count increment. */
     'totalDelta': number;
+    /** 1 if quality_fact with unsubscribe === true; 0 otherwise. */
+    'unsubscribeDelta': number;
+    /** 1 if lead_fact with emailValid === true OR phoneValid === true; 0 otherwise. */
+    'validContactDelta': number;
   };
 
 }

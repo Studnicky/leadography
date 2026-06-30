@@ -8,14 +8,18 @@
  *
  * Lifecycle:
  *   1. Caller sets `payload` before DAG execution.
- *   2. `IdentifyFormatNode` sets `detectedFormat` and `resolvedBlob`.
- *   3. `DecompressOrSkipNode` replaces `resolvedBlob` with the decompressed
- *      content when the outer format is `'gz'`.
+ *   2. `IdentifyFormatNode` sets `detectedCompression`, `detectedContentType`,
+ *      and `resolvedBlob`.
+ *   3. `DecompressOrSkipNode` replaces `resolvedBlob` with decompressed content
+ *      and updates `detectedContentType` via re-sniffing when compression is gz.
  *   4. `ParseCsvNode` / `ParseJsonNode` / `ParseNdjsonNode` push rows into
  *      `parsedRows`. Rejected items are appended to `rejects`.
  *
  * @module
  */
+
+import type { StateFieldsType } from '@studnicky/dagonizer';
+import type { JsonObjectType } from '@studnicky/dagonizer/entities';
 
 import { NodeStateBase } from '@studnicky/dagonizer';
 
@@ -25,11 +29,32 @@ import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 
 export class IngestUploadState extends NodeStateBase {
   /**
-   * Detected serialization format. Written by `IdentifyFormatNode` from magic
-   * bytes, MIME type, and file extension. Updated by `DecompressOrSkipNode`
-   * after decompression to reflect the inner format.
+   * Serializable fields captured in checkpoint snapshots (REQ-DAG-2).
+   * `payload` and `resolvedBlob` are excluded — both carry a `Blob` which
+   * is not JSON-serializable.
    */
-  detectedFormat: SourcePayload.FormatHintType | null = null;
+  private static readonly FIELDS: StateFieldsType = {
+    'detectedCompression': 'string',
+    'detectedContentType': 'string',
+    'geoSegments': 'object',
+    'parsedRows': 'array',
+    'rejects': 'array',
+    'sampleRecords': 'array'
+  };
+  /**
+   * Compression wrapper detected by `IdentifyFormatNode` from magic bytes,
+   * MIME type, and file extension. `'none'` means the file bytes are the
+   * content directly. `'gz'` and `'zip'` mean the bytes are wrapped in the
+   * respective compression format.
+   */
+  detectedCompression: SourcePayload.CompressionType | null = null;
+  /**
+   * Serialization format of the (possibly decompressed) content. Written by
+   * `IdentifyFormatNode` for uncompressed files. For compressed files,
+   * `IdentifyFormatNode` sets this to `'unknown'` and `DecompressOrSkipNode`
+   * re-sniffs and updates it after decompression.
+   */
+  detectedContentType: SourcePayload.FormatHintType | null = null;
   /**
    * Source file descriptor scattered by the `seed-uploads` pre-phase node.
    * Set before DAG execution begins; never mutated by nodes.
@@ -64,13 +89,24 @@ export class IngestUploadState extends NodeStateBase {
    * Set by `IdentifyFormatNode` to a `Blob` wrapping the full source bytes
    * (converting `AsyncIterable<Uint8Array>` sources to a single `Blob` at this
    * stage). `DecompressOrSkipNode` replaces it with the decompressed content
-   * when the outer format is `'gz'`. Parse nodes always read from this field.
+   * when `detectedCompression` is `'gz'`. Parse nodes always read from this
+   * field.
    */
   resolvedBlob: Blob | null = null;
 
+  protected override snapshotData(): JsonObjectType {
+    const result = NodeStateBase.snapshotFields(this, IngestUploadState.FIELDS);
+    return result;
+  }
+
+  protected override restoreData(snap: JsonObjectType): void {
+    NodeStateBase.restoreFields(this, snap, IngestUploadState.FIELDS);
+  }
+
   override clone(): this {
     const cloned = super.clone();
-    cloned.detectedFormat = this.detectedFormat;
+    cloned.detectedCompression = this.detectedCompression;
+    cloned.detectedContentType = this.detectedContentType;
     cloned.geoSegments = { ...this.geoSegments };
     cloned.parsedRows = [...this.parsedRows];
     cloned.payload = this.payload;

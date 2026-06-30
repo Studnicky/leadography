@@ -30,7 +30,7 @@ export namespace NumberLocale {
    *   €   "€1.234,50"  → 1234.5
    *
    * Heuristic: the last separator character (dot or comma) is taken as the
-   * decimal separator; all earlier separators of the other kind are thousands.
+   * decimal separator; all earlier separators of the other type are thousands.
    */
   export const parse = (input: {
     readonly 'raw': string;

@@ -97,17 +97,23 @@ export namespace CountryCentroid {
   }
 
   /**
-   * Return the centroid tagged with `provenanceKind: 'inferred'` (REQ-PROV-1),
+   * Sorted list of ISO 3166-1 alpha-2 country codes present in the centroid
+   * table. Suitable for populating a country-picker UI.
+   */
+  export const CODES: readonly string[] = Object.keys(CENTROID_TABLE).sort();
+
+  /**
+   * Return the centroid tagged with `provenanceType: 'inferred'` (REQ-PROV-1),
    * or `null` when the country code is absent from the centroid table.
    *
-   * Kind is always `'inferred'`: the coordinate is a geographic average
+   * Type is always `'inferred'`: the coordinate is a geographic average
    * computed from the geohash-4 table, not a value present in the source row.
    */
   export function enrich(
     params: { readonly 'country': string }
-  ): { readonly 'lat': number; readonly 'lng': number; readonly 'provenanceKind': 'inferred' } | null {
+  ): { readonly 'lat': number; readonly 'lng': number; readonly 'provenanceType': 'inferred' } | null {
     const found = lookup(params);
     if (found === null) { return null; }
-    return { 'lat': found.lat, 'lng': found.lng, 'provenanceKind': 'inferred' };
+    return { 'lat': found.lat, 'lng': found.lng, 'provenanceType': 'inferred' };
   }
 }

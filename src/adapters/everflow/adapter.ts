@@ -1,6 +1,6 @@
 /**
  * Everflow affiliate postback adapter.
- * Decodes Everflow CSV export rows (postback_fact) into canonical records.
+ * Decodes Everflow CSV export rows (postback_fact / click_fact) into canonical records.
  * @module
  */
 
@@ -11,9 +11,12 @@ import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 // ── Private helper classes ───────────────────────────────────────────────────
 
 class Amount {
-  static parse(s: string | undefined): number | null {
-    if (s === undefined || s === '') {
+  static parse(s: number | string | null | undefined): number | null {
+    if (s === undefined || s === null || s === '') {
       return null;
+    }
+    if (typeof s === 'number') {
+      return Number.isFinite(s) && s >= 0 ? s : null;
     }
     const n = Number(s.replace(/[$,\s]/g, ''));
     return Number.isFinite(n) && n >= 0 ? n : null;
@@ -40,8 +43,8 @@ class Status {
 }
 
 class Timestamp {
-  static parse(s: string | undefined): string | null {
-    if (s === undefined || s === '') {
+  static parse(s: string | null | undefined): string | null {
+    if (s === undefined || s === null || s === '') {
       return null;
     }
     let d = new Date(s);
@@ -65,10 +68,20 @@ class Timestamp {
     }
     return null;
   }
+
+  /** Parse a timestamp string and return epoch milliseconds, or null on failure. */
+  static parseMs(s: string | undefined): number | null {
+    const iso = Timestamp.parse(s);
+    if (iso === null) {
+      return null;
+    }
+    const ms = new Date(iso).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
 }
 
-const orNull = (s: string | undefined): string | null => {
-  if (s === undefined || s === '') {
+const orNull = (s: string | null | undefined): string | null => {
+  if (s === undefined || s === null || s === '') {
     return null;
   }
   return s;
@@ -78,17 +91,25 @@ const orNull = (s: string | undefined): string | null => {
 
 const FIELD_MAP: ReadonlyMap<string, string> = new Map([
   ['Affiliate ID', LeadographyIris.affiliateIdPred],
+  ['Approval Date', LeadographyIris.approvedAtPred],
+  ['City', LeadographyIris.cityPred],
+  ['Click Date', LeadographyIris.occurredAtPred],
   ['Conversion Date', LeadographyIris.occurredAtPred],
   ['Conversion ID', LeadographyIris.conversionIdPred],
+  ['Country', LeadographyIris.countryPred],
   ['Currency', LeadographyIris.currencyPred],
+  ['Device', LeadographyIris.devicePred],
+  ['IP', LeadographyIris.ipPred],
   ['Offer ID', LeadographyIris.offerIdPred],
   ['Payout', LeadographyIris.payoutPred],
+  ['Region (State)', LeadographyIris.regionPred],
   ['Revenue', LeadographyIris.revenuePred],
   ['Status', LeadographyIris.statusPred],
   ['Sub1', LeadographyIris.campaignIdPred],
   ['Sub2', LeadographyIris.clickIdPred],
   ['Sub3', LeadographyIris.subidPred],
-  ['Transaction ID', LeadographyIris.transactionIdPred]
+  ['Transaction ID', LeadographyIris.transactionIdPred],
+  ['Zip', LeadographyIris.postalCodePred]
 ]);
 
 // ── Status encode map ────────────────────────────────────────────────────────
@@ -105,9 +126,15 @@ const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
   '$id': 'urn:leadography:detection:everflow',
   'additionalProperties': true,
   'properties': {
+    'City': {},
     'Click Date': {},
     'Conversion ID': {},
-    'Transaction ID': {}
+    'Country': {},
+    'Device': {},
+    'IP': {},
+    'Region (State)': {},
+    'Transaction ID': {},
+    'Zip': {}
   },
   'required': ['Click Date', 'Conversion ID', 'Transaction ID'],
   'title': 'Everflow detection schema',
@@ -121,7 +148,63 @@ export namespace Adapter {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = Timestamp.parse(row['Conversion Date']);
+      // Classify by Conversion Date presence: absent → click_fact; present → postback_fact.
+      const conversionDate = row['Conversion Date'];
+      const isClickRow = conversionDate === undefined || conversionDate === null || conversionDate === '';
+
+      if (isClickRow) {
+        const occurredAt = Timestamp.parse(row['Click Date']);
+        if (occurredAt === null) {
+          return { 'ok': false, 'reason': 'Everflow: Click Date is missing or unparseable for click row' };
+        }
+        return {
+          'ok': true,
+          'recordType': 'click_fact',
+          'value': {
+            'affiliateId': orNull(row['Affiliate ID']),
+            'approvedAt': null,
+            'campaignId': orNull(row['Sub1']),
+            'city': orNull(row['City']),
+            'clickId': orNull(row['Sub2']),
+            'conversionId': null,
+            'country': orNull(row['Country']),
+            'currency': orNull(row['Currency']),
+            'device': orNull(row['Device']),
+            'eventName': null,
+            'fbclid': null,
+            'gclid': null,
+            'ip': orNull(row['IP']),
+            'latitude': null,
+            'leadId': null,
+            'localHour': null,
+            'localWeekday': null,
+            'longitude': null,
+            'margin': null,
+            'msclkid': null,
+            'occurredAt': occurredAt,
+            'occurredAtUtc': null,
+            'offerId': orNull(row['Offer ID']),
+            'payout': null,
+            'platform': 'everflow',
+            'postalCode': orNull(row['Zip']),
+            'recordType': 'click_fact',
+            'region': orNull(row['Region (State)']),
+            'rejectedAt': null,
+            'revenue': null,
+            'sourceFileId': null,
+            'sourceRowNumber': null,
+            'sourceSystem': null,
+            'status': null,
+            'subid': orNull(row['Sub3']),
+            'timezone': null,
+            'transactionId': orNull(row['Transaction ID']),
+            'ttclid': null
+          }
+        };
+      }
+
+      // postback_fact path
+      const occurredAt = Timestamp.parse(conversionDate);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Everflow: Conversion Date is missing or unparseable' };
       }
@@ -129,23 +212,24 @@ export namespace Adapter {
       if (payout === null) {
         return { 'ok': false, 'reason': 'Everflow: Payout is missing or unparseable' };
       }
+      const approvedAt = Timestamp.parse(row['Approval Date']);
       return {
         'ok': true,
-        'recordKind': 'postback_fact',
+        'recordType': 'postback_fact',
         'value': {
           'affiliateId': orNull(row['Affiliate ID']),
-          'approvedAt': null,
+          'approvedAt': approvedAt,
           'campaignId': orNull(row['Sub1']),
-          'city': null,
+          'city': orNull(row['City']),
           'clickId': orNull(row['Sub2']),
           'conversionId': orNull(row['Conversion ID']),
-          'country': null,
+          'country': orNull(row['Country']),
           'currency': orNull(row['Currency']),
-          'device': null,
+          'device': orNull(row['Device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': null,
+          'ip': orNull(row['IP']),
           'latitude': null,
           'leadId': null,
           'localHour': null,
@@ -158,9 +242,9 @@ export namespace Adapter {
           'offerId': orNull(row['Offer ID']),
           'payout': payout,
           'platform': 'everflow',
-          'postalCode': null,
-          'recordKind': 'postback_fact',
-          'region': null,
+          'postalCode': orNull(row['Zip']),
+          'recordType': 'postback_fact',
+          'region': orNull(row['Region (State)']),
           'rejectedAt': null,
           'revenue': Amount.parse(row['Revenue']),
           'sourceFileId': null,
@@ -181,22 +265,28 @@ export namespace Adapter {
       const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
       return {
         'Affiliate ID': String(r['affiliateId'] ?? ''),
+        'City': String(r['city'] ?? ''),
         'Conversion Date': String(r['occurredAt'] ?? ''),
         'Conversion ID': String(r['conversionId'] ?? ''),
+        'Country': String(r['country'] ?? ''),
         'Currency': String(r['currency'] ?? ''),
+        'Device': String(r['device'] ?? ''),
+        'IP': String(r['ip'] ?? ''),
         'Offer ID': String(r['offerId'] ?? ''),
         'Payout': String(r['payout'] ?? ''),
+        'Region (State)': String(r['region'] ?? ''),
         'Revenue': String(r['revenue'] ?? ''),
         'Status': STATUS_ENCODE.get(statusStr) ?? statusStr,
         'Sub1': String(r['campaignId'] ?? ''),
         'Sub2': String(r['clickId'] ?? ''),
         'Sub3': String(r['subid'] ?? ''),
-        'Transaction ID': String(r['transactionId'] ?? '')
+        'Transaction ID': String(r['transactionId'] ?? ''),
+        'Zip': String(r['postalCode'] ?? '')
       };
     },
     'fieldMap': FIELD_MAP,
     'id': 'everflow',
-    'recordKinds': ['postback_fact']
+    'recordTypes': ['click_fact', 'postback_fact']
   };
 
 }

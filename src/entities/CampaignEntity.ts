@@ -29,22 +29,27 @@ export namespace CampaignEntity {
     'properties': {
       'accountId': {
         'anyOf': [{ '$ref': AccountIdPrimitive.$id }, { 'type': 'null' }],
+        'description': 'Ad account that owns this campaign on the platform. Enables multi-account and cross-account campaign aggregation.',
         'x-jt-predicate': LeadographyIris.accountIdPred
       },
       'id': {
         '$ref': IdPrimitive.$id,
+        'description': 'Platform-assigned unique identifier for this campaign. The primary join key to spend_fact and click_fact records.',
         'x-jt-predicate': LeadographyIris.campaignIdPred
       },
       'name': {
         '$ref': CampaignNamePrimitive.$id,
+        'description': 'Human-readable campaign name as set in the platform. The primary label in campaign-level performance reporting.',
         'x-jt-predicate': LeadographyIris.campaignNamePred
       },
       'platform': {
         '$ref': PlatformPrimitive.$id,
+        'description': "Ad platform that hosts this campaign (e.g. 'facebook', 'google', 'tiktok'). Required for cross-platform dimension joins.",
         'x-jt-predicate': LeadographyIris.platformPred
       },
       'status': {
         'anyOf': [{ '$ref': StatusPrimitive.$id }, { 'type': 'null' }],
+        'description': "Current activation state of the campaign on the platform (e.g. 'active', 'paused', 'archived'). Filters active vs. historical campaigns.",
         'x-jt-predicate': LeadographyIris.statusPred
       }
     },

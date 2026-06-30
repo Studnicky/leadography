@@ -76,6 +76,7 @@ export class ResolveJoinKeysNode extends ScalarNode<RowEnrichState, Output> {
 
     const enrichment = state.row.enrichment ?? {
       'country': null,
+      'geohash': null,
       'lat': null,
       'lng': null,
       'localHour': null,
@@ -97,7 +98,7 @@ export class ResolveJoinKeysNode extends ScalarNode<RowEnrichState, Output> {
       if (normalised !== null) {
         enrichment.provenance[`joinKey.${field}`] = {
           'agent': 'resolve-join-keys',
-          'kind': 'provided'
+          'provenanceType': 'provided'
         };
         anyResolved = true;
       }

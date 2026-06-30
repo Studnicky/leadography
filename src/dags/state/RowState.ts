@@ -17,12 +17,12 @@ import type { DecodeOutcome } from '../../adapters/types/DecodeOutcome.js';
 export namespace RowState {
 
   /**
-   * Provenance kind for a derived or inferred field (REQ-PROV-1).
+   * Provenance type for a derived or inferred field (REQ-PROV-1).
    *   provided  — present verbatim in the source row.
    *   derived   — computed from another provided field (e.g. country from locale).
    *   inferred  — lower-fidelity fill (e.g. centroid from country code, LLM value).
    */
-  export type ProvenanceKindType = 'derived' | 'inferred' | 'provided';
+  export type ProvenanceType = 'derived' | 'inferred' | 'provided';
 
   /**
    * Provenance tag for a single enriched field.
@@ -32,7 +32,7 @@ export namespace RowState {
     /** Identifier of the agent (adapter id, resolver name, or LLM model id). */
     'agent': string;
     /** How the value was produced. */
-    'kind': ProvenanceKindType;
+    'provenanceType': ProvenanceType;
   };
 
   /**
@@ -42,6 +42,8 @@ export namespace RowState {
   export type EnrichmentType = {
     /** ISO 3166-1 alpha-2 country code. */
     'country': string | null;
+    /** Geohash-4 bucket key derived from lat/lng; '0000' when coords are absent. */
+    'geohash': string | null;
     /** WGS-84 latitude. */
     'lat': number | null;
     /** WGS-84 longitude. */

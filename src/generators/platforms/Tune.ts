@@ -15,6 +15,15 @@
  *   Finding 3 — lyingCampaignId → Stat.conversion_status = "rejected"
  *               (disqualified mapped to rejected in TUNE's vocabulary).
  *
+ * Required fields (never dropped):
+ *   Stat.datetime, Stat.conversion_status, Stat.offer_id, Stat.payout,
+ *   Stat.affiliate_id, Stat.affiliate_info1, Stat.currency
+ *
+ * Optional fields (emptied at per-run emptiness rate via Chaos.maybeDrop):
+ *   Stat.advertiser_sub, Stat.aff_sub, Stat.aff_sub2, Stat.aff_sub3,
+ *   Stat.approved_at, Stat.revenue,
+ *   Stat.country_code, Stat.region, Stat.city, Stat.ip, Stat.device
+ *
  * @module
  */
 
@@ -23,6 +32,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
@@ -67,6 +77,9 @@ const emitRows = async function* (input: {
   const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
+  // Per-run optional-field emptiness rate — sampled once, used for every optional column.
+  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+
   const clicks = scenario.clicksForPlatform('tune');
   const campaignMap = new Map(
     scenario.campaigns.map((c) => {
@@ -105,6 +118,20 @@ const emitRows = async function* (input: {
       rawRevenue = Math.max(schemaRevenue, rawPayout);
     }
 
+    // Approval timestamp — emitted only for approved conversions.
+    // Delay is 1–48 h after the click/conversion time so latency is non-trivial.
+    const approvalDelayMs = truth === 'approved'
+      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
+      : 0;
+    const rawApprovedAt = truth === 'approved'
+      ? new Date(click.epochMs + approvalDelayMs).toISOString()
+      : null;
+
+    // Geo + device + IP — one geo entry per conversion row (affiliate network pattern).
+    const geoEntry = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
+    const devicePick = rng.pick({ 'items': Breakdown.DEVICE_POOL });
+    const ipPick = Breakdown.ipv4({ 'rng': rng });
+
     const affiliateId = rng.pick({ 'items': AFFILIATE_IDS });
 
     const statDatetime = Dates.mixedFormat({
@@ -122,25 +149,58 @@ const emitRows = async function* (input: {
       ? Chaos.garbleNumber({ 'rng': rng, 'value': rawRevenue })
       : rawRevenue.toFixed(2);
 
+    const statusCell = (chaos > 0 && rng.bool({ 'probability': chaos * 0.1 }))
+      ? Chaos.varyCase({ 'rng': rng, 'value': status })
+      : status;
+
+    // Optional secondary-tracking subs — dropped at emptyRate.
     const affSub = Chaos.maybeDrop({
-      'probability': chaos * 0.06,
+      'probability': emptyRate,
       'rng': rng,
       'value': click.clickId
     });
     const affSub2 = Chaos.maybeDrop({
-      'probability': chaos * 0.1,
+      'probability': emptyRate,
       'rng': rng,
       'value': click.subid
     });
     const advertiserSub = Chaos.maybeDrop({
-      'probability': chaos * 0.06,
+      'probability': emptyRate,
       'rng': rng,
       'value': click.campaignId
     });
+    const approvedAt = Chaos.maybeDrop({
+      'probability': rawApprovedAt === null ? 1 : emptyRate,
+      'rng': rng,
+      'value': rawApprovedAt
+    });
 
-    const statusCell = (chaos > 0 && rng.bool({ 'probability': chaos * 0.1 }))
-      ? Chaos.varyCase({ 'rng': rng, 'value': status })
-      : status;
+    // Optional geo/device/IP fields — dropped at emptyRate.
+    const countryCode = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoEntry.country
+    });
+    const region = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoEntry.region
+    });
+    const city = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoEntry.city
+    });
+    const ip = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': ipPick
+    });
+    const device = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': devicePick
+    });
 
     yield {
       'Stat.advertiser_sub': advertiserSub,
@@ -149,11 +209,17 @@ const emitRows = async function* (input: {
       'Stat.aff_sub3': null,
       'Stat.affiliate_id': affiliateId,
       'Stat.affiliate_info1': click.transactionId,
+      'Stat.approved_at': approvedAt,
+      'Stat.city': city,
       'Stat.conversion_status': statusCell,
+      'Stat.country_code': countryCode,
       'Stat.currency': 'USD',
       'Stat.datetime': statDatetime,
+      'Stat.device': device,
+      'Stat.ip': ip,
       'Stat.offer_id': offerId,
       'Stat.payout': payoutCell,
+      'Stat.region': region,
       'Stat.revenue': revenueCell
     };
     emitted += 1;
@@ -167,7 +233,7 @@ export namespace Tune {
     'id': 'tune',
     'label': 'TUNE (HasOffers)',
     'mimeType': 'application/json',
-    'recordKinds': ['postback_fact'],
+    'recordTypes': ['postback_fact'],
     'rows': emitRows
   };
 }

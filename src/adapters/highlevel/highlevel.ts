@@ -41,6 +41,12 @@ const field = {
     if (v === 'false' || v === 'no' || v === '0') { return false; }
     return null;
   },
+  /** Parse a WGS-84 coordinate (latitude or longitude); allows negative values. */
+  'coord': (value: string | undefined): number | null => {
+    if (value === undefined || value.trim() === '') { return null; }
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  },
   'flag': (value: unknown): string => {
     if (value === true) { return 'true'; }
     if (value === false) { return 'false'; }
@@ -73,7 +79,7 @@ export namespace Highlevel {
       const stageKey = row['Pipeline Stage'] ?? '';
       return {
         'ok': true,
-        'recordKind': 'lead_fact',
+        'recordType': 'lead_fact',
         'value': {
           'campaignId': null,
           'city': field.str(row['City']),
@@ -86,11 +92,11 @@ export namespace Highlevel {
           'fbclid': null,
           'gclid': null,
           'landingPageUrl': null,
-          'latitude': null,
+          'latitude': field.coord(row['Latitude']),
           'leadId': field.str(row['Contact Id']),
           'localHour': null,
           'localWeekday': null,
-          'longitude': null,
+          'longitude': field.coord(row['Longitude']),
           'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': null,
@@ -100,7 +106,7 @@ export namespace Highlevel {
           'platform': 'highlevel',
           'postalCode': field.str(row['Postal Code']),
           'qualityStatus': null,
-          'recordKind': 'lead_fact',
+          'recordType': 'lead_fact',
           'region': field.str(row['State']),
           'saleValue': field.num(row['Lead Value']),
           'sourceFileId': null,
@@ -135,7 +141,9 @@ export namespace Highlevel {
         'DND': 'false',
         'Email': String(r['email'] ?? ''),
         'Email Valid': field.flag(r['emailValid']),
+        'Latitude': field.numStr(r['latitude']),
         'Lead Value': field.numStr(r['saleValue']),
+        'Longitude': field.numStr(r['longitude']),
         'Phone': String(r['phone'] ?? ''),
         'Phone Valid': field.flag(r['phoneValid']),
         'Pipeline Stage': STATUS_STAGE[String(r['status'] ?? '')] ?? 'New Lead',
@@ -152,7 +160,9 @@ export namespace Highlevel {
       ['Created', LeadographyIris.occurredAtPred],
       ['Email', LeadographyIris.emailPred],
       ['Email Valid', LeadographyIris.emailValidPred],
+      ['Latitude', LeadographyIris.latitudePred],
       ['Lead Value', LeadographyIris.saleValuePred],
+      ['Longitude', LeadographyIris.longitudePred],
       ['Phone', LeadographyIris.phonePred],
       ['Phone Valid', LeadographyIris.phoneValidPred],
       ['Pipeline Stage', LeadographyIris.statusPred],
@@ -161,7 +171,7 @@ export namespace Highlevel {
     ]),
 
     'id': 'highlevel',
-    'recordKinds': ['lead_fact', 'quality_fact']
+    'recordTypes': ['lead_fact', 'quality_fact']
   };
 
 }

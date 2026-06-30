@@ -65,6 +65,16 @@ class Timestamp {
     }
     return null;
   }
+
+  /** Parse a timestamp string and return epoch milliseconds, or null on failure. */
+  static parseMs(s: string | undefined): number | null {
+    const iso = Timestamp.parse(s);
+    if (iso === null) {
+      return null;
+    }
+    const ms = new Date(iso).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
 }
 
 const orNull = (s: string | undefined): string | null => {
@@ -83,11 +93,17 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
   ['Stat.aff_sub', LeadographyIris.clickIdPred],
   ['Stat.affiliate_id', LeadographyIris.affiliateIdPred],
   ['Stat.affiliate_info1', LeadographyIris.transactionIdPred],
+  ['Stat.approved_at', LeadographyIris.approvedAtPred],
+  ['Stat.city', LeadographyIris.cityPred],
   ['Stat.conversion_status', LeadographyIris.statusPred],
+  ['Stat.country_code', LeadographyIris.countryPred],
   ['Stat.currency', LeadographyIris.currencyPred],
   ['Stat.datetime', LeadographyIris.occurredAtPred],
+  ['Stat.device', LeadographyIris.devicePred],
+  ['Stat.ip', LeadographyIris.ipPred],
   ['Stat.offer_id', LeadographyIris.offerIdPred],
   ['Stat.payout', LeadographyIris.payoutPred],
+  ['Stat.region', LeadographyIris.regionPred],
   ['Stat.revenue', LeadographyIris.revenuePred]
 ]);
 
@@ -129,23 +145,24 @@ export namespace Adapter {
       if (payout === null) {
         return { 'ok': false, 'reason': 'TUNE: Stat.payout is missing or unparseable' };
       }
+      const approvedAt = Timestamp.parse(row['Stat.approved_at']);
       return {
         'ok': true,
-        'recordKind': 'postback_fact',
+        'recordType': 'postback_fact',
         'value': {
           'affiliateId': orNull(row['Stat.affiliate_id']),
-          'approvedAt': null,
+          'approvedAt': approvedAt,
           'campaignId': orNull(row['Stat.advertiser_sub']),
-          'city': null,
+          'city': orNull(row['Stat.city']),
           'clickId': orNull(row['Stat.aff_sub']),
           'conversionId': null,
-          'country': null,
+          'country': orNull(row['Stat.country_code']),
           'currency': orNull(row['Stat.currency']),
-          'device': null,
+          'device': orNull(row['Stat.device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': null,
+          'ip': orNull(row['Stat.ip']),
           'latitude': null,
           'leadId': null,
           'localHour': null,
@@ -159,8 +176,8 @@ export namespace Adapter {
           'payout': payout,
           'platform': 'tune',
           'postalCode': null,
-          'recordKind': 'postback_fact',
-          'region': null,
+          'recordType': 'postback_fact',
+          'region': orNull(row['Stat.region']),
           'rejectedAt': null,
           'revenue': Amount.parse(row['Stat.revenue']),
           'sourceFileId': null,
@@ -195,7 +212,7 @@ export namespace Adapter {
     },
     'fieldMap': FIELD_MAP,
     'id': 'tune',
-    'recordKinds': ['postback_fact']
+    'recordTypes': ['postback_fact']
   };
 
 }

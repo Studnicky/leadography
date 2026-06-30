@@ -1,17 +1,30 @@
 /**
- * IdentifyFormatNode — detect the serialization format of an uploaded source.
+ * IdentifyFormatNode — detect the compression wrapper and serialization format
+ * of an uploaded source.
  *
- * Reads the first 512 bytes of `SourcePayload.source` to sniff magic bytes,
- * and falls back to MIME type then file-extension heuristics. Normalizes any
- * `AsyncIterable<Uint8Array>` source into a single `Blob` stored as
- * `state.resolvedBlob` so downstream nodes always read from a single stable
- * source (avoids consuming a one-shot async iterator multiple times).
+ * Detection resolves TWO orthogonal dimensions:
+ *   - compression: `'none' | 'gz' | 'zip'`
+ *   - contentType: `'csv' | 'json' | 'ndjson' | 'unknown'`
  *
- * Output ports: `'csv' | 'json' | 'ndjson' | 'gzip' | 'unknown'`
+ * Compression is detected first via magic bytes (highest priority), then MIME
+ * type, then file extension. For compressed files the contentType is left as
+ * `'unknown'` — `DecompressOrSkipNode` will re-sniff via `sniffContentType`
+ * after decompression.
+ *
+ * Normalizes any `AsyncIterable<Uint8Array>` source into a single `Blob`
+ * stored as `state.resolvedBlob` so downstream nodes always read from a
+ * single stable source (avoids consuming a one-shot async iterator multiple
+ * times).
+ *
+ * Output ports: `'compressed' | 'uncompressed'`
+ *   - `'compressed'`   — `detectedCompression` is `'gz'` or `'zip'`
+ *   - `'uncompressed'` — `detectedCompression` is `'none'`
+ *                        (`detectedContentType` may still be `'unknown'`)
  *
  * Writes:
- *   - `state.detectedFormat` — the identified format
- *   - `state.resolvedBlob`   — full source as a `Blob`
+ *   - `state.detectedCompression` — `'none' | 'gz' | 'zip'`
+ *   - `state.detectedContentType` — `'csv' | 'json' | 'ndjson' | 'unknown'`
+ *   - `state.resolvedBlob`        — full source as a `Blob`
  *
  * @module
  */
@@ -23,19 +36,16 @@ import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 import type { IngestUploadState } from './IngestUploadState.js';
 
-type FormatOutputType = 'csv' | 'gz' | 'json' | 'ndjson' | 'unknown';
+type FormatOutputType = 'compressed' | 'uncompressed';
 
 export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutputType> {
   public readonly name = 'detection:identify-format';
-  public readonly outputs = ['csv', 'gz', 'json', 'ndjson', 'unknown'] as const;
+  public readonly outputs = ['compressed', 'uncompressed'] as const;
 
   public override get outputSchema(): Record<FormatOutputType, { 'type': 'object' }> {
     return {
-      'csv': { 'type': 'object' },
-      'gz': { 'type': 'object' },
-      'json': { 'type': 'object' },
-      'ndjson': { 'type': 'object' },
-      'unknown': { 'type': 'object' }
+      'compressed': { 'type': 'object' },
+      'uncompressed': { 'type': 'object' }
     };
   }
 
@@ -45,16 +55,54 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
   ): Promise<NodeOutputType<FormatOutputType>> {
     const payload = state.payload;
     if (payload === null) {
-      state.detectedFormat = 'unknown';
-      return NodeOutputBuilder.of('unknown');
+      state.detectedCompression = 'none';
+      state.detectedContentType = 'unknown';
+      return NodeOutputBuilder.of('uncompressed');
     }
 
     const blob = await IdentifyFormatNode.toBlob(payload.source);
     state.resolvedBlob = blob;
 
-    const format = await IdentifyFormatNode.detectFormat(blob, payload);
-    state.detectedFormat = format;
-    return NodeOutputBuilder.of(format);
+    const compression = await IdentifyFormatNode.detectCompression(blob, payload.mimeType, payload.fileName);
+    state.detectedCompression = compression;
+
+    if (compression !== 'none') {
+      // Content type is unknown until decompressed; DecompressOrSkipNode re-sniffs.
+      state.detectedContentType = 'unknown';
+      return NodeOutputBuilder.of('compressed');
+    }
+
+    const contentType = await IdentifyFormatNode.sniffContentType(blob, payload.mimeType, payload.fileName);
+    state.detectedContentType = contentType;
+    return NodeOutputBuilder.of('uncompressed');
+  }
+
+  // ── Public static helper (also used by DecompressOrSkipNode after decompression) ─
+
+  /**
+   * Sniff the serialization content type of a blob.
+   *
+   * Priority: MIME type → file extension → text-byte heuristics.
+   * Pass `null` for `mimeType` and the inner filename (with `.gz` stripped)
+   * when calling after decompression.
+   */
+  public static async sniffContentType(
+    blob: Blob,
+    mimeType: string | null,
+    fileName: string
+  ): Promise<SourcePayload.FormatHintType> {
+    const mimeResult = IdentifyFormatNode.contentTypeFromMime(mimeType);
+    if (mimeResult !== null) {
+      return mimeResult;
+    }
+
+    const extResult = IdentifyFormatNode.contentTypeFromExtension(fileName);
+    if (extResult !== null) {
+      return extResult;
+    }
+
+    const headBytes = await IdentifyFormatNode.readHead(blob, 512);
+    return IdentifyFormatNode.sniffTextFormat(headBytes);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
@@ -74,31 +122,52 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
     return new Blob(buffers);
   }
 
-  private static async detectFormat(
+  /**
+   * Detect the compression wrapper from magic bytes (highest priority),
+   * then MIME type, then file extension.
+   */
+  private static async detectCompression(
     blob: Blob,
-    payload: SourcePayload.Type
-  ): Promise<FormatOutputType> {
-    const headBytes = await IdentifyFormatNode.readHead(blob, 512);
+    mimeType: string | null,
+    fileName: string
+  ): Promise<SourcePayload.CompressionType> {
+    const headBytes = await IdentifyFormatNode.readHead(blob, 4);
 
     // Gzip magic: 0x1F 0x8B
     if (headBytes.length >= 2 && headBytes[0] === 0x1f && headBytes[1] === 0x8b) {
       return 'gz';
     }
 
-    // MIME-type signal (second priority after magic bytes)
-    const mimeFormat = IdentifyFormatNode.formatFromMime(payload.mimeType);
-    if (mimeFormat !== null) {
-      return mimeFormat;
+    // ZIP local file header magic: PK\x03\x04 (0x50 0x4B 0x03 0x04)
+    if (
+      headBytes.length >= 4 &&
+      headBytes[0] === 0x50 &&
+      headBytes[1] === 0x4b &&
+      headBytes[2] === 0x03 &&
+      headBytes[3] === 0x04
+    ) {
+      return 'zip';
     }
 
-    // Extension signal (third priority)
-    const extFormat = IdentifyFormatNode.formatFromExtension(payload.fileName);
-    if (extFormat !== null) {
-      return extFormat;
+    // MIME-type compression signals
+    const mime = mimeType?.toLowerCase() ?? '';
+    if (mime === 'application/gzip' || mime === 'application/x-gzip') {
+      return 'gz';
+    }
+    if (mime === 'application/zip' || mime === 'application/x-zip-compressed') {
+      return 'zip';
     }
 
-    // Content heuristic — scan text bytes for structure
-    return IdentifyFormatNode.sniffTextFormat(headBytes);
+    // Extension compression signals
+    const lower = fileName.toLowerCase();
+    if (lower.endsWith('.gz')) {
+      return 'gz';
+    }
+    if (lower.endsWith('.zip')) {
+      return 'zip';
+    }
+
+    return 'none';
   }
 
   private static async readHead(blob: Blob, byteCount: number): Promise<Uint8Array> {
@@ -107,14 +176,11 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
     return new Uint8Array(ab);
   }
 
-  private static formatFromMime(mimeType: string | null): FormatOutputType | null {
+  private static contentTypeFromMime(mimeType: string | null): SourcePayload.FormatHintType | null {
     if (mimeType === null) {
       return null;
     }
     const lower = mimeType.toLowerCase();
-    if (lower === 'application/gzip' || lower === 'application/x-gzip') {
-      return 'gz';
-    }
     if (lower === 'text/csv' || lower === 'application/csv') {
       return 'csv';
     }
@@ -127,13 +193,17 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
     return null;
   }
 
-  private static formatFromExtension(fileName: string): FormatOutputType | null {
-    const lower = fileName.toLowerCase();
-    // Strip outer .gz first to check inner extension
-    const withoutGz = lower.endsWith('.gz') ? lower.slice(0, -3) : lower;
-    if (withoutGz !== lower) {
-      // Was a .gz file — return 'gz' for the outer detection
-      return 'gz';
+  /**
+   * Derive content type from file extension. When a compression extension
+   * (.gz, .zip) is present, it is stripped first to expose the inner extension.
+   */
+  private static contentTypeFromExtension(fileName: string): SourcePayload.FormatHintType | null {
+    let lower = fileName.toLowerCase();
+    // Strip outer compression extension to expose the inner file extension.
+    if (lower.endsWith('.gz')) {
+      lower = lower.slice(0, -3);
+    } else if (lower.endsWith('.zip')) {
+      lower = lower.slice(0, -4);
     }
     if (lower.endsWith('.csv')) {
       return 'csv';
@@ -147,8 +217,7 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
     return null;
   }
 
-  private static sniffTextFormat(bytes: Uint8Array): FormatOutputType {
-    // Find first non-whitespace byte
+  private static sniffTextFormat(bytes: Uint8Array): SourcePayload.FormatHintType {
     const bytesLen = bytes.length;
     let firstNonWs = -1;
     for (let i = 0; i < bytesLen; i += 1) {
@@ -181,8 +250,7 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
     return 'csv';
   }
 
-  private static distinguishJsonNdjson(bytes: Uint8Array): FormatOutputType {
-    // Count lines that start with '{' — if more than one, it's NDJSON
+  private static distinguishJsonNdjson(bytes: Uint8Array): SourcePayload.FormatHintType {
     let objectLineCount = 0;
     let atLineStart = true;
     const bytesLen = bytes.length;

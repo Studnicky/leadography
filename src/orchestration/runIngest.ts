@@ -21,14 +21,24 @@
  * @module
  */
 
+import type { ExecutionResultType } from '@studnicky/dagonizer';
+import type { CheckpointStoreInterface, ExecuteOptionsType } from '@studnicky/dagonizer/contracts';
+import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
+import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
+
+import { Checkpoint, CheckpointRestoreAdapter } from '@studnicky/dagonizer';
+
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
 import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
 
+import { RejectsGraph } from '../graph/RejectsGraph.js';
 import { IngestUploadState } from '../nodes/detection/IngestUploadState.js';
 import { IngestDag } from './IngestDag.js';
+import { Log } from './Log.js';
 import { Services } from './Services.js';
 import { StageConfig } from './StageConfig.js';
 
@@ -53,12 +63,33 @@ type RunIngestResultType = {
 export async function runIngest(
   options: {
     /**
+     * When provided, the pipeline captures a checkpoint on interruption and
+     * recalls it on restart, enabling transparent resume from the last
+     * completed node. Uses `source.fileId` as the checkpoint key.
+     */
+    'checkpointStore'?: CheckpointStoreInterface;
+    /**
+     * When provided, forces the given adapter model id as the detected model
+     * for all sources, bypassing the coin-sort classifier. Used by the
+     * FE-5a confirm-source flow when the user overrides the detected type.
+     */
+    'forcedModel'?: string;
+    /**
      * When `false`, the load-only pipeline runs: no RDF quad projection,
      * no graphio chain. Defaults to `true` for backward compatibility.
      */
     'graph'?: boolean;
+    /**
+     * LLM client for `ModelDetectClassifyNode`. Falls back to `NoopLlmClient`
+     * when absent (headless / no configured backend).
+     */
+    'llmClient'?: LlmClientInterface;
+    /** Optional logger for pipeline observability. */
+    'logger'?: Logger;
     /** Shared services instance. Created via `Services.build()` when absent. */
     'services'?: DagServices.Interface;
+    /** Abort signal forwarded to the DAG executor for cooperative cancellation. */
+    'signal'?: AbortSignal;
     /** One or more source file descriptors to ingest. */
     'sources': SourcePayload.Type[];
     /**
@@ -66,24 +97,83 @@ export async function runIngest(
      * Derived from `StageConfig.resolve()` when absent.
      */
     'stageConfig'?: StageConfig.ResolvedType;
+    /** Optional timing tracker for pipeline span recording. */
+    'timing'?: TimingInterface;
   }
 ): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
   const config = options.stageConfig ?? StageConfig.resolve();
-  const engine = IngestDag.build(services, {
+  const dagOpts: { 'forcedModel'?: string; 'graph': boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
     'graph': options.graph !== false,
     'stageConfig': config
-  });
+  };
+  if (options.forcedModel !== undefined) {
+    dagOpts.forcedModel = options.forcedModel;
+  }
+  if (options.llmClient !== undefined) {
+    dagOpts.llmClient = options.llmClient;
+  }
+  if (options.logger !== undefined) {
+    dagOpts.logger = options.logger;
+  }
+  if (options.timing !== undefined) {
+    dagOpts.timing = options.timing;
+  }
+  const engine = IngestDag.build(services, dagOpts);
 
   const allRejects: RejectCapture.Type[] = [];
   const allSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
   const metrics: GeoSegmentMetrics.FoldAccumulatorType = {};
 
   for (const source of options.sources) {
-    const uploadState = new IngestUploadState();
-    uploadState.payload = source;
+    options.logger?.debug(Log.entry({
+      'component': 'run-ingest',
+      'context': { 'source': source.fileId },
+      'message': `ingest source ${source.fileId ?? '?'}`,
+      'operation': 'source'
+    }));
 
-    const result = await engine.execute('ingest-upload', uploadState);
+    const executeOpts: ExecuteOptionsType | undefined =
+      options.signal !== undefined ? { 'signal': options.signal } : undefined;
+
+    let result: ExecutionResultType<IngestUploadState>;
+
+    if (options.checkpointStore !== undefined) {
+      const runId = source.fileId;
+      const ckpt = await Checkpoint.recall(options.checkpointStore, runId);
+      if (ckpt !== null) {
+        const recalled = ckpt.restoreState(
+          CheckpointRestoreAdapter.wrap((snap) => {
+            const state = new IngestUploadState();
+            state.applySnapshot(snap);
+            return state;
+          })
+        );
+        // Re-inject the live blob — Blob is excluded from snapshots.
+        recalled.state.payload = source;
+        if (source.source instanceof Blob) {
+          recalled.state.resolvedBlob = source.source;
+        }
+        result = await engine.resume(recalled.dagName, recalled.state, recalled.cursor, executeOpts);
+      } else {
+        const uploadState = new IngestUploadState();
+        uploadState.payload = source;
+        result = await engine.execute('ingest-upload', uploadState, executeOpts);
+      }
+
+      // Save checkpoint on interruption; delete on completion.
+      if (result.cursor !== null) {
+        const savedCkpt = await Checkpoint.capture('ingest-upload', result);
+        await savedCkpt.persist(options.checkpointStore, runId);
+      } else {
+        await options.checkpointStore.delete(runId);
+      }
+    } else {
+      const uploadState = new IngestUploadState();
+      uploadState.payload = source;
+      result = await engine.execute('ingest-upload', uploadState, executeOpts);
+    }
+
     const state = result.state;
 
     // Collect parse-level rejects from this file.
@@ -125,6 +215,9 @@ export async function runIngest(
       }
     }
   }
+
+  // Persist all parse-level rejects collected across all files to the dead-letter graph.
+  await RejectsGraph.write(allRejects, services.graphStore);
 
   return {
     'graphStore': services.graphStore,

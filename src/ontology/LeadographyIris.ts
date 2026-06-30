@@ -69,12 +69,12 @@ export namespace LeadographyIris {
 
   // ── Canonical predicate IRIs ─────────────────────────────────────────────────
   // All under urn:leadography:predicate:<name>. One per canonical field across
-  // all record kinds (spend_fact / click_fact / lead_fact / postback_fact /
+  // all record types (spend_fact / click_fact / lead_fact / postback_fact /
   // quality_fact). Used with enableCanonicalPredicates: true so cross-platform
   // graphs are linkable.
 
   // Record metadata
-  export const recordKindPred = 'urn:leadography:predicate:recordKind' as const;
+  export const recordTypePred = 'urn:leadography:predicate:recordType' as const;
   export const platformPred = 'urn:leadography:predicate:platform' as const;
 
   // Temporal
@@ -150,6 +150,7 @@ export namespace LeadographyIris {
   export const postalCodePred = 'urn:leadography:predicate:postalCode' as const;
   export const latitudePred = 'urn:leadography:predicate:latitude' as const;
   export const longitudePred = 'urn:leadography:predicate:longitude' as const;
+  export const geohashPred = 'urn:leadography:predicate:geohash' as const;
 
   // Provenance / source lineage
   export const sourceFileIdPred = 'urn:leadography:predicate:sourceFileId' as const;
@@ -204,6 +205,17 @@ export namespace LeadographyIris {
   export const provenanceActivityBase = 'urn:leadography:provenance:activity' as const;
   /** Base IRI for merge-correlation Activity individuals (suffix: `<hash>`). */
   export const provenanceMergeBase = 'urn:leadography:provenance:merge:' as const;
+
+  // ── Dead-letter / reject IRIs ───────────────────────────────────────────────
+
+  export const rejectClass = 'urn:leadography:entity:reject' as const;
+  export const rejectReasonPred = 'urn:leadography:predicate:rejectReason' as const;
+  export const rejectStagePred = 'urn:leadography:predicate:rejectStage' as const;
+  export const rejectFileIdPred = 'urn:leadography:predicate:rejectFileId' as const;
+  export const rejectRowIndexPred = 'urn:leadography:predicate:rejectRowIndex' as const;
+  export const rejectDetectedModelPred = 'urn:leadography:predicate:rejectDetectedModel' as const;
+  export const rejectTimestampPred = 'urn:leadography:predicate:rejectTimestamp' as const;
+  export const rejectRawRowPred = 'urn:leadography:predicate:rejectRawRow' as const;
 
   // ── Platform / source individual IRIs ───────────────────────────────────────
   // REQ-PLAT-2: each platform is modelled as a prov:Agent individual.

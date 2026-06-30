@@ -8,8 +8,10 @@ import React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Badge } from '../ui/badge.js';
 import { EvidenceView } from './EvidenceView.js';
 
 type TierCountsType = Record<Protocol.LeadTierType, number>;
@@ -29,21 +31,38 @@ type PocketRowPropsType = {
   'pocket': Protocol.GeoSegmentMetricsType;
 };
 
+function tierBadgeClass(tier: Protocol.LeadTierType): string {
+  const map: Record<Protocol.LeadTierType, string> = {
+    'poison':    'bg-[var(--tier-poison)]/20 text-[var(--tier-poison)] border-transparent',
+    'scale':     'bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent',
+    'uncertain': 'bg-[var(--tier-uncertain)]/20 text-[var(--tier-uncertain)] border-transparent',
+    'watchlist': 'bg-[var(--tier-watchlist)]/20 text-[var(--tier-watchlist)] border-transparent'
+  };
+  return map[tier];
+}
+
 function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Element {
   const dispatch = useDispatch();
   return (
     <li
       role="option"
       aria-selected={isSelected}
+      className={[
+        'px-3 py-2 cursor-pointer hover:bg-[var(--surface-raised)] flex flex-col gap-0.5',
+        isSelected ? 'bg-[var(--surface-raised)] border-l-2 border-[var(--primary)]' : ''
+      ].join(' ')}
       onClick={() => {
         dispatch({ 'pocketId': pocket.pocketId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-        dispatch({ 'groupBy': undefined, 'pocketId': pocket.pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+        dispatch({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': pocket.pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+        dispatch({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
       }}
     >
-      <span>{pocket.h3Cell}</span>
-      <span>{pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}</span>
-      <span>{pocket.tier}</span>
-      <span>{pocket.count.toLocaleString()} leads</span>
+      <span className="font-mono text-[11px] text-[var(--foreground-muted)]">{pocket.h3Cell}</span>
+      <span className="text-[11px] text-[var(--foreground-muted)]">{pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}</span>
+      <div className="flex items-center justify-between">
+        <Badge className={tierBadgeClass(pocket.tier)}>{pocket.tier}</Badge>
+        <span className="text-[11px] font-mono text-right text-[var(--foreground)]">{pocket.count.toLocaleString()} leads</span>
+      </div>
     </li>
   );
 }
@@ -54,13 +73,13 @@ export function PocketsPanel(): React.JSX.Element {
   const tierCounts = TierCounts.compute(state.pockets);
   return (
     <section aria-label="Pockets">
-      <div>
-        <span>P {tierCounts.poison}</span>
-        <span>S {tierCounts.scale}</span>
-        <span>U {tierCounts.uncertain}</span>
-        <span>W {tierCounts.watchlist}</span>
+      <div className="flex gap-3 px-3 py-2 border-b border-[var(--border-subtle)]">
+        <Badge className="bg-[var(--tier-poison)]/20 text-[var(--tier-poison)] border-transparent">P {tierCounts.poison}</Badge>
+        <Badge className="bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent">S {tierCounts.scale}</Badge>
+        <Badge className="bg-[var(--tier-uncertain)]/20 text-[var(--tier-uncertain)] border-transparent">U {tierCounts.uncertain}</Badge>
+        <Badge className="bg-[var(--tier-watchlist)]/20 text-[var(--tier-watchlist)] border-transparent">W {tierCounts.watchlist}</Badge>
       </div>
-      <ul role="listbox" aria-label="Flagged pockets">
+      <ul role="listbox" aria-label="Flagged pockets" className="divide-y divide-[var(--border-subtle)] overflow-y-auto">
         {sortedPockets.map(pocket => {return (
           <PocketRow
             key={pocket.pocketId}
@@ -69,7 +88,9 @@ export function PocketsPanel(): React.JSX.Element {
           />
         );})}
       </ul>
-      <EvidenceView />
+      <div className="border-t border-[var(--border)] pt-2">
+        <EvidenceView />
+      </div>
     </section>
   );
 }

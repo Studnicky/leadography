@@ -16,14 +16,14 @@
  */
 export namespace ShapeObservationAccumulator {
 
-  /** Primitive kind inferred from a raw string value. */
-  export type PrimitiveKindType = 'boolean' | 'date' | 'number' | 'string';
+  /** Primitive category inferred from a raw string value. */
+  export type PrimitiveCategoryType = 'boolean' | 'date' | 'number' | 'string';
 
   /** Per-field running totals snapshot returned by `summary()`. */
   export type FieldSummaryType = {
     'nonEmpty': number;
     'present': number;
-    'types': PrimitiveKindType[];
+    'types': PrimitiveCategoryType[];
   };
 
   /** Options accepted by `observe`. */
@@ -42,7 +42,7 @@ export namespace ShapeObservationAccumulator {
   type FieldAccumType = {
     'nonEmpty': number;
     'present': number;
-    'types': Set<PrimitiveKindType>;
+    'types': Set<PrimitiveCategoryType>;
   };
 
   // ── Namespace-private helpers ──────────────────────────────────────────
@@ -51,7 +51,7 @@ export namespace ShapeObservationAccumulator {
   const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}/;
   const NUMERIC_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-  function inferKind(value: string): PrimitiveKindType {
+  function inferCategory(value: string): PrimitiveCategoryType {
     if (BOOLEAN_VALUES.has(value.toLowerCase())) {
       return 'boolean';
     }
@@ -78,20 +78,20 @@ export namespace ShapeObservationAccumulator {
           const existing = fields.get(key);
 
           if (existing === undefined) {
-            const kinds = new Set<PrimitiveKindType>();
+            const categories = new Set<PrimitiveCategoryType>();
             if (trimmed !== '') {
-              kinds.add(inferKind(trimmed));
+              categories.add(inferCategory(trimmed));
             }
             fields.set(key, {
               'nonEmpty': trimmed !== '' ? 1 : 0,
               'present': 1,
-              'types': kinds
+              'types': categories
             });
           } else {
             existing.present += 1;
             if (trimmed !== '') {
               existing.nonEmpty += 1;
-              existing.types.add(inferKind(trimmed));
+              existing.types.add(inferCategory(trimmed));
             }
           }
         });

@@ -1,9 +1,18 @@
 /**
  * Meta — Meta Ads Manager CSV export generator.
- * Emits aggregated day × campaign × ad-set rows that faithfully replicate a
- * real Meta Ads Manager breakdown report (Reporting starts/ends, Campaign,
- * Ad set, Ad, Account name, Amount spent, Impressions, Reach, Frequency,
- * Link clicks, CTR, CPC, Results, Result indicator).
+ *
+ * Emits full-fidelity breakdown rows replicating a real Meta Ads Manager
+ * Breakdown report: campaign × day × ad-set × (geo × device × placement),
+ * capped at SAMPLING_LIMITS.maxRowsPerCampaignDay per campaign-day-adset.
+ *
+ * Column set (real Meta Ads Manager headers):
+ *   REQUIRED  — Reporting starts, Reporting ends, Campaign name, Campaign ID,
+ *               Ad set name, Ad set ID, Ad name, Ad ID, Account name,
+ *               Amount spent (USD), Link clicks, Result indicator.
+ *   OPTIONAL  — Impressions, Reach, Frequency, CTR (link click-through rate),
+ *               CPC (cost per link click) (USD), Results,
+ *               Country, Region, DMA region, Placement, Impression device.
+ *
  * Finding 3 is reflected: the lying campaign carries inflated Results values
  * that downstream CRM will largely disqualify.
  *
@@ -15,6 +24,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
@@ -27,6 +37,91 @@ export namespace Meta {
   const AD_SET_LABELS = ['18-34 Mobile', '35-64 Desktop'] as const;
   const RESULT_INDICATOR = 'actions:onsite_conversion.lead_grouped';
 
+  /**
+   * DMA region strings for US cities present in Breakdown.GEO_TABLE.
+   * Non-US cities resolve to '' (no DMA concept outside the US).
+   */
+  const DMA_LOOKUP: ReadonlyMap<string, string> = new Map([
+    ['Chicago', 'Chicago IL'],
+    ['Houston', 'Houston TX'],
+    ['Los Angeles', 'Los Angeles CA'],
+    ['New York', 'New York NY'],
+    ['Phoenix', 'Phoenix AZ']
+  ]);
+
+  type ComboType = {
+    readonly 'device': Breakdown.DeviceType;
+    readonly 'geo': Breakdown.GeoEntryType;
+    readonly 'placement': string;
+  };
+
+  /**
+   * Sample up to `count` unique strings from a pool. Deduplicates by value.
+   * Returns at least one entry when the pool is non-empty.
+   */
+  const sampleUnique = (input: {
+    readonly 'count': number;
+    readonly 'pool': readonly string[];
+    readonly 'rng': Rng.ApiType;
+  }): string[] => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (let i = 0; i < input.count * 2 && result.length < input.count; i += 1) {
+      const val = input.rng.pick({ 'items': input.pool });
+      if (!seen.has(val)) {
+        seen.add(val);
+        result.push(val);
+      }
+    }
+    return result;
+  };
+
+  /**
+   * Sample up to `count` unique device types from Breakdown.DEVICE_POOL.
+   * Deduplicates by value; falls back to the last-picked device if all
+   * attempts exhaust the dedup budget.
+   */
+  const sampleDevices = (input: {
+    readonly 'count': number;
+    readonly 'rng': Rng.ApiType;
+  }): Breakdown.DeviceType[] => {
+    const seen = new Set<string>();
+    const result: Breakdown.DeviceType[] = [];
+    for (let i = 0; i < input.count * 2 && result.length < input.count; i += 1) {
+      const dev = input.rng.pick({ 'items': Breakdown.DEVICE_POOL });
+      if (!seen.has(dev)) {
+        seen.add(dev);
+        result.push(dev);
+      }
+    }
+    if (result.length === 0) {
+      result.push(input.rng.pick({ 'items': Breakdown.DEVICE_POOL }));
+    }
+    return result;
+  };
+
+  /**
+   * Build geo × device × placement combos capped at maxRowsPerCampaignDay.
+   */
+  const buildCombos = (input: {
+    readonly 'devices': Breakdown.DeviceType[];
+    readonly 'geos': Breakdown.GeoEntryType[];
+    readonly 'placements': string[];
+  }): ComboType[] => {
+    const combos: ComboType[] = [];
+    geoLoop: for (const geo of input.geos) {
+      for (const device of input.devices) {
+        for (const placement of input.placements) {
+          if (combos.length >= Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay) {
+            break geoLoop;
+          }
+          combos.push({ 'device': device, 'geo': geo, 'placement': placement });
+        }
+      }
+    }
+    return combos;
+  };
+
   const emitRows = async function* (input: {
     readonly 'options': ResolvedOptions.Type;
     readonly 'scenario': Scenario.DataType;
@@ -36,6 +131,8 @@ export namespace Meta {
     const { options, scenario } = input;
     const rng = Rng.create({ 'seed': options.seed + 1 });
     const values = Values.create({ 'rng': rng });
+    // One per-run emptiness rate governs all OPTIONAL fields (REQ-GEN-3).
+    const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
     const campaigns = scenario.campaignsForPlatform('meta');
     const clicks = scenario.clicksForPlatform('meta');
 
@@ -59,7 +156,9 @@ export namespace Meta {
       dayClickMap.set(mapKey, prior);
     }
 
-    // Emit rows: campaign × day × ad-set
+    const chaosP = options.chaos;
+
+    // Emit rows: campaign × day × ad-set × breakdown combo
     for (let ci = 0; ci < campaigns.length; ci += 1) {
       const campaign = campaigns[ci];
       if (campaign === undefined) {
@@ -81,13 +180,11 @@ export namespace Meta {
             continue;
           }
 
-          // Scenario clicks gate which campaign×day×ad-set rows exist; the
-          // literal count is not the reported magnitude.
+          // Gate on scenario-slot presence (mirrors original behaviour)
           const slotsPerSet = Math.ceil(dayClicks.length / AD_SET_LABELS.length);
           const startIdx = ai * slotsPerSet;
           const endIdx = Math.min(startIdx + slotsPerSet, dayClicks.length);
-          const scenarioSlotClicks = endIdx - startIdx;
-          if (scenarioSlotClicks <= 0) {
+          if (endIdx - startIdx <= 0) {
             continue;
           }
 
@@ -96,35 +193,61 @@ export namespace Meta {
           const adSetName = `${campaign.campaignName} | ${adSetLabel}`;
           const adName = `${campaign.campaignName} — Ad ${String(ai + 1)}`;
 
-          // Realistic aggregate magnitudes: draw CTR and clicks, derive
-          // impressions = clicks ÷ (CTR/100) so clicks ≤ impressions and the
-          // reported CTR sits in a media-realistic band by construction.
+          // ── Aggregate metrics for this campaign-day-adset ──────────────────
           const ctr = values.number({ 'schema': FieldSchemas.ctrMeta });
-          const linkClicks = values.integer({ 'schema': FieldSchemas.clicksMeta });
-          const impressions = Math.round(linkClicks / (ctr / 100));
+          const totalLinkClicks = values.integer({ 'schema': FieldSchemas.clicksMeta });
+          const totalImpressions = Math.round(totalLinkClicks / (ctr / 100));
           const frequency = values.number({ 'schema': FieldSchemas.frequency });
-          const reach = Math.round(impressions / frequency);
+          const totalReach = Math.round(totalImpressions / frequency);
           const cpc = values.number({ 'schema': FieldSchemas.cpc });
-          const spendRaw = linkClicks * cpc;
-          // Per-click conversion model: each link click is reported as a lead with
-          // a campaign-typed probability. Genuine campaigns report a modest share
-          // (~8-18%); the lying campaign (Finding 3) reports an inflated share
-          // (~70-95%) that downstream CRM approval will not corroborate. Counting
-          // converted clicks keeps Results an integer ≤ Link clicks by construction,
-          // while a campaign's file-total stays positive and the lying campaign's
-          // summed Results land several-fold above a genuine campaign of comparable
-          // click volume — making the over-reporting visible on a Meta↔CRM join.
+          const totalSpend = totalLinkClicks * cpc;
+
+          // Per-click conversion model (Finding 3 for the lying campaign)
           const conversionProbability = isLying
             ? rng.float({ 'max': 0.95, 'min': 0.70 })
             : rng.float({ 'max': 0.18, 'min': 0.08 });
-          let results = 0;
-          for (let cc = 0; cc < linkClicks; cc += 1) {
+          let totalResults = 0;
+          for (let cc = 0; cc < totalLinkClicks; cc += 1) {
             if (rng.bool({ 'probability': conversionProbability })) {
-              results += 1;
+              totalResults += 1;
             }
           }
 
-          const chaosP = options.chaos;
+          // ── Sample breakdown dimensions ────────────────────────────────────
+          const sampledGeos: Breakdown.GeoEntryType[] = [];
+          for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
+            sampledGeos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry }));
+          }
+          if (sampledGeos.length === 0) {
+            sampledGeos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry }));
+          }
+
+          const sampledDevices = sampleDevices({
+            'count': Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay,
+            'rng': rng
+          });
+
+          // Build meta placement pool and sample unique placements
+          const metaPlacements = ['feed', 'instagram_feed', 'stories', 'audience_network', 'reels'] as const;
+          const sampledPlacements = sampleUnique({
+            'count': Breakdown.SAMPLING_LIMITS.placementsPerCampaignDay,
+            'pool': metaPlacements,
+            'rng': rng
+          });
+          if (sampledPlacements.length === 0) {
+            sampledPlacements.push(Breakdown.placement({ 'platform': 'meta', 'rng': rng }) ?? 'feed');
+          }
+
+          const combos = buildCombos({
+            'devices': sampledDevices,
+            'geos': sampledGeos,
+            'placements': sampledPlacements
+          });
+
+          if (combos.length === 0) {
+            continue;
+          }
+          const rowCount = combos.length;
 
           // Mostly iso_date; chaos injects occasional us_slash
           const reportingDate = Dates.mixedFormat({
@@ -134,76 +257,109 @@ export namespace Meta {
             'styles': ['iso_date', 'iso_date', 'us_slash']
           });
 
-          const row: RawRow.Type = {};
+          for (let ri = 0; ri < rowCount; ri += 1) {
+            const combo = combos[ri];
+            if (combo === undefined) {
+              continue;
+            }
 
-          row['Reporting starts'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.05,
-            'rng': rng,
-            'value': reportingDate
-          });
-          row['Reporting ends'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.05,
-            'rng': rng,
-            'value': reportingDate
-          });
-          row['Campaign name'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.10,
-            'rng': rng,
-            'value': campaign.campaignName
-          });
-          row['Campaign ID'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.05,
-            'rng': rng,
-            'value': campaign.campaignId
-          });
-          row['Ad set name'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.10,
-            'rng': rng,
-            'value': adSetName
-          });
-          row['Ad set ID'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.05,
-            'rng': rng,
-            'value': adSetId
-          });
-          row['Ad name'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.08,
-            'rng': rng,
-            'value': adName
-          });
-          row['Ad ID'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.05,
-            'rng': rng,
-            'value': adId
-          });
-          row['Account name'] = ACCOUNT_NAME;
+            // Proportional metric split across breakdown rows
+            const rowLinkClicks = Math.max(1, Math.round(totalLinkClicks / rowCount));
+            const rowImpressions = Math.round(totalImpressions / rowCount);
+            const rowReach = Math.round(totalReach / rowCount);
+            const rowSpend = parseFloat((totalSpend / rowCount).toFixed(2));
+            const rowResults = Math.round(totalResults / rowCount);
 
-          const spendVal = parseFloat(spendRaw.toFixed(2));
-          row['Amount spent (USD)'] = rng.bool({ 'probability': chaosP * 0.15 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': spendVal })
-            : spendVal;
+            // DMA region: US cities only; empty for international geos
+            const dmaRegion = combo.geo.country === 'US'
+              ? (DMA_LOOKUP.get(combo.geo.city) ?? '')
+              : '';
 
-          row['Impressions'] = rng.bool({ 'probability': chaosP * 0.12 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': impressions })
-            : impressions;
+            const row: RawRow.Type = {};
 
-          row['Reach'] = reach;
-          row['Frequency'] = parseFloat(frequency.toFixed(2));
+            // ── REQUIRED columns (never emptied) ──────────────────────────────
+            row['Reporting starts'] = reportingDate;
+            row['Reporting ends'] = reportingDate;
+            row['Campaign name'] = campaign.campaignName;
+            row['Campaign ID'] = campaign.campaignId;
+            row['Ad set name'] = adSetName;
+            row['Ad set ID'] = adSetId;
+            row['Ad name'] = adName;
+            row['Ad ID'] = adId;
+            row['Account name'] = ACCOUNT_NAME;
+            row['Amount spent (USD)'] = rng.bool({ 'probability': chaosP * 0.15 })
+              ? Chaos.garbleNumber({ 'rng': rng, 'value': rowSpend })
+              : rowSpend;
+            row['Link clicks'] = rng.bool({ 'probability': chaosP * 0.10 })
+              ? Chaos.garbleNumber({ 'rng': rng, 'value': rowLinkClicks })
+              : rowLinkClicks;
+            row['Result indicator'] = RESULT_INDICATOR;
 
-          row['Link clicks'] = rng.bool({ 'probability': chaosP * 0.10 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': linkClicks })
-            : linkClicks;
+            // ── OPTIONAL columns (emptied at per-run emptyRate) ───────────────
+            row['Impressions'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': rowImpressions
+            });
+            row['Reach'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': rowReach
+            });
+            row['Frequency'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': parseFloat(frequency.toFixed(2))
+            });
+            row['CTR (link click-through rate)'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': `${parseFloat(ctr.toFixed(4)).toString()}%`
+            });
+            row['CPC (cost per link click) (USD)'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': parseFloat(cpc.toFixed(2))
+            });
+            row['Results'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': rng.bool({ 'probability': chaosP * 0.10 })
+                ? Chaos.garbleNumber({ 'rng': rng, 'value': rowResults })
+                : rowResults
+            });
 
-          row['CTR (link click-through rate)'] = `${parseFloat(ctr.toFixed(4)).toString()}%`;
-          row['CPC (cost per link click) (USD)'] = parseFloat(cpc.toFixed(2));
+            // Geo breakdown columns — OPTIONAL
+            row['Country'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': combo.geo.country
+            });
+            row['Region'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': combo.geo.region
+            });
+            row['DMA region'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': dmaRegion
+            });
 
-          row['Results'] = rng.bool({ 'probability': chaosP * 0.10 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': results })
-            : results;
+            // Device / placement breakdown columns — OPTIONAL
+            row['Placement'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': combo.placement
+            });
+            row['Impression device'] = Chaos.maybeDrop({
+              'probability': emptyRate,
+              'rng': rng,
+              'value': combo.device
+            });
 
-          row['Result indicator'] = RESULT_INDICATOR;
-
-          yield row;
+            yield row;
+          }
         }
       }
     }
@@ -215,7 +371,7 @@ export namespace Meta {
     'id': 'meta',
     'label': 'Meta Ads',
     'mimeType': 'text/csv',
-    'recordKinds': ['spend_fact'],
+    'recordTypes': ['spend_fact'],
     'rows': (input) => {
       const iter = emitRows(input);
       return iter;

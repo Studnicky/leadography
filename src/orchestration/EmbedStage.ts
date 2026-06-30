@@ -1,5 +1,10 @@
 /** @module */
 
+import type { Logger } from '@studnicky/logger';
+import type { TimingInterface } from '@studnicky/timing/interfaces';
+
+import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
+
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
 
@@ -11,6 +16,7 @@ import { QualityEntity } from '../entities/QualityEntity.js';
 import { SpendEntity } from '../entities/SpendEntity.js';
 import { EmbeddingText } from '../semantic/EmbeddingText.js';
 import { EmbedInputHash } from '../semantic/EmbedInputHash.js';
+import { Log } from './Log.js';
 
 // ── Module-private types ─────────────────────────────────────────────────────
 
@@ -18,7 +24,7 @@ type EntitySchema = Record<string, unknown> & { '$id': string };
 
 // ── Module-private schema dispatch ────────────────────────────────────────────
 
-const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
   ['campaign_fact', CampaignEntity.Schema],
   ['click_fact', ClickEntity.Schema],
   ['lead_fact', LeadEntity.Schema],
@@ -55,9 +61,9 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
   return keys;
 }
 
-const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
-    return [kind, collectRequiredKeys(schema)] as const;
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
 
@@ -74,9 +80,23 @@ class RequiredFields {
   }
 }
 
+class TryIriMint {
+  static forRecord(
+    iriMint: DagServices.Interface['iriMint'],
+    recordType: string,
+    requiredFields: Record<string, unknown>
+  ): string | null {
+    try {
+      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
+    } catch {
+      return null;
+    }
+  }
+}
+
 class EmbRecord {
   static build(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
-    const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
+    const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
     return {
       'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
       'city': typeof rec['city'] === 'string' ? rec['city'] : null,
@@ -86,7 +106,7 @@ class EmbRecord {
       'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
       'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
       'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
-      'recordKind': recordKind,
+      'recordType': recordType,
       'region': typeof rec['region'] === 'string' ? rec['region'] : null,
       'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
       'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
@@ -102,8 +122,10 @@ export namespace EmbedStage {
   export type RunInputType = {
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
+    'logger'?: Logger;
     'records': Record<string, unknown>[];
     'services': DagServices.Interface;
+    'timing'?: TimingInterface;
   };
 
   export type RunResultType = {
@@ -112,15 +134,18 @@ export namespace EmbedStage {
   };
 
   export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, onProgress, records, services } = input;
+    const { batchSize, logger, onProgress, records, services, 'timing': timingOpt } = input;
+    const timing = timingOpt ?? NoOpTiming.create();
     const collection = services.config.vectorCollection;
 
+    timing.event(TimingEvent.create().component('embed-stage').operation('connect').status(TIMING_STATUS.START).build());
     try {
       await services.vecStore.connect();
       await services.vecStore.createCollection(collection, services.embedder.dimensions);
     } catch {
       return { 'keywordDocs': [], 'vectorCount': 0 };
     }
+    timing.event(TimingEvent.create().component('embed-stage').operation('connect').status(TIMING_STATUS.COMPLETE).build());
 
     const hashCache = new Map<string, string>();
     const allKeywordDocs: { 'id': string; 'text': string }[] = [];
@@ -131,21 +156,32 @@ export namespace EmbedStage {
 
     while (batchStart < total) {
       const batchEnd = Math.min(batchStart + batchSize, total);
+      timing.event(TimingEvent.create().component('embed-stage').operation('batch').status(TIMING_STATUS.START).build());
+      logger?.debug(Log.entry({
+        'component': 'embed-stage',
+        'context': { 'batchEnd': batchEnd, 'batchStart': batchStart, 'total': total },
+        'message': `embed batch ${batchStart}-${batchEnd} / ${total}`,
+        'operation': 'batch'
+      }));
       const batch = records.slice(batchStart, batchEnd);
 
       const batchTexts: string[] = [];
       const batchIris: string[] = [];
 
       for (const rec of batch) {
-        const recordKind = typeof rec['recordKind'] === 'string' ? rec['recordKind'] : 'unknown';
-        const schema = SCHEMA_BY_KIND.get(recordKind);
+        const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
+        const schema = SCHEMA_BY_TYPE.get(recordType);
         if (schema === undefined) {
           continue;
         }
 
-        const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
+        const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = services.iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+        const recordIri = TryIriMint.forRecord(services.iriMint, recordType, requiredFields);
+        if (recordIri === null) {
+          // Record was rejected upstream (missing required field); skip for embedding.
+          continue;
+        }
 
         const embRecord = EmbRecord.build(rec);
         const embeddingText = EmbeddingText.render({ 'record': embRecord });
@@ -166,7 +202,9 @@ export namespace EmbedStage {
         continue;
       }
 
+      timing.event(TimingEvent.create().component('embed-stage').operation('embed').status(TIMING_STATUS.START).build());
       const vectors = await services.embedder.embedBatch(batchTexts);
+      timing.event(TimingEvent.create().component('embed-stage').operation('embed').status(TIMING_STATUS.COMPLETE).build());
       const batchItems: EmbeddedItemType[] = [];
 
       for (let i = 0; i < batchIris.length; i++) {
@@ -184,7 +222,10 @@ export namespace EmbedStage {
         });
       }
 
+      timing.event(TimingEvent.create().component('embed-stage').operation('upsert').status(TIMING_STATUS.START).build());
       await services.vecStore.upsert(collection, batchItems);
+      timing.event(TimingEvent.create().component('embed-stage').operation('upsert').status(TIMING_STATUS.COMPLETE).build());
+      timing.event(TimingEvent.create().component('embed-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
 
       for (const item of batchItems) {
         allKeywordDocs.push({ 'id': item.id, 'text': item.text ?? '' });
@@ -196,6 +237,12 @@ export namespace EmbedStage {
       batchStart = batchEnd;
     }
 
+    logger?.info(Log.entry({
+      'component': 'embed-stage',
+      'context': { 'spans': timing.getEvents(), 'vectorCount': vectorCount },
+      'message': `embed done vectors=${vectorCount}`,
+      'operation': 'complete'
+    }));
     return { 'keywordDocs': allKeywordDocs, 'vectorCount': vectorCount };
   }
 

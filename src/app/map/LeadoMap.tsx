@@ -1,204 +1,220 @@
-import type { Layer } from '@deck.gl/core';
-import type { H3HexagonLayerProps } from '@deck.gl/geo-layers';
-import type { ScatterplotLayerProps } from '@deck.gl/layers';
-import type { AddProtocolAction } from 'maplibre-gl';
+import type { GlobeViewState, MapViewState, PickingInfo } from '@deck.gl/core';
 
-import { HeatmapLayer } from '@deck.gl/aggregation-layers';
-import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { ScatterplotLayer } from '@deck.gl/layers';
-import { MapboxOverlay } from '@deck.gl/mapbox';
-import { DARK, layers } from '@protomaps/basemaps';
-import maplibregl, { addProtocol } from 'maplibre-gl';
-import * as pmtiles from 'pmtiles';
-import { useEffect, useRef } from 'react';
+import { _GlobeView, FlyToInterpolator, MapView } from '@deck.gl/core';
+import { DeckGL } from '@deck.gl/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Protocol } from '../worker/protocol.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { DaypartFilter } from './DaypartFilter.js';
+import { GeoFilter } from './GeoFilter.js';
+import { LeadoLayerFactory } from './LeadoLayerFactory.js';
+import { usePlaybackController } from './usePlaybackController.js';
+import { WORLD_COUNTRIES } from './worldCountries.js';
 
-// ── PMTiles registration ──────────────────────────────────────────────────────
+// ── View state ──────────────────────────────────────────────────────────────
+// One view state drives both views: MapView (2D mercator) and _GlobeView (3D
+// globe). The globe ignores pitch/bearing; the transition fields drive FLY_TO.
 
-const pmtilesInstance = new pmtiles.Protocol();
-addProtocol('pmtiles', pmtilesInstance.tilev4 as unknown as AddProtocolAction);
+type ViewStateType = GlobeViewState | MapViewState;
 
-// ── Basemap style ─────────────────────────────────────────────────────────────
-
-const PMTILES_URL = 'pmtiles://https://tiles.openfreemap.org/planet';
-
-const BASEMAP_STYLE: maplibregl.StyleSpecification = {
-  'glyphs': 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-  'layers': layers('protomaps', DARK),
-  'sources': {
-    'protomaps': {
-      'attribution': '© OpenFreeMap © OpenStreetMap',
-      'type': 'vector',
-      'url': PMTILES_URL
-    }
-  },
-  'version': 8
+const INITIAL_VIEW_STATE: ViewStateType = {
+  'bearing': 0,
+  'latitude': 20,
+  'longitude': 0,
+  'pitch': 0,
+  'zoom': 1.2
 };
 
-// ── Tier color encoding ───────────────────────────────────────────────────────
+// ── Toggle button style (stable reference) ────────────────────────────────────
 
-type RgbaColorType = [number, number, number, number];
-
-const TIER_COLORS: Record<Protocol.LeadTierType, RgbaColorType> = {
-  'poison': [220, 50, 50, 200],
-  'scale': [0, 200, 100, 200],
-  'uncertain': [255, 140, 0, 200],
-  'watchlist': [255, 200, 0, 200]
+const TOGGLE_STYLE: React.CSSProperties = {
+  'background': 'color-mix(in srgb, var(--background) 85%, transparent)',
+  'border': '1px solid var(--border)',
+  'borderRadius': '4px',
+  'color': 'var(--primary)',
+  'cursor': 'pointer',
+  'fontFamily': 'monospace',
+  'fontSize': '11px',
+  'fontWeight': 'bold',
+  'letterSpacing': '0.08em',
+  'padding': '6px 14px',
+  'position': 'absolute',
+  'right': '12px',
+  'textTransform': 'uppercase',
+  'top': '12px',
+  'zIndex': 10
 };
 
-const ELEVATION_SCALE = 50;
-
-// ── Layer data shapes ─────────────────────────────────────────────────────────
-
-type HeatPointType = { 'position': [number, number]; 'weight': number };
-type HexDatumType = Protocol.GeoSegmentMetricsType;
-type PointDatumType = Protocol.GeoSegmentMetricsType & { 'geoKind': 'provided' };
-
-// ── Layer factory (module-private) ────────────────────────────────────────────
-
-class LeadoLayerFactory {
-  static heatmap(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const data: HeatPointType[] = pockets.map((p) => {return {
-      'position': [p.lng, p.lat],
-      'weight': p.score
-    };});
-    return new HeatmapLayer({
-      'colorRange': [
-        [0, 0, 255, 180],
-        [0, 200, 100, 180],
-        [255, 200, 0, 180],
-        [255, 140, 0, 180],
-        [220, 50, 50, 200]
-      ],
-      'data': data,
-      'getPosition': (d: HeatPointType) => { const result = d.position; return result; },
-      'getWeight': (d: HeatPointType) => { const result = d.weight; return result; },
-      'id': 'score-heatmap',
-      'radiusPixels': 60
-    });
-  }
-
-  static hex(pockets: Protocol.GeoSegmentMetricsType[], extruded: boolean): Layer {
-    if (extruded) {
-      return new H3HexagonLayer<HexDatumType>({
-        'coverage': 0.9,
-        'data': pockets,
-        'elevationScale': ELEVATION_SCALE,
-        'extruded': true,
-        'getElevation': (d: HexDatumType) => { const result = d.count; return result; },
-        'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
-        'getHexagon': (d: HexDatumType) => { const result = d.h3Cell; return result; },
-        'id': 'pocket-hex',
-        'opacity': 0.7,
-        'pickable': true
-      });
-    }
-    const props: H3HexagonLayerProps<HexDatumType> = {
-      'coverage': 0.9,
-      'data': pockets,
-      'extruded': false,
-      'getFillColor': (d: HexDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
-      'getHexagon': (d: HexDatumType) => { const result = d.h3Cell; return result; },
-      'id': 'pocket-hex',
-      'opacity': 0.7,
-      'pickable': true
-    };
-    return new H3HexagonLayer(props);
-  }
-
-  static scatter(pockets: Protocol.GeoSegmentMetricsType[]): Layer {
-    const provided = pockets.filter((p): p is PointDatumType => {return p.geoKind === 'provided';});
-    const props: ScatterplotLayerProps<PointDatumType> = {
-      'data': provided,
-      'getFillColor': (d: PointDatumType) => { const result = TIER_COLORS[d.tier]; return result; },
-      'getPosition': (d: PointDatumType) => {return [d.lng, d.lat, 0];},
-      'getRadius': 500,
-      'id': 'provided-points',
-      'opacity': 0.8,
-      'pickable': true,
-      'radiusUnits': 'meters'
-    };
-    return new ScatterplotLayer(props);
-  }
+// ── Haversine-based transition duration ────────────────────────────────────
+// Short hops animate faster than long ones. Scales 0 km → 0 ms (min 150),
+// ~20 000 km (half circumference) → 1 200 ms.
+function flyDuration(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number): number => { return d * Math.PI / 180; };
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(150, Math.min(1200, distKm / 20000 * 1200));
 }
 
+const CONTAINER_STYLE: React.CSSProperties = {
+  'background': 'var(--background)',
+  'height': '100%',
+  'position': 'relative',
+  'width': '100%'
+};
+
 // ── LeadoMap ──────────────────────────────────────────────────────────────────
+// deck.gl renderer (the architecture worldmonitor uses): MapView for 2D, the
+// experimental _GlobeView for 3D. The basemap and data are all deck layers, so
+// the overlays project correctly on the globe and scale with zoom (LOD).
 
 export function LeadoMap(): React.JSX.Element {
   const state = useAppState();
   const dispatch = useDispatch();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const overlayRef = useRef<MapboxOverlay | null>(null);
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
 
+  const [viewState, setViewState] = useState<ViewStateType>(INITIAL_VIEW_STATE);
+  const [currentTime, setCurrentTime] = useState(0);
+  const { animTimeMs } = usePlaybackController();
+  const rafRef = useRef<number | null>(null);
   const is3D = state.mapMode === '3d';
+  const allPockets = useMemo(
+    () => { const result = Array.from(state.pockets.values()); return result; },
+    [state.pockets]
+  );
+  const pockets = useMemo(
+    () => { const result = DaypartFilter.filter(allPockets, state.selectedDaypart); return result; },
+    [allPockets, state.selectedDaypart]
+  );
+  const pocketsRef = useRef(pockets);
+  pocketsRef.current = pockets;
 
-  // Map init — runs once on mount
+  // Camera fly-to when FLY_TO sets a target (e.g. a semantic-search hit). Gated
+  // on mapReady (deck onLoad → MAP_READY): a fly-to that arrives before the map
+  // is ready waits, then fires once MAP_READY flips mapReady true.
   useEffect(() => {
-    if (containerRef.current === null) {return undefined;}
-    const map = new maplibregl.Map({
-      'center': [-98.35, 39.5],
-      'container': containerRef.current,
-      'pitch': 0,
-      'style': BASEMAP_STYLE,
-      'zoom': 3
+    const target = state.cameraTarget;
+    if (target === null || !state.mapReady) {
+      return;
+    }
+    setViewState((prev) => {
+      return {
+        ...prev,
+        'latitude': target.lat,
+        'longitude': target.lng,
+        'transitionDuration': 1500,
+        'transitionInterpolator': new FlyToInterpolator(),
+        'zoom': target.zoom
+      };
     });
-    const overlay = new MapboxOverlay({ 'interleaved': false, 'layers': [] });
-    map.addControl(overlay);
-    mapRef.current = map;
-    overlayRef.current = overlay;
+  }, [state.cameraTarget, state.mapReady]);
 
-    map.on('click', (e) => {
-      const features = map.queryRenderedFeatures(e.point);
-      const feature = features[0];
-      const rawId: unknown = feature?.properties?.['pocketId'];
-      if (typeof rawId === 'string') {
-        dispatchRef.current({ 'pocketId': rawId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-        dispatchRef.current({ 'groupBy': undefined, 'pocketId': rawId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+  // rAF animation loop for TripsLayer — pure presentation, no FSM events.
+  useEffect(() => {
+    const cancelLoop = (): void => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
       }
-    });
-
-    return () => {
-      overlay.finalize();
-      map.remove();
-      mapRef.current = null;
-      overlayRef.current = null;
     };
-  }, []);
 
-  // Rebuild layers when pockets or 3D mode changes
+    const trips = state.trips;
+    const visible = state.tripsVisible;
+    if (!visible || trips.length === 0) {
+      cancelLoop();
+      return cancelLoop;
+    }
+
+    const startMs = Math.min(...trips.map((t) => { const result = t.startMs;
+      return result; }));
+    const endMs = Math.max(...trips.map((t) => { const result = t.endMs;
+      return result; }));
+    const TRAIL = 3_600_000;
+    const windowMs = endMs - startMs + TRAIL;
+    // Animate at 1 day per second of real time
+    const RATE = 86_400_000;
+    const startRealMs = Date.now();
+    const startRelMs = 0;
+
+    const tick = (): void => {
+      const elapsed = (Date.now() - startRealMs) * RATE / 1000;
+      const rel = startMs + (startRelMs + elapsed) % windowMs;
+      setCurrentTime(rel);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+
+    return cancelLoop;
+  }, [state.tripsVisible, state.trips]);
+
+  // Globe and mercator use different zoom scales — reframe on mode change. On the
+  // globe, center on the data's centroid so the nodes face front; the flat map
+  // shows the whole world.
   useEffect(() => {
-    const overlay = overlayRef.current;
-    if (overlay === null) {return;}
-    const pocketArray = Array.from(state.pockets.values());
-    overlay.setProps({
-      'layers': [
-        LeadoLayerFactory.heatmap(pocketArray),
-        LeadoLayerFactory.hex(pocketArray, is3D),
-        LeadoLayerFactory.scatter(pocketArray)
-      ]
+    setViewState((prev) => {
+      const prevLat = (prev as { 'latitude'?: number }).latitude ?? 20;
+      const prevLng = (prev as { 'longitude'?: number }).longitude ?? 0;
+      if (!is3D) {
+        return { ...prev, 'transitionDuration': flyDuration(prevLat, prevLng, prevLat, 0), 'transitionInterpolator': new FlyToInterpolator(), 'zoom': 1.2 };
+      }
+      const ps = GeoFilter.partition(pocketsRef.current).plottable;
+      const lat = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lat; }, 0) / ps.length : prevLat;
+      const lng = ps.length > 0 ? ps.reduce((s, p) => { return s + p.lng; }, 0) / ps.length : prevLng;
+      return { ...prev, 'latitude': lat, 'longitude': lng, 'transitionDuration': flyDuration(prevLat, prevLng, lat, lng), 'transitionInterpolator': new FlyToInterpolator(), 'zoom': 0.4 };
     });
-  }, [state.pockets, is3D]);
-
-  // Tilt on 3D mode change
-  useEffect(() => {
-    const map = mapRef.current;
-    if (map === null) {return;}
-    map.easeTo({ 'pitch': is3D ? 45 : 0 });
   }, [is3D]);
 
+  const palette: PaletteArtifact['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
+  const layers = useMemo(
+    () => { const result = LeadoLayerFactory.build({
+      'animTimeMs': animTimeMs,
+      'countries': WORLD_COUNTRIES,
+      'currentTime': currentTime,
+      'drilldownMapScope': state.drilldownMapScope,
+      'heatmapTextures': state.heatmapTextures,
+      'palette': palette,
+      'pockets': pockets,
+      'selectedPocketId': state.selectedPocketId,
+      'timeline': state.timeline,
+      'trips': state.trips,
+      'tripsVisible': state.tripsVisible
+    }); return result; },
+    [animTimeMs, currentTime, state.heatmapTextures, is3D, state.drilldownMapScope, palette, pockets, state.selectedPocketId, state.timeline, state.trips, state.tripsVisible]
+  );
+  const view = useMemo(
+    () => {return is3D ? new _GlobeView({ 'id': 'globe' }) : new MapView({ 'id': 'map', 'repeat': true });},
+    [is3D]
+  );
+
   return (
-    <div style={{ 'height': '100%', 'position': 'relative', 'width': '100%' }}>
-      <div ref={containerRef} style={{ 'height': '100%', 'position': 'absolute', 'width': '100%' }} />
+    <div style={CONTAINER_STYLE}>
+      <DeckGL
+        controller={true}
+        layers={layers}
+        onClick={(info: PickingInfo) => {
+          const id = LeadoLayerFactory.pickedPocketId(info);
+          if (id !== null) {
+            dispatchRef.current({ 'pocketId': id, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
+            dispatchRef.current({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+            dispatchRef.current({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
+          }
+        }}
+        onLoad={() => { dispatchRef.current({ 'type': 'MAP_READY' }); }}
+        onViewStateChange={(params) => { setViewState(params.viewState); }}
+        viewState={viewState}
+        views={view}
+      />
       <button
+        onClick={() => { const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' });
+          return result; }}
+        style={TOGGLE_STYLE}
         type='button'
-        onClick={() => { const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' }); return result; }}
       >
         {is3D ? '2D' : '3D'}
       </button>

@@ -5,7 +5,7 @@
  * Reads `canonicalRecord`, `decodeOutcome`, `enrichment`, `detectedModel`, and
  * `recordIri` from `NormalizeFlowState`, computes additive counter deltas
  * (spend / clicks / leads / approved / rejected) and — for quality record
- * kinds (postback_fact, lead_fact, quality_fact) — a per-record traffic-quality
+ * types (postback_fact, lead_fact, quality_fact) — a per-record traffic-quality
  * composite via `DagServices.scoring`. Writes the result as a
  * `ScoreContribution.Type` to state metadata under `ScoreContribution.METADATA_KEY`
  * so `SegmentFoldGather` can fold it into the bounded `GeoSegmentMetrics` map.
@@ -23,15 +23,12 @@ import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
+import { Geohash } from '../../dimensions/geohash.js';
 import { ScoreContribution } from './ScoreContribution.js';
 
 // ── Output ports ──────────────────────────────────────────────────────────────
 
 type Output = 'error' | 'scored' | 'skip';
-
-// ── Geohash-4 constants ───────────────────────────────────────────────────────
-
-const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 
 // ── Node ──────────────────────────────────────────────────────────────────────
 
@@ -71,20 +68,20 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const platform = state.detectedModel ?? 'unknown';
     const recordIri = state.recordIri;
 
-    const recordKind = decodeOutcome?.ok === true ? decodeOutcome.recordKind : null;
+    const recordType = decodeOutcome?.ok === true ? decodeOutcome.recordType : null;
 
-    if (recordKind === null) {
+    if (recordType === null) {
       return NodeOutputBuilder.of('skip');
     }
 
-    const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordKind);
+    const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordType);
     const dimensionKey = ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment, platform);
 
-    const isQualityKind = recordKind === 'lead_fact'
-      || recordKind === 'postback_fact'
-      || recordKind === 'quality_fact';
+    const isQualityRecordType = recordType === 'lead_fact'
+      || recordType === 'postback_fact'
+      || recordType === 'quality_fact';
 
-    const qualityEval = isQualityKind
+    const qualityEval = isQualityRecordType
       ? this.#scoring.evaluate({
         'approved': deltas.approvedDelta,
         'authenticityScore': null,
@@ -99,17 +96,28 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
       : null;
 
     const contribution: ScoreContribution.Type = {
+      'approvalLatencyCountDelta': deltas.approvalLatencyCountDelta,
+      'approvalLatencyMsDelta': deltas.approvalLatencyMsDelta,
       'approvedDelta': deltas.approvedDelta,
       'clickDelta': deltas.clickDelta,
+      'complaintDelta': deltas.complaintDelta,
       'dimensionKey': dimensionKey,
+      'duplicateDelta': deltas.duplicateDelta,
       'leadDelta': deltas.leadDelta,
+      'payoutDelta': deltas.payoutDelta,
       'perRecordComposite': qualityEval !== null ? qualityEval.composite : null,
       'perRecordTier': qualityEval !== null ? qualityEval.tier : null,
       'postbackDelta': deltas.postbackDelta,
       'recordIri': recordIri,
+      'refundValueDelta': deltas.refundValueDelta,
       'rejectedDelta': deltas.rejectedDelta,
+      'reportedConversionsDelta': deltas.reportedConversionsDelta,
+      'revenueDelta': deltas.revenueDelta,
+      'saleValueDelta': deltas.saleValueDelta,
       'spendDelta': deltas.spendDelta,
-      'totalDelta': 1
+      'totalDelta': 1,
+      'unsubscribeDelta': deltas.unsubscribeDelta,
+      'validContactDelta': deltas.validContactDelta
     };
 
     state.setMetadata(ScoreContribution.METADATA_KEY, contribution);
@@ -140,7 +148,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
 
     const device = typeof rawDevice === 'string' && rawDevice.length > 0 ? rawDevice : null;
     const geohash = lat !== null && lng !== null
-      ? ScoreRecordNode.encodeGeohash4(lat, lng)
+      ? Geohash.encode(lat, lng, 4)
       : '0000';
     const offerId = typeof rawOfferId === 'string' && rawOfferId.length > 0 ? rawOfferId : null;
     const page = typeof rawPage === 'string' && rawPage.length > 0 ? rawPage : null;
@@ -159,28 +167,49 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
   }
 
   /**
-   * Compute additive counter deltas from the canonical record and its kind.
-   * All deltas are non-negative integers; spend is a non-negative number.
+   * Compute additive counter deltas from the canonical record and its record type.
+   * All deltas are non-negative integers or non-negative numbers; spend is
+   * a non-negative number.
    */
   private static computeDeltas(
     canonicalRecord: Record<string, unknown>,
-    recordKind: string
+    recordType: string
   ) {
     const rawClicks = canonicalRecord['clicks'];
     const rawSpend = canonicalRecord['spend'];
     const rawStatus = canonicalRecord['status'];
+
+    // postback_fact monetary fields
+    const rawRevenue = canonicalRecord['revenue'];
+    const rawPayout = canonicalRecord['payout'];
+    const rawApprovedAt = canonicalRecord['approvedAt'];
+    const rawOccurredAt = canonicalRecord['occurredAt'];
+
+    // quality_fact fields
+    const rawSaleValue = canonicalRecord['saleValue'];
+    const rawRefundValue = canonicalRecord['refundValue'];
+    const rawUnsubscribe = canonicalRecord['unsubscribe'];
+    const rawComplaint = canonicalRecord['complaint'];
+
+    // lead_fact fields
+    const rawEmailValid = canonicalRecord['emailValid'];
+    const rawPhoneValid = canonicalRecord['phoneValid'];
+    const rawDuplicateFlag = canonicalRecord['duplicateFlag'];
+
+    // spend_fact fields
+    const rawReportedConversions = canonicalRecord['reportedConversions'];
 
     const clicks = typeof rawClicks === 'number' && rawClicks > 0 ? rawClicks : 0;
     const spend = typeof rawSpend === 'number' && rawSpend > 0 ? rawSpend : 0;
     const status = typeof rawStatus === 'string' ? rawStatus : null;
 
     const isApproved = status === 'approved';
-    const isClickFact = recordKind === 'click_fact';
-    const isLeadFact = recordKind === 'lead_fact';
-    const isPostbackFact = recordKind === 'postback_fact';
-    const isQualityFact = recordKind === 'quality_fact';
+    const isClickFact = recordType === 'click_fact';
+    const isLeadFact = recordType === 'lead_fact';
+    const isPostbackFact = recordType === 'postback_fact';
+    const isQualityFact = recordType === 'quality_fact';
     const isRejected = status === 'rejected';
-    const isSpendFact = recordKind === 'spend_fact';
+    const isSpendFact = recordType === 'spend_fact';
 
     const approvedDelta = (isPostbackFact || isQualityFact) && isApproved ? 1 : 0;
     const clickDelta = (() => {
@@ -197,66 +226,76 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const rejectedDelta = (isPostbackFact || isQualityFact) && isRejected ? 1 : 0;
     const spendDelta = isSpendFact ? spend : 0;
 
+    // New: monetary and signal deltas
+    const revenueDelta = isPostbackFact && typeof rawRevenue === 'number' && rawRevenue > 0
+      ? rawRevenue
+      : 0;
+    const payoutDelta = isPostbackFact && typeof rawPayout === 'number' && rawPayout > 0
+      ? rawPayout
+      : 0;
+    const saleValueDelta = isQualityFact && typeof rawSaleValue === 'number' && rawSaleValue > 0
+      ? rawSaleValue
+      : 0;
+    const refundValueDelta = isQualityFact && typeof rawRefundValue === 'number' && rawRefundValue > 0
+      ? rawRefundValue
+      : 0;
+    const reportedConversionsDelta = isSpendFact
+      && typeof rawReportedConversions === 'number'
+      && rawReportedConversions > 0
+      ? Math.floor(rawReportedConversions)
+      : 0;
+    const validContactDelta = isLeadFact && (rawEmailValid === true || rawPhoneValid === true) ? 1 : 0;
+    const duplicateDelta = isLeadFact && rawDuplicateFlag === true ? 1 : 0;
+    const unsubscribeDelta = isQualityFact && rawUnsubscribe === true ? 1 : 0;
+    const complaintDelta = isQualityFact && rawComplaint === true ? 1 : 0;
+
+    // Approval latency: approvedAt is stored as an ISO-8601 string (from adapters) or,
+    // for safety, epoch ms (number). occurredAt may also be an ISO string or a number.
+    // Normalise both to epoch ms before subtracting so the comparison is unit-consistent
+    // without altering other consumers.
+    let occurredAtMs: number;
+    if (typeof rawOccurredAt === 'number') {
+      occurredAtMs = rawOccurredAt;
+    } else if (typeof rawOccurredAt === 'string' && rawOccurredAt.length > 0) {
+      occurredAtMs = new Date(rawOccurredAt).getTime();
+    } else {
+      occurredAtMs = NaN;
+    }
+    let approvedAtMs: number;
+    if (typeof rawApprovedAt === 'number') {
+      approvedAtMs = rawApprovedAt;
+    } else if (typeof rawApprovedAt === 'string' && rawApprovedAt.length > 0) {
+      approvedAtMs = new Date(rawApprovedAt).getTime();
+    } else {
+      approvedAtMs = NaN;
+    }
+    const latencyMs = isPostbackFact
+      && Number.isFinite(approvedAtMs)
+      && Number.isFinite(occurredAtMs)
+      ? approvedAtMs - occurredAtMs
+      : -1;
+    const approvalLatencyMsDelta = latencyMs >= 0 ? latencyMs : 0;
+    const approvalLatencyCountDelta = latencyMs >= 0 ? 1 : 0;
+
     return {
+      'approvalLatencyCountDelta': approvalLatencyCountDelta,
+      'approvalLatencyMsDelta': approvalLatencyMsDelta,
       'approvedDelta': approvedDelta,
       'clickDelta': clickDelta,
+      'complaintDelta': complaintDelta,
+      'duplicateDelta': duplicateDelta,
       'leadDelta': leadDelta,
+      'payoutDelta': payoutDelta,
       'postbackDelta': postbackDelta,
+      'refundValueDelta': refundValueDelta,
       'rejectedDelta': rejectedDelta,
-      'spendDelta': spendDelta
+      'reportedConversionsDelta': reportedConversionsDelta,
+      'revenueDelta': revenueDelta,
+      'saleValueDelta': saleValueDelta,
+      'spendDelta': spendDelta,
+      'unsubscribeDelta': unsubscribeDelta,
+      'validContactDelta': validContactDelta
     };
-  }
-
-  /**
-   * Encode WGS-84 coordinates to a geohash-4 string using the standard
-   * Niemeyer bit-interleaving algorithm over the base-32 charset.
-   * Produces a 4-character code covering approximately 39km × 20km cells.
-   */
-  private static encodeGeohash4(lat: number, lng: number): string {
-    const chars: string[] = [];
-    let bits = 0;
-    let bitsTotal = 0;
-    let hashValue = 0;
-    let maxLat = 90;
-    let maxLng = 180;
-    let minLat = -90;
-    let minLng = -180;
-
-    while (chars.length < 4) {
-      const isEven = bitsTotal % 2 === 0;
-      if (isEven) {
-        const mid = (minLng + maxLng) / 2;
-        if (lng >= mid) {
-          hashValue = (hashValue << 1) | 1;
-          minLng = mid;
-        } else {
-          hashValue <<= 1;
-          maxLng = mid;
-        }
-      } else {
-        const mid = (minLat + maxLat) / 2;
-        if (lat >= mid) {
-          hashValue = (hashValue << 1) | 1;
-          minLat = mid;
-        } else {
-          hashValue <<= 1;
-          maxLat = mid;
-        }
-      }
-      bitsTotal += 1;
-      bits += 1;
-
-      if (bits === 5) {
-        const ch = BASE32[hashValue];
-        if (ch !== undefined) {
-          chars.push(ch);
-        }
-        bits = 0;
-        hashValue = 0;
-      }
-    }
-
-    return chars.join('');
   }
 
 }

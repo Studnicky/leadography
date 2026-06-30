@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * AppEvent — the full discriminated union of FSM inputs.
  *
@@ -7,9 +8,31 @@
  * @module
  */
 
+import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
+import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { TableViewStateType } from './AppState.js';
+
+/**
+ * Deep-partial patch for ConfigEntity.Type.
+ * Each group is optional; when present, only the supplied fields override the
+ * current state — the rest remain unchanged via the deep-merge in SET_CONFIG.
+ */
+type ConfigPatchType = {
+  'identity'?: Partial<ConfigEntity.Type['identity']>;
+  'llm'?: Partial<ConfigEntity.Type['llm']>;
+  'performance'?: Partial<ConfigEntity.Type['performance']>;
+  'signals'?: ConfigEntity.Type['signals'];
+  'sourceEval'?: Partial<ConfigEntity.Type['sourceEval']>;
+  'tierThresholds'?: Partial<ConfigEntity.Type['tierThresholds']>;
+  'vectorCollection'?: string;
+};
 
 type GenSelectionType = {
   'format': FileFormat.Type;
@@ -19,20 +42,23 @@ type GenSelectionType = {
 
 export type AppEventType =
   // ── UI events ───────────────────────────────────────────────────────────
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'type': 'GEN_CONFIG_CHANGE'; }
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountries': string[]; 'type': 'GEN_CONFIG_CHANGE'; }
   | { 'type': 'GENERATE_DOWNLOAD' }
   | { 'type': 'GENERATE_INGEST' }
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
   | { 'pocketId': string; 'queryId': string; 'type': 'SELECT_POCKET'; }
   | { 'groupBy': string[]; 'type': 'SET_GROUP_BY'; }
-  | { 'groupBy': string[] | undefined; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
+  | { 'drilldownConfig': DrillDownConfig.Type; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
+  | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
+  | { 'type': 'MAP_READY' }
+  | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
   | { 'type': 'CLEAR' }
   | { 'cap': number; 'type': 'SET_CAP'; }
+  | { 'config': ConfigPatchType; 'type': 'SET_CONFIG'; }
   | { 'thresholds': Protocol.TierThresholdsType; 'type': 'SET_THRESHOLDS'; }
-  | { 'type': 'SET_WEIGHTS'; 'weights': Protocol.DimensionWeightsType; }
   | { 'type': 'RETUNE'; }
   // ── Worker reply events ─────────────────────────────────────────────────
   | { 'progress': Protocol.IngestProgressType; 'type': 'INGEST_PROGRESS'; }
@@ -44,10 +70,55 @@ export type AppEventType =
   | { 'columns': string[]; 'queryId': string; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
   | { 'presets': Protocol.PresetSummaryType[]; 'queryId': string; 'type': 'INSIGHT_CATALOG'; }
   | { 'type': 'CLEARED' }
+  | { 'gaps': DataGap.Type[]; 'globalWarnings': string[]; 'lowSamplePocketIds': string[]; 'type': 'DATA_GAPS'; }
   // ── Stage events ────────────────────────────────────────────────────────────
   | { 'processed': number; 'total': number | undefined; 'type': 'LOAD_PROGRESS'; }
   | { 'recordCount': number; 'sampleCount': number; 'type': 'LOAD_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'REIFY_PROGRESS'; }
   | { 'entityCount': number; 'quadCount': number; 'type': 'REIFY_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'EMBED_PROGRESS'; }
-  | { 'type': 'EMBED_COMPLETE'; 'vectorCount': number; };
+  | { 'type': 'EMBED_COMPLETE'; 'vectorCount': number; }
+  // ── Trips events ─────────────────────────────────────────────────────────
+  | { 'queryId': string; 'type': 'REQUEST_TRIPS'; }
+  | { 'degenerateCount': number; 'queryId': string; 'trips': Protocol.TripPathType[]; 'type': 'TRIPS_RESULT'; }
+  | { 'type': 'SET_TRIPS_VISIBLE'; 'visible': boolean; }
+  // ── Source-type confirm events (FE-5a) ───────────────────────────────────────
+  | { 'autoProceeded': boolean; 'confidence': number; 'detectedModel': string; 'fileName': string; 'recordType': string; 'type': 'SOURCE_DETECTED'; 'uploadId': string; }
+  | { 'model': string; 'type': 'CONFIRM_SOURCE'; 'uploadId': string; }
+  | { 'columns': Protocol.SchemaMappingColumnType[]; 'fileName': string; 'fingerprintGuess': string | null; 'inducedSchemaId': string; 'type': 'SCHEMA_PROPOSED'; 'uploadId': string; }
+  | { 'mapping': Record<string, string>; 'type': 'CONFIRM_MAPPING'; 'uploadId': string; }
+  // ── Timeline playback events ───────────────────────────────────────────────
+  | { 'queryId': string; 'type': 'REQUEST_TIMELINE'; }
+  | { 'buckets': Protocol.TimelineBucketType[]; 'queryId': string; 'range': { 'maxMs': number; 'minMs': number }; 'type': 'TIMELINE_RESULT'; }
+  | { 'type': 'PLAY'; }
+  | { 'type': 'PAUSE'; }
+  | { 'cursorMs': number; 'type': 'SEEK'; }
+  | { 'type': 'STOP_PLAYBACK'; }
+  // ── Drilldown map events ───────────────────────────────────────────────────
+  | { 'points': Protocol.MapPointType[]; 'queryId': string; 'type': 'DRILLDOWN_MAP_RESULT'; }
+  | { 'type': 'CLOSE_DRILLDOWN'; }
+  // ── Anomaly events ─────────────────────────────────────────────────────────
+  | { 'anomalies': Anomaly.Type[]; 'type': 'ANOMALIES_DETECTED'; }
+  // ── Toast events ───────────────────────────────────────────────────────────
+  | { 'id': number; 'type': 'DISMISS_TOAST'; }
+  // ── Experiment events ──────────────────────────────────────────────────────
+  | { 'analysis': Protocol.ExperimentAnalysisType; 'params': Protocol.ExperimentQueryParamsType; 'queryId': string; 'type': 'RUN_EXPERIMENT'; }
+  | { 'analysis': Protocol.ExperimentAnalysisType; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
+  // ── Narrative events ───────────────────────────────────────────────────────
+  | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
+  // ── Theme events ───────────────────────────────────────────────────────────
+  | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
+  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
+  | { 'poison': ImageBitmap; 'scale': ImageBitmap; 'type': 'HEATMAP_BAKED'; }
+  // ── UI events ──────────────────────────────────────────────────────────────
+  | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
+  | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }
+  | { 'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects'; 'type': 'SET_BOTTOM_TAB'; }
+  | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; }
+  // ── Myrm session graph events ──────────────────────────────────────────────
+  | { 'turns': MyrmTurnType[]; 'type': 'MYRM_CONTEXT'; }
+  | { 'type': 'MYRM_LOAD_CONTEXT'; }
+  | { 'turn': MyrmTurnType; 'type': 'MYRM_SAVE_TURN'; }
+  | { 'type': 'MYRM_CLEAR_CONTEXT'; }
+  | { 'context': string; 'type': 'MYRM_EXPLAIN'; }
+  | { 'type': 'CLEAR_MYRM_EXPLAIN'; };

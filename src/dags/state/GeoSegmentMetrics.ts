@@ -55,20 +55,63 @@ export namespace GeoSegmentMetrics {
    * Additive raw count accumulators. Updated in O(1) per row; never negative.
    */
   export type CountersType = {
+    /** Count of postbacks with valid approval latency (for mean computation). */
+    'approvalLatencyCount': number;
+    /** Σ(approvedAt − occurredAt) ms for postback_fact where approvedAt present. */
+    'approvalLatencyMsSum': number;
     /** Count of downstream-approved canonical records (postback approved). */
     'approvedCount': number;
     /** Count of click_fact records. */
     'clickCount': number;
+    /** Count of quality_fact records with complaint === true. */
+    'complaintCount': number;
+    /** Count of lead_fact records with duplicateFlag === true. */
+    'duplicateCount': number;
     /** Count of lead_fact records. */
     'leadCount': number;
+    /** Σ PostbackEntity.payout (null → 0). */
+    'payout': number;
     /** Count of postback_fact records. */
     'postbackCount': number;
+    /** Σ QualityEntity.refundValue (null → 0). */
+    'refundValue': number;
     /** Count of rejected / disqualified records. */
     'rejectedCount': number;
+    /** Σ SpendEntity.reportedConversions (null → 0). */
+    'reportedConversions': number;
+    /** Σ PostbackEntity.revenue (null → 0). */
+    'revenue': number;
+    /** Σ QualityEntity.saleValue (null → 0). */
+    'saleValue': number;
     /** Cumulative ad spend in the bucket's native currency (USD assumed). */
     'spend': number;
-    /** Total records folded into this bucket (all record kinds). */
+    /** Total records folded into this bucket (all record types). */
     'totalCount': number;
+    /** Count of quality_fact records with unsubscribe === true. */
+    'unsubscribeCount': number;
+    /** Count of lead_fact records where emailValid === true OR phoneValid === true. */
+    'validContactCount': number;
+  };
+
+  /**
+   * Per-signal values used to compute the composite traffic-quality score.
+   * Each field is null when insufficient data is available to compute that signal.
+   */
+  export type SignalsBreakdownType = {
+    /** Click-cadence CV score: 1 = steady delivery, 0 = fully bursty. */
+    'cadence': number | null;
+    /** Rejection + duplicate + Kalman-spike contamination score [0, 1]. */
+    'contamination': number | null;
+    /** Approval-latency penalty relative to 7-day reference window [0, 1]. */
+    'delayedValue': number | null;
+    /** ROAS or CPL-stability monetization signal [0, 1]. */
+    'monetization': number | null;
+    /** Platform-reported vs actual postback agreement [0, 1]. */
+    'platformTruth': number | null;
+    /** Unsubscribe + complaint suppression penalty [0, 1]. */
+    'suppression': number | null;
+    /** Valid-contact-rate × approved-lead-rate product [0, 1]. */
+    'validity': number | null;
   };
 
   /**
@@ -82,10 +125,12 @@ export namespace GeoSegmentMetrics {
     'confidence': number | null;
     /** Cost per lead (spend ÷ leadCount); null when leadCount = 0. */
     'cpl': number | null;
-    /** Estimated margin (revenue − payout); null when unavailable. */
+    /** Estimated margin (revenue − payout); always a number when revenue/payout are accumulated. */
     'margin': number | null;
     /** Revenue per lead; null when leadCount = 0. */
     'revenuePerLead': number | null;
+    /** Per-signal breakdown for UI explainability; null until first evaluation. */
+    'signals': SignalsBreakdownType | null;
     /** Four-tier traffic-quality band; null until first evaluation. */
     'tier': 'poison' | 'scale' | 'uncertain' | 'watchlist' | null;
     /** Weighted composite traffic-quality score [0–1]; null until first evaluation. */

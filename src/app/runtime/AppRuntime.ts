@@ -2,17 +2,16 @@
  * AppRuntime — integration hub.
  *
  * Wires:
- *   EventBus → EffectInterpreter  (bus events → machine)
- *   WorkerClient → EventBus       (worker messages → bus events)
- *   EffectInterpreter handlers    → WorkerClient + Generators + StreamDownload
+ *   LoggingEventBus → LoggingInterpreter  (bus events → machine)
+ *   WorkerClient → LoggingEventBus        (worker messages → bus events)
+ *   LoggingInterpreter handlers           → WorkerClient + Generators + StreamDownload
  *
  * @module
  */
 
-import type { EffectHandlerMapType } from '@studnicky/fsm';
+import type { EffectHandlerMapType, EffectInterpreter } from '@studnicky/fsm';
 
-import { EventBus } from '@studnicky/event-bus';
-import { EffectInterpreter } from '@studnicky/fsm';
+import { ConsoleTransport, Logger } from '@studnicky/logger';
 
 import type { AppEffectType } from '../machine/AppEffect.js';
 import type { AppEventType } from '../machine/AppEvent.js';
@@ -20,59 +19,122 @@ import type { AppStateType } from '../machine/AppState.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { Generators } from '../../generators/index.js';
+import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
+import { LlmProvider } from '../../llm/providers/LlmProvider.js';
+import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js';
+import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
+import { HeatmapBaker } from '../map/HeatmapBaker.js';
+import { iridisEngine } from '../theme/iridisEngine.js';
+import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
+import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
+import { LoggingEventBus } from './LoggingEventBus.js';
+import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
+import { WorkerQueryClient } from './WorkerQueryClient.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
 
 class WorkerMsgToEvent {
   static map(msg: Protocol.WorkerToUiMsgType): AppEventType | null {
-    if (msg.kind === 'ingest:progress') {
+    if (msg.type === 'ingest:progress') {
       return { 'progress': msg.progress, 'type': 'INGEST_PROGRESS' };
     }
-    if (msg.kind === 'aggregate:delta') {
+    if (msg.type === 'aggregate:delta') {
       return { 'pockets': msg.pockets, 'type': 'AGGREGATE_DELTA' };
     }
-    if (msg.kind === 'reject:row') {
+    if (msg.type === 'reject:row') {
       return { 'row': msg.row, 'type': 'REJECT_ROW' };
     }
-    if (msg.kind === 'query:result') {
+    if (msg.type === 'query:result') {
       const payload = msg.payload;
       if (payload !== null && 'confidence' in payload) {
         return { 'payload': payload, 'queryId': msg.queryId, 'type': 'EVIDENCE_RESULT' };
       }
       return { 'payload': payload, 'queryId': msg.queryId, 'type': 'DRILLDOWN_RESULT' };
     }
-    if (msg.kind === 'semantic:result') {
+    if (msg.type === 'semantic:result') {
       return { 'hits': msg.hits, 'queryId': msg.queryId, 'type': 'SEMANTIC_RESULT' };
     }
-    if (msg.kind === 'insight:result') {
+    if (msg.type === 'insight:result') {
       return { 'columns': msg.columns, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
     }
-    if (msg.kind === 'insight:catalog') {
+    if (msg.type === 'insight:catalog') {
       return { 'presets': msg.presets, 'queryId': msg.queryId, 'type': 'INSIGHT_CATALOG' };
     }
-    if (msg.kind === 'cleared') {
+    if (msg.type === 'cleared') {
       return { 'type': 'CLEARED' };
     }
-    if (msg.kind === 'load:progress') {
+    if (msg.type === 'data:gap') {
+      return {
+        'gaps': msg.gaps,
+        'globalWarnings': msg.globalWarnings,
+        'lowSamplePocketIds': msg.lowSamplePocketIds,
+        'type': 'DATA_GAPS'
+      };
+    }
+    if (msg.type === 'load:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'LOAD_PROGRESS' };
     }
-    if (msg.kind === 'load:complete') {
+    if (msg.type === 'load:complete') {
       return { 'recordCount': msg.recordCount, 'sampleCount': msg.sampleCount, 'type': 'LOAD_COMPLETE' };
     }
-    if (msg.kind === 'reify:progress') {
+    if (msg.type === 'reify:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'REIFY_PROGRESS' };
     }
-    if (msg.kind === 'reify:complete') {
+    if (msg.type === 'reify:complete') {
       return { 'entityCount': msg.entityCount, 'quadCount': msg.quadCount, 'type': 'REIFY_COMPLETE' };
     }
-    if (msg.kind === 'embed:progress') {
+    if (msg.type === 'embed:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'EMBED_PROGRESS' };
     }
-    if (msg.kind === 'embed:complete') {
+    if (msg.type === 'embed:complete') {
       return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
+    }
+    if (msg.type === 'trips:result') {
+      return { 'degenerateCount': msg.degenerateCount, 'queryId': msg.queryId, 'trips': msg.trips, 'type': 'TRIPS_RESULT' };
+    }
+    if (msg.type === 'source:detected') {
+      return {
+        'autoProceeded': msg.autoProceeded,
+        'confidence': msg.confidence,
+        'detectedModel': msg.detectedModel,
+        'fileName': msg.fileName,
+        'recordType': msg.recordType,
+        'type': 'SOURCE_DETECTED',
+        'uploadId': msg.uploadId
+      };
+    }
+    if (msg.type === 'schema:proposed') {
+      return {
+        'columns': msg.columns,
+        'fileName': msg.fileName,
+        'fingerprintGuess': msg.fingerprintGuess,
+        'inducedSchemaId': msg.inducedSchemaId,
+        'type': 'SCHEMA_PROPOSED',
+        'uploadId': msg.uploadId
+      };
+    }
+    if (msg.type === 'timeline:result') {
+      return {
+        'buckets': msg.buckets,
+        'queryId': msg.queryId,
+        'range': msg.range,
+        'type': 'TIMELINE_RESULT'
+      };
+    }
+    if (msg.type === 'drilldown:map') {
+      return { 'points': msg.points, 'queryId': msg.queryId, 'type': 'DRILLDOWN_MAP_RESULT' };
+    }
+    if (msg.type === 'anomaly:detected') {
+      return { 'anomalies': msg.anomalies, 'type': 'ANOMALIES_DETECTED' };
+    }
+    if (msg.type === 'experiment:result') {
+      return { 'analysis': msg.analysis, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
+    }
+    if (msg.type === 'myrm:context') {
+      return { 'turns': msg.turns, 'type': 'MYRM_CONTEXT' };
     }
     return null;
   }
@@ -80,17 +142,20 @@ class WorkerMsgToEvent {
 
 export class AppRuntime {
 
-  private readonly _bus: EventBus<AppBusTopicMapType>;
+  private readonly _bus: LoggingEventBus<AppBusTopicMapType>;
   private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
+  private readonly _queryClient: WorkerQueryClient;
   private readonly _worker: WorkerClient;
   private _started: boolean;
 
   constructor() {
     this._started = false;
-    this._bus = EventBus.create<AppBusTopicMapType>();
+    const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
+    this._bus = new LoggingEventBus<AppBusTopicMapType>(logger);
     this._worker = new WorkerClient();
+    this._queryClient = new WorkerQueryClient(this._worker);
     const machine = new AppMachine();
-    this._interpreter = EffectInterpreter.builder<AppStateType, AppEventType, AppEffectType>()
+    this._interpreter = LoggingInterpreter.loggingBuilder<AppStateType, AppEventType, AppEffectType>(logger)
       .withMachine(machine)
       .withHandlers(this._makeHandlers())
       .build();
@@ -106,13 +171,23 @@ export class AppRuntime {
     this._started = true;
     this._interpreter.start();
 
-    // Bridge bus → machine
+    // Bridge bus → machine. send() is async — errors from the interpreter's
+    // drain are caught here so a single bad reducer can't permanently lock the
+    // drain loop (which leaves #draining=true and silently drops all subsequent
+    // events). The reducer itself already catches and logs its own errors (and
+    // returns state unchanged), so this path is a last-resort safety net.
     this._bus.subscribe('event', (event) => {
-      void this._interpreter.send(event);
+      this._interpreter.send(event).catch((err) => {
+        globalThis.console.error('[AppRuntime] interpreter.send threw on', (event as { 'type': string }).type, err);
+      });
     });
 
     // Bridge worker → bus
     this._worker.onMessage((msg) => {
+      if (msg.type === 'log') {
+        globalThis.console.log('[worker]', msg.level, msg.line);
+        return;
+      }
       const event = WorkerMsgToEvent.map(msg);
       if (event !== null) {
         void this._bus.publish('event', event);
@@ -120,7 +195,23 @@ export class AppRuntime {
     });
 
     // Request the insight catalog on startup (direct worker send, not an FSM event)
-    this._worker.send({ 'kind': 'insight:list', 'queryId': `catalog-${Date.now()}` });
+    this._worker.send({ 'queryId': `catalog-${Date.now()}`, 'type': 'insight:list' });
+
+    // Derive the initial palette from default theme settings
+    void this._bus.publish('event', {
+      'mode': 'dark',
+      'schema': undefined,
+      'seed': '#7FE7D8',
+      'type': 'SET_THEME'
+    });
+
+    // Resolve the active LLM backend and forward a serialisable config to the
+    // worker so the ingest pipeline has a real client on the first upload.
+    void LlmProvider.resolveConfig().then((llmConfig) => {
+      if (llmConfig !== null) {
+        this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+      }
+    });
   }
 
   stop(): void {
@@ -143,27 +234,101 @@ export class AppRuntime {
     return result;
   }
 
+  get queryClient(): WorkerQueryClient {
+    return this._queryClient;
+  }
+
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
     return {
+      'applyCssVars': (effect) => {
+        const STYLE_ID = 'iridis-vars';
+        let el = document.getElementById(STYLE_ID);
+        if (el === null) {
+          el = document.createElement('style');
+          el.id = STYLE_ID;
+          document.head.appendChild(el);
+        }
+        el.textContent = effect.css;
+      },
+      'bakeHeatmap': async (effect) => {
+        const textures = await HeatmapBaker.bake(effect.pockets, effect.palette);
+        await this._bus.publish('event', { 'poison': textures.poison, 'scale': textures.scale, 'type': 'HEATMAP_BAKED' });
+      },
+      'composeNarrative': async (effect) => {
+        const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
+        const mapper = new EvidencePayloadMapper();
+        const evidencePayload = mapper.map(effect.evidence);
+        const composer = new NarrativeComposer(llm);
+        const output = await composer.compose(evidencePayload);
+        await this._bus.publish('event', { 'narrative': output.narrative, 'type': 'NARRATIVE_RESULT' });
+      },
+      'derivePalette': async (effect) => {
+        const engineState = await iridisEngine.run({
+          'colors': [effect.seed],
+          'contrast': { 'level': effect.mode === 'dark' ? 'AAA' : 'AA' },
+          'metadata': { 'cssVarPrefix': '--' },
+          'roles': leadographyRoleSchema
+        });
+        const palette = buildPaletteArtifact(engineState);
+        await this._bus.publish('event', { 'palette': palette, 'type': 'PALETTE_DERIVED' });
+      },
       'generateAndIngest': async (effect) => {
+        // Re-resolve the active LLM backend before the upload batch so the
+        // worker has the freshest config (handles key rotation mid-session).
+        const llmConfig = await LlmProvider.resolveConfig();
         const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
         for (const item of plan) {
           const exp = await Generators.generateExport({
-            'options': { 'count': item.count, 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform, 'seed': 1337 }
+            'options': {
+              ...(effect.blankFillRate !== null ? { 'blankFillRate': effect.blankFillRate } : {}),
+              'count': item.count,
+              'format': item.format,
+              'gzip': effect.gzip,
+              'platform': item.platform,
+              'seed': 1337,
+              ...(effect.targetCountries.length === 1 ? { 'targetCountry': effect.targetCountries[0] } : {})
+            }
           });
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
-          this._worker.send({ 'file': file, 'kind': 'upload', 'uploadId': uploadId });
+          if (llmConfig !== null) {
+            this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+          }
+          this._worker.send({ 'file': file, 'type': 'upload', 'uploadId': uploadId });
         }
       },
-      'sendWorker': (effect) => {
+      'myrmClearContext': () => {
+        this._worker.send({ 'type': 'myrm:clear-context' });
+      },
+      'myrmLoadContext': () => {
+        this._worker.send({ 'type': 'myrm:load-context' });
+      },
+      'myrmSaveTurn': (effect) => {
+        this._worker.send({ 'turn': effect.turn, 'type': 'myrm:save-turn' });
+      },
+      'sendWorker': async (effect) => {
+        // Re-send the LLM config before each file upload so the worker always
+        // has a fresh backend descriptor (handles key rotation mid-session).
+        if (effect.message.type === 'upload') {
+          const llmConfig = await LlmProvider.resolveConfig();
+          if (llmConfig !== null) {
+            this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+          }
+        }
         this._worker.send(effect.message);
       },
       'streamDownload': async (effect) => {
         const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
         for (const item of plan) {
           const stream = Generators.stream({
-            'options': { 'count': item.count, 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform }
+            'options': {
+              ...(effect.blankFillRate !== null ? { 'blankFillRate': effect.blankFillRate } : {}),
+              'count': item.count,
+              'format': item.format,
+              'gzip': effect.gzip,
+              'platform': item.platform,
+              ...(effect.targetCountries.length === 1 ? { 'targetCountry': effect.targetCountries[0] } : {})
+            }
           });
           const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform });
           await StreamDownload.save({ 'filename': filename, 'stream': stream });

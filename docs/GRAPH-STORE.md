@@ -53,20 +53,19 @@ Four logical graphs, plus per-upload partitions:
 
 - **MVP / demo — `TieredGraphStore.oneTier(log)`**: N3-only, in-process, browser-safe.
   Backed by `@comunica/query-sparql-rdfjs` for SPARQL over the N3 store. This is the
-  default the contest ships. **n3 + IndexedDB in-browser is proven** (the Dagonizer
-  *archivist* runs n3 `MemoryStore` + `IndexedDbStore` snapshots under Vite). The
-  archivist does *not* wire Comunica (it uses n3's basic-graph-pattern matching) — so
-  either confirm the Comunica browser bundle for `oneTier`, or follow the archivist's
-  lighter n3-store + targeted-query pattern and swap Comunica in only when a query needs
-  it. Not a blocking risk.
+  default the contest ships. Comunica is in active use: `SparqlBuilder` emits UNION +
+  property-path queries (`owl:sameAs+`, `prov:wasDerivedFrom+`) consumed by
+  `lineageQuery.ts` and insight presets including `cross-surface-activity`. OPTIONAL/
+  FILTER/GROUP BY/HAVING are used by insight presets and drilldown.
 - **Production — `TieredGraphStore.threeTier(config, log)`**: N3 hot + Oxigraph warm +
-  Fuseki cold, same `GraphStoreAdapterInterface`, so the swap is configuration, not a
-  rewrite.
+  Fuseki cold — **DEFERRED** (post-contest; not yet implemented). Same
+  `GraphStoreAdapterInterface` when built.
 - **Rejected:** Torreya `TorColdStore` — different dependency lineage
   (`@pokemontology/graph`), would split the `OperationResult` types. Mirror only its
   `fromEnv()` factory pattern for a production composition root.
-- **Query builder:** `@noocodec/bot-sparql` (`SparqlBuilder`) for parameterized
-  drilldown/evidence queries rather than string concatenation.
+- **Query builder:** `SparqlBuilder` (ported into `src/graph/sparql/`) provides
+  parameterized drilldown/evidence queries; supports UNION, property paths, OPTIONAL,
+  FILTER, GROUP BY, HAVING.
 
 ## 4. Write path
 
@@ -90,9 +89,14 @@ Four logical graphs, plus per-upload partitions:
 
 All reads are bounded and on-demand — never in a render loop.
 
-- **[READ-1] Drilldown** — given a selected pocket (a filter over the aggregate
-  dimensions), `sparqlSelect` the constituent records from the data graph, then group
-  them client-side with `HierarchicalGrouper` for the bottom table.
+- **[READ-1] Drilldown** — given a selected pocket, `Query.drilldownFromGraph` issues a
+  per-dimension SPARQL query keyed on the pocket's primary dimension (platform); every
+  record is then refined client-side to the exact dimension values (country → `'ZZ'`,
+  daypart via `localHour`, device/offer/region, exact geohash-4 cell) mirroring the
+  fold's key construction. The query returns every record in the pocket — no bounded
+  sample grouping. `DrillDown` (with temporal bucketing and CIDR/semver/range/date
+  handlers) builds the grouping tree. One `src/dimensions/Geohash.encode` encoder is
+  shared by the fold and the drilldown.
 - **[READ-2] Evidence** — given a flagged pocket, `sparqlConstruct` its sample records
   + their scores' deterministic inputs (sample size, metric values, threshold crossed)
   for the evidence pane. The aggregate's back-reference IRIs scope the query.
@@ -108,11 +112,12 @@ All reads are bounded and on-demand — never in a render loop.
 
 - **[ID-1] Primary identity is deterministic — no edge.** A record's IRI is a
   structural hash of its `required` fields ([INGEST-PIPELINE](./INGEST-PIPELINE.md)
-  REQ-ONT-6: `@studnicky/json` `Hash` + json-tology `Skolemize`). Records from any vendor
-  that share the canonical join keys (`transaction_id` / `click_id` / `gclid` / `subid` /
-  `lead_id` / `offer_id` / `campaign`) mint the **same IRI** and coincide on the same
-  graph node. Identity conflicts are impossible by construction, and most joins need no
-  `owl:sameAs` edge at all.
+  REQ-ONT-6: `Hash64` (`src/graph/Hash64.ts`, BigInt FNV-1a 64-bit) via `IriMint` and
+  the semantic hashers + json-tology `Skolemize`). Records from any vendor that share the
+  canonical join keys (`transaction_id` / `click_id` / `gclid` / `subid` / `lead_id` /
+  `offer_id` / `campaign`) mint the **same IRI** and coincide on the same graph node.
+  Identity conflicts are impossible by construction, and most joins need no `owl:sameAs`
+  edge at all.
 - **[ID-2] Secondary identity is a vector edge with confidence.** Entities that *should*
   link but share no key (campaign / offer / advertiser aliases) are resolved with the
   ported shortslop stack: `EntityCandidateIndex` (cosine over the §8a vector index)
@@ -133,8 +138,9 @@ All reads are bounded and on-demand — never in a render loop.
   in-memory N3 store reset per session is the simplest correct behavior.
 - **[PERSIST-2] Optional snapshot.** `serializeHotToNQuads()` → OPFS (or IndexedDB)
   gives reload-survival and shareable/persisted view state (PRD "shareable view
-  state"). Pair with the Dagonizer `IndexedDbCheckpointStore` already used for DAG
-  resume.
+  state"). Pair with the Dagonizer `IndexedDbCheckpointStore` from
+  `@studnicky/dagonizer-store-indexeddb` (planned — REMEDIATION P7; not yet a
+  dependency) for DAG resume.
 - **[PERSIST-3] Snapshot is a user action**, not automatic — consistent with "the user
   uploads to see it run."
 
@@ -157,11 +163,14 @@ the vector index holds embeddings for natural-language retrieval
 - **[VEC-1] What is embedded.** Each settled canonical record and each reified entity
   (§6), via a deterministic `embeddingText` rendering. Upserted as
   `{ id, vector, embeddingText, back-ref IRIs }`.
-- **[VEC-2] Store choice.** Demo: **port shortslop's `InMemoryVecStore`** (used by its
-  `EntityCandidateIndex` for tests) — a `Float32Array` + brute-force cosine kNN,
-  dependency-free and fine at 10k–100k vectors. Scale / persistence: `sqlite-vec` (vec0)
-  via wa-sqlite → [FUTURE](./FUTURE.md). *(HammerTime rejected brute-force at code-graph
-  scale and chose vec0; Leadography's bounded demo scale makes in-memory viable.)*
+- **[VEC-2] Store choice.** Browser default: `InMemoryVecStore` — `Float32Array` +
+  brute-force cosine kNN, dependency-free and fine at 10k–100k vectors; embeddings
+  persisted by the IndexedDB snapshot layer. Headless/Node-scale option: `SqliteVecStore`
+  (`wa-sqlite` + `sqlite-vec`, `vectorStore: 'sqlite'`); its browser wasm path is
+  unverified and falls back to in-memory. Native `vec0` KNN (replacing the JS cosine
+  scan) is future — see [FUTURE](./FUTURE.md). *(HammerTime rejected brute-force at
+  code-graph scale and chose vec0; Leadography's bounded demo scale makes in-memory
+  viable.)*
 - **[VEC-3] Hybrid retrieval.** Fuse dense cosine with a keyword arm (`minisearch`, the
   HammerTime `hybridSearch` pattern) so exact-token and semantic queries both land.
 - **[VEC-4] Incremental.** `embedInputHash` skips unchanged re-embeds

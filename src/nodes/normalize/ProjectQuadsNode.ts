@@ -23,6 +23,7 @@ import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
+import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
 import { CampaignEntity } from '../../entities/CampaignEntity.js';
@@ -40,7 +41,7 @@ type Output = 'projected' | 'rejected';
 
 type EntitySchema = Record<string, unknown> & { '$id': string };
 
-const SCHEMA_BY_KIND: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
   ['campaign_fact', CampaignEntity.Schema],
   ['click_fact', ClickEntity.Schema],
   ['lead_fact', LeadEntity.Schema],
@@ -82,19 +83,19 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
   return keys;
 }
 
-/** Precomputed required-key list per record kind. */
-const REQUIRED_KEYS_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_KIND.entries()).map(([kind, schema]) => {
-    return [kind, collectRequiredKeys(schema)] as const;
+/** Precomputed required-key list per record type. */
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
 
-/** Builds depth-0 IRI-for functions (SkolemizeFnType shape) per record kind. */
+/** Builds depth-0 IRI-for functions (SkolemizeFnType shape) per record type. */
 class IriFor {
 
   static build(
     requiredKeys: readonly string[],
-    recordKind: string,
+    recordType: string,
     iriMint: DagServices.IriMintInterface
   ): (ctx: { 'depth': number; 'path': string; 'value': unknown }) => string | undefined {
     return ({ depth, value }) => {
@@ -109,7 +110,7 @@ class IriFor {
       for (const key of requiredKeys) {
         requiredFields[key] = rec[key];
       }
-      return iriMint.forRecord({ 'kind': recordKind, 'requiredFields': requiredFields });
+      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
     };
   }
 
@@ -148,24 +149,55 @@ export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
       return NodeOutputBuilder.of('rejected');
     }
 
-    const { recordKind } = decodeOutcome;
-    const schema = SCHEMA_BY_KIND.get(recordKind);
+    const { recordType } = decodeOutcome;
+    const schema = SCHEMA_BY_TYPE.get(recordType);
 
     if (schema === undefined) {
       return NodeOutputBuilder.of('rejected');
     }
 
-    const requiredKeys = REQUIRED_KEYS_BY_KIND.get(recordKind) ?? [];
-    const iriFor = IriFor.build(requiredKeys, recordKind, this.#iriMint);
-    const recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
+    const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
+    const iriFor = IriFor.build(requiredKeys, recordType, this.#iriMint);
 
-    const quads = LeadographyRegistry.toQuads(schema, canonical, {
-      'graphIri': LeadographyIris.dataGraph,
-      'iriFor': iriFor
-    });
+    let recordIri: string | undefined;
+    let quads: ReturnType<typeof LeadographyRegistry.toQuads>;
+
+    try {
+      recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
+      if (recordIri === undefined || recordIri === '') {
+        const reject: RejectCapture.Type = {
+          'detectedModel': state.detectedModel,
+          'fileId': state.fileId,
+          'rawRow': state.rawRow,
+          'reason': `IRI minting returned falsy for recordType=${recordType}`,
+          'rowIndex': state.rowIndex,
+          'stage': 'reify',
+          'timestamp': Date.now()
+        };
+        state.rejects.push(reject);
+        return NodeOutputBuilder.of('rejected');
+      }
+      quads = LeadographyRegistry.toQuads(schema, canonical, {
+        'graphIri': LeadographyIris.dataGraph,
+        'iriFor': iriFor
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const reject: RejectCapture.Type = {
+        'detectedModel': state.detectedModel,
+        'fileId': state.fileId,
+        'rawRow': state.rawRow,
+        'reason': `project-quads reify failed: ${message}`,
+        'rowIndex': state.rowIndex,
+        'stage': 'reify',
+        'timestamp': Date.now()
+      };
+      state.rejects.push(reject);
+      return NodeOutputBuilder.of('rejected');
+    }
 
     state.quads = quads;
-    state.recordIri = recordIri ?? null;
+    state.recordIri = recordIri;
 
     return NodeOutputBuilder.of('projected');
   }

@@ -65,6 +65,16 @@ class Timestamp {
     }
     return null;
   }
+
+  /** Parse a timestamp string and return epoch milliseconds, or null on failure. */
+  static parseMs(s: string | undefined): number | null {
+    const iso = Timestamp.parse(s);
+    if (iso === null) {
+      return null;
+    }
+    const ms = new Date(iso).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
 }
 
 const orNull = (s: string | undefined): string | null => {
@@ -78,15 +88,22 @@ const orNull = (s: string | undefined): string | null => {
 
 const FIELD_MAP: ReadonlyMap<string, string> = new Map([
   ['Affiliate ID', LeadographyIris.affiliateIdPred],
+  ['Approval Date', LeadographyIris.approvedAtPred],
+  ['City', LeadographyIris.cityPred],
   ['Conversion Date', LeadographyIris.occurredAtPred],
   ['Conversion ID', LeadographyIris.conversionIdPred],
   ['Conversion Status', LeadographyIris.statusPred],
+  ['Country', LeadographyIris.countryPred],
+  ['Device', LeadographyIris.devicePred],
+  ['IP Address', LeadographyIris.ipPred],
   ['Offer ID', LeadographyIris.offerIdPred],
   ['Price Paid', LeadographyIris.payoutPred],
   ['Price Received', LeadographyIris.revenuePred],
+  ['Region (State)', LeadographyIris.regionPred],
   ['Request Session ID', LeadographyIris.clickIdPred],
   ['Sub ID', LeadographyIris.subidPred],
-  ['Transaction ID', LeadographyIris.transactionIdPred]
+  ['Transaction ID', LeadographyIris.transactionIdPred],
+  ['Zip', LeadographyIris.postalCodePred]
 ]);
 
 // ── Status encode map ────────────────────────────────────────────────────────
@@ -127,23 +144,24 @@ export namespace Adapter {
       if (payout === null) {
         return { 'ok': false, 'reason': 'CAKE: Price Paid is missing or unparseable' };
       }
+      const approvedAt = Timestamp.parse(row['Approval Date']);
       return {
         'ok': true,
-        'recordKind': 'postback_fact',
+        'recordType': 'postback_fact',
         'value': {
           'affiliateId': orNull(row['Affiliate ID']),
-          'approvedAt': null,
+          'approvedAt': approvedAt,
           'campaignId': null,
-          'city': null,
+          'city': orNull(row['City']),
           'clickId': orNull(row['Request Session ID']),
           'conversionId': orNull(row['Conversion ID']),
-          'country': null,
+          'country': orNull(row['Country']),
           'currency': null,
-          'device': null,
+          'device': orNull(row['Device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': null,
+          'ip': orNull(row['IP Address']),
           'latitude': null,
           'leadId': null,
           'localHour': null,
@@ -156,9 +174,9 @@ export namespace Adapter {
           'offerId': orNull(row['Offer ID']),
           'payout': payout,
           'platform': 'cake',
-          'postalCode': null,
-          'recordKind': 'postback_fact',
-          'region': null,
+          'postalCode': orNull(row['Zip']),
+          'recordType': 'postback_fact',
+          'region': orNull(row['Region (State)']),
           'rejectedAt': null,
           'revenue': Amount.parse(row['Price Received']),
           'sourceFileId': null,
@@ -179,20 +197,26 @@ export namespace Adapter {
       const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
       return {
         'Affiliate ID': String(r['affiliateId'] ?? ''),
+        'City': String(r['city'] ?? ''),
         'Conversion Date': String(r['occurredAt'] ?? ''),
         'Conversion ID': String(r['conversionId'] ?? ''),
         'Conversion Status': STATUS_ENCODE.get(statusStr) ?? statusStr,
+        'Country': String(r['country'] ?? ''),
+        'Device': String(r['device'] ?? ''),
+        'IP Address': String(r['ip'] ?? ''),
         'Offer ID': String(r['offerId'] ?? ''),
         'Price Paid': String(r['payout'] ?? ''),
         'Price Received': String(r['revenue'] ?? ''),
+        'Region (State)': String(r['region'] ?? ''),
         'Request Session ID': String(r['clickId'] ?? ''),
         'Sub ID': String(r['subid'] ?? ''),
-        'Transaction ID': String(r['transactionId'] ?? '')
+        'Transaction ID': String(r['transactionId'] ?? ''),
+        'Zip': String(r['postalCode'] ?? '')
       };
     },
     'fieldMap': FIELD_MAP,
     'id': 'cake',
-    'recordKinds': ['postback_fact']
+    'recordTypes': ['postback_fact']
   };
 
 }

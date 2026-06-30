@@ -12,11 +12,19 @@
 
 Live build status for the whole project lives in [STATUS](./STATUS.md). For this pipeline:
 
-- Tooling (§1) is **applied and verified**; the tree type-checks clean.
+- Tooling (§1) is **applied and verified**; the tree type-checks clean (`tsc` 0).
 - The foundation (§5 ontology, §6 schemas) and the mock generators (§3) are **built**.
 - The §7–§10 pipeline — vendor adapters, the §9 DAG nodes, enrichment, and dual-graph
   emission — is **built and merged**. The live path is `src/orchestration/` + `src/nodes/`;
-  `src/ingestion/` is deleted; 335 tests pass including the e2e ingest regression.
+  `src/ingestion/` is deleted; 869 unit tests pass including the e2e ingest regression.
+- Kalman / PatternOfLife / cadence math is **active** in the 7-signal scoring composite.
+- `SET_CONFIG` recalc from stored data is **wired** — no re-ingest on knob change.
+- ZIP decompression (`fflate`, single/multi-entry) is **delivered** in
+  `DecompressOrSkipNode` — single-entry picks that entry; multi-entry picks the first
+  CSV/JSON/NDJSON file found; unknown inner type rejects clearly.
+- DAG checkpoint-resume is **wired** — `IndexedDbCheckpointStore` (browser) and
+  `MemoryCheckpointStore` (headless) back `Dagonizer.resume`; an aborted ingest
+  captures a checkpoint and resumes from the interrupted cursor on the next run.
 
 ---
 
@@ -185,7 +193,7 @@ Modelled on the **noocodec-bot ontology** (`Iris.ts` + `x-jt-predicate` + `equiv
   identity keys — each nullable so "not yet known" is representable without invention.
 - **[REQ-SCHEMA-7] Strict registry.** Registered through the strict `JsonTology.create`
   config in §1.3. No `as any` in transforms; no hand-written `UnbrandedType` duplicating
-  a schema — derive types with `InferType`.
+  a schema — derive types with `FromSchema`.
 
 ---
 
@@ -325,10 +333,17 @@ So the operator can *ask* their data instead of browsing it, every settled recor
 reified entity is embedded and indexed in real time — the HammerTime
 `vectorSinkSubscriber` → `buildSemanticIndex` pattern, run in-browser.
 
-- **[REQ-EMBED-1] Settle-triggered, off the critical path.** A `vector-sink` subscriber
-  listens for an `entity:settled` event emitted after `emit-data-graph` /
-  `emit-provenance-graph`. Embedding runs in the worker, decoupled from the ingest
-  scatter, so it never blocks row throughput.
+- **[REQ-EMBED-1] Settle-triggered, off the critical path.** The browser worker runs
+  `graph: false` (load mode), so `VectorSinkNode` is not registered and does not run in
+  the browser hot path. Embedding is handled by `BusEmbedRunner`, which is called by the
+  worker lifecycle after the DAG run completes — it publishes an `entity:settled` batch
+  event to a per-upload `EventBus`, and its internal subscriber drives `EmbedStage`
+  (embed + `vecStore.upsert`). This decouples embedding entirely from the per-row scatter
+  critical path.
+  In full mode (`graph: true`), `graphio:vector-sink` publishes `entity:settled` (type:
+  `item`) to the pipeline bus wired via `services.bus`; a caller-wired subscriber
+  (typically `BusEmbedRunner`) handles embed + upsert asynchronously. The node returns
+  immediately after publishing, never blocking the per-row scatter.
 - **[REQ-EMBED-2] Embedding text.** Each record/entity renders a deterministic, salient
   `embeddingText` (e.g. "Meta lead · Phoenix AZ · mobile · Auto-Insurance · approved ·
   $50 · 8pm local") that states inferred fields *as* inferred — never as fact.
@@ -366,40 +381,177 @@ ontological normalization, and dual-graph emission as distinct nodes.
 
 ### 9.2 DAG shape
 
-Top-level (scatter over uploaded sources, fold to live aggregates):
+`ingest-upload` (per-source DAG — entry point for every uploaded file):
 
 ```
-seed-uploads (pre)
-  -> scatter('process-upload', uploads, { dag: 'ingest-upload', gather: 'segment-fold' })
-  -> score-segments
-  -> summarize -> done
+identify-format
+  Sniffs magic bytes / file extension / MIME type.
+  Resolves two orthogonal axes:
+    compression  : none | gz | zip
+    contentType  : csv | json | ndjson | unknown
+  Routing ports:
+    compressed   -> decompress-or-skip
+    uncompressed -> route-format   (detectedContentType already set)
+
+decompress-or-skip
+  gz  : unwrap via DecompressionStream; re-sniff inner contentType.
+  zip : detected and rejected immediately with a descriptive message.
+  Routing ports:
+    continue -> route-format
+    reject   -> reject-file
+
+route-format
+  Dispatch map on detectedContentType:
+    csv    -> parse-csv
+    json   -> parse-json
+    ndjson -> parse-ndjson
+    reject -> reject-file
+
+parse-{csv|json|ndjson}
+  Browser-safe; no node:fs. Reads from uploaded File/Blob.
+    success -> scatter-rows
+    reject  -> reject-file
+
+scatter-rows
+  Scatter over parsedRows; dag: normalize-record.
+  Gather strategy: SegmentFoldGather — a GatherStrategy registered via
+  GatherStrategies.replace; folds scored rows into bounded O(1) GeoSegmentMetrics
+  accumulators. NOT a DAG node.
+  Load variant (graph: false): reservoir-batched scatter with adaptive concurrency
+    (batchSize + concurrency from StageConfig); rows grouped by `type` field.
+  Full variant (graph: true): sequential scatter (concurrency = 1); deterministic
+    per-item order required by the graphio chain.
+
+Terminals: done | reject-file
 ```
 
-`ingest-upload` (the fine-grained per-source DAG):
+`normalize-record` — LOAD variant (`graph: false`; browser hot path):
 
 ```
-identify-format          (magic bytes / ext / MIME -> csv | json | ndjson | gz | zip | unknown)
-  -> decompress-or-skip  (gate: gzip|zip -> decompress; none -> pass; unknown -> rejected)
-  -> route-format        (dispatch map -> parse-{csv|json|ndjson})
-  -> parse-{csv|json|ndjson}   (text -> parsedRecords; browser-safe, no node:fs)
-  -> detect-model        (SchemaValidator.classify coin-sort over vendor schemas ->
-                          meta|google|tiktok|taboola|everflow|tune|cake|redtrack|
-                          hubspot|highlevel|klaviyo|mailchimp | ambiguous | unknown)
-  -> scatter('normalize-record', parsedRecords, { dag: 'normalize-<model>' })
-       normalize-<model>:
-         route-record-kind
-           -> decode-edge-guard      (Transform.create decode; explicit coercion)
-           -> project-quads          (jt.toQuads -> data-graph quads)
-           -> enrich-geo             (bidirectional; provided|derived|inferred)
-           -> enrich-localtime       (IANA zone -> local hour / weekday)
-           -> resolve-join-keys      (identity edges)
-           -> reify-entities         (LLM fallback: canonical entity + typed reified edges; REQ-LLM-9)
-           -> validate-canonical     (SHACL; rejects -> captured, not dropped)
-           -> emit-data-graph        (urn:leadography:graph:data)
-           -> emit-provenance-graph  (urn:leadography:graph:provenance; PROV-O)
-           -> signal entity:settled  (-> vector-sink subscriber: embed + upsert; off critical path)
-  -> gather: segment-fold  (bounded O(1) fold into live map aggregates)
+seed-row
+  Initialises NormalizeFlowState from the raw scatter payload.
+    done -> detect-model
+
+detect-model
+  SchemaValidator.classify coin-sort over vendor schemas.
+    hit      -> decode-edge-guard
+    fallback -> model-detect-classify
+
+model-detect-classify
+  LLM-assisted classification (NoopLlmClient in current build; REQ-LLM-1).
+    hit      -> decode-edge-guard
+    fallback -> reject-terminal
+    reject   -> reject-terminal
+
+decode-edge-guard
+  Transform.decode; explicit coercion; rejects rows that cannot be safely coerced
+  (REQ-NORM-2). No RDF quad projection in load mode.
+    ok       -> run-enrich [embedded: enrich-chain]
+    rejected -> reject-terminal
+
+run-enrich  [embedded DAG: enrich-chain]
+  enrich-geo -> enrich-localtime -> resolve-join-keys -> currency-normalize -> done
+    success -> score-record
+    error   -> reject-terminal
+
+score-record
+  Applies scoring composite (7-signal Kalman / PatternOfLife / cadence math).
+    scored | error | skip -> done
+
+Terminals: done | reject-terminal
 ```
+
+`normalize-record` — FULL variant (`graph: true`; includes RDF quad projection + graphio):
+
+```
+seed-row -> detect-model -> model-detect-classify   (same as LOAD variant)
+
+decode-edge-guard
+    ok       -> project-quads
+    rejected -> reject-terminal
+
+project-quads
+  jt.toQuads() projection; mints deterministic record IRI (REQ-ONT-6).
+    projected -> run-enrich [embedded: enrich-chain]
+    rejected  -> reject-terminal
+
+run-enrich  [embedded DAG: enrich-chain]
+    success -> project-enrichment
+    error   -> reject-terminal
+
+project-enrichment
+  Merges enrichment deltas back into the quad set.
+    projected | skipped -> run-graphio [embedded: graphio-chain]
+
+run-graphio  [embedded DAG: graphio-chain]
+    success | error -> score-record
+
+score-record   (same as LOAD variant)
+    scored | error | skip -> done
+
+Terminals: done | reject-terminal
+```
+
+`enrich-chain` (shared embedded DAG; used by both normalize-record variants):
+
+```
+enrich-geo
+  Bidirectional: coordinates -> country/timezone/locale AND country/locale -> coordinates.
+  Field-level provenance: provided | derived | inferred (REQ-PROV-1).
+    enriched | skipped -> enrich-localtime
+
+enrich-localtime
+  IANA zone -> local hour / weekday derivation.
+    derived | skipped -> resolve-join-keys
+
+resolve-join-keys
+  Identity edge computation (owl:sameAs candidates; REQ-ONT-5).
+    resolved | skipped -> currency-normalize
+
+currency-normalize
+  Normalises currency amounts to canonical representation.
+    normalized | skipped -> done
+
+Terminal: done
+```
+
+`graphio-chain` (full mode only):
+
+```
+graphio:reify-entities
+  Structural identity first (hash-equal IRIs need no edge; REQ-ONT-6).
+  LLM fallback for ambiguous entity names (REQ-LLM-9): canonical entity +
+  typed reified owl:sameAs edges with confidence/reliability metadata.
+    reified | ambiguous -> graphio:validate-canonical
+    rejected            -> reject-terminal
+
+graphio:validate-canonical
+  SHACL validation via jt.validateWithShacl. Rejects surface as captured
+  artifacts in the UI (REQ-DAG-1) — never silently dropped.
+    valid    -> graphio:emit-data-graph
+    rejected -> reject-terminal
+
+graphio:emit-data-graph
+  Writes canonical quads to urn:leadography:graph:data (REQ-GRAPH-1).
+    emitted | skipped -> graphio:emit-provenance-graph
+
+graphio:emit-provenance-graph
+  Writes PROV-O activity quads to urn:leadography:graph:provenance (REQ-PROV-2).
+    emitted | skipped -> graphio:vector-sink
+
+graphio:vector-sink
+  Publishes entity:settled (type: item) to the pipeline bus (services.bus).
+  A caller-wired BusEmbedRunner subscriber handles embed + vecStore upsert off the
+  per-row scatter critical path (REQ-EMBED-1). Node returns immediately after
+  publishing; does not block the scatter.
+    indexed | skipped -> done
+
+Terminals: done | reject-terminal
+```
+
+Non-node artifacts:
+- `SegmentFoldGather`: `GatherStrategy` registered via `GatherStrategies.replace`; not a DAG node.
+- `ScoreContribution`, `EvaluateBucket`: scoring utilities consumed by `ScoreRecordNode`; not nodes.
 
 - **[REQ-DAG-1]** Rejected rows at any stage become inspectable artifacts (Cartographer
   `CaptureErrorNode` pattern), surfaced in the UI for remap — never silently dropped.
@@ -408,10 +560,10 @@ identify-format          (magic bytes / ext / MIME -> csv | json | ndjson | gz |
 - **[REQ-DAG-3]** Detection nodes (`identify-format`, `detect-model`) are deterministic
   dispatch over signature tables (§5) on the main path; an LLM fallback fires only when
   deterministic confidence is below threshold (§8a), tagged `inferred`.
-- **[REQ-DAG-4]** Every LLM node (`detect-model-llm`, mapping, enum, geo-text,
-  `reify-entities`) runs in a guarded retry loop (§8a REQ-LLM-11). The `vector-sink`
-  subscriber runs off the `entity:settled` event, never inside the scatter critical path
-  (§8b).
+- **[REQ-DAG-4]** Every LLM node (`model-detect-classify`, mapping, enum, geo-text,
+  `graphio:reify-entities`) runs in a guarded retry loop (§8a REQ-LLM-11). Embedding
+  runs off `entity:settled` via `BusEmbedRunner`, never inside the scatter critical path
+  (§8b REQ-EMBED-1).
 
 ## 10. Graph emission targets
 
@@ -420,18 +572,18 @@ identify-format          (magic bytes / ext / MIME -> csv | json | ndjson | gz |
 - **[REQ-GRAPH-3]** Per-upload/per-platform partitioning via additional named graphs as
   needed; identity edges (`owl:sameAs`) link records across platform graphs.
 - **[REQ-GRAPH-4]** Storage via `TieredGraphStore` — `oneTier` (N3, browser) for the
-  demo; `threeTier` for production. Same adapter interface.
+  demo; `threeTier` (N3 hot + Oxigraph warm + Fuseki cold) is **DEFERRED**
+  (post-contest; only `oneTier` exists). Same adapter interface when built.
 
-## 11. Next steps
+## 11. Outstanding work
 
-Waves 1–4 are built and merged; 335 tests pass; the tree type-checks clean. See
-[STATUS](./STATUS.md) for the authoritative register. The outstanding work (Wave 5):
+All pipeline waves built and merged; 869 unit tests pass; the tree type-checks clean.
+See [STATUS](./STATUS.md) for the authoritative ticket register. Remaining:
 
-- Replace the mock `WorkerBridge` with the real `src/orchestration/worker.ts`; wire live
-  evidence and ask-your-data through the worker protocol.
-- Activate Kalman / cplDeviation signals in the scoring composite.
-- Real in-browser LLM / embedder adapter (replace the headless stub).
-- `BackoffWaitNode` / `RetryPolicyRegistry` retry loops around LLM nodes.
-- Deploy to GitHub Pages.
-- `TieredGraphStore.threeTier` persistence path.
-- Remaining module test runners.
+- Real in-browser LLM classify client active: `LlmProvider.resolveConfig` passes the
+  chosen provider across the worker boundary; `ModelDetectClassifyNode` wraps it in
+  `ResilientLlmClient`. `BackoffWaitNode`/`RetryPolicyRegistry` retry loops planned for
+  full coverage of all LLM nodes.
+- Deploy to GitHub Pages (blocked on git remote).
+- `TieredGraphStore.threeTier` persistence path (post-contest).
+- Remaining module test runners (geo, dimensions, drilldown, graph, ontology/entities).

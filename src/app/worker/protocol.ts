@@ -12,8 +12,8 @@
  *
  * Wave 2 additions:
  *   - DrilldownGroupNodeType: serialisable GroupNode tree for the drilldown panel.
- *   - DrilldownPayloadType.groupRoot: the HierarchicalGrouper tree for the pocket.
- *   - QueryMsgType.groupBy: runtime property-priority override for drilldown.
+ *   - DrilldownPayloadType.groupRoot: the DrillDown tree for the pocket.
+ *   - DrilldownQueryMsgType.drilldownConfig: the complete DrillDown config that drives a drilldown.
  *   - InsightQueryMsgType / InsightResultMsgType: run a named SPARQL preset.
  *   - InsightListMsgType / InsightCatalogMsgType: fetch the preset catalog.
  *   - ClearMsgType / ClearedMsgType: wipe graph + fold + vectors.
@@ -28,16 +28,33 @@
  *     Emitted by the worker before each phase's prepare step so the FE can
  *     render a loader per prepare stage.
  *
+ * Wave 5 additions (FE-5a):
+ *   - SourceDetectedMsgType: sample-detect result before full ingest.
+ *   - ConfirmSourceMsgType: UI→Worker confirmation/override for paused uploads.
+ *
+ * Myrm session graph additions:
+ *   - MyrmSaveTurnMsgType: save a single turn to the named myrm session graph.
+ *   - MyrmLoadContextMsgType / MyrmContextMsgType: load all stored turns.
+ *   - MyrmClearContextMsgType: wipe the myrm session graph.
+ *
  * @module
  */
+
+import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import type { GroupNodeValueType } from '../../drilldown/types/index.js';
+import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
+import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
+import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
 export namespace Protocol {
 
   /** The four Leadography scoring tiers. Matches scoreBandTier output. */
   export type LeadTierType = 'poison' | 'scale' | 'uncertain' | 'watchlist';
 
-  /** How a geo coordinate was produced. */
-  export type GeoKindType = 'derived' | 'inferred' | 'provided';
+  /** How a geo coordinate was produced. 'none' means no geo is resolvable. */
+  export type GeoType = 'derived' | 'inferred' | 'none' | 'provided';
 
   /**
    * GeoSegmentMetrics — the O(1) fold accumulator for a geo × daypart ×
@@ -48,7 +65,7 @@ export namespace Protocol {
     'count': number;
     'daypart': null | string;
     'device': null | string;
-    'geoKind': GeoKindType;
+    'geoType': GeoType;
     'h3Cell': string;
     'lat': number;
     'lng': number;
@@ -66,16 +83,6 @@ export namespace Protocol {
     'poisonFloor': number;
     'scaleFloor': number;
     'watchFloor': number;
-  };
-
-  /** Per-dimension scoring weights — operator-tunable. */
-  export type DimensionWeightsType = {
-    'device': number;
-    'geo': number;
-    'offer': number;
-    'page': number;
-    'source': number;
-    'time': number;
   };
 
   /** Per-upload ingest progress snapshot emitted by the worker. */
@@ -108,14 +115,18 @@ export namespace Protocol {
   };
 
   /**
-   * Serialisable node in the HierarchicalGrouper tree returned for a drilldown
-   * query. `value` is always a plain string (ranges are JSON.stringify'd).
-   * `recordCount` is the total leaf records under this node's subtree.
+   * Serialisable node in the DrillDown tree returned for a drilldown query.
+   * `value` is a human-readable string label. `richValue` carries the structured
+   * group value for type-aware panel rendering (date range, CIDR, numeric range,
+   * semver, sequential, or alphabetic). `recordCount` is the total leaf records
+   * under this node's subtree.
    */
   export type DrilldownGroupNodeType = {
     'grouped': DrilldownGroupNodeType[] | null;
     'property': null | string;
     'recordCount': number;
+    /** Type-aware group value; use drilldown typeguards to narrow and format. */
+    'richValue'?: GroupNodeValueType | null;
     'value': null | string;
   };
 
@@ -130,7 +141,7 @@ export namespace Protocol {
       'spend': number;
       'totalCount': number;
     };
-    /** Root of the HierarchicalGrouper tree; null when no records are available. */
+    /** Root of the DrillDown tree; null when no records are available. */
     'groupRoot': DrilldownGroupNodeType | null;
     'pocketId': string;
     'sampleIris': string[];
@@ -164,11 +175,41 @@ export namespace Protocol {
     'score': number;
   };
 
+  /** A map point projected from a drilldown or timeline record. */
+  export type MapPointType = {
+    'lat': number;
+    'lng': number;
+    'magnitude': number | undefined;
+    'tier': LeadTierType | undefined;
+  };
+
+  /** A centroid within a timeline time bucket. */
+  export type TimelineCentroidType = {
+    'lat': number;
+    'lng': number;
+    'magnitude': number;
+    'pocketId': string;
+    'tier': LeadTierType;
+  };
+
+  /** A single time bucket in a timeline result. */
+  export type TimelineBucketType = {
+    'centroids': TimelineCentroidType[];
+    'tMs': number;
+  };
+
+  /** Per-column schema mapping proposal item. */
+  export type SchemaMappingColumnType = {
+    'column': string;
+    'confidence': number | null;
+    'predicateIRI': string | null;
+  };
+
   // ── Worker → UI messages ──────────────────────────────────────────────────
 
   export type IngestProgressMsgType = {
-    'kind': 'ingest:progress';
     'progress': IngestProgressType;
+    'type': 'ingest:progress';
   };
 
   /**
@@ -177,11 +218,11 @@ export namespace Protocol {
    * Wave 3 may upgrade to streaming tick).
    */
   export type LoadProgressMsgType = {
-    'kind': 'load:progress';
     /** Number of rows processed (accepted + rejected) in this upload. */
     'processed': number;
     /** Total rows in the source file, when known; absent when unavailable. */
     'total'?: number;
+    'type': 'load:progress';
   };
 
   /**
@@ -190,73 +231,73 @@ export namespace Protocol {
    * the deferred reify/embed stage may begin (Wave 2).
    */
   export type LoadCompleteMsgType = {
-    'kind': 'load:complete';
     /** Total records accepted into the fold accumulator. */
     'recordCount': number;
     /** Number of entries in the capped sample ring after this upload. */
     'sampleCount': number;
+    'type': 'load:complete';
   };
 
   export type EmbedCompleteMsgType = {
-    'kind': 'embed:complete';
+    'type': 'embed:complete';
     'vectorCount': number;
   };
 
   export type EmbedProgressMsgType = {
-    'kind': 'embed:progress';
     'processed': number;
     'total': number;
+    'type': 'embed:progress';
   };
 
   export type ReifyCompleteMsgType = {
     'entityCount': number;
-    'kind': 'reify:complete';
     'quadCount': number;
+    'type': 'reify:complete';
   };
 
   export type ReifyProgressMsgType = {
-    'kind': 'reify:progress';
     'processed': number;
     'total': number;
+    'type': 'reify:progress';
   };
 
   /** Batched pocket deltas — ~10–20 Hz; store patches in-place. */
   export type AggregateDeltaMsgType = {
-    'kind': 'aggregate:delta';
     'pockets': GeoSegmentMetricsType[];
+    'type': 'aggregate:delta';
   };
 
   export type RejectRowMsgType = {
-    'kind': 'reject:row';
     'row': RejectedRowType;
+    'type': 'reject:row';
   };
 
   export type QueryResultMsgType = {
-    'kind': 'query:result';
     'payload': DrilldownPayloadType | EvidencePayloadType | null;
     'queryId': string;
+    'type': 'query:result';
   };
 
   /** Ranked semantic-search results returned for an `ask` query. */
   export type SemanticResultMsgType = {
     'hits': SemanticHitType[];
-    'kind': 'semantic:result';
     'queryId': string;
+    'type': 'semantic:result';
   };
 
   /** Result of a named insight preset query (columns + typed rows). */
   export type InsightResultMsgType = {
     'columns': string[];
-    'kind': 'insight:result';
     'queryId': string;
     'rows': InsightRowType[];
+    'type': 'insight:result';
   };
 
   /** Preset catalog — summary metadata for all built-in insight presets. */
   export type InsightCatalogMsgType = {
-    'kind': 'insight:catalog';
     'presets': PresetSummaryType[];
     'queryId': string;
+    'type': 'insight:catalog';
   };
 
   /**
@@ -264,7 +305,7 @@ export namespace Protocol {
    * pocket/fold state when it receives this.
    */
   export type ClearedMsgType = {
-    'kind': 'cleared';
+    'type': 'cleared';
   };
 
   /**
@@ -274,88 +315,329 @@ export namespace Protocol {
    * phase is ready and execution continues into the work step.
    */
   export type PreparePhaseMsgType = {
-    'kind': 'prepare:phase';
     'phase': 'embed' | 'load' | 'reify';
     'status': 'done' | 'start';
+    'type': 'prepare:phase';
+  };
+
+  /**
+   * Emitted alongside `aggregate:delta` whenever the fold is re-derived.
+   * Carries per-pocket DataGap records (one per missing signal per pocket)
+   * and global surface warnings when entire data surfaces are absent.
+   */
+  export type DataGapsMsgType = {
+    'gaps': DataGap.Type[];
+    'globalWarnings': string[];
+    'lowSamplePocketIds': string[];
+    'type': 'data:gap';
+  };
+
+  /** Worker log record forwarded to the main thread for unified observability. */
+  export type WorkerLogMsgType = {
+    'level': string;
+    'line': string;
+    'type': 'log';
+  };
+
+  /** A single click→lead trip path. startMs/endMs are epoch ms. */
+  export type TripPathType = {
+    'endMs': number;
+    'fromLat': number;
+    'fromLng': number;
+    'startMs': number;
+    'toLat': number;
+    'toLng': number;
+  };
+
+  /** UI→Worker: request all click→lead trip paths from the graph. */
+  export type TripsQueryMsgType = {
+    'queryId': string;
+    'type': 'trips:query';
+  };
+
+  /** Worker→UI: resolved click→lead trip paths + degenerate count. */
+  export type TripsResultMsgType = {
+    'degenerateCount': number;
+    'queryId': string;
+    'trips': TripPathType[];
+    'type': 'trips:result';
+  };
+
+  /**
+   * Emitted by the worker after a cheap sample-detect pass on the uploaded file,
+   * before (or instead of) running full ingest. Carries the detected vendor model,
+   * record type, and confidence so the UI can confirm or override before ingesting.
+   *
+   * `autoProceeded: true` — confidence was at or above the threshold; full ingest
+   * began immediately. The event is still emitted for visibility.
+   * `autoProceeded: false` — upload is paused; the worker is waiting for a
+   * `confirm-source` message before proceeding.
+   */
+  export type SourceDetectedMsgType = {
+    'autoProceeded': boolean;
+    'confidence': number;
+    'detectedModel': string;
+    'fileName': string;
+    'recordType': string;
+    'type': 'source:detected';
+    'uploadId': string;
+  };
+
+  /** Worker→UI: resolved timeline buckets with centroids. */
+  export type TimelineResultMsgType = {
+    'buckets': TimelineBucketType[];
+    'queryId': string;
+    'range': { 'maxMs': number; 'minMs': number };
+    'type': 'timeline:result';
+  };
+
+  /**
+   * Worker→UI: map points for the most recent drilldown. Emitted in parallel
+   * with query:result when queryVariant === 'drilldown'. Cleared when the
+   * worker receives a clear message.
+   */
+  export type DrilldownMapResultMsgType = {
+    'points': MapPointType[];
+    'queryId': string;
+    'type': 'drilldown:map';
+  };
+
+  /**
+   * Emitted by the worker after a schema induction pass on an unknown-vendor
+   * upload. Carries the induced schema ID, fingerprint guess, and per-column
+   * predicate proposals so the UI can display a mapping-confirmation panel.
+   *
+   * The upload remains paused until the UI sends a `confirm-mapping` message.
+   */
+  export type SchemaProposedMsgType = {
+    'columns': SchemaMappingColumnType[];
+    'fileName': string;
+    'fingerprintGuess': string | null;
+    'inducedSchemaId': string;
+    'type': 'schema:proposed';
+    'uploadId': string;
+  };
+
+  /**
+   * A single entry in a lineage result — one related entity with its relation
+   * type discriminator. Relation 'identity' means the IRI participates in the
+   * same owl:sameAs transitive cluster as the queried entity. Relation
+   * 'provenance' means it is an ancestor in the prov:wasDerivedFrom chain.
+   */
+  export type LineageEntryType = {
+    'iri': string;
+    'relation': 'identity' | 'provenance';
+  };
+
+  /** Which experiment analyzer to run. */
+  export type ExperimentAnalysisType = 'creative' | 'holdout' | 'landing';
+
+  /** Optional params forwarded with an experiment:query request. */
+  export type ExperimentQueryParamsType = {
+    /** Dimension field for creative-angle correlation (default: 'platform'). */
+    'dimensionField'?: string;
+    /** Performance signal for creative-angle correlation (default: 'approvedLeadRate'). */
+    'signal'?: string;
+  };
+
+  /** A single row in an experiment result — keys are column names, values are primitives. */
+  export type ExperimentRowType = Record<string, null | number | string>;
+
+  /**
+   * Emitted alongside `aggregate:delta` whenever the fold is re-derived.
+   * Carries the full list of z-score anomalies detected across the pocket
+   * population. Empty array when the population is too small or no outliers exist.
+   */
+  export type AnomalyDetectedMsgType = {
+    'anomalies': Anomaly.Type[];
+    'type': 'anomaly:detected';
+  };
+
+  /** Worker→UI: experiment analysis result returned for an experiment:query. */
+  export type ExperimentResultMsgType = {
+    'analysis': ExperimentAnalysisType;
+    'queryId': string;
+    'rows': ExperimentRowType[];
+    'type': 'experiment:result';
+  };
+
+  /**
+   * Worker→UI: lineage query result carrying identity-cluster and
+   * provenance-chain entries for the queried entity IRI.
+   */
+  export type LineageResultMsgType = {
+    'entries': LineageEntryType[];
+    'queryId': string;
+    'type': 'lineage:result';
+  };
+
+  /**
+   * A single rejected-row entry from the dead-letter graph.
+   * Populated by `RejectsGraph.write` during the load and reify stages.
+   */
+  export type RejectEntryType = {
+    /** Adapter model detected at the time of rejection. */
+    'detectedModel': string;
+    /** Upload file identifier (uploadId) of the source file. */
+    'fileId': string;
+    /** Human-readable reject reason string. */
+    'reason': string;
+    /** Zero-based row index within the source file; -1 when unknown. */
+    'rowIndex': number;
+    /** Pipeline stage where the rejection occurred ('load' or 'reify'). */
+    'stage': string;
+  };
+
+  /** Aggregated reject counts for the explain-bad-data result. */
+  export type RejectAggregationType = {
+    /** Reject count keyed by reason string. */
+    'byReason': Record<string, number>;
+    /** Reject count keyed by stage name. */
+    'byStage': Record<string, number>;
+  };
+
+  /** Structured result returned by the explain-bad-data query handler. */
+  export type ExplainBadDataResultType = {
+    'aggregation': RejectAggregationType;
+    'entries': RejectEntryType[];
+    'total': number;
+  };
+
+  /**
+   * Worker→UI: explain-bad-data query result carrying reject entries and
+   * reason/stage aggregation counts from the dead-letter named graph.
+   */
+  export type ExplainBadDataResultMsgType = {
+    'queryId': string;
+    'result': ExplainBadDataResultType;
+    'type': 'explain-bad-data:result';
+  };
+
+  /**
+   * Worker→UI: all stored Myrm conversation turns from the session graph.
+   * Emitted in response to a myrm:load-context message.
+   */
+  export type MyrmContextMsgType = {
+    'turns': MyrmTurnType[];
+    'type': 'myrm:context';
   };
 
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
+    | AnomalyDetectedMsgType
     | ClearedMsgType
+    | DataGapsMsgType
+    | DrilldownMapResultMsgType
     | EmbedCompleteMsgType
     | EmbedProgressMsgType
+    | ExperimentResultMsgType
+    | ExplainBadDataResultMsgType
     | IngestProgressMsgType
+    | LineageResultMsgType
     | InsightCatalogMsgType
     | InsightResultMsgType
     | LoadCompleteMsgType
     | LoadProgressMsgType
+    | MyrmContextMsgType
     | PreparePhaseMsgType
     | QueryResultMsgType
     | ReifyCompleteMsgType
     | ReifyProgressMsgType
     | RejectRowMsgType
-    | SemanticResultMsgType;
+    | SchemaProposedMsgType
+    | SemanticResultMsgType
+    | SourceDetectedMsgType
+    | TimelineResultMsgType
+    | TripsResultMsgType
+    | WorkerLogMsgType;
 
   // ── UI → Worker messages ────────────────────────────────────────────────
 
   export type UploadMsgType = {
     'file': File;
-    'kind': 'upload';
+    'type': 'upload';
     'uploadId': string;
   };
 
   export type RemapMsgType = {
-    'kind': 'remap';
     'mapping': Record<string, string>;
+    'type': 'remap';
     'uploadId': string;
   };
 
   /**
-   * Pocket-specific evidence or drilldown query.
-   *
-   * When `type === 'drilldown'`, the optional `groupBy` array overrides the
-   * default property-priority order used by `HierarchicalGrouper`. If absent,
-   * the worker uses `['platform', 'campaignId', 'offerId', 'device']`.
+   * Evidence or provenance query for a pocket. Carries no drilldown config —
+   * these variants read scored evidence / provenance metadata only.
    */
-  export type QueryMsgType = {
-    /**
-     * Property-priority order for the HierarchicalGrouper when type is
-     * 'drilldown'. Absent → default order.
-     */
-    'groupBy'?: string[];
-    'kind': 'query';
+  export type EvidenceQueryMsgType = {
     'pocketId': string;
     'queryId': string;
-    'type': 'drilldown' | 'evidence' | 'provenance';
+    'queryVariant': 'evidence' | 'provenance';
+    'type': 'query';
   };
+
+  /**
+   * Drilldown query for a pocket. A drilldown is driven by exactly one thing — a
+   * complete `DrillDownConfig`. There is no `groupBy` shorthand and no fallback:
+   * the config is required and used verbatim by the worker's DrillDown engine.
+   */
+  export type DrilldownQueryMsgType = {
+    'drilldownConfig': DrillDownConfig.Type;
+    'pocketId': string;
+    'queryId': string;
+    'queryVariant': 'drilldown';
+    'type': 'query';
+  };
+
+  /** Pocket-specific evidence/provenance or drilldown query. */
+  export type QueryMsgType = DrilldownQueryMsgType | EvidenceQueryMsgType;
 
   /**
    * Semantic (ask-your-data) query — runs dense + keyword hybrid search
    * over the populated vector index and returns ranked record IRIs.
    */
   export type SemanticQueryMsgType = {
-    'kind': 'semantic:query';
     'queryId': string;
     /** Natural-language question text. */
     'queryText': string;
     /** Number of results to return. Defaults to 10 when absent. */
     'topK'?: number;
+    'type': 'semantic:query';
   };
 
   export type RetuneMsgType = {
-    'kind': 'retune';
+    'signals': ConfigEntity.Type['signals'];
     'thresholds': TierThresholdsType;
-    'weights': DimensionWeightsType;
+    'type': 'retune';
+  };
+
+  /**
+   * Apply a full config update and re-derive outputs from stored fold data —
+   * no re-ingest. The worker recomputes every stored bucket's metrics from its
+   * retained `counters`, `clickSeries`, and `cplSeries` and posts a refreshed
+   * `aggregate:delta`.
+   *
+   * Applied immediately from stored data: `scoringWeights` (composite score),
+   * `tierThresholds` (tier banding), and `sourceEval.driftSigma` (spike gate).
+   *
+   * Ingest-only (take effect on the next upload, not this recalc): the
+   * `performance` group (batch/concurrency/recordClamp), `identity` / `llm`
+   * (decode-time co-reference and LLM gate), and the remaining `sourceEval`
+   * source-cadence windows.
+   */
+  export type SetConfigMsgType = {
+    'config': ConfigEntity.Type;
+    'type': 'set-config';
   };
 
   /** Run a named insight preset against the data graph and return rows. */
   export type InsightQueryMsgType = {
-    'kind': 'insight:query';
     /** Optional param overrides merged with preset defaults. */
     'params'?: Record<string, number | string>;
     /** Preset `id` from the catalog (e.g. `'rotten-publishers'`). */
     'preset': string;
     'queryId': string;
+    'type': 'insight:query';
   };
 
   /**
@@ -363,8 +645,8 @@ export namespace Protocol {
    * The worker responds with an `insight:catalog` message.
    */
   export type InsightListMsgType = {
-    'kind': 'insight:list';
     'queryId': string;
+    'type': 'insight:list';
   };
 
   /**
@@ -373,7 +655,22 @@ export namespace Protocol {
    * empty `aggregate:delta`.
    */
   export type ClearMsgType = {
-    'kind': 'clear';
+    'type': 'clear';
+  };
+
+  /**
+   * Pass a serialisable LLM backend config from the main thread to the worker
+   * so the ingest pipeline can use a real adapter for model-detection /
+   * column-mapping. The worker stores the latest config and applies it on the
+   * next upload.
+   *
+   * Sent by the main thread before each `upload` message and once on startup
+   * so the worker always has a fresh config. When no backend is runnable the
+   * message is omitted and the worker falls back to `NoopLlmClient`.
+   */
+  export type SetLlmConfigMsgType = {
+    'config': LlmWorkerConfigType;
+    'type': 'set-llm-config';
   };
 
   /**
@@ -384,18 +681,115 @@ export namespace Protocol {
   export type SetCapMsgType = {
     /** New eviction cap (minimum 1). */
     'cap': number;
-    'kind': 'set-cap';
+    'type': 'set-cap';
+  };
+
+  /**
+   * Sent by the UI to confirm (or override) the detected source model for a
+   * previously paused upload. The worker looks up the retained Blob by `uploadId`
+   * and runs full ingest with the supplied `model` as the forced model.
+   */
+  export type ConfirmSourceMsgType = {
+    /** The adapter id to force (e.g. 'meta', 'everflow'). */
+    'model': string;
+    'type': 'confirm-source';
+    'uploadId': string;
+  };
+
+  /**
+   * Sent by the UI after the operator reviews and optionally edits the
+   * per-column predicate proposals. The worker ingests the retained Blob
+   * using the confirmed mapping.
+   */
+  export type ConfirmMappingMsgType = {
+    /** Column-to-predicateIRI mapping confirmed/edited by the operator. */
+    'mapping': Record<string, string>;
+    'type': 'confirm-mapping';
+    'uploadId': string;
+  };
+
+  /** UI→Worker: request timeline buckets from the data graph. */
+  export type TimelineQueryMsgType = {
+    'queryId': string;
+    'type': 'timeline:query';
+  };
+
+  /**
+   * UI→Worker: retrieve the identity cluster and provenance lineage for a
+   * given entity or record IRI. The worker responds with a `lineage:result`
+   * message carrying the merged entries from both graphs.
+   */
+  export type LineageQueryMsgType = {
+    /** Absolute IRI of the entity or record to trace. */
+    'entityIri': string;
+    'queryId': string;
+    'type': 'lineage:query';
+  };
+
+  /**
+   * UI→Worker: query the dead-letter graph for rejected rows.
+   *
+   * The worker responds with an `explain-bad-data:result` message carrying
+   * the structured reject entries and reason/stage aggregation counts.
+   *
+   * Optional filters:
+   *   `limit`  — cap on returned entries (defaults to 200 inside the worker).
+   *   `stage`  — exact stage name to filter on ('load' or 'reify').
+   */
+  export type ExplainBadDataQueryMsgType = {
+    /** Cap on the number of reject entries returned. */
+    'limit'?: number;
+    'queryId': string;
+    /** Exact stage name to filter on, e.g. 'load' or 'reify'. */
+    'stage'?: string;
+    'type': 'explain-bad-data:query';
+  };
+
+  /** UI→Worker: run an experiment analyzer over the current fold/records. */
+  export type ExperimentQueryMsgType = {
+    'analysis': ExperimentAnalysisType;
+    'params': ExperimentQueryParamsType;
+    'queryId': string;
+    'type': 'experiment:query';
+  };
+
+  /** UI→Worker: persist a single Myrm conversation turn to the session graph. */
+  export type MyrmSaveTurnMsgType = {
+    'turn': MyrmTurnType;
+    'type': 'myrm:save-turn';
+  };
+
+  /** UI→Worker: request all stored Myrm session turns from the named graph. */
+  export type MyrmLoadContextMsgType = {
+    'type': 'myrm:load-context';
+  };
+
+  /** UI→Worker: wipe the Myrm session named graph entirely. */
+  export type MyrmClearContextMsgType = {
+    'type': 'myrm:clear-context';
   };
 
   export type UiToWorkerMsgType =
+    | ConfirmMappingMsgType
+    | ConfirmSourceMsgType
     | ClearMsgType
+    | ExperimentQueryMsgType
+    | ExplainBadDataQueryMsgType
     | InsightListMsgType
     | InsightQueryMsgType
+    | LineageQueryMsgType
+    | MyrmClearContextMsgType
+    | MyrmLoadContextMsgType
+    | MyrmSaveTurnMsgType
     | QueryMsgType
     | RemapMsgType
     | RetuneMsgType
     | SemanticQueryMsgType
     | SetCapMsgType
+    | SetConfigMsgType
+    | SetLlmConfigMsgType
+    | TimelineQueryMsgType
+    | TripsQueryMsgType
     | UploadMsgType;
 
 }

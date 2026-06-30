@@ -1,20 +1,14 @@
 import type {
   AnalysisResultType,
-  AutoGroupingConfigType,
   DataRecordType,
-  DiscoverValuesOptionsType,
-  DrilldownRulesType,
-  FilterRuleType,
+  DrillDownConfigType,
   GroupingOptionsType,
   GroupNodeType,
   GroupNodeValueType,
   GroupValueUnionType,
   MatchContextInterface,
   MatcherUnionType,
-  NodePathIndexInterface,
-  PartitionGroupType,
-  PathSegmentType,
-  ProcessOptionsType
+  PartitionGroupType
 } from '../types/index.js';
 
 /**
@@ -65,16 +59,10 @@ export interface DataAnalyzerInterface {
 }
 
 /**
- * Groups data records into a hierarchical tree structure based on property values.
+ * Unified recursive multi-level grouping engine combining explicit rules and auto property ordering.
  */
-export interface HierarchicalGrouperInterface {
-  buildPathIndex(root: GroupNodeType): NodePathIndexInterface
-  findFirstMeaningfulDescendant(node: GroupNodeType): GroupNodeType
-  findNodeByPath(root: GroupNodeType, path: PathSegmentType[]): GroupNodeType | null
-  flattenToGroups(node: GroupNodeType, maxNodes?: number): DataRecordType[][]
-  getNodePath(node: GroupNodeType, ancestors: GroupNodeType[]): PathSegmentType[]
-  group(data: DataRecordType[], options?: GroupingOptionsType): GroupNodeType
-  isPassThroughNode(node: GroupNodeType): boolean
+export interface DrillDownInterface {
+  group(data: DataRecordType[], config?: DrillDownConfigType): GroupNodeType
 }
 
 /**
@@ -99,13 +87,3 @@ export interface MatcherHandlerInterface<
   validate(valueDef: TGroupValue, path: string): string[]
 }
 
-/**
- * Processes drilldown rules against data records to produce grouped results.
- */
-export interface RulesProcessorInterface {
-  applyFilters(data: DataRecordType[], filters: FilterRuleType[]): DataRecordType[]
-  discoverValues(data: DataRecordType[], property: string, options?: DiscoverValuesOptionsType): GroupValueUnionType[]
-  generateRules(data: DataRecordType[], config: AutoGroupingConfigType): DrilldownRulesType
-  process(data: DataRecordType[], rules: DrilldownRulesType, options?: ProcessOptionsType): GroupNodeType
-  validateRules(rules: DrilldownRulesType): { 'errors': string[], 'valid': boolean }
-}

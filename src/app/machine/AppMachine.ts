@@ -12,38 +12,80 @@ import type { FsmStepType } from '@studnicky/fsm';
 
 import { StateMachine } from '@studnicky/fsm';
 
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType } from './AppState.js';
+import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewStateType, ToastType } from './AppState.js';
+
+import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+
+// ── Constants ─────────────────────────────────────────────────────────────
+
+const DEFAULT_TABLE_VIEW: TableViewStateType = {
+  'columnFilters': [],
+  'pagination': { 'pageIndex': 0, 'pageSize': 25 },
+  'rowSelection': {},
+  'sorting': []
+};
 
 // ── Initial state factory ──────────────────────────────────────────────────
 
 class InitialState {
   static make(): AppStateType {
     return {
+      'anomalies': [],
       'askHits': [],
+      'blankFillRate': null,
+      'cameraTarget': null,
       'cap': 10_000,
+      'config': ConfigEntity.CONFIG_DEFAULTS,
       'count': 10_000,
+      'dataGaps': new Map<string, DataGap.Type[]>(),
+      'dataGlobalWarnings': [],
+      'drilldownMapScope': null,
       'drilldownPocketId': null,
       'drilldownTree': null,
       'evidence': { 'status': 'idle' },
+      'experimentPending': null,
+      'experimentResult': null,
       'groupBy': [],
       'gzip': false,
+      'heatmapTextures': null,
       'ingestProgress': new Map(),
       'insightCatalog': [],
       'insightPendingPreset': null,
       'insightResult': null,
+      'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
+      'mapReady': false,
+      'myrmContextTurns': null,
+      'myrmExplainRequest': null,
+      'narrative': null,
+      'palette': null,
+      'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
+      'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
+      'playCursorMs': 0,
+      'playState': 'idle',
       'pockets': new Map(),
       'recordCount': 0,
       'rejects': [],
+      'selectedDaypart': null,
       'selectedPocketId': null,
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
-      'thresholds': { 'poisonFloor': 0.3, 'scaleFloor': 0.75, 'watchFloor': 0.5 },
-      'variant': 'empty',
-      'weights': { 'device': 0.1, 'geo': 0.3, 'offer': 0.2, 'page': 0.15, 'source': 0.2, 'time': 0.05 }
+      'tableViews': {},
+      'targetCountries': [],
+      'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
+      'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+      'timeline': null,
+      'toasts': [],
+      'toastSeq': 0,
+      'trips': [],
+      'tripsPending': false,
+      'tripsVisible': false,
+      'ui': { 'bottomTab': 'drilldown', 'commandOpen': false, 'sidebarOpen': true },
+      'variant': 'empty'
     };
   }
 }
@@ -76,32 +118,126 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'ANOMALIES_DETECTED': (state, event) => {
+    const severe = event.anomalies.filter((a) => {return a.severity === 'critical' || a.severity === 'high';});
+    if (severe.length === 0) {
+      return { 'effects': [], 'state': { ...state, 'anomalies': event.anomalies } };
+    }
+    const criticalCount = severe.filter((a) => {return a.severity === 'critical';}).length;
+    const noun = severe.length === 1 ? 'anomaly' : 'anomalies';
+    const suffix = criticalCount > 0 ? ` (${criticalCount} critical)` : '';
+    const toast: ToastType = {
+      'id': state.toastSeq,
+      'message': `${severe.length} traffic ${noun} detected${suffix}`,
+      'severity': criticalCount > 0 ? 'critical' : 'high'
+    };
+    return {
+      'effects': [],
+      'state': { ...state, 'anomalies': event.anomalies, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+    };
+  },
+
   'ASK_SEMANTIC': (state, event) => {
     const topK = event.topK;
     const message: Protocol.SemanticQueryMsgType = topK !== undefined
-      ? { 'kind': 'semantic:query', 'queryId': event.queryId, 'queryText': event.queryText, 'topK': topK }
-      : { 'kind': 'semantic:query', 'queryId': event.queryId, 'queryText': event.queryText };
+      ? { 'queryId': event.queryId, 'queryText': event.queryText, 'topK': topK, 'type': 'semantic:query' }
+      : { 'queryId': event.queryId, 'queryText': event.queryText, 'type': 'semantic:query' };
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
 
   'CLEAR': (state) => {return {
-    'effects': [{ 'message': { 'kind': 'clear' }, 'variant': 'sendWorker' }],
-    'state': state
+    'effects': [{ 'message': { 'type': 'clear' }, 'variant': 'sendWorker' }],
+    'state': { ...state, 'cameraTarget': null }
+  };},
+
+  'CLEAR_MYRM_EXPLAIN': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'myrmExplainRequest': null }
   };},
 
   'CLEARED': (state) => {return {
     'effects': [],
     'state': {
       ...InitialState.make(),
+      'blankFillRate': state.blankFillRate,
       'cap': state.cap,
+      'config': state.config,
       'count': state.count,
       'gzip': state.gzip,
       'insightCatalog': state.insightCatalog,
+      'mapMode': state.mapMode,
+      'mapReady': state.mapReady,
+      'palette': null,
+      'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
+      'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
-      'thresholds': state.thresholds,
-      'weights': state.weights
+      'targetCountries': state.targetCountries,
+      'theme': state.theme,
+      'thresholds': state.thresholds
+      // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
     }
+  };},
+
+  'CLOSE_DRILLDOWN': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
+  };},
+
+  'CONFIRM_MAPPING': (state, event) => {
+    const nextPending = new Map(state.pendingSchemaMapping);
+    nextPending.delete(event.uploadId);
+    const msg: Protocol.ConfirmMappingMsgType = {
+      'mapping': event.mapping,
+      'type': 'confirm-mapping',
+      'uploadId': event.uploadId
+    };
+    return {
+      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
+      'state': { ...state, 'pendingSchemaMapping': nextPending }
+    };
+  },
+
+  'CONFIRM_SOURCE': (state, event) => {
+    const nextPending = new Map(state.pendingSourceConfirm);
+    nextPending.delete(event.uploadId);
+    const msg: Protocol.ConfirmSourceMsgType = {
+      'model': event.model,
+      'type': 'confirm-source',
+      'uploadId': event.uploadId
+    };
+    return {
+      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
+      'state': { ...state, 'pendingSourceConfirm': nextPending }
+    };
+  },
+
+  'DATA_GAPS': (state, event) => {
+    const nextDataGaps = new Map<string, DataGap.Type[]>();
+    for (const gap of event.gaps) {
+      const existing = nextDataGaps.get(gap.pocketId) ?? [];
+      existing.push(gap);
+      nextDataGaps.set(gap.pocketId, existing);
+    }
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'dataGaps': nextDataGaps,
+        'dataGlobalWarnings': event.globalWarnings,
+        'lowSamplePocketIds': new Set(event.lowSamplePocketIds)
+      }
+    };
+  },
+
+  'DISMISS_TOAST': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'toasts': state.toasts.filter((t) => {return t.id !== event.id;}) }
+  };},
+
+  'DRILLDOWN_MAP_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'drilldownMapScope': { 'points': event.points } }
   };},
 
   'DRILLDOWN_RESULT': (state, event) => {
@@ -111,14 +247,23 @@ const REDUCERS: ReducerMapType = {
     }
     return {
       'effects': [],
-      'state': { ...state, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
+      'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
     };
   },
 
-  'EMBED_COMPLETE': (state) => {return {
-    'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
-  };},
+  'EMBED_COMPLETE': (state) => {
+    const effects: AppEffectType[] = [];
+    if (state.palette !== null && state.pockets.size > 0) {
+      const plottable = Array.from(state.pockets.values()).filter((p) => {return !(p.lat === 0 && p.lng === 0);});
+      if (plottable.length > 0) {
+        effects.push({ 'palette': state.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
+      }
+    }
+    return {
+      'effects': effects,
+      'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
+    };
+  },
 
   'EMBED_PROGRESS': (state, event) => {return {
     'effects': [],
@@ -127,25 +272,50 @@ const REDUCERS: ReducerMapType = {
 
   'EVIDENCE_RESULT': (state, event) => {
     const payload = event.payload;
-    const evidence = payload === null
-      ? { 'status': 'idle' as const }
-      : { 'evidence': payload, 'status': 'loaded' as const };
-    return { 'effects': [], 'state': { ...state, 'evidence': evidence } };
+    if (payload === null) {
+      return {
+        'effects': [],
+        'state': { ...state, 'evidence': { 'status': 'idle' as const }, 'narrative': null }
+      };
+    }
+    return {
+      'effects': [{ 'evidence': payload, 'variant': 'composeNarrative' as const }],
+      'state': { ...state, 'evidence': { 'evidence': payload, 'status': 'loaded' as const } }
+    };
   },
+
+  'EXPERIMENT_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'experimentPending': null,
+      'experimentResult': { 'analysis': event.analysis, 'rows': event.rows }
+    }
+  };},
+
+  'FLY_TO': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'cameraTarget': { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom } }
+  };},
 
   'GEN_CONFIG_CHANGE': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections }
+    'state': { ...state, 'blankFillRate': event.blankFillRate, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections, 'targetCountries': event.targetCountries }
   };},
 
   'GENERATE_DOWNLOAD': (state) => {return {
-    'effects': [{ 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'variant': 'streamDownload' }],
+    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'variant': 'streamDownload' }],
     'state': state
   };},
 
   'GENERATE_INGEST': (state) => {return {
-    'effects': [{ 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'variant': 'generateAndIngest' }],
+    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'variant': 'generateAndIngest' }],
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
+  };},
+
+  'HEATMAP_BAKED': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'heatmapTextures': { 'poison': event.poison, 'scale': event.scale } }
   };},
 
   'INGEST_PROGRESS': (state, event) => {
@@ -182,6 +352,62 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'stage': { ...state.stage, 'loadProgress': { 'processed': event.processed, 'total': event.total } } }
   };},
 
+  'MAP_READY': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'mapReady': true }
+  };},
+
+  'MYRM_CLEAR_CONTEXT': (state) => {return {
+    'effects': [{ 'variant': 'myrmClearContext' }],
+    'state': { ...state, 'myrmContextTurns': [] }
+  };},
+
+  'MYRM_CONTEXT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'myrmContextTurns': event.turns }
+  };},
+
+  'MYRM_EXPLAIN': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'myrmExplainRequest': event.context }
+  };},
+
+  'MYRM_LOAD_CONTEXT': (state) => {return {
+    'effects': [{ 'variant': 'myrmLoadContext' }],
+    'state': state
+  };},
+
+  'MYRM_SAVE_TURN': (state, event) => {return {
+    'effects': [{ 'turn': event.turn, 'variant': 'myrmSaveTurn' }],
+    'state': state
+  };},
+
+  'NARRATIVE_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'narrative': event.narrative }
+  };},
+
+  'PALETTE_DERIVED': (state, event) => {
+    const effects: AppEffectType[] = [{ 'css': event.palette.cssVars, 'variant': 'applyCssVars' as const }];
+    if (state.pockets.size > 0) {
+      const plottable = Array.from(state.pockets.values()).filter((p) => {return !(p.lat === 0 && p.lng === 0);});
+      if (plottable.length > 0) {
+        effects.push({ 'palette': event.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
+      }
+    }
+    return { 'effects': effects, 'state': { ...state, 'palette': event.palette } };
+  },
+
+  'PAUSE': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'playState': 'paused' }
+  };},
+
+  'PLAY': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'playState': 'playing' }
+  };},
+
   'REIFY_COMPLETE': (state) => {return {
     'effects': [],
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'embedding', 'reifyProgress': null } }
@@ -197,36 +423,94 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'rejects': [...state.rejects, event.row] }
   };},
 
+  'REQUEST_TIMELINE': (state, event) => {
+    const message: Protocol.TimelineQueryMsgType = { 'queryId': event.queryId, 'type': 'timeline:query' };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': state
+    };
+  },
+
+  'REQUEST_TRIPS': (state, event) => {
+    const message: Protocol.TripsQueryMsgType = { 'queryId': event.queryId, 'type': 'trips:query' };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': { ...state, 'tripsPending': true, 'tripsVisible': true }
+    };
+  },
+
   'RETUNE': (state) => {return {
-    'effects': [{ 'message': { 'kind': 'retune', 'thresholds': state.thresholds, 'weights': state.weights }, 'variant': 'sendWorker' }],
+    'effects': [{ 'message': { 'signals': state.config.signals, 'thresholds': state.thresholds, 'type': 'retune' }, 'variant': 'sendWorker' }],
     'state': state
   };},
 
   'RUN_DRILLDOWN': (state, event) => {
-    const groupBy = event.groupBy;
-    const message: Protocol.QueryMsgType = groupBy !== undefined
-      ? { 'groupBy': groupBy, 'kind': 'query', 'pocketId': event.pocketId, 'queryId': event.queryId, 'type': 'drilldown' }
-      : { 'kind': 'query', 'pocketId': event.pocketId, 'queryId': event.queryId, 'type': 'drilldown' };
+    const message: Protocol.QueryMsgType = {
+      'drilldownConfig': event.drilldownConfig,
+      'pocketId': event.pocketId,
+      'queryId': event.queryId,
+      'queryVariant': 'drilldown',
+      'type': 'query'
+    };
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
+  },
+
+  'RUN_EXPERIMENT': (state, event) => {
+    const message: Protocol.ExperimentQueryMsgType = {
+      'analysis': event.analysis,
+      'params': event.params,
+      'queryId': event.queryId,
+      'type': 'experiment:query'
+    };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': { ...state, 'experimentPending': event.analysis }
+    };
   },
 
   'RUN_INSIGHT': (state, event) => {
     const params = event.params;
     const message: Protocol.InsightQueryMsgType = params !== undefined
-      ? { 'kind': 'insight:query', 'params': params, 'preset': event.preset, 'queryId': event.queryId }
-      : { 'kind': 'insight:query', 'preset': event.preset, 'queryId': event.queryId };
+      ? { 'params': params, 'preset': event.preset, 'queryId': event.queryId, 'type': 'insight:query' }
+      : { 'preset': event.preset, 'queryId': event.queryId, 'type': 'insight:query' };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
       'state': { ...state, 'insightPendingPreset': event.preset }
     };
   },
 
+  'SCHEMA_PROPOSED': (state, event) => {
+    const proposal: SchemaMappingProposalType = {
+      'columns': event.columns,
+      'fileName': event.fileName,
+      'fingerprintGuess': event.fingerprintGuess,
+      'inducedSchemaId': event.inducedSchemaId,
+      'uploadId': event.uploadId
+    };
+    const nextPending = new Map(state.pendingSchemaMapping);
+    nextPending.set(event.uploadId, proposal);
+    return {
+      'effects': [],
+      'state': { ...state, 'pendingSchemaMapping': nextPending }
+    };
+  },
+
+  'SEEK': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'playCursorMs': event.cursorMs }
+  };},
+
   'SELECT_POCKET': (state, event) => {return {
     'effects': [{
-      'message': { 'kind': 'query', 'pocketId': event.pocketId, 'queryId': event.queryId, 'type': 'evidence' },
+      'message': { 'pocketId': event.pocketId, 'queryId': event.queryId, 'queryVariant': 'evidence', 'type': 'query' },
       'variant': 'sendWorker'
     }],
-    'state': { ...state, 'evidence': { 'queryId': event.queryId, 'status': 'loading' }, 'selectedPocketId': event.pocketId }
+    'state': {
+      ...state,
+      'evidence': { 'queryId': event.queryId, 'status': 'loading' },
+      'narrative': null,
+      'selectedPocketId': event.pocketId
+    }
   };},
 
   'SEMANTIC_RESULT': (state, event) => {return {
@@ -234,9 +518,57 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'askHits': event.hits }
   };},
 
+  'SET_BOTTOM_TAB': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'bottomTab': event.tab } }
+  };},
+
   'SET_CAP': (state, event) => {return {
-    'effects': [{ 'message': { 'cap': event.cap, 'kind': 'set-cap' }, 'variant': 'sendWorker' }],
+    'effects': [{ 'message': { 'cap': event.cap, 'type': 'set-cap' }, 'variant': 'sendWorker' }],
     'state': { ...state, 'cap': event.cap }
+  };},
+
+  'SET_COMMAND_OPEN': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'commandOpen': event.open } }
+  };},
+
+  'SET_CONFIG': (state, event) => {
+    const patch = event.config;
+    // Deep-merge: each group spreads over the current config group.
+    const merged: ConfigEntity.Type = {
+      'identity': patch.identity !== undefined
+        ? { ...state.config.identity, ...patch.identity }
+        : state.config.identity,
+      'llm': patch.llm !== undefined
+        ? { ...state.config.llm, ...patch.llm }
+        : state.config.llm,
+      'performance': patch.performance !== undefined
+        ? { ...state.config.performance, ...patch.performance }
+        : state.config.performance,
+      'signals': patch.signals ?? state.config.signals,
+      'sourceEval': patch.sourceEval !== undefined
+        ? { ...state.config.sourceEval, ...patch.sourceEval }
+        : state.config.sourceEval,
+      'tierThresholds': patch.tierThresholds !== undefined
+        ? { ...state.config.tierThresholds, ...patch.tierThresholds }
+        : state.config.tierThresholds,
+      'vectorCollection': patch.vectorCollection ?? state.config.vectorCollection
+    };
+    return {
+      'effects': [{ 'message': { 'config': merged, 'type': 'set-config' }, 'variant': 'sendWorker' }],
+      'state': {
+        ...state,
+        'config': merged,
+        // Keep thresholds sub-view in sync.
+        'thresholds': merged.tierThresholds
+      }
+    };
+  },
+
+  'SET_DAYPART': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'selectedDaypart': event.daypart }
   };},
 
   'SET_GROUP_BY': (state, event) => {return {
@@ -249,14 +581,81 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'mapMode': event.mode }
   };},
 
-  'SET_THRESHOLDS': (state, event) => {return {
+  'SET_SIDEBAR': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'thresholds': event.thresholds }
+    'state': { ...state, 'ui': { ...state.ui, 'sidebarOpen': event.open } }
   };},
 
-  'SET_WEIGHTS': (state, event) => {return {
+  'SET_THEME': (state, event) => {
+    const schema = event.schema ?? state.theme.schema;
+    const nextTheme = { 'mode': event.mode, 'schema': schema, 'seed': event.seed };
+    return {
+      'effects': [{ 'mode': event.mode, 'schema': schema, 'seed': event.seed, 'variant': 'derivePalette' as const }],
+      'state': { ...state, 'theme': nextTheme }
+    };
+  },
+
+  'SET_THRESHOLDS': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'weights': event.weights }
+    'state': {
+      ...state,
+      'config': { ...state.config, 'tierThresholds': event.thresholds },
+      'thresholds': event.thresholds
+    }
+  };},
+
+  'SET_TRIPS_VISIBLE': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'tripsVisible': event.visible }
+  };},
+
+  'SOURCE_DETECTED': (state, event) => {
+    const detection: SourceDetectionType = {
+      'autoProceeded': event.autoProceeded,
+      'confidence': event.confidence,
+      'detectedModel': event.detectedModel,
+      'fileName': event.fileName,
+      'recordType': event.recordType,
+      'uploadId': event.uploadId
+    };
+    const nextPending = new Map(state.pendingSourceConfirm);
+    nextPending.set(event.uploadId, detection);
+    return {
+      'effects': [],
+      'state': { ...state, 'pendingSourceConfirm': nextPending }
+    };
+  },
+
+  'STOP_PLAYBACK': (state) => {
+    const minMs = state.timeline !== null ? state.timeline.range.minMs : 0;
+    return {
+      'effects': [],
+      'state': { ...state, 'playCursorMs': minMs, 'playState': 'idle' }
+    };
+  },
+
+  'TABLE_VIEW_CHANGED': (state, event) => {
+    const nextViews = { ...state.tableViews };
+    nextViews[event.id] = { ...(nextViews[event.id] ?? DEFAULT_TABLE_VIEW), ...event.patch };
+    return {
+      'effects': [],
+      'state': { ...state, 'tableViews': nextViews }
+    };
+  },
+
+  'TIMELINE_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'playCursorMs': event.range.minMs,
+      'playState': 'paused',
+      'timeline': { 'buckets': event.buckets, 'range': event.range }
+    }
+  };},
+
+  'TRIPS_RESULT': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'trips': event.trips, 'tripsPending': false }
   };},
 
   'UPLOAD_FILES': (state, event) => {
@@ -269,7 +668,7 @@ const REDUCERS: ReducerMapType = {
       'uploadId': event.uploadId
     });
     return {
-      'effects': [{ 'message': { 'file': event.file, 'kind': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
+      'effects': [{ 'message': { 'file': event.file, 'type': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
       'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
     };
   }
@@ -288,8 +687,13 @@ export class AppMachine extends StateMachine<AppStateType, AppEventType, AppEffe
   }
 
   reduce(state: AppStateType, event: AppEventType): FsmStepType<AppStateType, AppEffectType> {
-    const result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
-    return result;
+    try {
+      const result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
+      return result;
+    } catch (err) {
+      globalThis.console.error('[AppMachine] reducer threw on', event.type, err);
+      return { 'effects': [], 'state': state };
+    }
   }
 
 }

@@ -6,7 +6,7 @@
  * "(inferred)" so the vector index reflects provenance — a centroid-placed
  * coordinate is never presented as a precisely-observed one.
  *
- * The function is pure and deterministic: the same record + provenanceKinds pair
+ * The function is pure and deterministic: the same record + provenanceTypes pair
  * always produces the same string, making it safe to use as the input to the
  * embedInputHash incremental guard (REQ-EMBED-4).
  *
@@ -22,7 +22,7 @@ export namespace EmbeddingText {
   /**
    * Minimal structural record shape covering every field EmbeddingText reads
    * across all canonical entity types (spend_fact, lead_fact, click_fact,
-   * postback_fact, quality_fact). All fields except recordKind are optional
+   * postback_fact, quality_fact). All fields except recordType are optional
    * nullable so the renderer accepts any entity subset.
    */
   export type CanonicalRecordType = {
@@ -34,19 +34,19 @@ export namespace EmbeddingText {
     'payout'?: number | null;
     'platform'?: string | null;
     'qualityStatus'?: string | null;
-    'recordKind': string;
+    'recordType': string;
     'region'?: string | null;
     'revenue'?: number | null;
     'spend'?: number | null;
     'status'?: string | null;
   };
 
-  /** Provenance kind per field name — drives inferred-field annotation. */
-  export type ProvenanceKindType = 'derived' | 'inferred' | 'provided';
+  /** Provenance type per field name — drives inferred-field annotation. */
+  export type ProvenanceType = 'derived' | 'inferred' | 'provided';
 
   export type RenderArgsType = {
-    /** Per-field provenance kinds. Fields absent from the map are treated as provided. */
-    'provenanceKinds'?: Readonly<Record<string, ProvenanceKindType>>;
+    /** Per-field provenance types. Fields absent from the map are treated as provided. */
+    'provenanceTypes'?: Readonly<Record<string, ProvenanceType>>;
     'record': CanonicalRecordType;
   };
 
@@ -69,7 +69,7 @@ export namespace EmbeddingText {
     'tune': 'TUNE'
   };
 
-  const RECORD_KIND_LABELS: Readonly<Record<string, string>> = {
+  const RECORD_TYPE_LABELS: Readonly<Record<string, string>> = {
     'click_fact': 'click',
     'lead_fact': 'lead',
     'postback_fact': 'postback',
@@ -88,8 +88,8 @@ export namespace EmbeddingText {
     return PLATFORM_LABELS[platform] ?? platform;
   }
 
-  function recordKindLabel(recordKind: string): string {
-    return RECORD_KIND_LABELS[recordKind] ?? recordKind;
+  function recordTypeLabel(recordType: string): string {
+    return RECORD_TYPE_LABELS[recordType] ?? recordType;
   }
 
   function localHourLabel(hour: number): string {
@@ -107,14 +107,14 @@ export namespace EmbeddingText {
   function withInferredMark(
     value: string,
     fieldKey: string,
-    provenanceKinds: Readonly<Record<string, ProvenanceKindType>> | undefined
+    provenanceTypes: Readonly<Record<string, ProvenanceType>> | undefined
   ): string {
-    return provenanceKinds?.[fieldKey] === 'inferred' ? `${value} (inferred)` : value;
+    return provenanceTypes?.[fieldKey] === 'inferred' ? `${value} (inferred)` : value;
   }
 
   function geoSegment(
     record: CanonicalRecordType,
-    provenanceKinds: Readonly<Record<string, ProvenanceKindType>> | undefined
+    provenanceTypes: Readonly<Record<string, ProvenanceType>> | undefined
   ): string | null {
     const city = record.city;
     const region = record.region;
@@ -122,18 +122,18 @@ export namespace EmbeddingText {
 
     if (city !== null && city !== undefined && region !== null && region !== undefined) {
       const raw = `${city} ${region}`;
-      const anyInferred = provenanceKinds?.['city'] === 'inferred'
-        || provenanceKinds?.['region'] === 'inferred';
+      const anyInferred = provenanceTypes?.['city'] === 'inferred'
+        || provenanceTypes?.['region'] === 'inferred';
       return anyInferred ? `${raw} (inferred)` : raw;
     }
     if (city !== null && city !== undefined) {
-      return withInferredMark(city, 'city', provenanceKinds);
+      return withInferredMark(city, 'city', provenanceTypes);
     }
     if (region !== null && region !== undefined) {
-      return withInferredMark(region, 'region', provenanceKinds);
+      return withInferredMark(region, 'region', provenanceTypes);
     }
     if (country !== null && country !== undefined) {
-      return withInferredMark(country, 'country', provenanceKinds);
+      return withInferredMark(country, 'country', provenanceTypes);
     }
     return null;
   }
@@ -152,20 +152,20 @@ export namespace EmbeddingText {
    *   "Meta lead · Phoenix AZ (inferred) · mobile · approved · $50 · 8pm local"
    */
   export function render(args: RenderArgsType): string {
-    const { provenanceKinds, record } = args;
+    const { provenanceTypes, record } = args;
     const parts: string[] = [];
 
-    // Platform + record kind (recordKind is required on all canonical entities)
+    // Platform + record type (recordType is required on all canonical entities)
     const plat = platformLabel(record.platform);
-    const kind = recordKindLabel(record.recordKind);
+    const recordLabel = recordTypeLabel(record.recordType);
     if (plat !== null) {
-      parts.push(`${plat} ${kind}`);
+      parts.push(`${plat} ${recordLabel}`);
     } else {
-      parts.push(kind);
+      parts.push(recordLabel);
     }
 
     // Geo
-    const geo = geoSegment(record, provenanceKinds);
+    const geo = geoSegment(record, provenanceTypes);
     if (geo !== null) {
       parts.push(geo);
     }
@@ -173,7 +173,7 @@ export namespace EmbeddingText {
     // Device
     const device = record.device;
     if (device !== null && device !== undefined) {
-      parts.push(withInferredMark(device, 'device', provenanceKinds));
+      parts.push(withInferredMark(device, 'device', provenanceTypes));
     }
 
     // Campaign name
@@ -189,7 +189,7 @@ export namespace EmbeddingText {
 
     if (effectiveStatus !== null && effectiveStatus !== undefined) {
       const statusField = statusValue !== null && statusValue !== undefined ? 'status' : 'qualityStatus';
-      parts.push(withInferredMark(effectiveStatus, statusField, provenanceKinds));
+      parts.push(withInferredMark(effectiveStatus, statusField, provenanceTypes));
     }
 
     // Monetary — prefer payout over spend over revenue
@@ -212,13 +212,13 @@ export namespace EmbeddingText {
     }
 
     if (monetaryValue !== null && monetaryValue !== undefined) {
-      parts.push(withInferredMark(monetaryLabel(monetaryValue), monetaryField, provenanceKinds));
+      parts.push(withInferredMark(monetaryLabel(monetaryValue), monetaryField, provenanceTypes));
     }
 
     // Local hour
     const localHour = record.localHour;
     if (localHour !== null && localHour !== undefined) {
-      parts.push(withInferredMark(localHourLabel(localHour), 'localHour', provenanceKinds));
+      parts.push(withInferredMark(localHourLabel(localHour), 'localHour', provenanceTypes));
     }
 
     return parts.join(' · ');
