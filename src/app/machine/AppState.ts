@@ -76,6 +76,7 @@ export type AppStateType = {
 
   // Semantic ask
   'askHits': Protocol.SemanticHitType[];
+  'blankFillRate': number | null;
   // Camera navigation
   'cameraTarget': { 'lat': number; 'lng': number; 'zoom': number } | null;
 
@@ -152,6 +153,8 @@ export type AppStateType = {
   'selections': GenSelectionType[];
 
   'stage': StageContextType;
+
+  'targetCountry': string | null;
 
   // Operator tuning
   'thresholds': Protocol.TierThresholdsType;

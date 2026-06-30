@@ -38,7 +38,7 @@ type GenSelectionType = {
 
 export type AppEventType =
   // ── UI events ───────────────────────────────────────────────────────────
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'type': 'GEN_CONFIG_CHANGE'; }
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountry': string | null; 'type': 'GEN_CONFIG_CHANGE'; }
   | { 'type': 'GENERATE_DOWNLOAD' }
   | { 'type': 'GENERATE_INGEST' }
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
