@@ -18,6 +18,6 @@ type GenSelectionType = {
 
 export type AppEffectType =
   | { 'message': Protocol.UiToWorkerMsgType; 'variant': 'sendWorker'; }
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'streamDownload'; }
-  | { 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'variant': 'generateAndIngest'; }
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountry': string | null; 'variant': 'streamDownload'; }
+  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountry': string | null; 'variant': 'generateAndIngest'; }
   | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; };

@@ -291,12 +291,14 @@ export namespace Generators {
    */
   export const stream = (input: {
     readonly 'options': {
+      readonly 'blankFillRate'?: number;
       readonly 'chaos'?: number;
       readonly 'count': number;
       readonly 'format': FileFormat.Type;
       readonly 'gzip': boolean;
       readonly 'platform': PlatformId.Type;
       readonly 'seed'?: number;
+      readonly 'targetCountry'?: string;
     };
   }): ReadableStream<Uint8Array> => {
     const { options } = input;

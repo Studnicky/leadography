@@ -96,6 +96,47 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return `evidence for ${pocketId}: tier=${payload.tier} confidence=${payload.confidence.toFixed(3)} threshold=${payload.thresholdCrossed} sampleSize=${payload.sampleSize}`;
   },
 
+  'explain-bad-data': async (args, _state, deps): Promise<string> => {
+    const queryArgs: { 'limit'?: number; 'stage'?: string } = {};
+    const rawLimit = args['limit'];
+    if (typeof rawLimit === 'number' && rawLimit >= 1) {
+      queryArgs.limit = rawLimit;
+    }
+    const rawStage = args['stage'];
+    if (typeof rawStage === 'string' && rawStage.length > 0) {
+      queryArgs.stage = rawStage;
+    }
+    const result = await deps.queryClient.explainBadData(queryArgs);
+    const data = result.result;
+    if (data.total === 0) {
+      return 'explain-bad-data: no rejected rows found in the dead-letter graph';
+    }
+    const parts: string[] = [`rejected rows: ${data.total.toString()} total`];
+
+    // Top reasons by count (up to 8).
+    const reasonEntries = Object.entries(data.aggregation.byReason)
+      .sort((a, b) => { return b[1] - a[1]; })
+      .slice(0, 8);
+    if (reasonEntries.length > 0) {
+      parts.push('  top reject reasons:');
+      for (const [reason, count] of reasonEntries) {
+        parts.push(`    ${count.toString()}× ${reason}`);
+      }
+    }
+
+    // Stage breakdown.
+    const stageEntries = Object.entries(data.aggregation.byStage)
+      .sort((a, b) => { return b[1] - a[1]; });
+    if (stageEntries.length > 0) {
+      parts.push('  by stage:');
+      for (const [stage, count] of stageEntries) {
+        parts.push(`    ${stage}: ${count.toString()}`);
+      }
+    }
+
+    return parts.join('\n');
+  },
+
   'explain-pocket': async (args, _state, deps): Promise<string> => {
     const pocketId = typeof args['pocketId'] === 'string' ? args['pocketId'] : null;
     if (pocketId === null) {

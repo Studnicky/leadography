@@ -1,12 +1,20 @@
 /**
  * Taboola — Taboola Backstage campaign-summary JSON export generator.
- * Emits aggregated day × campaign × site rows that faithfully replicate the
- * Taboola Backstage API campaign-summary report response shape (snake_case,
- * JSON-first). The registry wave serializes rows under { "results": [...],
- * "metadata": { ... } } via Json.serialize with wrapKey: 'results'.
+ * Emits aggregated day × campaign rows broken down by geo × device (platform),
+ * faithfully replicating the Taboola Backstage API campaign-summary report response
+ * shape (snake_case, JSON-first). The registry wave serializes rows under
+ * { "results": [...], "metadata": { ... } } via Json.serialize with wrapKey: 'results'.
  * date uses Taboola's native format: "YYYY-MM-DD HH:MM:SS.0" (sql + ".0").
- * The site dimension reflects Taboola's publisher-level breakdown — key for
- * detecting the rotten-publisher pocket (Finding 1).
+ *
+ * Dimensional breakdown: each campaign-day emits up to SAMPLING_LIMITS.maxRowsPerCampaignDay
+ * rows partitioned by geo (country/region) × device (platform), with impressions/clicks/
+ * spent/cpa_conversions split proportionally across rows. Publisher site (site/site_name)
+ * is assigned per row from the platform placement vocabulary and reflects the
+ * rotten-publisher pocket (Finding 1).
+ *
+ * Field classification:
+ *   REQUIRED  — date, campaign, spent, cpa_conversions (never emptied; detection anchors)
+ *   OPTIONAL  — all other columns, emptied at the per-run emptiness rate via Chaos.maybeDrop
  *
  * @module
  */
@@ -16,6 +24,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
@@ -29,13 +38,27 @@ export namespace Taboola {
     readonly 'domain': string;
   };
 
-  const SITES: readonly SiteEntryType[] = [
-    { 'displayName': 'MSN', 'domain': 'msn.com' },
-    { 'displayName': 'Fox News', 'domain': 'foxnews.com' },
-    { 'displayName': 'The Weather Channel', 'domain': 'weather.com' },
-    { 'displayName': 'CBS News', 'domain': 'cbsnews.com' },
-    { 'displayName': 'USA Today', 'domain': 'usatoday.com' }
-  ];
+  /**
+   * Publisher site vocabulary keyed by Breakdown.placement() slug.
+   * Covers every entry in Breakdown.PLACEMENT_MAP['taboola'].
+   */
+  const SITE_MAP: ReadonlyMap<string, SiteEntryType> = new Map([
+    ['cbsnews_desktop',  { 'displayName': 'CBS News',            'domain': 'cbsnews.com'  }],
+    ['cnn_desktop',      { 'displayName': 'CNN',                 'domain': 'cnn.com'      }],
+    ['foxnews_desktop',  { 'displayName': 'Fox News',            'domain': 'foxnews.com'  }],
+    ['msn_tablet',       { 'displayName': 'MSN',                 'domain': 'msn.com'      }],
+    ['nbcnews_mobile',   { 'displayName': 'NBC News',            'domain': 'nbcnews.com'  }],
+    ['usatoday_desktop', { 'displayName': 'USA Today',           'domain': 'usatoday.com' }],
+    ['weather_mobile',   { 'displayName': 'The Weather Channel', 'domain': 'weather.com'  }],
+    ['yahoo_desktop',    { 'displayName': 'Yahoo',               'domain': 'yahoo.com'    }]
+  ]);
+
+  const DEFAULT_SITE: SiteEntryType = { 'displayName': 'MSN', 'domain': 'msn.com' };
+
+  type BreakdownCellType = {
+    readonly 'device': Breakdown.DeviceType;
+    readonly 'geo': Breakdown.GeoEntryType;
+  };
 
   const emitRows = async function* (input: {
     readonly 'options': ResolvedOptions.Type;
@@ -48,6 +71,9 @@ export namespace Taboola {
     const values = Values.create({ 'rng': rng });
     const campaigns = scenario.campaignsForPlatform('taboola');
     const clicks = scenario.clicksForPlatform('taboola');
+
+    // Per-run optional-field emptiness rate (one RNG consumption at init)
+    const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
 
     // Build day-click map: `campaignId||isoDate` → mutable click array
     const dayClickMap = new Map<string, Scenario.ClickType[]>();
@@ -69,7 +95,7 @@ export namespace Taboola {
       dayClickMap.set(mapKey, prior);
     }
 
-    // Emit rows: campaign × day × site
+    // Emit rows: campaign × day × (geo × device breakdown)
     for (let ci = 0; ci < campaigns.length; ci += 1) {
       const campaign = campaigns[ci];
       if (campaign === undefined) {
@@ -93,77 +119,159 @@ export namespace Taboola {
         });
         const tabDate = `${sqlDate}.0`;
 
-        for (let si = 0; si < SITES.length; si += 1) {
-          const site = SITES[si];
-          if (site === undefined) {
+        // Sample geos and devices for this campaign-day
+        const sampledGeos: Breakdown.GeoEntryType[] = [];
+        for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
+          sampledGeos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry }));
+        }
+
+        const sampledDevices: Breakdown.DeviceType[] = [];
+        for (let d = 0; d < Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay; d += 1) {
+          sampledDevices.push(rng.pick({ 'items': Breakdown.DEVICE_POOL }));
+        }
+
+        // Cross-product geo × device, capped at maxRowsPerCampaignDay
+        const breakdownRows: BreakdownCellType[] = [];
+        outerLoop: for (let gi = 0; gi < sampledGeos.length; gi += 1) {
+          const geo = sampledGeos[gi];
+          if (geo === undefined) {
+            continue;
+          }
+          for (let di = 0; di < sampledDevices.length; di += 1) {
+            if (breakdownRows.length >= Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay) {
+              break outerLoop;
+            }
+            const device = sampledDevices[di];
+            if (device === undefined) {
+              continue;
+            }
+            breakdownRows.push({ 'device': device, 'geo': geo });
+          }
+        }
+
+        const rowCount = breakdownRows.length;
+        if (rowCount === 0) {
+          continue;
+        }
+
+        // Total campaign-day metrics — split proportionally across breakdown rows
+        const ctr = values.number({ 'schema': FieldSchemas.ctrTaboola });
+        const totalClicks = values.integer({ 'schema': FieldSchemas.clicksTaboola });
+        const totalImpressions = Math.round(totalClicks / (ctr / 100));
+        const cpcBase = values.number({ 'schema': FieldSchemas.cpc });
+        const totalSpent = totalClicks * cpcBase;
+        const totalCpaConversions = Math.round(totalClicks * rng.float({ 'max': 0.08, 'min': 0 }));
+
+        const chaosP = options.chaos;
+
+        for (let bi = 0; bi < breakdownRows.length; bi += 1) {
+          const cell = breakdownRows[bi];
+          if (cell === undefined) {
             continue;
           }
 
-          // Scenario clicks gate which campaign×day×site rows exist; the
-          // literal count is not the reported magnitude.
-          const slotsPerSite = Math.ceil(dayClicks.length / SITES.length);
-          const startIdx = si * slotsPerSite;
-          const endIdx = Math.min(startIdx + slotsPerSite, dayClicks.length);
-          const scenarioSlotClicks = endIdx - startIdx;
-          if (scenarioSlotClicks <= 0) {
-            continue;
-          }
+          // Proportional metric split — equal share per breakdown row
+          const rowClicks = Math.round(totalClicks / rowCount);
+          const rowImpressions = Math.round(totalImpressions / rowCount);
+          const rowSpent = totalSpent / rowCount;
+          const rowCpaConversions = Math.round(totalCpaConversions / rowCount);
+          const rowCpc = rowClicks > 0 ? rowSpent / rowClicks : 0;
+          const rowCpa = rowCpaConversions > 0 ? rowSpent / rowCpaConversions : 0;
 
-          // Realistic aggregate magnitudes: draw CTR and clicks, derive
-          // impressions = clicks ÷ (CTR/100) so clicks ≤ impressions.
-          const ctr = values.number({ 'schema': FieldSchemas.ctrTaboola });
-          const siteClicks = values.integer({ 'schema': FieldSchemas.clicksTaboola });
-          const impressions = Math.round(siteClicks / (ctr / 100));
-          const cpcBase = values.number({ 'schema': FieldSchemas.cpc });
-          const spent = siteClicks * cpcBase;
-          const cpc = siteClicks > 0 ? spent / siteClicks : 0;
-          const cpaConversions = Math.round(siteClicks * rng.float({ 'max': 0.08, 'min': 0 }));
-          const cpa = cpaConversions > 0 ? spent / cpaConversions : 0;
-
-          const chaosP = options.chaos;
+          // Publisher site: pick via placement slug vocabulary
+          const siteSlug = Breakdown.placement({ 'platform': 'taboola', 'rng': rng }) ?? 'msn_tablet';
+          const siteEntry = SITE_MAP.get(siteSlug) ?? DEFAULT_SITE;
 
           const row: RawRow.Type = {};
 
-          // Taboola date format: "YYYY-MM-DD HH:MM:SS.0"
-          row['date'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.05,
-            'rng': rng,
-            'value': tabDate
-          });
-
+          // ── REQUIRED (never emptied) ────────────────────────────────────────
+          row['date'] = tabDate;
           row['campaign'] = campaign.campaignId;
+          row['cpa_conversions'] = rowCpaConversions;
+          row['spent'] = rng.bool({ 'probability': chaosP * 0.12 })
+            ? Chaos.garbleNumber({ 'rng': rng, 'value': parseFloat(rowSpent.toFixed(4)) })
+            : parseFloat(rowSpent.toFixed(4));
+
+          // ── OPTIONAL (emptied at emptyRate) ────────────────────────────────
 
           row['campaign_name'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.08,
+            'probability': emptyRate,
             'rng': rng,
             'value': campaign.campaignName
           });
 
-          row['site'] = site.domain;
-
-          row['site_name'] = Chaos.maybeDrop({
-            'probability': chaosP * 0.08,
+          row['site'] = Chaos.maybeDrop({
+            'probability': emptyRate,
             'rng': rng,
-            'value': site.displayName
+            'value': siteEntry.domain
           });
 
-          row['impressions'] = rng.bool({ 'probability': chaosP * 0.10 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': impressions })
-            : impressions;
+          row['site_name'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': siteEntry.displayName
+          });
 
-          row['clicks'] = rng.bool({ 'probability': chaosP * 0.10 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': siteClicks })
-            : siteClicks;
+          const rawImpressions = rng.bool({ 'probability': chaosP * 0.10 })
+            ? Chaos.garbleNumber({ 'rng': rng, 'value': rowImpressions })
+            : rowImpressions;
+          row['impressions'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': rawImpressions
+          });
 
-          row['spent'] = rng.bool({ 'probability': chaosP * 0.12 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': parseFloat(spent.toFixed(4)) })
-            : parseFloat(spent.toFixed(4));
+          const rawClicks = rng.bool({ 'probability': chaosP * 0.10 })
+            ? Chaos.garbleNumber({ 'rng': rng, 'value': rowClicks })
+            : rowClicks;
+          row['clicks'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': rawClicks
+          });
 
-          row['cpc'] = parseFloat(cpc.toFixed(4));
-          row['ctr'] = parseFloat(ctr.toFixed(4));
-          row['cpa'] = parseFloat(cpa.toFixed(4));
-          row['cpa_conversions'] = cpaConversions;
-          row['currency'] = 'USD';
+          row['cpc'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': parseFloat(rowCpc.toFixed(4))
+          });
+
+          row['ctr'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': parseFloat(ctr.toFixed(4))
+          });
+
+          row['cpa'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': parseFloat(rowCpa.toFixed(4))
+          });
+
+          row['currency'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': 'USD'
+          });
+
+          // ── Dimensional breakdown fields (geo + device) — OPTIONAL ──────────
+          row['country'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': cell.geo.country
+          });
+
+          row['region'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': cell.geo.region
+          });
+
+          row['platform'] = Chaos.maybeDrop({
+            'probability': emptyRate,
+            'rng': rng,
+            'value': cell.device
+          });
 
           yield row;
         }

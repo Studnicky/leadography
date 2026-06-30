@@ -35,6 +35,7 @@ import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
 import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
 
+import { RejectsGraph } from '../graph/RejectsGraph.js';
 import { IngestUploadState } from '../nodes/detection/IngestUploadState.js';
 import { IngestDag } from './IngestDag.js';
 import { Log } from './Log.js';
@@ -214,6 +215,9 @@ export async function runIngest(
       }
     }
   }
+
+  // Persist all parse-level rejects collected across all files to the dead-letter graph.
+  await RejectsGraph.write(allRejects, services.graphStore);
 
   return {
     'graphStore': services.graphStore,

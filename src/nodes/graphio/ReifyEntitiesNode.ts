@@ -23,11 +23,62 @@ import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RdfTripleType } from '../../graph/types/RdfTripleType.js';
 import type { GraphioRowState } from './GraphioRowState.js';
 
+import { CampaignEntity } from '../../entities/CampaignEntity.js';
+import { ClickEntity } from '../../entities/ClickEntity.js';
+import { LeadEntity } from '../../entities/LeadEntity.js';
+import { PostbackEntity } from '../../entities/PostbackEntity.js';
+import { QualityEntity } from '../../entities/QualityEntity.js';
+import { SpendEntity } from '../../entities/SpendEntity.js';
 import { CorrelationEntity } from '../../semantic/CorrelationEntity.js';
 import { EmbeddingText } from '../../semantic/EmbeddingText.js';
 import { EntityCandidateIndex } from '../../semantic/EntityCandidateIndex.js';
 
 type Output = 'ambiguous' | 'rejected' | 'reified';
+
+type EntitySchema = Record<string, unknown> & { '$id': string };
+
+const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
+  ['campaign_fact', CampaignEntity.Schema],
+  ['click_fact', ClickEntity.Schema],
+  ['lead_fact', LeadEntity.Schema],
+  ['postback_fact', PostbackEntity.Schema],
+  ['quality_fact', QualityEntity.Schema],
+  ['spend_fact', SpendEntity.Schema]
+]);
+
+function collectRequiredKeys(schema: EntitySchema): string[] {
+  const keys: string[] = [];
+  const allOf = schema['allOf'];
+  if (Array.isArray(allOf)) {
+    for (const block of allOf) {
+      if (typeof block === 'object' && block !== null) {
+        const blockRequired = (block as Record<string, unknown>)['required'];
+        if (Array.isArray(blockRequired)) {
+          for (const k of blockRequired) {
+            if (typeof k === 'string') {
+              keys.push(k);
+            }
+          }
+        }
+      }
+    }
+  }
+  const topRequired = schema['required'];
+  if (Array.isArray(topRequired)) {
+    for (const k of topRequired) {
+      if (typeof k === 'string') {
+        keys.push(k);
+      }
+    }
+  }
+  return keys;
+}
+
+const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(SCHEMA_BY_TYPE.entries()).map(([rt, schema]) => {
+    return [rt, collectRequiredKeys(schema)] as const;
+  })
+);
 
 export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
   readonly name = 'graphio:reify-entities';
@@ -114,10 +165,30 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
       ? canonicalRecord['recordType']
       : (detectedModel ?? 'unknown');
 
-    state.recordIri = this.#services.iriMint.forRecord({
-      'recordType': recordType,
-      'requiredFields': canonicalRecord
-    });
+    const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
+    const requiredFields: Record<string, unknown> = {};
+    for (const key of requiredKeys) {
+      requiredFields[key] = canonicalRecord[key];
+    }
+
+    try {
+      state.recordIri = this.#services.iriMint.forRecord({
+        'recordType': recordType,
+        'requiredFields': requiredFields
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      state.rejects.push({
+        'detectedModel': detectedModel,
+        'fileId': fileId,
+        'rawRow': rawRow,
+        'reason': `IRI minting failed in graphio reify: ${message}`,
+        'rowIndex': rowIndex,
+        'stage': 'reify',
+        'timestamp': Date.now()
+      });
+      return NodeOutputBuilder.of('rejected');
+    }
 
     // SECONDARY: vector cosine candidates for alias linking
     try {

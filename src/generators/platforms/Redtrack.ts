@@ -17,6 +17,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
@@ -43,21 +44,6 @@ class Status {
   }
 }
 
-// Generates a plausible IPv4 address with optional chaos corruption.
-class Ip {
-  static generate(rng: Rng.ApiType, chaos: number): string {
-    const a = rng.int({ 'max': 254, 'min': 1 });
-    const b = rng.int({ 'max': 254, 'min': 0 });
-    const c = rng.int({ 'max': 254, 'min': 0 });
-    const d = rng.int({ 'max': 254, 'min': 1 });
-    const clean = `${String(a)}.${String(b)}.${String(c)}.${String(d)}`;
-    if (chaos > 0 && rng.bool({ 'probability': chaos * 0.08 })) {
-      return Chaos.corruptCell({ 'rng': rng, 'value': clean });
-    }
-    return clean;
-  }
-}
-
 const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
   const localMs = epochMs + utcOffsetMinutes * 60_000;
   const localHour = new Date(localMs).getUTCHours();
@@ -76,6 +62,8 @@ const emitRows = async function* (input: {
   const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
+  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+
   const clicks = scenario.clicksForPlatform('redtrack');
   const campaignMap = new Map(
     scenario.campaigns.map((c) => {
@@ -91,16 +79,23 @@ const emitRows = async function* (input: {
       break;
     }
 
-    const geo = scenario.geos[click.geoIdx];
-    const country = geo?.country ?? 'US';
-
     const campaign = campaignMap.get(click.campaignId);
     const offerId = campaign?.offerId ?? 'offer_01_auto';
     const offerName = campaign?.campaignName ?? 'Unknown Offer';
     const campaignName = campaign?.campaignName ?? 'Unknown Campaign';
 
-    const osValue = rng.pick({ 'items': OS_VALUES });
-    const ip = Ip.generate(rng, chaos);
+    const geoEntry = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
+    const country = geoEntry.country;
+    const region = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.region });
+    const city = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.city });
+    const postal = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.postalCode });
+
+    const osValue = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': rng.pick({ 'items': OS_VALUES }) });
+
+    const rawIp = Breakdown.ipv4({ 'rng': rng });
+    const ip = (chaos > 0 && rng.bool({ 'probability': chaos * 0.08 }))
+      ? Chaos.corruptCell({ 'rng': rng, 'value': rawIp })
+      : rawIp;
 
     const clickDatetime = Dates.mixedFormat({
       'epochMs': click.epochMs,
@@ -113,6 +108,7 @@ const emitRows = async function* (input: {
     yield {
       'campaign': campaignName,
       'campaign_id': click.campaignId,
+      'city': city,
       'clickid': click.clickId,
       'country': country,
       'datetime': clickDatetime,
@@ -122,12 +118,14 @@ const emitRows = async function* (input: {
       'offer_id': offerId,
       'os': osValue,
       'payout': '',
+      'postal': postal,
+      'region': region,
       'revenue': '',
       'source': click.subid,
       'status': '',
       'sub1': click.subid,
-      'sub2': null,
-      'sub3': null,
+      'sub2': Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': null }),
+      'sub3': Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': null }),
       'type': 'click'
     };
     emitted += 1;
@@ -160,6 +158,15 @@ const emitRows = async function* (input: {
     const conversionDelayMs = rng.int({ 'max': 90 * 60_000, 'min': 5 * 60_000 });
     const conversionEpochMs = click.epochMs + conversionDelayMs;
 
+    // Approval timestamp — emitted only for approved conversions.
+    // Delay is 1–48 h after conversion so latency is non-trivial and varies per row.
+    const approvalDelayMs = truth === 'approved'
+      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
+      : 0;
+    const approvedAt = truth === 'approved'
+      ? new Date(conversionEpochMs + approvalDelayMs).toISOString()
+      : null;
+
     const convDatetime = Dates.mixedFormat({
       'epochMs': conversionEpochMs,
       'offsetMinutes': scenario.offsetMinutes,
@@ -180,8 +187,10 @@ const emitRows = async function* (input: {
       : status;
 
     yield {
+      'approved_at': approvedAt,
       'campaign': campaignName,
       'campaign_id': click.campaignId,
+      'city': city,
       'clickid': click.clickId,
       'country': country,
       'datetime': convDatetime,
@@ -191,12 +200,14 @@ const emitRows = async function* (input: {
       'offer_id': offerId,
       'os': osValue,
       'payout': payoutCell,
+      'postal': postal,
+      'region': region,
       'revenue': revenueCell,
       'source': click.subid,
       'status': statusCell,
       'sub1': click.subid,
-      'sub2': null,
-      'sub3': null,
+      'sub2': Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': null }),
+      'sub3': Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': null }),
       'type': 'conversion'
     };
     emitted += 1;

@@ -7,6 +7,10 @@
  * us_slash formats; rejects rows where spend or date are unsalvageable
  * (REQ-NORM-2).
  *
+ * Wave 2 additions: Country, Region, City, Device, Placement type columns
+ * are mapped to canonical geo and device predicates. All five are OPTIONAL
+ * (present or null) and do not gate row acceptance.
+ *
  * @module
  */
 
@@ -69,11 +73,16 @@ export namespace Tiktok {
     ['Ad name', LeadographyIris.adNamePred],
     ['Campaign ID', LeadographyIris.campaignIdPred],
     ['Campaign name', LeadographyIris.campaignNamePred],
+    ['City', LeadographyIris.cityPred],
     ['Clicks', LeadographyIris.clicksPred],
     ['Conversions', LeadographyIris.reportedConversionsPred],
     ['Cost', LeadographyIris.spendPred],
+    ['Country', LeadographyIris.countryPred],
     ['Date', LeadographyIris.occurredAtPred],
-    ['Impressions', LeadographyIris.impressionsPred]
+    ['Device', LeadographyIris.devicePred],
+    ['Impressions', LeadographyIris.impressionsPred],
+    ['Placement type', LeadographyIris.placementPred],
+    ['Region', LeadographyIris.regionPred]
   ]);
 
   export const adapter: AdapterModule.Type = {
@@ -98,12 +107,12 @@ export namespace Tiktok {
           'adsetName': strFrom({ 'raw': row['Ad group name'] }),
           'campaignId': strFrom({ 'raw': row['Campaign ID'] }),
           'campaignName': strFrom({ 'raw': row['Campaign name'] }),
-          'city': null,
+          'city': strFrom({ 'raw': row['City'] }),
           'clickId': null,
           'clicks': numFrom({ 'raw': row['Clicks'] }),
-          'country': null,
+          'country': strFrom({ 'raw': row['Country'] }),
           'currency': null,
-          'device': null,
+          'device': strFrom({ 'raw': row['Device'] }),
           'fbclid': null,
           'gclid': null,
           'impressions': numFrom({ 'raw': row['Impressions'] }),
@@ -117,12 +126,12 @@ export namespace Tiktok {
           'occurredAt': occurredAt,
           'occurredAtUtc': null,
           'offerId': null,
-          'placement': null,
+          'placement': strFrom({ 'raw': row['Placement type'] }),
           'platform': 'tiktok',
           'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
-          'region': null,
+          'region': strFrom({ 'raw': row['Region'] }),
           'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
           'sourceFileId': null,
           'sourceRowNumber': null,
@@ -148,14 +157,19 @@ export namespace Tiktok {
         'Ad name': String(record['adName'] ?? ''),
         'Campaign ID': String(record['campaignId'] ?? ''),
         'Campaign name': String(record['campaignName'] ?? ''),
+        'City': String(record['city'] ?? ''),
         'Clicks': String(record['clicks'] ?? ''),
         'Conversions': String(record['reportedConversions'] ?? ''),
         'Cost': String(record['spend'] ?? ''),
         'Cost per conversion': '',
+        'Country': String(record['country'] ?? ''),
         'CPM': '',
         'CTR (%)': '',
         'Date': String(record['occurredAt'] ?? '').substring(0, 10),
-        'Impressions': String(record['impressions'] ?? '')
+        'Device': String(record['device'] ?? ''),
+        'Impressions': String(record['impressions'] ?? ''),
+        'Placement type': String(record['placement'] ?? ''),
+        'Region': String(record['region'] ?? '')
       };
     },
     'fieldMap': FIELD_MAP,

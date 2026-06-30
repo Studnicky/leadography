@@ -8,7 +8,7 @@
  */
 
 import type { Protocol } from '../worker/protocol.js';
-import type { WorkerClient } from './WorkerClient.js';
+import type { WorkerTransportInterface } from './WorkerTransport.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -17,7 +17,7 @@ export class WorkerQueryClient {
   private readonly _makeQueryId: () => string;
 
   constructor(
-    private readonly _client: WorkerClient,
+    private readonly _client: WorkerTransportInterface,
     makeQueryId?: () => string
   ) {
     this._makeQueryId = makeQueryId ?? (() => { const result = crypto.randomUUID(); return result; });
@@ -30,7 +30,7 @@ export class WorkerQueryClient {
   ): Promise<TRes> {
     return new Promise<TRes>((resolve, reject) => {
       let settled = false;
-      // Placeholder so cleanup can close over it before the real value is assigned.
+      // Placeholder so cleanup can close over it before its real value is assigned.
       let unsubscribe: () => void = () => { const result = undefined; return result; };
 
       const cleanup = (): void => {
@@ -46,15 +46,18 @@ export class WorkerQueryClient {
         resolve(m);
       };
 
-      // Register before send to avoid a race where the response arrives
-      // before the handler is in place.
-      unsubscribe = this._client.onMessage(handler);
-      this._client.send(msg);
-
+      // Set the timeout before registering the handler so that cleanup() always
+      // has a valid (or undefined) timer reference, even when the transport
+      // delivers the response synchronously inside send().
       const timer = setTimeout(() => {
         cleanup();
         reject(new Error(`WorkerQueryClient: request timed out after ${timeoutMs} ms`));
       }, timeoutMs);
+
+      // Register before send to avoid a race where the response arrives
+      // before the handler is in place.
+      unsubscribe = this._client.onMessage(handler);
+      this._client.send(msg);
     });
   }
 
@@ -136,6 +139,20 @@ export class WorkerQueryClient {
       msg,
       (m): m is Protocol.LineageResultMsgType =>
       {return m.type === 'lineage:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
+  explainBadData(
+    args: Omit<Protocol.ExplainBadDataQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.ExplainBadDataResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.ExplainBadDataQueryMsgType = { ...args, 'queryId': queryId, 'type': 'explain-bad-data:query' };
+    return this._request(
+      msg,
+      (m): m is Protocol.ExplainBadDataResultMsgType =>
+      {return m.type === 'explain-bad-data:result' && m.queryId === queryId;},
       timeoutMs
     );
   }

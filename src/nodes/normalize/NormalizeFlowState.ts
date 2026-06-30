@@ -19,6 +19,7 @@ import type { Quad } from '@rdfjs/types';
 import { NodeStateBase } from '@studnicky/dagonizer';
 
 import type { DecodeOutcome } from '../../adapters/types/DecodeOutcome.js';
+import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { RowState } from '../../dags/state/RowState.js';
 
 export class NormalizeFlowState extends NodeStateBase {
@@ -31,6 +32,7 @@ export class NormalizeFlowState extends NodeStateBase {
   quads: Quad[] = [];
   rawRow: Record<string, string | undefined> = {};
   recordIri: string | null = null;
+  rejects: RejectCapture.Type[] = [];
   rowIndex = 0;
 
   override clone(): this {
@@ -45,6 +47,7 @@ export class NormalizeFlowState extends NodeStateBase {
     cloned.quads = [...this.quads];
     cloned.rawRow = { ...this.rawRow };
     cloned.recordIri = this.recordIri;
+    cloned.rejects = [...this.rejects];
     cloned.rowIndex = this.rowIndex;
     return cloned;
   }

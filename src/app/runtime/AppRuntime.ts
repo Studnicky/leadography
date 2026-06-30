@@ -234,7 +234,15 @@ export class AppRuntime {
         const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
         for (const item of plan) {
           const exp = await Generators.generateExport({
-            'options': { 'count': item.count, 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform, 'seed': 1337 }
+            'options': {
+              ...(effect.blankFillRate !== null ? { 'blankFillRate': effect.blankFillRate } : {}),
+              'count': item.count,
+              'format': item.format,
+              'gzip': effect.gzip,
+              'platform': item.platform,
+              'seed': 1337,
+              ...(effect.targetCountry !== null ? { 'targetCountry': effect.targetCountry } : {})
+            }
           });
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
@@ -259,7 +267,14 @@ export class AppRuntime {
         const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
         for (const item of plan) {
           const stream = Generators.stream({
-            'options': { 'count': item.count, 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform }
+            'options': {
+              ...(effect.blankFillRate !== null ? { 'blankFillRate': effect.blankFillRate } : {}),
+              'count': item.count,
+              'format': item.format,
+              'gzip': effect.gzip,
+              'platform': item.platform,
+              ...(effect.targetCountry !== null ? { 'targetCountry': effect.targetCountry } : {})
+            }
           });
           const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform });
           await StreamDownload.save({ 'filename': filename, 'stream': stream });

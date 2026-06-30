@@ -71,18 +71,46 @@ export namespace Google {
     return VALID_CURRENCIES.has(upper) ? upper : null;
   };
 
+  /**
+   * Decode Google-capitalized device label ('Mobile'/'Desktop'/'Tablet') to
+   * canonical lowercase ('mobile'/'desktop'/'tablet'). Returns null for
+   * unrecognised or absent values.
+   */
+  const deviceFrom = (input: { readonly 'raw': string | undefined }): string | null => {
+    const { raw } = input;
+    if (raw === undefined || raw === '') {
+      return null;
+    }
+    const t = raw.trim();
+    if (t === 'Mobile') {
+      return 'mobile';
+    }
+    if (t === 'Desktop') {
+      return 'desktop';
+    }
+    if (t === 'Tablet') {
+      return 'tablet';
+    }
+    return null;
+  };
+
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['Ad group', LeadographyIris.adsetNamePred],
     ['Ad group ID', LeadographyIris.adsetIdPred],
     ['Campaign', LeadographyIris.campaignNamePred],
     ['Campaign ID', LeadographyIris.campaignIdPred],
+    ['City', LeadographyIris.cityPred],
     ['Clicks', LeadographyIris.clicksPred],
     ['Conv. value', LeadographyIris.saleValuePred],
     ['Conversions', LeadographyIris.reportedConversionsPred],
     ['Cost', LeadographyIris.spendPred],
+    ['Country/Territory', LeadographyIris.countryPred],
     ['Currency code', LeadographyIris.currencyPred],
     ['Day', LeadographyIris.occurredAtPred],
-    ['Impr.', LeadographyIris.impressionsPred]
+    ['Device', LeadographyIris.devicePred],
+    ['Impr.', LeadographyIris.impressionsPred],
+    ['Placement', LeadographyIris.placementPred],
+    ['Region', LeadographyIris.regionPred]
   ]);
 
   export const adapter: AdapterModule.Type = {
@@ -96,6 +124,10 @@ export namespace Google {
       if (spend === null) {
         return { 'ok': false, 'reason': 'Cost missing or unparseable' };
       }
+
+      // Metro area (DMA) decoded but not mapped — no SpendEntity metro field;
+      // city+region suffice for geo resolution.
+
       return {
         'ok': true,
         'recordType': 'spend_fact',
@@ -107,12 +139,12 @@ export namespace Google {
           'adsetName': strFrom({ 'raw': row['Ad group'] }),
           'campaignId': strFrom({ 'raw': row['Campaign ID'] }),
           'campaignName': strFrom({ 'raw': row['Campaign'] }),
-          'city': null,
+          'city': strFrom({ 'raw': row['City'] }),
           'clickId': null,
           'clicks': numFrom({ 'raw': row['Clicks'] }),
-          'country': null,
+          'country': strFrom({ 'raw': row['Country/Territory'] }),
           'currency': currencyFrom({ 'raw': row['Currency code'] }),
-          'device': null,
+          'device': deviceFrom({ 'raw': row['Device'] }),
           'fbclid': null,
           'gclid': null,
           'impressions': numFrom({ 'raw': row['Impr.'] }),
@@ -126,12 +158,12 @@ export namespace Google {
           'occurredAt': occurredAt,
           'occurredAtUtc': null,
           'offerId': null,
-          'placement': null,
+          'placement': strFrom({ 'raw': row['Placement'] }),
           'platform': 'google',
           'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
-          'region': null,
+          'region': strFrom({ 'raw': row['Region'] }),
           'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
           'sourceFileId': null,
           'sourceRowNumber': null,
@@ -150,6 +182,20 @@ export namespace Google {
     },
     'encode': (input) => {
       const record = input.record;
+
+      // Reverse canonical device to Google-capitalized label
+      const deviceRaw = record['device'];
+      let deviceEncoded: string;
+      if (deviceRaw === 'mobile') {
+        deviceEncoded = 'Mobile';
+      } else if (deviceRaw === 'desktop') {
+        deviceEncoded = 'Desktop';
+      } else if (deviceRaw === 'tablet') {
+        deviceEncoded = 'Tablet';
+      } else {
+        deviceEncoded = '';
+      }
+
       return {
         'Ad group': String(record['adsetName'] ?? ''),
         'Ad group ID': String(record['adsetId'] ?? ''),
@@ -157,15 +203,21 @@ export namespace Google {
         'Campaign': String(record['campaignName'] ?? ''),
         'Campaign ID': String(record['campaignId'] ?? ''),
         'Campaign state': '',
+        'City': String(record['city'] ?? ''),
         'Clicks': String(record['clicks'] ?? ''),
         'Conv. rate': '',
         'Conv. value': '',
         'Conversions': String(record['reportedConversions'] ?? ''),
         'Cost': String(record['spend'] ?? ''),
+        'Country/Territory': String(record['country'] ?? ''),
         'CTR': '',
         'Currency code': String(record['currency'] ?? ''),
         'Day': String(record['occurredAt'] ?? '').substring(0, 10),
-        'Impr.': String(record['impressions'] ?? '')
+        'Device': deviceEncoded,
+        'Impr.': String(record['impressions'] ?? ''),
+        'Metro area (DMA)': '',
+        'Placement': String(record['placement'] ?? ''),
+        'Region': String(record['region'] ?? '')
       };
     },
     'fieldMap': FIELD_MAP,

@@ -27,6 +27,7 @@ class InitialState {
     return {
       'anomalies': [],
       'askHits': [],
+      'blankFillRate': null,
       'cameraTarget': null,
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
@@ -60,6 +61,7 @@ class InitialState {
       'selectedPocketId': null,
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
+      'targetCountry': null,
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
       'timeline': null,
       'toasts': [],
@@ -136,6 +138,7 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': {
       ...InitialState.make(),
+      'blankFillRate': state.blankFillRate,
       'cap': state.cap,
       'config': state.config,
       'count': state.count,
@@ -147,6 +150,7 @@ const REDUCERS: ReducerMapType = {
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
+      'targetCountry': state.targetCountry,
       'thresholds': state.thresholds
       // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
     }
@@ -264,16 +268,16 @@ const REDUCERS: ReducerMapType = {
 
   'GEN_CONFIG_CHANGE': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections }
+    'state': { ...state, 'blankFillRate': event.blankFillRate, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections, 'targetCountry': event.targetCountry }
   };},
 
   'GENERATE_DOWNLOAD': (state) => {return {
-    'effects': [{ 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'variant': 'streamDownload' }],
+    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountry': state.targetCountry, 'variant': 'streamDownload' }],
     'state': state
   };},
 
   'GENERATE_INGEST': (state) => {return {
-    'effects': [{ 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'variant': 'generateAndIngest' }],
+    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountry': state.targetCountry, 'variant': 'generateAndIngest' }],
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
   };},
 
