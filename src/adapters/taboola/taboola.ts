@@ -7,6 +7,11 @@
  * Taboola's SQL datetime format ('YYYY-MM-DD HH:MM:SS.0'); rejects rows where
  * spend or date are unsalvageable (REQ-NORM-2).
  *
+ * Wave 2 additions: country, region, and platform (device) dimensional fields
+ * are decoded from the breakdown-enriched generator output and forwarded to the
+ * canonical record. The platform column maps to device (Taboola's API names the
+ * device dimension "platform").
+ *
  * @module
  */
 
@@ -67,16 +72,19 @@ export namespace Taboola {
   };
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
-    ['campaign', LeadographyIris.campaignIdPred],
-    ['campaign_name', LeadographyIris.campaignNamePred],
-    ['clicks', LeadographyIris.clicksPred],
+    ['campaign',        LeadographyIris.campaignIdPred],
+    ['campaign_name',   LeadographyIris.campaignNamePred],
+    ['clicks',          LeadographyIris.clicksPred],
+    ['country',         LeadographyIris.countryPred],
     ['cpa_conversions', LeadographyIris.reportedConversionsPred],
-    ['currency', LeadographyIris.currencyPred],
-    ['date', LeadographyIris.occurredAtPred],
-    ['impressions', LeadographyIris.impressionsPred],
-    ['site', LeadographyIris.placementPred],
-    ['site_name', LeadographyIris.publisherPred],
-    ['spent', LeadographyIris.spendPred]
+    ['currency',        LeadographyIris.currencyPred],
+    ['date',            LeadographyIris.occurredAtPred],
+    ['impressions',     LeadographyIris.impressionsPred],
+    ['platform',        LeadographyIris.devicePred],
+    ['region',          LeadographyIris.regionPred],
+    ['site',            LeadographyIris.placementPred],
+    ['site_name',       LeadographyIris.publisherPred],
+    ['spent',           LeadographyIris.spendPred]
   ]);
 
   export const adapter: AdapterModule.Type = {
@@ -104,9 +112,9 @@ export namespace Taboola {
           'city': null,
           'clickId': null,
           'clicks': numFrom({ 'raw': row['clicks'] }),
-          'country': null,
+          'country': strFrom({ 'raw': row['country'] }),
           'currency': currencyFrom({ 'raw': row['currency'] }),
-          'device': null,
+          'device': strFrom({ 'raw': row['platform'] }),
           'fbclid': null,
           'gclid': null,
           'impressions': numFrom({ 'raw': row['impressions'] }),
@@ -125,7 +133,7 @@ export namespace Taboola {
           'postalCode': null,
           'publisher': strFrom({ 'raw': row['site_name'] }),
           'recordType': 'spend_fact',
-          'region': null,
+          'region': strFrom({ 'raw': row['region'] }),
           'reportedConversions': numFrom({ 'raw': row['cpa_conversions'] }),
           'sourceFileId': null,
           'sourceRowNumber': null,
@@ -145,19 +153,22 @@ export namespace Taboola {
     'encode': (input) => {
       const record = input.record;
       return {
-        'campaign': String(record['campaignId'] ?? ''),
-        'campaign_name': String(record['campaignName'] ?? ''),
-        'clicks': String(record['clicks'] ?? ''),
-        'cpa': '',
+        'campaign':        String(record['campaignId'] ?? ''),
+        'campaign_name':   String(record['campaignName'] ?? ''),
+        'clicks':          String(record['clicks'] ?? ''),
+        'country':         String(record['country'] ?? ''),
+        'cpa':             '',
         'cpa_conversions': String(record['reportedConversions'] ?? ''),
-        'cpc': '',
-        'ctr': '',
-        'currency': String(record['currency'] ?? ''),
-        'date': String(record['occurredAt'] ?? '').substring(0, 10),
-        'impressions': String(record['impressions'] ?? ''),
-        'site': String(record['placement'] ?? ''),
-        'site_name': String(record['publisher'] ?? ''),
-        'spent': String(record['spend'] ?? '')
+        'cpc':             '',
+        'ctr':             '',
+        'currency':        String(record['currency'] ?? ''),
+        'date':            String(record['occurredAt'] ?? '').substring(0, 10),
+        'impressions':     String(record['impressions'] ?? ''),
+        'platform':        String(record['device'] ?? ''),
+        'region':          String(record['region'] ?? ''),
+        'site':            String(record['placement'] ?? ''),
+        'site_name':       String(record['publisher'] ?? ''),
+        'spent':           String(record['spend'] ?? '')
       };
     },
     'fieldMap': FIELD_MAP,

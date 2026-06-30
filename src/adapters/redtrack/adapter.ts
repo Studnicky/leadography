@@ -77,7 +77,9 @@ const orNull = (s: string | undefined): string | null => {
 // ── Field map ────────────────────────────────────────────────────────────────
 
 const FIELD_MAP: ReadonlyMap<string, string> = new Map([
+  ['approved_at', LeadographyIris.approvedAtPred],
   ['campaign_id', LeadographyIris.campaignIdPred],
+  ['city', LeadographyIris.cityPred],
   ['clickid', LeadographyIris.clickIdPred],
   ['country', LeadographyIris.countryPred],
   ['datetime', LeadographyIris.occurredAtPred],
@@ -85,6 +87,8 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
   ['ip', LeadographyIris.ipPred],
   ['offer_id', LeadographyIris.offerIdPred],
   ['payout', LeadographyIris.payoutPred],
+  ['postal', LeadographyIris.postalCodePred],
+  ['region', LeadographyIris.regionPred],
   ['revenue', LeadographyIris.revenuePred],
   ['source', LeadographyIris.subidPred],
   ['status', LeadographyIris.statusPred]
@@ -131,14 +135,15 @@ export namespace Adapter {
       if (!isClick && payout === null) {
         return { 'ok': false, 'reason': 'RedTrack: payout is missing or unparseable for conversion row' };
       }
+      const approvedAt = isClick ? null : Timestamp.parse(row['approved_at']);
       return {
         'ok': true,
         'recordType': recordType,
         'value': {
           'affiliateId': null,
-          'approvedAt': null,
+          'approvedAt': approvedAt,
           'campaignId': orNull(row['campaign_id']),
-          'city': null,
+          'city': orNull(row['city']),
           'clickId': orNull(row['clickid']),
           'conversionId': null,
           'country': orNull(row['country']),
@@ -160,9 +165,9 @@ export namespace Adapter {
           'offerId': orNull(row['offer_id']),
           'payout': payout,
           'platform': 'redtrack',
-          'postalCode': null,
+          'postalCode': orNull(row['postal']),
           'recordType': recordType,
-          'region': null,
+          'region': orNull(row['region']),
           'rejectedAt': null,
           'revenue': isClick ? null : Amount.parse(row['revenue']),
           'sourceFileId': null,
@@ -186,6 +191,7 @@ export namespace Adapter {
       const isClickFact = recordTypeStr === 'click_fact';
       return {
         'campaign_id': String(r['campaignId'] ?? ''),
+        'city': String(r['city'] ?? ''),
         'clickid': String(r['clickId'] ?? ''),
         'country': String(r['country'] ?? ''),
         'datetime': String(r['occurredAt'] ?? ''),
@@ -193,6 +199,8 @@ export namespace Adapter {
         'ip': String(r['ip'] ?? ''),
         'offer_id': String(r['offerId'] ?? ''),
         'payout': isClickFact ? '' : String(r['payout'] ?? ''),
+        'postal': String(r['postalCode'] ?? ''),
+        'region': String(r['region'] ?? ''),
         'revenue': String(r['revenue'] ?? ''),
         'source': String(r['subid'] ?? ''),
         'status': isClickFact ? '' : (STATUS_ENCODE.get(statusStr) ?? statusStr),

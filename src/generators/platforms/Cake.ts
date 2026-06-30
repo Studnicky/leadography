@@ -2,6 +2,13 @@
  * Cake — mock generator for CAKE conversion report CSV exports.
  * Produces postback_fact rows in the vendor's native column order.
  *
+ * Full 22-column set matching a real CAKE conversion CSV export:
+ *   Affiliate ID, Affiliate Name, Approval Date, City, Click Date,
+ *   Conversion Date, Conversion ID, Conversion Status, Country, Device,
+ *   Disposition, IP Address, Offer ID, Offer Name, Price Paid,
+ *   Price Received, Region (State), Request Date, Request Session ID,
+ *   Sub ID, Transaction ID, Zip
+ *
  * Three planted findings flow through:
  *   Finding 1 — rottenPublisherSubid → Conversion Status=Rejected,
  *               Disposition=Invalid Phone, prices=0.00.
@@ -18,6 +25,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
@@ -84,6 +92,9 @@ const emitRows = async function* (input: {
   const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
+  // Sample the per-run optional-field emptiness rate once at init.
+  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+
   const clicks = scenario.clicksForPlatform('cake');
   const campaignMap = new Map(
     scenario.campaigns.map((c) => {
@@ -107,6 +118,19 @@ const emitRows = async function* (input: {
     const offerId = campaign?.offerId ?? 'offer_01_auto';
     const offerName = campaign?.campaignName ?? 'Unknown Offer';
 
+    // Geo — resolved from scenario's pre-assigned geo index for this click.
+    const geoEntry = scenario.geos[click.geoIdx];
+    const geoCity = geoEntry?.city ?? '';
+    const geoCountry = geoEntry?.country ?? '';
+    const geoRegion = geoEntry?.region ?? '';
+    const geoZip = geoEntry?.zip ?? '';
+
+    // Device — pre-assigned by the scenario.
+    const deviceValue = click.device;
+
+    // IP — generated fresh per click.
+    const ipValue = Breakdown.ipv4({ 'rng': rng });
+
     const phoenixEvening = click.geoIdx === 0
       && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
@@ -127,9 +151,30 @@ const emitRows = async function* (input: {
     const conversionDelayMs = rng.int({ 'max': 90 * 60_000, 'min': 5 * 60_000 });
     const conversionEpochMs = click.epochMs + conversionDelayMs;
 
+    // Approval timestamp — emitted only for approved conversions.
+    // Delay is 1–48 h after conversion so latency is non-trivial and varies per row.
+    const approvalDelayMs = truth === 'approved'
+      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
+      : 0;
+    const approvalDate = truth === 'approved'
+      ? new Date(conversionEpochMs + approvalDelayMs).toISOString()
+      : null;
+
     const conversionId = `ck_${rng.int({ 'max': 99_999_999, 'min': 10_000_000 })}`;
     const affiliateId = rng.int({ 'max': 9999, 'min': 1000 });
     const affiliateName = rng.pick({ 'items': AFFILIATE_NAMES });
+
+    // Click Date — the click event timestamp (same epoch as Request Date).
+    const clickDate = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': Dates.mixedFormat({
+        'epochMs': click.epochMs,
+        'offsetMinutes': scenario.offsetMinutes,
+        'rng': rng,
+        'styles': ['iso_datetime_z', 'sql', 'us_slash']
+      })
+    });
 
     const requestDate = Dates.mixedFormat({
       'epochMs': click.epochMs,
@@ -152,47 +197,99 @@ const emitRows = async function* (input: {
       ? Chaos.garbleNumber({ 'rng': rng, 'value': rawPriceReceived })
       : rawPriceReceived.toFixed(2);
 
+    // Optional fields — emptied at the per-run emptyRate.
     const subId = Chaos.maybeDrop({
-      'probability': chaos * 0.1,
+      'probability': emptyRate,
       'rng': rng,
       'value': click.subid
+    });
+    const dispositionCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': disposition
+    });
+    const ipCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': ipValue
+    });
+    const countryCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoCountry
+    });
+    const regionCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoRegion
+    });
+    const cityCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoCity
+    });
+    const zipCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': geoZip
+    });
+    const deviceCell = Chaos.maybeDrop({
+      'probability': emptyRate,
+      'rng': rng,
+      'value': deviceValue
     });
 
     yield {
       'Affiliate ID': affiliateId,
       'Affiliate Name': affiliateName,
+      'Approval Date': approvalDate,
+      'City': cityCell,
+      'Click Date': clickDate,
       'Conversion Date': conversionDate,
       'Conversion ID': conversionId,
       'Conversion Status': status,
-      'Disposition': disposition,
+      'Country': countryCell,
+      'Device': deviceCell,
+      'Disposition': dispositionCell,
+      'IP Address': ipCell,
       'Offer ID': offerId,
       'Offer Name': offerName,
       'Price Paid': pricePaidCell,
       'Price Received': priceReceivedCell,
+      'Region (State)': regionCell,
       'Request Date': requestDate,
       'Request Session ID': click.clickId,
       'Sub ID': subId,
-      'Transaction ID': click.transactionId
+      'Transaction ID': click.transactionId,
+      'Zip': zipCell
     };
     emitted += 1;
 
-    // Chaos: inject a duplicate row (Pending, 0.00 prices, Disposition=Duplicate)
+    // Chaos: inject a duplicate row (Pending, 0.00 prices, Disposition=Duplicate, no approval)
     if (chaos > 0 && rng.bool({ 'probability': chaos * 0.05 }) && emitted < target) {
       yield {
         'Affiliate ID': affiliateId,
         'Affiliate Name': affiliateName,
+        'Approval Date': null,
+        'City': cityCell,
+        'Click Date': clickDate,
         'Conversion Date': conversionDate,
         'Conversion ID': `${conversionId}_dup`,
         'Conversion Status': 'Pending',
+        'Country': countryCell,
+        'Device': deviceCell,
         'Disposition': 'Duplicate',
+        'IP Address': ipCell,
         'Offer ID': offerId,
         'Offer Name': offerName,
         'Price Paid': '0.00',
         'Price Received': '0.00',
+        'Region (State)': regionCell,
         'Request Date': requestDate,
         'Request Session ID': click.clickId,
         'Sub ID': subId,
-        'Transaction ID': click.transactionId
+        'Transaction ID': click.transactionId,
+        'Zip': zipCell
       };
       emitted += 1;
     }
