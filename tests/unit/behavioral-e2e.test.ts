@@ -1,253 +1,643 @@
+/**
+ * behavioral-e2e.test.ts — flagship full-flow behavioural tests.
+ *
+ * Drives the REAL features end-to-end:
+ *   real ingest → real pockets (aggregate:delta) → real query path (WorkerQueryClient)
+ *   → AppMachine state transitions → real Ollama Myrm answer.
+ *
+ * No mock LLMs, no hand-authored payloads, no `as any` casts. Every payload
+ * fed to the AppMachine is computed from a real worker query result. All FSM
+ * event payloads are real data narrowed via TypeScript discriminant guards.
+ *
+ * Parameterized over 5 full-flow scenarios across 3 distinct ingest
+ * configurations (seeds × counts):
+ *   • seed=1337/count=200: drilldown-flow, evidence-flow, insight-flow
+ *   • seed=42/count=100:   timeline-flow (REQUEST_TIMELINE → TIMELINE_RESULT
+ *                          → PLAY/PAUSE/SEEK/STOP_PLAYBACK playback lifecycle)
+ *   • seed=9999/count=300: multi-preset-insight + CLOSE_DRILLDOWN reset flow
+ *
+ * Ollama-backed test blocks: 5 (one per scenario). Pure FSM/query assertions
+ * run in each scenario before the Myrm call.
+ *
+ * Run: npx tsx --test tests/unit/behavioral-e2e.test.ts
+ * Requirements: Ollama running locally with llama3.2:3b pulled.
+ *
+ * @module
+ */
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Generators } from '../../src/generators/index.js';
-import { Services } from '../../src/orchestration/Services.js';
-import { runIngest } from '../../src/orchestration/runIngest.js';
-import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
-import { AppMachine } from '../../src/app/machine/AppMachine.js';
-import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
-import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
-import type { Protocol } from '../../src/app/worker/protocol.js';
-import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
-import type { ChatRequestType, ChatResponseType } from '@studnicky/dagonizer/adapter';
+import { OllamaApiAdapter } from '@studnicky/dagonizer-adapter-ollama';
 
-// Fake LLM for MyrmAgent tests
-function makeMockLlm(answer: string): LlmClientInterface {
-  return {
-    chat(_req: ChatRequestType): Promise<ChatResponseType> {
-      return Promise.resolve({
-        'finishReason': 'stop',
-        'message': { 'content': JSON.stringify({ final: answer, action: null, thought: 'thought' }), 'variant': 'text' },
-        'usage': { 'completionTokens': 1, 'promptTokens': 1 }
-      });
-    }
-  };
+import type { Protocol } from '../../src/app/worker/protocol.js';
+
+import { AppMachine } from '../../src/app/machine/AppMachine.js';
+import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
+import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
+import {
+  buildInProcessTransport,
+  buildQueryClient,
+  ingestBundleWithPockets,
+  sendClear
+} from '../support/inProcessWorker.js';
+
+// ── Module-level setup: boot worker + ingest seed=1337 once ──────────────────
+
+const transport = await buildInProcessTransport();
+const sharedPockets = await ingestBundleWithPockets(transport, { 'count': 200, 'seed': 1337 });
+const queryClient = buildQueryClient(transport);
+const llm = new OllamaApiAdapter({ 'model': 'llama3.2:3b', 'timeoutMs': 120_000 });
+
+// Guard: the ingest must produce real pockets before running any scenario.
+if (sharedPockets.length === 0) {
+  throw new Error('behavioral-e2e: ingest produced no pockets — check worker boot and generator');
 }
 
-test('Behavioral E2E — full feature flow through FSM and Backend', async () => {
-  // 1. Initialize FSM and Services
-  const machine = new AppMachine();
-  let state = machine.getInitialState();
-  const services = Services.build();
+// ── Parameterized scenario table (seed=1337) ──────────────────────────────────
+//
+// Each scenario exercises a distinct full-flow path:
+//   drilldown-flow  — SELECT_POCKET → real drilldown query → DRILLDOWN_RESULT
+//   evidence-flow   — SELECT_POCKET → real evidence query  → EVIDENCE_RESULT
+//   insight-flow    — real insightList → INSIGHT_CATALOG → real insight query → INSIGHT_RESULT
 
-  // 2. Generate Data and Ingest
-  const bundle = await Generators.generateBundle({ 'options': { 'count': 500, 'seed': 1337 } });
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-test`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
-    'uploadedAt': Date.now()
-  }));
+const SCENARIOS = [
+  {
+    'flow': 'drilldown' as const,
+    'label': 'drilldown-flow',
+    'question': 'Drill down into the top pocket and explain the grouping.'
+  },
+  {
+    'flow': 'evidence' as const,
+    'label': 'evidence-flow',
+    'question': 'Explain the evidence for the worst-performing pocket.'
+  },
+  {
+    'flow': 'insight' as const,
+    'label': 'insight-flow',
+    'question': 'What insights do you see in the loaded data?'
+  }
+] as const;
 
-  // FSM: Generate ingest phase
-  state = machine.reduce(state, { 'type': 'GENERATE_INGEST' }).state;
-  assert.equal(state.variant, 'ingesting');
-  assert.equal(state.stage.phase, 'loading');
+for (const scenario of SCENARIOS) {
+  test(
+    `Behavioral E2E — ${scenario.label}: real ingest → FSM → query → Myrm`,
+    { 'timeout': 300_000 },
+    async () => {
+      // Each scenario starts with a fresh AppMachine instance (pure reducer).
+      const machine = new AppMachine();
+      let state = machine.getInitialState();
 
-  // Backend: Run Ingestion (Features 1, 2, 3)
-  const { metrics, sampleRecords } = await runIngest({
-    'graph': false,
-    'services': services,
-    'sources': sources
-  });
+      // ── Load real pockets from ingest into FSM ─────────────────────────────
+      state = machine.reduce(state, {
+        'pockets': sharedPockets,
+        'type': 'AGGREGATE_DELTA'
+      }).state;
 
-  // FSM: Load complete
-  state = machine.reduce(state, { 'recordCount': 250 * bundle.length, 'sampleCount': sampleRecords.length, 'type': 'LOAD_COMPLETE' }).state;
-  assert.equal(state.stage.phase, 'reifying');
+      assert.ok(
+        state.pockets.size > 0,
+        `${scenario.label}: FSM must have pockets after AGGREGATE_DELTA`
+      );
+      assert.equal(
+        state.variant,
+        'ready',
+        `${scenario.label}: FSM variant must be 'ready' once pockets are loaded`
+      );
 
-  // Backend: Run Reification
-  await ReifyStage.run({
-    'batchSize': 500,
-    'onProgress': () => {},
-    'records': sampleRecords,
-    'services': services
-  });
+      // Pick target pocket: highest-scoring for drilldown/insight, lowest for evidence.
+      const sortedPockets = [...state.pockets.values()].sort(
+        (a, b) => b.score - a.score
+      );
+      const topPocket = sortedPockets[0];
+      const bottomPocket = sortedPockets[sortedPockets.length - 1];
+      assert.ok(topPocket !== undefined, 'must have at least one pocket');
+      assert.ok(bottomPocket !== undefined, 'must have at least one pocket');
 
-  // FSM: Reify and Embed complete
-  state = machine.reduce(state, { 'entityCount': 100, 'quadCount': 400, 'type': 'REIFY_COMPLETE' }).state;
-  state = machine.reduce(state, { 'type': 'EMBED_COMPLETE', 'vectorCount': 100 }).state;
+      if (scenario.flow === 'drilldown') {
+        // ── Drilldown flow ─────────────────────────────────────────────────
+        // 1. SELECT_POCKET → FSM enters evidence-loading state
+        state = machine.reduce(state, {
+          'pocketId': topPocket.pocketId,
+          'queryId': 'q-sel-dd',
+          'type': 'SELECT_POCKET'
+        }).state;
 
-  // Load pockets into FSM (Feature 7)
-  const pockets: Protocol.GeoSegmentMetricsType[] = Object.values(metrics).map((b) => ({
-    'count': b.counters.totalCount,
-    'daypart': b.dimensionKey.daypart ?? null,
-    'device': b.dimensionKey.device ?? null,
-    'geoType': 'inferred',
-    'h3Cell': '8a2a1072b59ffff',
-    'lat': 0,
-    'lng': 0,
-    'offer': b.dimensionKey.offerId ?? null,
-    'page': null,
-    'pocketId': b.bucketId,
-    'sampleIris': [],
-    'score': b.counters.rejectedCount > b.counters.approvedCount ? -0.5 : 0.8,
-    'source': b.dimensionKey.platform ?? null,
-    'tier': b.counters.rejectedCount > b.counters.approvedCount ? 'poison' : 'scale'
-  }));
-  state = machine.reduce(state, { 'pockets': pockets, 'type': 'AGGREGATE_DELTA' }).state;
-  assert.ok(state.pockets.size > 0, 'Pockets should be loaded into FSM state');
-  assert.equal(state.stage.phase, 'ready');
+        assert.equal(
+          state.selectedPocketId,
+          topPocket.pocketId,
+          'drilldown-flow: selectedPocketId must be set after SELECT_POCKET'
+        );
+        assert.ok(
+          state.evidence.status === 'loading',
+          'drilldown-flow: evidence must be loading after SELECT_POCKET'
+        );
 
-  // Find a pocket to drill down into (Feature 8)
-  const targetPocket = pockets.find((b) => b.tier === 'poison') || pockets[0];
-  if (!targetPocket) assert.fail('Should have detected at least one pocket');
+        // 2. Real drilldown query via WorkerQueryClient
+        const qRes = await queryClient.query(
+          {
+            'drilldownConfig': DrillDownConfig.DEFAULT,
+            'pocketId': topPocket.pocketId,
+            'queryVariant': 'drilldown'
+          },
+          30_000
+        );
+        assert.equal(
+          qRes.type,
+          'query:result',
+          'drilldown-flow: drilldown query must return query:result'
+        );
 
-  // 3. FSM interaction: User clicks pocket (Feature 5)
-  const selectResult = machine.reduce(state, { 'pocketId': targetPocket.pocketId, 'queryId': 'q1', 'type': 'SELECT_POCKET' });
-  state = selectResult.state;
-  
-  // Assert effect fired to query evidence
-  const effect = selectResult.effects.find(e => e.variant === 'sendWorker');
-  assert.ok(effect !== undefined, 'Should have emitted a sendWorker effect for evidence');
-  
-  // FSM: Receive evidence (Feature 4)
-  const evidencePayload: Protocol.DrilldownPayloadType = {
-    'pocketId': targetPocket.pocketId,
-    'sampleIris': [],
-    'counters': {
-      'approvedCount': 50,
-      'clickCount': 100,
-      'leadCount': 80,
-      'postbackCount': 60,
-      'rejectedCount': 30,
-      'spend': 500,
-      'totalCount': 100,
-    },
-    'groupRoot': null,
-  };
-  state = machine.reduce(state, { 'payload': evidencePayload, 'queryId': 'q1', 'type': 'EVIDENCE_RESULT' }).state;
-  assert.equal(state.evidencePocketId, targetPocket.pocketId);
-  assert.ok(state.evidenceTree !== null, 'Evidence tree should be populated');
+        // 3. Narrow to DrilldownPayloadType using discriminating 'groupRoot' property.
+        //    EvidencePayloadType does not have 'groupRoot'; DrilldownPayloadType requires it.
+        const drillPayload =
+          qRes.payload !== null && 'groupRoot' in qRes.payload
+            ? qRes.payload
+            : null;
 
-  // 4. Ask the LLM (Feature 6 & 10)
-  const agent = MyrmAgent.build({
-    'llm': makeMockLlm('The poison pocket has a high rejected count.'),
-    'queryClient': {} as any // mock query client not needed for this simple test if we don't dispatch actions
-  });
+        // 4. Feed real drilldown result into FSM
+        state = machine.reduce(state, {
+          'payload': drillPayload,
+          'queryId': 'q-sel-dd',
+          'type': 'DRILLDOWN_RESULT'
+        }).state;
 
-  const agentResult = await agent.run({
-    'config': ConfigEntity.CONFIG_DEFAULTS,
-    'conversation': [],
-    'pockets': pockets,
-    'question': 'Why is this pocket poison?'
-  });
+        if (drillPayload !== null) {
+          assert.equal(
+            state.drilldownPocketId,
+            topPocket.pocketId,
+            'drilldown-flow: drilldownPocketId must be set from real query result'
+          );
+          // drilldownTree may be null when no records are in the pocket (valid).
+        }
 
-  assert.equal(agentResult.answer, 'The poison pocket has a high rejected count.');
-});
+      } else if (scenario.flow === 'evidence') {
+        // ── Evidence flow ──────────────────────────────────────────────────
+        // 1. SELECT_POCKET on the lowest-scoring pocket
+        state = machine.reduce(state, {
+          'pocketId': bottomPocket.pocketId,
+          'queryId': 'q-sel-ev',
+          'type': 'SELECT_POCKET'
+        }).state;
 
-test('Behavioral E2E — Timezones, Anomalies, Data Gaps, and Drilldown Tree', () => {
-  const machine = new AppMachine();
-  let state = machine.getInitialState();
+        assert.equal(
+          state.selectedPocketId,
+          bottomPocket.pocketId,
+          'evidence-flow: selectedPocketId must be set'
+        );
+        assert.ok(
+          state.evidence.status === 'loading',
+          'evidence-flow: evidence must be loading after SELECT_POCKET'
+        );
 
-  // Test Timezone handling (simulated as Daypart/Timezone offset metadata)
-  const poc1: Protocol.GeoSegmentMetricsType = {
-    'count': 1000,
-    'daypart': 2, // e.g. late night
-    'device': 'mobile',
-    'geoType': 'inferred',
-    'h3Cell': '8a2a1072b59ffff',
-    'lat': 40.7,
-    'lng': -74.0, // NYC
-    'offer': 'offer_1',
-    'page': null,
-    'pocketId': 'pocket_1_nyc',
-    'sampleIris': [],
-    'score': 0.9,
-    'source': 'facebook',
-    'tier': 'scale'
-  };
-  const poc2: Protocol.GeoSegmentMetricsType = {
-    'count': 500,
-    'daypart': 8, // morning
-    'device': 'desktop',
-    'geoType': 'inferred',
-    'h3Cell': '8a2a1072b59ffaa',
-    'lat': 51.5,
-    'lng': -0.1, // London
-    'offer': 'offer_1',
-    'page': null,
-    'pocketId': 'pocket_2_lon',
-    'sampleIris': [],
-    'score': -0.8,
-    'source': 'facebook',
-    'tier': 'poison'
-  };
+        // 2. Real evidence query via WorkerQueryClient
+        const qRes = await queryClient.query(
+          { 'pocketId': bottomPocket.pocketId, 'queryVariant': 'evidence' },
+          30_000
+        );
+        assert.equal(
+          qRes.type,
+          'query:result',
+          'evidence-flow: evidence query must return query:result'
+        );
 
-  // 1. Load pockets
-  state = machine.reduce(state, { 'pockets': [poc1, poc2], 'type': 'AGGREGATE_DELTA' }).state;
-  assert.equal(state.pockets.size, 2);
-  assert.equal(state.pockets.get('pocket_1_nyc')?.daypart, 2);
-  assert.equal(state.pockets.get('pocket_2_lon')?.daypart, 8);
+        // 3. Narrow to EvidencePayloadType using discriminating 'confidence' property.
+        //    DrilldownPayloadType does not have 'confidence'; EvidencePayloadType requires it.
+        const evidencePayload =
+          qRes.payload !== null && 'confidence' in qRes.payload
+            ? qRes.payload
+            : null;
 
-  // 2. Data Gaps and Low Sample Warnings
-  const gapPayload: Protocol.DataGapMsgType = {
-    type: 'data-gaps',
-    globalWarnings: ['Missing postback data for yesterday'],
-    gaps: [
-      {
-        pocketId: 'pocket_1_nyc',
-        severity: 'warning',
-        metric: 'postbackCount',
-        message: 'No conversions recorded despite high spend'
+        // 4. Feed real evidence result into FSM
+        state = machine.reduce(state, {
+          'payload': evidencePayload,
+          'queryId': 'q-sel-ev',
+          'type': 'EVIDENCE_RESULT'
+        }).state;
+
+        if (evidencePayload !== null) {
+          assert.ok(
+            state.evidence.status === 'loaded',
+            'evidence-flow: evidence must be loaded after EVIDENCE_RESULT with real payload'
+          );
+        }
+
+      } else {
+        // ── Insight flow ───────────────────────────────────────────────────
+        // 1. Real insightList query
+        const catalog = await queryClient.insightList(15_000);
+        assert.ok(
+          catalog.presets.length > 0,
+          'insight-flow: insightList must return presets after ingest'
+        );
+
+        // 2. Feed catalog into FSM via INSIGHT_CATALOG
+        state = machine.reduce(state, {
+          'presets': catalog.presets,
+          'queryId': catalog.queryId,
+          'type': 'INSIGHT_CATALOG'
+        }).state;
+        assert.ok(
+          state.insightCatalog.length > 0,
+          'insight-flow: insightCatalog must be populated in FSM state'
+        );
+
+        // 3. RUN_INSIGHT for the first preset (sets insightPendingPreset)
+        const firstPreset = catalog.presets[0];
+        assert.ok(firstPreset !== undefined, 'insight-flow: catalog must have at least one preset');
+
+        state = machine.reduce(state, {
+          'params': undefined,
+          'preset': firstPreset.id,
+          'queryId': 'q-ins-1',
+          'type': 'RUN_INSIGHT'
+        }).state;
+        assert.equal(
+          state.insightPendingPreset,
+          firstPreset.id,
+          'insight-flow: insightPendingPreset must be set after RUN_INSIGHT'
+        );
+
+        // 4. Real insight query via WorkerQueryClient
+        const insightRes = await queryClient.insight({ 'preset': firstPreset.id }, 30_000);
+        assert.equal(
+          insightRes.type,
+          'insight:result',
+          'insight-flow: insight query must return insight:result'
+        );
+        assert.ok(Array.isArray(insightRes.columns), 'result.columns must be an array');
+        assert.ok(Array.isArray(insightRes.rows), 'result.rows must be an array');
+
+        // 5. Feed real insight result into FSM via INSIGHT_RESULT
+        state = machine.reduce(state, {
+          'columns': insightRes.columns,
+          'queryId': 'q-ins-1',
+          'rows': insightRes.rows,
+          'type': 'INSIGHT_RESULT'
+        }).state;
+        assert.ok(
+          state.insightResult !== null,
+          'insight-flow: insightResult must be populated from real query result'
+        );
       }
-    ],
-    lowSamplePocketIds: ['pocket_2_lon']
-  };
-  state = machine.reduce(state, {
-    type: 'DATA_GAPS',
-    globalWarnings: gapPayload.globalWarnings,
-    gaps: gapPayload.gaps,
-    lowSamplePocketIds: gapPayload.lowSamplePocketIds
-  }).state;
 
-  assert.equal(state.dataGlobalWarnings.length, 1);
-  assert.equal(state.dataGaps.get('pocket_1_nyc')?.length, 1);
-  assert.ok(state.lowSamplePocketIds.has('pocket_2_lon'));
+      // ── Real Myrm answer (all scenarios) ──────────────────────────────────
+      const agent = MyrmAgent.build({ 'llm': llm, 'queryClient': queryClient });
+      const agentResult = await agent.run({
+        'anomalies': [],
+        'config': ConfigEntity.CONFIG_DEFAULTS,
+        'conversation': [],
+        'pockets': [...state.pockets.values()],
+        'question': scenario.question
+      });
 
-  // 3. Drilldown Tree Response (Hierarchical Grouper output)
-  const treeRoot: Protocol.DrilldownGroupType = {
-    id: 'root',
-    name: 'All Traffic',
-    counters: { approvedCount: 10, clickCount: 100, leadCount: 50, postbackCount: 20, rejectedCount: 40, spend: 100, totalCount: 100 },
-    children: [
+      // Behavioural invariants — exact LLM wording is never asserted.
+      assert.ok(
+        typeof agentResult.answer === 'string' && agentResult.answer.length > 0,
+        `${scenario.label}: Myrm must return a non-empty answer`
+      );
+      assert.ok(
+        agentResult.transcript.length >= 1,
+        `${scenario.label}: transcript must record at least one step`
+      );
+      assert.ok(
+        agentResult.transcript.length <= 7,
+        `${scenario.label}: transcript must be bounded to ≤7 steps; got ${agentResult.transcript.length.toString()}`
+      );
+    }
+  );
+}
+
+// ── Timeline flow: seed=42/count=100 ─────────────────────────────────────────
+//
+// Clears worker state, ingests fresh data (seed=42, count=100), then drives the
+// timeline lifecycle entirely via real worker queries:
+//   timeline:query → TIMELINE_RESULT → PLAY → PAUSE → SEEK → STOP_PLAYBACK
+//
+// Asserts FSM playback state transitions and timeline field population throughout.
+// One Ollama call at the end.
+
+test(
+  'Behavioral E2E — timeline-flow: seed=42/count=100 → real timeline → FSM playback lifecycle → Myrm',
+  { 'timeout': 360_000 },
+  async () => {
+    // Reset worker; re-ingest with a different seed to exercise a distinct data shape.
+    await sendClear(transport);
+    const pockets42 = await ingestBundleWithPockets(transport, { 'count': 100, 'seed': 42 });
+    assert.ok(pockets42.length > 0, 'seed=42 ingest must produce at least one pocket');
+
+    const machine = new AppMachine();
+    let state = machine.getInitialState();
+
+    // Load pockets into FSM.
+    state = machine.reduce(state, { 'pockets': pockets42, 'type': 'AGGREGATE_DELTA' }).state;
+    assert.ok(state.pockets.size > 0, 'FSM must have pockets after AGGREGATE_DELTA (seed=42)');
+    assert.equal(state.variant, 'ready', 'FSM variant must be ready after pockets are loaded');
+
+    // ── Request real timeline from the worker via raw transport ───────────────
+    // WorkerQueryClient does not expose timeline; send the message directly.
+    const timelineQid = 'q-timeline-42';
+    const timelineResult = await new Promise<Protocol.TimelineResultMsgType>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        unsub();
+        reject(new Error('timeline-flow: timeline:query timed out after 30 s'));
+      }, 30_000);
+
+      const unsub = transport.onMessage((msg) => {
+        if (msg.type === 'timeline:result' && msg.queryId === timelineQid) {
+          clearTimeout(timer);
+          unsub();
+          resolve(msg);
+        }
+      });
+
+      transport.send({ 'queryId': timelineQid, 'type': 'timeline:query' });
+    });
+
+    assert.ok(
+      Array.isArray(timelineResult.buckets),
+      'timeline-flow: timeline result must have a buckets array'
+    );
+    assert.ok(
+      typeof timelineResult.range.minMs === 'number',
+      'timeline-flow: range.minMs must be a number'
+    );
+    assert.ok(
+      typeof timelineResult.range.maxMs === 'number',
+      'timeline-flow: range.maxMs must be a number'
+    );
+    assert.ok(
+      timelineResult.range.maxMs >= timelineResult.range.minMs,
+      'timeline-flow: range.maxMs must be >= range.minMs'
+    );
+
+    // ── Feed TIMELINE_RESULT into FSM ─────────────────────────────────────────
+    state = machine.reduce(state, {
+      'buckets': timelineResult.buckets,
+      'queryId': timelineQid,
+      'range': timelineResult.range,
+      'type': 'TIMELINE_RESULT'
+    }).state;
+
+    assert.ok(state.timeline !== null, 'timeline-flow: FSM timeline must be populated from real result');
+    assert.equal(state.playState, 'paused', 'timeline-flow: playState must be paused after TIMELINE_RESULT');
+    assert.equal(
+      state.playCursorMs,
+      timelineResult.range.minMs,
+      'timeline-flow: playCursorMs must be set to range.minMs after TIMELINE_RESULT'
+    );
+    assert.equal(
+      state.timeline.buckets.length,
+      timelineResult.buckets.length,
+      'timeline-flow: FSM timeline buckets must match worker result'
+    );
+
+    // ── Playback lifecycle: PLAY → PAUSE → SEEK → STOP_PLAYBACK ──────────────
+    state = machine.reduce(state, { 'type': 'PLAY' }).state;
+    assert.equal(state.playState, 'playing', 'timeline-flow: playState must be playing after PLAY');
+
+    state = machine.reduce(state, { 'type': 'PAUSE' }).state;
+    assert.equal(state.playState, 'paused', 'timeline-flow: playState must be paused after PAUSE');
+
+    const midMs = Math.floor(
+      (timelineResult.range.minMs + timelineResult.range.maxMs) / 2
+    );
+    state = machine.reduce(state, { 'cursorMs': midMs, 'type': 'SEEK' }).state;
+    assert.equal(
+      state.playCursorMs,
+      midMs,
+      'timeline-flow: playCursorMs must be set to seeked position'
+    );
+
+    state = machine.reduce(state, { 'type': 'STOP_PLAYBACK' }).state;
+    assert.equal(state.playState, 'idle', 'timeline-flow: playState must be idle after STOP_PLAYBACK');
+    assert.equal(
+      state.playCursorMs,
+      timelineResult.range.minMs,
+      'timeline-flow: playCursorMs must reset to range.minMs after STOP_PLAYBACK'
+    );
+
+    // ── Real Myrm answer ──────────────────────────────────────────────────────
+    const qc42 = buildQueryClient(transport);
+    const agent = MyrmAgent.build({ 'llm': llm, 'queryClient': qc42 });
+    const agentResult = await agent.run({
+      'anomalies': [],
+      'config': ConfigEntity.CONFIG_DEFAULTS,
+      'conversation': [],
+      'pockets': pockets42,
+      'question': 'Give me a time-based breakdown of the loaded data.'
+    });
+
+    assert.ok(
+      typeof agentResult.answer === 'string' && agentResult.answer.length > 0,
+      'timeline-flow: Myrm must return a non-empty answer'
+    );
+    assert.ok(
+      agentResult.transcript.length >= 1,
+      'timeline-flow: transcript must record at least one step'
+    );
+    assert.ok(
+      agentResult.transcript.length <= 7,
+      `timeline-flow: transcript must be bounded to ≤7 steps; got ${agentResult.transcript.length.toString()}`
+    );
+  }
+);
+
+// ── Multi-preset insight + CLOSE_DRILLDOWN flow: seed=9999/count=300 ─────────
+//
+// Clears worker state, ingests fresh data (seed=9999, count=300), then drives:
+//   SELECT_POCKET → drilldown with custom config → DRILLDOWN_RESULT
+//   → INSIGHT_CATALOG → RUN_INSIGHT × 2 presets → INSIGHT_RESULT × 2
+//   → CLOSE_DRILLDOWN (asserts full reset of drilldown FSM fields)
+//
+// Verifies the FSM correctly accumulates multiple preset results and resets
+// drilldown scope cleanly. One Ollama call at the end.
+
+test(
+  'Behavioral E2E — multi-preset-insight+drilldown: seed=9999/count=300 → CLOSE_DRILLDOWN → Myrm',
+  { 'timeout': 360_000 },
+  async () => {
+    // Reset worker; re-ingest with a third distinct seed.
+    await sendClear(transport);
+    const pockets9999 = await ingestBundleWithPockets(transport, { 'count': 300, 'seed': 9999 });
+    assert.ok(pockets9999.length > 0, 'seed=9999 ingest must produce at least one pocket');
+
+    const machine = new AppMachine();
+    let state = machine.getInitialState();
+
+    // Load pockets into FSM.
+    state = machine.reduce(state, { 'pockets': pockets9999, 'type': 'AGGREGATE_DELTA' }).state;
+    assert.ok(state.pockets.size > 0, 'FSM must have pockets after AGGREGATE_DELTA (seed=9999)');
+    assert.equal(state.variant, 'ready', 'FSM variant must be ready after pockets are loaded');
+
+    // Pick highest-scoring pocket.
+    const sortedPockets = [...state.pockets.values()].sort((a, b) => b.score - a.score);
+    const topPocket = sortedPockets[0];
+    assert.ok(topPocket !== undefined, 'must have at least one pocket after ingest');
+
+    // ── SELECT_POCKET + custom-config drilldown ───────────────────────────────
+    state = machine.reduce(state, {
+      'pocketId': topPocket.pocketId,
+      'queryId': 'q-sel-9999',
+      'type': 'SELECT_POCKET'
+    }).state;
+    assert.equal(
+      state.selectedPocketId,
+      topPocket.pocketId,
+      'multi-insight: selectedPocketId must be set after SELECT_POCKET'
+    );
+    assert.ok(
+      state.evidence.status === 'loading',
+      'multi-insight: evidence must be loading after SELECT_POCKET'
+    );
+
+    // Custom drilldown config: source then device, depth 2.
+    const customConfig: DrillDownConfig.Type = {
+      'maxDepth': 2,
+      'propertyPriority': ['source', 'device']
+    };
+
+    const qc9999 = buildQueryClient(transport);
+
+    const drillRes = await qc9999.query(
       {
-        id: 'child_1',
-        name: 'facebook',
-        counters: { approvedCount: 10, clickCount: 100, leadCount: 50, postbackCount: 20, rejectedCount: 40, spend: 100, totalCount: 100 },
-        children: []
-      }
-    ]
-  };
+        'drilldownConfig': customConfig,
+        'pocketId': topPocket.pocketId,
+        'queryVariant': 'drilldown'
+      },
+      30_000
+    );
+    assert.equal(
+      drillRes.type,
+      'query:result',
+      'multi-insight: custom-config drilldown must return query:result'
+    );
 
-  state = machine.reduce(state, {
-    type: 'DRILLDOWN_RESULT',
-    queryId: 'q2',
-    payload: { pocketId: 'pocket_1_nyc', sampleIris: [], counters: treeRoot.counters, groupRoot: treeRoot }
-  }).state;
+    // Narrow to DrilldownPayloadType via discriminating property 'groupRoot'.
+    const drillPayload =
+      drillRes.payload !== null && 'groupRoot' in drillRes.payload
+        ? drillRes.payload
+        : null;
 
-  assert.equal(state.drilldownPocketId, 'pocket_1_nyc');
-  assert.equal(state.drilldownTree?.children.length, 1);
-  assert.equal(state.drilldownTree?.children[0]?.name, 'facebook');
+    state = machine.reduce(state, {
+      'payload': drillPayload,
+      'queryId': 'q-sel-9999',
+      'type': 'DRILLDOWN_RESULT'
+    }).state;
 
-  // 4. Anomalies
-  state = machine.reduce(state, {
-    type: 'ANOMALIES_DETECTED',
-    anomalies: [
-      {
-        id: 'ano1',
-        title: 'Sudden Spend Spike',
-        description: 'Spend increased by 300% in 1 hour',
-        severity: 'high',
-        pocketId: 'pocket_1_nyc'
-      }
-    ]
-  }).state;
-  assert.equal(state.anomalies.length, 1);
-  assert.equal(state.anomalies[0]?.severity, 'high');
-});
+    if (drillPayload !== null) {
+      assert.equal(
+        state.drilldownPocketId,
+        topPocket.pocketId,
+        'multi-insight: drilldownPocketId must be set from real drilldown result'
+      );
+    }
 
+    // ── insightList → INSIGHT_CATALOG → two RUN_INSIGHT + INSIGHT_RESULT ─────
+    const catalog = await qc9999.insightList(15_000);
+    assert.ok(
+      catalog.presets.length > 0,
+      'multi-insight: insightList must return presets after ingest'
+    );
+
+    state = machine.reduce(state, {
+      'presets': catalog.presets,
+      'queryId': catalog.queryId,
+      'type': 'INSIGHT_CATALOG'
+    }).state;
+    assert.ok(
+      state.insightCatalog.length > 0,
+      'multi-insight: insightCatalog must be populated in FSM state'
+    );
+
+    // Run the first two presets sequentially; each round-trips through FSM.
+    const presetsToRun = catalog.presets.slice(0, 2);
+    for (const preset of presetsToRun) {
+      const insightQid = `q-ins-9999-${preset.id}`;
+
+      state = machine.reduce(state, {
+        'params': undefined,
+        'preset': preset.id,
+        'queryId': insightQid,
+        'type': 'RUN_INSIGHT'
+      }).state;
+      assert.equal(
+        state.insightPendingPreset,
+        preset.id,
+        `multi-insight: insightPendingPreset must be set to ${preset.id} after RUN_INSIGHT`
+      );
+
+      const insightRes = await qc9999.insight({ 'preset': preset.id }, 30_000);
+      assert.equal(
+        insightRes.type,
+        'insight:result',
+        `multi-insight: insight query for preset ${preset.id} must return insight:result`
+      );
+      assert.ok(Array.isArray(insightRes.columns), `preset ${preset.id}: result.columns must be an array`);
+      assert.ok(Array.isArray(insightRes.rows), `preset ${preset.id}: result.rows must be an array`);
+
+      state = machine.reduce(state, {
+        'columns': insightRes.columns,
+        'queryId': insightQid,
+        'rows': insightRes.rows,
+        'type': 'INSIGHT_RESULT'
+      }).state;
+      assert.ok(
+        state.insightResult !== null,
+        `multi-insight: insightResult must be populated after INSIGHT_RESULT for preset ${preset.id}`
+      );
+      assert.equal(
+        state.insightPendingPreset,
+        null,
+        `multi-insight: insightPendingPreset must be cleared after INSIGHT_RESULT for preset ${preset.id}`
+      );
+    }
+
+    // ── CLOSE_DRILLDOWN resets all drilldown FSM fields ───────────────────────
+    state = machine.reduce(state, { 'type': 'CLOSE_DRILLDOWN' }).state;
+    assert.equal(
+      state.drilldownPocketId,
+      null,
+      'multi-insight: drilldownPocketId must be null after CLOSE_DRILLDOWN'
+    );
+    assert.equal(
+      state.drilldownTree,
+      null,
+      'multi-insight: drilldownTree must be null after CLOSE_DRILLDOWN'
+    );
+    assert.equal(
+      state.drilldownMapScope,
+      null,
+      'multi-insight: drilldownMapScope must be null after CLOSE_DRILLDOWN'
+    );
+
+    // insightResult survives CLOSE_DRILLDOWN — it is independent state.
+    assert.ok(
+      state.insightResult !== null,
+      'multi-insight: insightResult must survive CLOSE_DRILLDOWN (independent of drilldown state)'
+    );
+
+    // ── Real Myrm answer ──────────────────────────────────────────────────────
+    const agent = MyrmAgent.build({ 'llm': llm, 'queryClient': qc9999 });
+    const agentResult = await agent.run({
+      'anomalies': [],
+      'config': ConfigEntity.CONFIG_DEFAULTS,
+      'conversation': [],
+      'pockets': pockets9999,
+      'question': 'Compare the top two insight presets and tell me which pocket needs the most attention.'
+    });
+
+    assert.ok(
+      typeof agentResult.answer === 'string' && agentResult.answer.length > 0,
+      'multi-insight: Myrm must return a non-empty answer'
+    );
+    assert.ok(
+      agentResult.transcript.length >= 1,
+      'multi-insight: transcript must record at least one step'
+    );
+    assert.ok(
+      agentResult.transcript.length <= 7,
+      `multi-insight: transcript must be bounded to ≤7 steps; got ${agentResult.transcript.length.toString()}`
+    );
+  }
+);

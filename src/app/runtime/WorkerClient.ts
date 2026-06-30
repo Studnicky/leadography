@@ -7,8 +7,9 @@
  */
 
 import type { Protocol } from '../worker/protocol.js';
+import type { WorkerTransportInterface } from './WorkerTransport.js';
 
-export class WorkerClient {
+export class WorkerClient implements WorkerTransportInterface {
 
   private readonly _handlers = new Set<(msg: Protocol.WorkerToUiMsgType) => void>();
   private readonly _worker: Worker;
