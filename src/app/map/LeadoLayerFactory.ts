@@ -2,9 +2,8 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core';
 import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
-import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
-import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
+import { ArcLayer, BitmapLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type { Protocol } from '../worker/protocol.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
@@ -58,13 +57,6 @@ const FALLBACK_TIER: Record<Protocol.LeadTierType, Color> = {
 const FALLBACK_OCEAN: Color = [6, 12, 22, 255];
 const FALLBACK_LAND: Color = [17, 26, 41, 255];
 const FALLBACK_LAND_LINE: Color = [42, 58, 84, 160];
-const FALLBACK_HEAT_SCALE: Color[] = [
-  [0, 200, 120, 0], [0, 200, 120, 140], [0, 220, 140, 230]
-];
-const FALLBACK_HEAT_POISON: Color[] = [
-  [220, 50, 50, 0], [220, 50, 50, 140], [240, 70, 70, 230]
-];
-
 /** Tier base or faint color from palette with FALLBACK_TIER fallback. */
 function nodeFill(pocket: PocketType, palette: PaletteArtifact['rgba']): Color {
   const tierKey: Record<Protocol.LeadTierType, string> = {
@@ -90,20 +82,11 @@ function tierColor(tier: Protocol.LeadTierType, palette: PaletteArtifact['rgba']
   return palette[key] ?? FALLBACK_TIER[tier];
 }
 
-/** Extract RGB from palette at key, override alpha. Returns a 4-tuple Color. */
-function heatColor(rgba: Record<string, [number, number, number, number]>, key: string, alpha: number): Color {
-  const c = rgba[key];
-  if (c === undefined) { return [0, 0, 0, alpha]; }
-  return [c[0], c[1], c[2], alpha];
-}
-
 // Whole-earth quad → a dark sphere/ocean fill under the land on the globe, and a
 // dark backdrop in 2D.
 const OCEAN_POLYGON: [number, number][] = [
   [-180, -89.9], [180, -89.9], [180, 89.9], [-180, 89.9]
 ];
-
-const HEAT_RADIUS_PX = 40;
 
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
@@ -113,6 +96,7 @@ export class LeadoLayerFactory {
     'countries': FeatureCollection<Geometry> | null;
     'currentTime': number;
     'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
+    'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
     'palette': PaletteArtifact['rgba'] | null;
     'pockets': PocketType[];
     'selectedPocketId': string | null;
@@ -122,11 +106,8 @@ export class LeadoLayerFactory {
   }): Layer[] {
     const pal = args.palette ?? null;
     const layers: Layer[] = LeadoLayerFactory.basemap(args.countries, pal);
-    // Exclude unresolvable-geo pockets from all map layers. They remain in
-    // application state for drilldown/lists/insights.
     const mapped = GeoFilter.partition(args.pockets).plottable;
-    // Heat layers render beneath arc + node overlays so points remain readable.
-    layers.push(...LeadoLayerFactory.heatmap(mapped, pal));
+    layers.push(...LeadoLayerFactory.heatmap(args.heatmapTextures));
     layers.push(LeadoLayerFactory.arcs(mapped, pal));
     layers.push(LeadoLayerFactory.nodes(mapped, pal));
     if (args.selectedPocketId !== null) {
@@ -196,46 +177,26 @@ export class LeadoLayerFactory {
   }
 
   /**
-   * Scale-vs-poison density heatmaps. Two kernel-density layers — one per
-   * extreme tier — weighted by pocket score. Renders beneath nodes so point
-   * picking is unaffected. Pockets of other tiers (uncertain/watchlist) are
-   * intentionally excluded: the heat map is a density signal for the two
-   * decisive tiers only.
+   * Pre-baked heatmap textures rendered as georeferenced bitmap layers.
+   * Two BitmapLayer instances (scale and poison) covering the full world extent.
+   * Returns an empty array when textures have not yet been computed.
    */
-  static heatmap(pockets: PocketType[], palette: PaletteArtifact['rgba'] | null): Layer[] {
-    const heatScaleColors: Color[] = palette !== null ? [
-      heatColor(palette, 'heat-scale-0', 0),
-      heatColor(palette, 'heat-scale-1', 140),
-      heatColor(palette, 'heat-scale-2', 230)
-    ] : FALLBACK_HEAT_SCALE;
-    const heatPoisonColors: Color[] = palette !== null ? [
-      heatColor(palette, 'heat-poison-0', 0),
-      heatColor(palette, 'heat-poison-1', 140),
-      heatColor(palette, 'heat-poison-2', 230)
-    ] : FALLBACK_HEAT_POISON;
-    const scale = pockets.filter((p) => { return p.tier === 'scale'; });
-    const poison = pockets.filter((p) => { return p.tier === 'poison'; });
-
+  private static heatmap(
+    textures: { 'poison': ImageBitmap; 'scale': ImageBitmap } | null
+  ): Layer[] {
+    if (textures === null) { return []; }
     return [
-      new HeatmapLayer<PocketType>({
-        'colorRange': heatScaleColors,
-        'data': scale,
-        'getPosition': (d) => { return [d.lng, d.lat]; },
-        'getWeight': (d) => { const result = d.score;
-          return result; },
+      new BitmapLayer({
+        'bounds': [-180, -90, 180, 90],
         'id': 'heat-scale',
-        'pickable': false,
-        'radiusPixels': HEAT_RADIUS_PX
+        'image': textures.scale,
+        'opacity': 0.65
       }),
-      new HeatmapLayer<PocketType>({
-        'colorRange': heatPoisonColors,
-        'data': poison,
-        'getPosition': (d) => { return [d.lng, d.lat]; },
-        'getWeight': (d) => { const result = d.score;
-          return result; },
+      new BitmapLayer({
+        'bounds': [-180, -90, 180, 90],
         'id': 'heat-poison',
-        'pickable': false,
-        'radiusPixels': HEAT_RADIUS_PX
+        'image': textures.poison,
+        'opacity': 0.65
       })
     ];
   }

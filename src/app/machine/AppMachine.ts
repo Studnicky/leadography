@@ -16,17 +16,17 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewState, ToastType } from './AppState.js';
+import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewStateType, ToastType } from './AppState.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
-const DEFAULT_TABLE_VIEW: TableViewState = {
+const DEFAULT_TABLE_VIEW: TableViewStateType = {
   'columnFilters': [],
   'pagination': { 'pageIndex': 0, 'pageSize': 25 },
   'rowSelection': {},
-  'sorting': [],
+  'sorting': []
 };
 
 // ── Initial state factory ──────────────────────────────────────────────────
@@ -50,6 +50,7 @@ class InitialState {
       'experimentPending': null,
       'experimentResult': null,
       'groupBy': [],
+      'heatmapTextures': null,
       'gzip': false,
       'ingestProgress': new Map(),
       'insightCatalog': [],
@@ -59,6 +60,7 @@ class InitialState {
       'mapMode': '2d',
       'mapReady': false,
       'narrative': null,
+      'palette': null,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'playCursorMs': 0,
@@ -70,7 +72,9 @@ class InitialState {
       'selectedPocketId': null,
       'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
+      'tableViews': {},
       'targetCountry': null,
+      'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
       'timeline': null,
       'toasts': [],
@@ -78,11 +82,8 @@ class InitialState {
       'trips': [],
       'tripsPending': false,
       'tripsVisible': false,
-      'variant': 'empty',
-      'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
-      'palette': null,
-      'tableViews': {},
       'ui': { 'bottomTab': 'drilldown', 'commandOpen': false, 'sidebarOpen': true },
+      'variant': 'empty'
     };
   }
 }
@@ -243,10 +244,19 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'EMBED_COMPLETE': (state) => {return {
-    'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
-  };},
+  'EMBED_COMPLETE': (state) => {
+    const effects: AppEffectType[] = [];
+    if (state.palette !== null && state.pockets.size > 0) {
+      const plottable = Array.from(state.pockets.values()).filter((p) => {return !(p.lat === 0 && p.lng === 0);});
+      if (plottable.length > 0) {
+        effects.push({ 'palette': state.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
+      }
+    }
+    return {
+      effects,
+      'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
+    };
+  },
 
   'EMBED_PROGRESS': (state, event) => {return {
     'effects': [],
@@ -284,6 +294,11 @@ const REDUCERS: ReducerMapType = {
   'GEN_CONFIG_CHANGE': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'blankFillRate': event.blankFillRate, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections, 'targetCountry': event.targetCountry }
+  };},
+
+  'HEATMAP_BAKED': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'heatmapTextures': { 'poison': event.poison, 'scale': event.scale } }
   };},
 
   'GENERATE_DOWNLOAD': (state) => {return {
@@ -340,10 +355,16 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'narrative': event.narrative }
   };},
 
-  'PALETTE_DERIVED': (state, event) => {return {
-    'effects': [{ 'css': event.palette.cssVars, 'variant': 'applyCssVars' as const }],
-    'state': { ...state, 'palette': event.palette }
-  };},
+  'PALETTE_DERIVED': (state, event) => {
+    const effects: AppEffectType[] = [{ 'css': event.palette.cssVars, 'variant': 'applyCssVars' as const }];
+    if (state.pockets.size > 0) {
+      const plottable = Array.from(state.pockets.values()).filter((p) => {return !(p.lat === 0 && p.lng === 0);});
+      if (plottable.length > 0) {
+        effects.push({ 'palette': event.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
+      }
+    }
+    return { effects, 'state': { ...state, 'palette': event.palette } };
+  },
 
   'PAUSE': (state) => {return {
     'effects': [],
@@ -465,9 +486,19 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'askHits': event.hits }
   };},
 
+  'SET_BOTTOM_TAB': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'bottomTab': event.tab } }
+  };},
+
   'SET_CAP': (state, event) => {return {
     'effects': [{ 'message': { 'cap': event.cap, 'type': 'set-cap' }, 'variant': 'sendWorker' }],
     'state': { ...state, 'cap': event.cap }
+  };},
+
+  'SET_COMMAND_OPEN': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'ui': { ...state.ui, 'commandOpen': event.open } }
   };},
 
   'SET_CONFIG': (state, event) => {
@@ -518,13 +549,9 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'mapMode': event.mode }
   };},
 
-  'SET_THRESHOLDS': (state, event) => {return {
+  'SET_SIDEBAR': (state, event) => {return {
     'effects': [],
-    'state': {
-      ...state,
-      'config': { ...state.config, 'tierThresholds': event.thresholds },
-      'thresholds': event.thresholds
-    }
+    'state': { ...state, 'ui': { ...state.ui, 'sidebarOpen': event.open } }
   };},
 
   'SET_THEME': (state, event) => {
@@ -535,6 +562,15 @@ const REDUCERS: ReducerMapType = {
       'state': { ...state, 'theme': nextTheme }
     };
   },
+
+  'SET_THRESHOLDS': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'config': { ...state.config, 'tierThresholds': event.thresholds },
+      'thresholds': event.thresholds
+    }
+  };},
 
   'SET_TRIPS_VISIBLE': (state, event) => {return {
     'effects': [],
@@ -566,6 +602,15 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'TABLE_VIEW_CHANGED': (state, event) => {
+    const nextViews = { ...state.tableViews };
+    nextViews[event.id] = { ...(nextViews[event.id] ?? DEFAULT_TABLE_VIEW), ...event.patch };
+    return {
+      'effects': [],
+      'state': { ...state, 'tableViews': nextViews }
+    };
+  },
+
   'TIMELINE_RESULT': (state, event) => {return {
     'effects': [],
     'state': {
@@ -594,33 +639,7 @@ const REDUCERS: ReducerMapType = {
       'effects': [{ 'message': { 'file': event.file, 'type': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
       'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
     };
-  },
-
-  'SET_SIDEBAR': (state, event) => ({
-    'effects': [],
-    'state': { ...state, 'ui': { ...state.ui, 'sidebarOpen': event.open } },
-  }),
-
-  'SET_COMMAND_OPEN': (state, event) => ({
-    'effects': [],
-    'state': { ...state, 'ui': { ...state.ui, 'commandOpen': event.open } },
-  }),
-
-  'SET_BOTTOM_TAB': (state, event) => ({
-    'effects': [],
-    'state': { ...state, 'ui': { ...state.ui, 'bottomTab': event.tab } },
-  }),
-
-  'TABLE_VIEW_CHANGED': (state, event) => ({
-    'effects': [],
-    'state': {
-      ...state,
-      'tableViews': {
-        ...state.tableViews,
-        [event.id]: { ...(state.tableViews[event.id] ?? DEFAULT_TABLE_VIEW), ...event.patch },
-      },
-    },
-  }),
+  }
 
 };
 
@@ -636,8 +655,13 @@ export class AppMachine extends StateMachine<AppStateType, AppEventType, AppEffe
   }
 
   reduce(state: AppStateType, event: AppEventType): FsmStepType<AppStateType, AppEffectType> {
-    const result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
-    return result;
+    try {
+      const result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
+      return result;
+    } catch (err) {
+      globalThis.console.error('[AppMachine] reducer threw on', event.type, err);
+      return { 'effects': [], 'state': state };
+    }
   }
 
 }

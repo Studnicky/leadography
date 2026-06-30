@@ -36,7 +36,7 @@ function tierBadgeClass(tier: Protocol.LeadTierType): string {
     'poison':    'bg-[var(--tier-poison)]/20 text-[var(--tier-poison)] border-transparent',
     'scale':     'bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent',
     'uncertain': 'bg-[var(--tier-uncertain)]/20 text-[var(--tier-uncertain)] border-transparent',
-    'watchlist': 'bg-[var(--tier-watchlist)]/20 text-[var(--tier-watchlist)] border-transparent',
+    'watchlist': 'bg-[var(--tier-watchlist)]/20 text-[var(--tier-watchlist)] border-transparent'
   };
   return map[tier];
 }
@@ -49,11 +49,12 @@ function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Elemen
       aria-selected={isSelected}
       className={[
         'px-3 py-2 cursor-pointer hover:bg-[var(--surface-raised)] flex flex-col gap-0.5',
-        isSelected ? 'bg-[var(--surface-raised)] border-l-2 border-[var(--primary)]' : '',
+        isSelected ? 'bg-[var(--surface-raised)] border-l-2 border-[var(--primary)]' : ''
       ].join(' ')}
       onClick={() => {
         dispatch({ 'pocketId': pocket.pocketId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
         dispatch({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': pocket.pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+        dispatch({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
       }}
     >
       <span className="font-mono text-[11px] text-[var(--foreground-muted)]">{pocket.h3Cell}</span>

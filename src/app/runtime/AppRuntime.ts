@@ -28,6 +28,7 @@ import { AppMachine } from '../machine/AppMachine.js';
 import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
+import { HeatmapBaker } from '../map/HeatmapBaker.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
@@ -167,9 +168,15 @@ export class AppRuntime {
     this._started = true;
     this._interpreter.start();
 
-    // Bridge bus → machine
+    // Bridge bus → machine. send() is async — errors from the interpreter's
+    // drain are caught here so a single bad reducer can't permanently lock the
+    // drain loop (which leaves #draining=true and silently drops all subsequent
+    // events). The reducer itself already catches and logs its own errors (and
+    // returns state unchanged), so this path is a last-resort safety net.
     this._bus.subscribe('event', (event) => {
-      void this._interpreter.send(event);
+      this._interpreter.send(event).catch((err) => {
+        globalThis.console.error('[AppRuntime] interpreter.send threw on', (event as { type: string }).type, err);
+      });
     });
 
     // Bridge worker → bus
@@ -230,6 +237,10 @@ export class AppRuntime {
 
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {
     return {
+      'bakeHeatmap': async (effect) => {
+        const textures = await HeatmapBaker.bake(effect.pockets, effect.palette);
+        await this._bus.publish('event', { 'poison': textures.poison, 'scale': textures.scale, 'type': 'HEATMAP_BAKED' });
+      },
       'applyCssVars': async (effect) => {
         const STYLE_ID = 'iridis-vars';
         let el = document.getElementById(STYLE_ID);

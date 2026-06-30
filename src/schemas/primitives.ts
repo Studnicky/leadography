@@ -14,54 +14,80 @@
 
 // ── Enum primitives ──────────────────────────────────────────────────────────
 
+const _RECORD_TYPE = ['click_fact', 'lead_fact', 'postback_fact', 'quality_fact', 'spend_fact'] as const;
+export const RecordType = Object.freeze(
+  Object.fromEntries(_RECORD_TYPE.map((v) => [v, v])) as { readonly [K in typeof _RECORD_TYPE[number]]: K }
+);
+export type RecordTypeType = typeof _RECORD_TYPE[number];
 export const RecordTypePrimitive = {
   '$id': 'urn:leadography:primitive:recordType',
   'description': 'Canonical record type discriminator for the ingest pipeline.',
-  'enum': ['spend_fact', 'click_fact', 'lead_fact', 'postback_fact', 'quality_fact'],
+  'enum': _RECORD_TYPE,
   'title': 'Record Type',
   'type': 'string'
 } as const;
 
+const _PLATFORM = ['cake', 'everflow', 'google', 'highlevel', 'hubspot', 'klaviyo', 'mailchimp', 'meta', 'redtrack', 'taboola', 'tiktok', 'tune'] as const;
+export const Platform = Object.freeze(
+  Object.fromEntries(_PLATFORM.map((v) => [v, v])) as { readonly [K in typeof _PLATFORM[number]]: K }
+);
+export type PlatformType = typeof _PLATFORM[number];
 export const PlatformPrimitive = {
   '$id': 'urn:leadography:primitive:platform',
   'description': 'The traffic source or ad platform that produced the record.',
-  'enum': [
-    'meta', 'google', 'tiktok', 'taboola',
-    'everflow', 'tune', 'cake', 'redtrack',
-    'hubspot', 'highlevel', 'klaviyo', 'mailchimp'
-  ],
+  'enum': _PLATFORM,
   'title': 'Platform',
   'type': 'string'
 } as const;
 
+const _STATUS = ['approved', 'disqualified', 'pending', 'qualified', 'rejected', 'unknown'] as const;
+export const Status = Object.freeze(
+  Object.fromEntries(_STATUS.map((v) => [v, v])) as { readonly [K in typeof _STATUS[number]]: K }
+);
+export type StatusType = typeof _STATUS[number];
 export const StatusPrimitive = {
   '$id': 'urn:leadography:primitive:status',
   'description': 'Canonical conversion or lead outcome status.',
-  'enum': ['approved', 'rejected', 'pending', 'qualified', 'disqualified', 'unknown'],
+  'enum': _STATUS,
   'title': 'Status',
   'type': 'string'
 } as const;
 
+const _DEVICE = ['desktop', 'mobile', 'tablet', 'unknown'] as const;
+export const Device = Object.freeze(
+  Object.fromEntries(_DEVICE.map((v) => [v, v])) as { readonly [K in typeof _DEVICE[number]]: K }
+);
+export type DeviceType = typeof _DEVICE[number];
 export const DevicePrimitive = {
   '$id': 'urn:leadography:primitive:device',
   'description': 'Canonical device category for the user session.',
-  'enum': ['mobile', 'desktop', 'tablet', 'unknown'],
+  'enum': _DEVICE,
   'title': 'Device',
   'type': 'string'
 } as const;
 
+const _CURRENCY = ['AUD', 'CAD', 'CHF', 'DKK', 'EUR', 'GBP', 'NOK', 'NZD', 'SEK', 'USD'] as const;
+export const Currency = Object.freeze(
+  Object.fromEntries(_CURRENCY.map((v) => [v, v])) as { readonly [K in typeof _CURRENCY[number]]: K }
+);
+export type CurrencyType = typeof _CURRENCY[number];
 export const CurrencyPrimitive = {
   '$id': 'urn:leadography:primitive:currency',
   'description': 'ISO-4217 currency code subset used in monetization fields.',
-  'enum': ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'CHF', 'SEK', 'NOK', 'DKK'],
+  'enum': _CURRENCY,
   'title': 'Currency',
   'type': 'string'
 } as const;
 
+const _PROVENANCE_TYPE = ['derived', 'inferred', 'provided'] as const;
+export const ProvenanceType = Object.freeze(
+  Object.fromEntries(_PROVENANCE_TYPE.map((v) => [v, v])) as { readonly [K in typeof _PROVENANCE_TYPE[number]]: K }
+);
+export type ProvenanceTypeType = typeof _PROVENANCE_TYPE[number];
 export const ProvenanceTypePrimitive = {
   '$id': 'urn:leadography:primitive:provenanceType',
   'description': 'How a field value was established: directly provided by the source, computed from another provided field, or lower-fidelity inferred fill.',
-  'enum': ['provided', 'derived', 'inferred'],
+  'enum': _PROVENANCE_TYPE,
   'title': 'Provenance Type',
   'type': 'string'
 } as const;

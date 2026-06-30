@@ -24,6 +24,15 @@ const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
 export namespace DataGap {
 
+  // Private tuple — source of truth for the Signal enum; drives FromSchema inference.
+  const _SIGNAL = ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity'] as const;
+
+  /** Named enum for the seven quality-signal dimensions. */
+  export const Signal = Object.freeze(
+    Object.fromEntries(_SIGNAL.map((v) => [v, v])) as { readonly [K in typeof _SIGNAL[number]]: K }
+  );
+  export type SignalType = typeof _SIGNAL[number];
+
   export const Schema = {
     '$id': 'urn:leadography:analysis:data-gap',
     'additionalProperties': false,
@@ -41,7 +50,7 @@ export namespace DataGap {
       },
       'signal': {
         'description': 'The specific quality signal that is missing. One of the seven dimensions in the composite score: "cadence" (click-delivery regularity), "contamination" (fraud and rejection rate), "delayedValue" (approval latency penalty), "monetization" (ROAS or CPL stability), "platformTruth" (platform vs postback agreement), "suppression" (unsubscribe and complaint rate), or "validity" (contact deliverability × approval rate).',
-        'enum': ['cadence', 'contamination', 'delayedValue', 'monetization', 'platformTruth', 'suppression', 'validity']
+        'enum': _SIGNAL
       }
     },
     'required': ['pocketId', 'reason', 'signal'],

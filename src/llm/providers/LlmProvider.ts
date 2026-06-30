@@ -25,6 +25,8 @@ export class LlmProvider {
     const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredOllamaModel': preferredOllamaModel });
     const activeId = ActiveBackend.load();
 
+    if (activeId === 'none') { return null; }
+
     if (activeId !== null) {
       const active = backends.find((b) => {return b.id === activeId;});
       if (active?.runnable === true) {
@@ -57,6 +59,8 @@ export class LlmProvider {
     const preferredOllamaModel = OllamaModels.loadModel();
     const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredOllamaModel': preferredOllamaModel });
     const activeId = ActiveBackend.load();
+
+    if (activeId === 'none') { return null; }
 
     if (activeId !== null) {
       const active = backends.find((b) => {return b.id === activeId;});

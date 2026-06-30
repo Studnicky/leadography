@@ -44,7 +44,7 @@ export function LlmSettingsPanel(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [keys, setKeys] = useState<Partial<Record<ProviderIdType, string>>>(() => { const result = ApiKeyStore.load();
     return result; });
-  const [activeId, setActiveId] = useState<ProviderIdType | null>(() => { const result = ActiveBackend.load();
+  const [activeId, setActiveId] = useState<ProviderIdType | 'none' | null>(() => { const result = ActiveBackend.load();
     return result; });
   const [ollamaModel, setOllamaModel] = useState<string>(() => { const result = OllamaModels.loadModel();
     return result; });

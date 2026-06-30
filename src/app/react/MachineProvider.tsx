@@ -24,6 +24,8 @@ export function MachineProvider({ children }: MachineProviderPropsType): JSX.Ele
   const runtimeRef = useRef<AppRuntime | null>(null);
   runtimeRef.current ??= new AppRuntime();
   const runtime = runtimeRef.current;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (globalThis as any).__leadographyRuntime = runtime;
 
   return (
     <AppRuntimeContext.Provider value={runtime}>

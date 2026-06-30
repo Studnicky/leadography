@@ -21,6 +21,22 @@ const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
 export namespace TrafficSegment {
 
+  // Private tuples — source of truth for enum fields; drive FromSchema inference.
+  const _TIER = ['poison', 'scale', 'uncertain', 'watchlist'] as const;
+  const _GEO_TYPE = ['derived', 'inferred', 'provided'] as const;
+
+  /** Named enum for the four traffic-quality tier bands. */
+  export const Tier = Object.freeze(
+    Object.fromEntries(_TIER.map((v) => [v, v])) as { readonly [K in typeof _TIER[number]]: K }
+  );
+  export type TierType = typeof _TIER[number];
+
+  /** Named enum for geographic resolution fidelity. */
+  export const GeoType = Object.freeze(
+    Object.fromEntries(_GEO_TYPE.map((v) => [v, v])) as { readonly [K in typeof _GEO_TYPE[number]]: K }
+  );
+  export type GeoTypeType = typeof _GEO_TYPE[number];
+
   export const Schema = {
     '$id': 'urn:leadography:analysis:traffic-segment',
     'additionalProperties': false,
@@ -41,7 +57,7 @@ export namespace TrafficSegment {
       },
       'geoType': {
         'description': 'Indicates how the geographic coordinate was resolved for this pocket. "provided" means the source row contained explicit coordinates; "derived" means they were computed from a region/postal code; "inferred" means a fallback approximation was applied. Lower-fidelity geo types reduce the reliability of geographic targeting analysis.',
-        'enum': ['derived', 'inferred', 'provided']
+        'enum': _GEO_TYPE
       },
       'h3Cell': {
         'description': 'Uber H3 hexagonal cell identifier (resolution 4) that this pocket occupies. Used as the map layer key for hex-bin rendering and spatial aggregation. All pockets sharing the same H3 cell can be visually grouped on the heatmap.',
@@ -90,7 +106,7 @@ export namespace TrafficSegment {
       },
       'tier': {
         'description': 'Four-tier traffic-quality band derived from the composite score and the configured threshold floors. "scale" = high-quality, increase spend; "watchlist" = borderline, monitor closely; "uncertain" = insufficient signal, hold; "poison" = fraudulent or low-quality, cut immediately.',
-        'enum': ['poison', 'scale', 'uncertain', 'watchlist']
+        'enum': _TIER
       }
     },
     'required': [

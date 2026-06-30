@@ -55,6 +55,11 @@ export const GeoPointBlock = {
   '$id': LeadographyIris.GeoPointClass,
   'description': 'WGS-84 decimal-degree coordinate pair. Both fields are nullable; a centroid fallback fills them when coordinates are inferred from a country or region code (REQ-ENR-3).',
   'properties': {
+    'geohash': {
+      'anyOf': [{ 'type': 'string' }, { 'type': 'null' }],
+      'description': 'Geohash-4 derived from resolved lat/lng; "0000" when coordinates are absent. Emitted by EnrichGeoNode and used as the geographic bucket key for drilldown queries.',
+      'x-jt-predicate': LeadographyIris.geohashPred
+    },
     'latitude': {
       'anyOf': [{ '$ref': LatitudePrimitive.$id }, { 'type': 'null' }],
       'description': 'WGS-84 decimal latitude of the event or lead location — negative for south. Null until geo enrichment resolves coordinates.',
