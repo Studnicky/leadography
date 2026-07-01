@@ -447,9 +447,46 @@ runtime pass should reproduce each, then mark CONFIRMED.
 
 ---
 
-## 4. Remediation backlog (synthesized after the run)
+## 4. Remediation backlog
 
-> Ranked by severity × claim-impact once Wave 3 completes. Populated at the end of
-> the audit.
+### Fixed & verified this pass (see git history on `feature/pipeline-integrity-audit`)
 
-_(pending audit run)_
+- **F-RT-9 / F-RT-15** — never-drop-data at ingestion; IRI-collision (records no longer
+  merge). Decode-boundary `validate()` → DLQ; unique per-row IRIs.
+- **F-RT-10** — all-poison → real tier mix (spend attribution + `platformTruth` null-fix
+  + Google `saleValue` decode; `BucketScore.derive` unifies ingest/re-tune).
+- **F-RT-11** — drilldown resolves (Comunica FILTER/OPTIONAL order + dimension-key bound
+  as required triples + json-tology typed decode).
+- **F-RT-12** — stuck "ingesting" FSM (`EMBED_COMPLETE` → `ready`).
+- **F-RT-13** — clearable `PersistedStore` domain module + lifecycle.
+- **F-RT-6** — MultiSelect/popover background (missing Tailwind v4 theme tokens).
+- **Heatmap** — renders in 2D + 3D (`HeatmapLayer`, replacing the broken BitmapLayer).
+- **F-X-1** — persistent onboarding memory + Myrm-driven guided tour (R6).
+- **F-X-3** — Myrm now drives tabs/daypart/trips/theme/demo (R5); real uploads/clear stay
+  non-driveable by design.
+- **F-B-4 (partial), F-L-1** — generation is fully config-engine-driven; blank-fill and
+  all knobs are proper config settings surfaced in the UI.
+- **F-RT-9b** — validation rejects surface in the Rejects tab.
+- Myrm panel recent-top + mood fade/auto-reset.
+
+### Open (ranked)
+
+1. **Map legend + tier/jargon glossary** (F-X-2, F-B-2, F-L-4, F-L-3) — highest
+   comprehension impact for a non-industry judge.
+2. **Pockets/Evidence** — show composite score (F-B-1); humanize `thresholdCrossed`
+   (F-B-3).
+3. **Drilldown signal metrics + humanized property names + a11y** (F-B-5, F-A11Y-1).
+4. **Rejects** — group by reason, "N of M", readable rows (F-B-6).
+5. **Anomalies** — surface method + cross-link + action (F-B-7).
+6. **Experiments** — describe analyses, humanize columns, keep results (F-B-8).
+7. **Console/logging leveling** (F-RT-5) + drop duplicate transport (F-RT-4) + gate
+   per-node traces (F-RT-2).
+8. **try/verbNoun shim removal** (F-RT-14) — remaining defensive wrappers.
+9. **Orphaned components** (F-DEAD-1); **memory-limit vs record-clamp** reconcile
+   (F-L-2, F-RT-7); **runtime theme switcher** (F-THEME-1); **Reset confirm** (F-L-5);
+   **Myrm nits** (F-Y-1 rename "Clear memory", F-Y-2 tune-config auto-retune, F-Y-3
+   trace-lineage IRI discovery, F-Y-4 provenance truncation).
+10. **`typecheck:app`** — 27 pre-existing vendored `iridis/**` casing + MyrmPanel/
+    MachineProvider errors.
+
+Tracked in [STATUS.md](./STATUS.md) "Remaining work".
