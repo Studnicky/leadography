@@ -134,15 +134,17 @@ const emitRows = async function* (input: {
     const affiliateName = rng.pick({ 'items': AFFILIATE_NAMES });
 
     // ── Geo / device / IP — per-click, shared across click_fact and postback_fact ──
-    const geo = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
+    // Geo resolved from scenario's campaign-anchored geoIdx so country, city,
+    // region, and zip are coherent with the click's lat/lng coordinates.
+    const scenGeo = scenario.geos[click.geoIdx];
     const device = rng.pick({ 'items': Breakdown.DEVICE_POOL });
     const ip = Breakdown.ipv4({ 'rng': rng });
 
     // OPTIONAL geo/device/IP columns — emptied at per-run rate.
-    const geoCountry = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.country });
-    const geoRegion = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.region });
-    const geoCity = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.city });
-    const geoZip = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geo.postalCode });
+    const geoCountry = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.country ?? '' });
+    const geoRegion = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.region ?? '' });
+    const geoCity = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.city ?? '' });
+    const geoZip = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.zip ?? '' });
     const geoDevice = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': device });
     const geoIp = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': ip });
 
@@ -198,6 +200,8 @@ const emitRows = async function* (input: {
       'Currency': 'USD',
       'Device': geoDevice,
       'IP': geoIp,
+      'Latitude': click.lat,
+      'Longitude': click.lng,
       'Offer': offerName,
       'Offer ID': offerId,
       'Payout': null,
@@ -232,6 +236,8 @@ const emitRows = async function* (input: {
       'Currency': 'USD',
       'Device': geoDevice,
       'IP': geoIp,
+      'Latitude': click.lat,
+      'Longitude': click.lng,
       'Offer': offerName,
       'Offer ID': offerId,
       'Payout': payoutCell,
@@ -262,6 +268,8 @@ const emitRows = async function* (input: {
         'Currency': 'USD',
         'Device': geoDevice,
         'IP': geoIp,
+        'Latitude': click.lat,
+        'Longitude': click.lng,
         'Offer': offerName,
         'Offer ID': offerId,
         'Payout': '0.00',

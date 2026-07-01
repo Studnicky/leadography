@@ -133,9 +133,11 @@ const emitRows = async function* (input: {
     const emailValid = isRotten ? prng.bool({ 'probability': 0.3 }) : prng.bool({ 'probability': 0.92 });
     const phoneValid = isRotten ? prng.bool({ 'probability': 0.25 }) : prng.bool({ 'probability': 0.88 });
 
-    // Lead geo offset: CRM form address diverges from click IP centroid by a few km.
+    // Lead geo offset: CRM form address diverges from click IP by a few km.
+    // Uses click.lat/click.lng (campaign-anchored coords) so the lead record
+    // lands in the same geohash-3 cell as the affiliate postback for this click.
     // Drawn from prng (not rng) — keeps the main rng stream (Deal Value, etc.) unchanged.
-    const leadGeo = GeoOffset.lead(geo.lat, geo.lng, prng);
+    const leadGeo = GeoOffset.lead(click.lat, click.lng, prng);
 
     const isDuplicate = isLying ? rng.bool({ 'probability': 0.7 }) : rng.bool({ 'probability': 0.04 });
 

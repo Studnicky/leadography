@@ -127,8 +127,8 @@ const emitRows = async function* (input: {
       ? new Date(click.epochMs + approvalDelayMs).toISOString()
       : null;
 
-    // Geo + device + IP — one geo entry per conversion row (affiliate network pattern).
-    const geoEntry = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
+    // Geo + device + IP — resolved from scenario's campaign-anchored geoIdx.
+    const scenGeo = scenario.geos[click.geoIdx];
     const devicePick = rng.pick({ 'items': Breakdown.DEVICE_POOL });
     const ipPick = Breakdown.ipv4({ 'rng': rng });
 
@@ -179,17 +179,17 @@ const emitRows = async function* (input: {
     const countryCode = Chaos.maybeDrop({
       'probability': emptyRate,
       'rng': rng,
-      'value': geoEntry.country
+      'value': scenGeo?.country ?? ''
     });
     const region = Chaos.maybeDrop({
       'probability': emptyRate,
       'rng': rng,
-      'value': geoEntry.region
+      'value': scenGeo?.region ?? ''
     });
     const city = Chaos.maybeDrop({
       'probability': emptyRate,
       'rng': rng,
-      'value': geoEntry.city
+      'value': scenGeo?.city ?? ''
     });
     const ip = Chaos.maybeDrop({
       'probability': emptyRate,
@@ -217,6 +217,8 @@ const emitRows = async function* (input: {
       'Stat.datetime': statDatetime,
       'Stat.device': device,
       'Stat.ip': ip,
+      'Stat.latitude': click.lat,
+      'Stat.longitude': click.lng,
       'Stat.offer_id': offerId,
       'Stat.payout': payoutCell,
       'Stat.region': region,

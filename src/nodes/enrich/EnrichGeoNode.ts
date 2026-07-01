@@ -207,7 +207,9 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
     }
 
     // ── Backward path: country → infer centroid lat/lng ────────────────────
-    if (country !== null && lat === null && lng === null) {
+    // Also triggered when only one coordinate is present — an incomplete pair
+    // cannot produce a valid geohash, so the country centroid is a better signal.
+    if (country !== null && (lat === null || lng === null)) {
       const centroid = this.#geo.centroid(country);
       if (centroid !== null) {
         this.#backward += 1;

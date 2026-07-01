@@ -84,11 +84,11 @@ const emitRows = async function* (input: {
     const offerName = campaign?.campaignName ?? 'Unknown Offer';
     const campaignName = campaign?.campaignName ?? 'Unknown Campaign';
 
-    const geoEntry = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
-    const country = geoEntry.country;
-    const region = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.region });
-    const city = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.city });
-    const postal = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.postalCode });
+    const scenGeo = scenario.geos[click.geoIdx];
+    const country = scenGeo?.country ?? '';
+    const region = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.region ?? '' });
+    const city = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.city ?? '' });
+    const postal = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.zip ?? '' });
 
     const osValue = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': rng.pick({ 'items': OS_VALUES }) });
 
@@ -114,6 +114,8 @@ const emitRows = async function* (input: {
       'datetime': clickDatetime,
       'device': click.device,
       'ip': ip,
+      'latitude': click.lat,
+      'longitude': click.lng,
       'offer': offerName,
       'offer_id': offerId,
       'os': osValue,
@@ -196,6 +198,8 @@ const emitRows = async function* (input: {
       'datetime': convDatetime,
       'device': click.device,
       'ip': ip,
+      'latitude': click.lat,
+      'longitude': click.lng,
       'offer': offerName,
       'offer_id': offerId,
       'os': osValue,
