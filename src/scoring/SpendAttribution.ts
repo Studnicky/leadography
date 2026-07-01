@@ -1,0 +1,68 @@
+/**
+ * SpendAttribution — campaign-based spend attribution for geo pocket scoring.
+ *
+ * Ad platforms (Google, Meta) report spend at the campaign/day level with no
+ * per-event geo coordinates. Everflow click_fact records carry real city-level
+ * geo, enabling a cell-level traffic distribution per campaign.
+ *
+ * Attribution formula (media-buyer truth model: spend follows traffic):
+ *
+ *   attributedSpend(cell) =
+ *     Σ over campaigns [
+ *       campaignTotalSpend × (campaignClicksInCell / campaignTotalClicks)
+ *     ]
+ *
+ * A campaign with zero total clicks contributes nothing (guard against
+ * divide-by-zero — deterministic, no try/catch). The sum across all cells for
+ * a campaign always equals `campaignTotalSpend` (by construction).
+ *
+ * @module
+ */
+
+import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
+
+export namespace SpendAttribution {
+
+  /**
+   * Compute the attributed ad spend for a single geo pocket (bucket).
+   *
+   * @param accumulators - Campaign-level spend and click-distribution maps
+   *   accumulated during the fold phase.
+   * @param bucketKey - Canonical bucket key string (alphabetized JSON of
+   *   `DimensionKeyType`), identifying the target geo pocket.
+   * @returns The attributed spend for the pocket in USD. Returns 0 when no
+   *   campaign has click traffic or spend data.
+   */
+  export function attribute(
+    accumulators: GeoSegmentMetrics.CampaignAccumulatorsType,
+    bucketKey: string
+  ): number {
+    const { campaignCellClicks, campaignSpend } = accumulators;
+    const cellClicksByCampaign = campaignCellClicks[bucketKey] ?? {};
+
+    // Pre-compute total clicks per campaign across all cells once, avoiding
+    // a nested loop per entry.
+    const campaignTotalClicks: Record<string, number> = {};
+    for (const [bk, clickMap] of Object.entries(campaignCellClicks)) {
+      // bk is used here only to iterate all bucket contributions per campaign
+      void bk;
+      for (const [campaignId, count] of Object.entries(clickMap)) {
+        campaignTotalClicks[campaignId] = (campaignTotalClicks[campaignId] ?? 0) + count;
+      }
+    }
+
+    let attributed = 0;
+    for (const [campaignId, spend] of Object.entries(campaignSpend)) {
+      const totalClicks = campaignTotalClicks[campaignId] ?? 0;
+      if (totalClicks === 0) {
+        // Campaign has spend but no click_fact traffic — cannot distribute.
+        continue;
+      }
+      const cellClicks = cellClicksByCampaign[campaignId] ?? 0;
+      attributed += spend * (cellClicks / totalClicks);
+    }
+
+    return attributed;
+  }
+
+}

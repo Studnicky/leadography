@@ -34,6 +34,7 @@ export class IngestUploadState extends NodeStateBase {
    * is not JSON-serializable.
    */
   private static readonly FIELDS: StateFieldsType = {
+    'campaignAccumulators': 'object',
     'detectedCompression': 'string',
     'detectedContentType': 'string',
     'geoSegments': 'object',
@@ -60,6 +61,17 @@ export class IngestUploadState extends NodeStateBase {
    * Set before DAG execution begins; never mutated by nodes.
    */
   payload: SourcePayload.Type | null = null;
+  /**
+   * Campaign-level spend and click-distribution accumulators written by the
+   * `segment-fold` gather strategy during reduce. Merged across all per-file
+   * ingest cycles by `runIngest` so spend attribution can be computed after
+   * all files' campaign data is available.
+   */
+  campaignAccumulators: GeoSegmentMetrics.CampaignAccumulatorsType = {
+    'campaignCellClicks': {},
+    'campaignSpend': {}
+  };
+
   /**
    * Bounded geo-segment fold accumulator written by the `segment-fold` gather
    * strategy after the `scatter-rows` scatter completes. Keyed by canonical
@@ -105,6 +117,10 @@ export class IngestUploadState extends NodeStateBase {
 
   override clone(): this {
     const cloned = super.clone();
+    cloned.campaignAccumulators = {
+      'campaignCellClicks': { ...this.campaignAccumulators.campaignCellClicks },
+      'campaignSpend': { ...this.campaignAccumulators.campaignSpend }
+    };
     cloned.detectedCompression = this.detectedCompression;
     cloned.detectedContentType = this.detectedContentType;
     cloned.geoSegments = { ...this.geoSegments };

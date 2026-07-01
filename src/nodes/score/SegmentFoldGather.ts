@@ -24,7 +24,7 @@
  * @module
  */
 
-import type { Batch, GatherConfigType, GatherRecordType, NodeStateInterface } from '@studnicky/dagonizer';
+import type { Batch, GatherConfigType, GatherExecutionType, GatherRecordType, NodeStateInterface } from '@studnicky/dagonizer';
 
 import { GatherStrategy } from '@studnicky/dagonizer';
 
@@ -80,6 +80,12 @@ export class SegmentFoldGather extends GatherStrategy {
     const empty: GeoSegmentMetrics.FoldAccumulatorType = {};
     accessor.set(state, ScoreContribution.AGGREGATES_KEY, empty);
     accessor.set(state, 'sampleRecords', []);
+
+    const emptyCampaignAccumulators: GeoSegmentMetrics.CampaignAccumulatorsType = {
+      'campaignCellClicks': {},
+      'campaignSpend': {}
+    };
+    accessor.set(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, emptyCampaignAccumulators);
   }
 
   /**
@@ -168,6 +174,35 @@ export class SegmentFoldGather extends GatherStrategy {
 
       SegmentFoldGather.recomputeMetrics(bucket);
 
+      // ── Campaign attribution accumulators ────────────────────────────────────
+      // Accumulate campaign spend (from spend_fact) and per-cell click counts
+      // (from click_fact) for post-fold spend attribution via SpendAttribution.
+      const campaignId = contribution.campaignIdFacet;
+      if (campaignId !== null) {
+        const rawCampaignAcc = accessor.get(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY);
+        const campaignAcc: GeoSegmentMetrics.CampaignAccumulatorsType =
+          SegmentFoldGather.isCampaignAccumulators(rawCampaignAcc)
+            ? rawCampaignAcc
+            : { 'campaignCellClicks': {}, 'campaignSpend': {} };
+
+        if (contribution.spendDelta > 0) {
+          // spend_fact row: accumulate campaign-level total spend.
+          campaignAcc.campaignSpend[campaignId] =
+            (campaignAcc.campaignSpend[campaignId] ?? 0) + contribution.spendDelta;
+        }
+
+        if (contribution.clickDelta > 0 && contribution.spendDelta === 0) {
+          // click_fact row: accumulate per-cell click count for this campaign.
+          // (spend_fact rows have spendDelta > 0 and go to the centroid cell;
+          // excluding them keeps geo distribution driven by real traffic only.)
+          const cellMap = campaignAcc.campaignCellClicks[bucketKey] ?? {};
+          cellMap[campaignId] = (cellMap[campaignId] ?? 0) + contribution.clickDelta;
+          campaignAcc.campaignCellClicks[bucketKey] = cellMap;
+        }
+
+        accessor.set(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, campaignAcc);
+      }
+
       // Push canonical record into the capped FIFO sample ring. The ring is
       // bounded to recordClamp regardless of row count: oldest records are
       // evicted (shift) when the cap is exceeded. No graph or SPARQL involved.
@@ -188,6 +223,29 @@ export class SegmentFoldGather extends GatherStrategy {
     accessor.set(state, ScoreContribution.AGGREGATES_KEY, accumulator);
   }
 
+  /**
+   * Persist the campaign accumulators built during `reduce` onto the parent
+   * state so `runIngest` can read and merge them across all per-file ingest
+   * cycles. Attribution itself cannot run here because campaign spend (from
+   * the ad-platform file) and click distribution (from the affiliate file)
+   * arrive in separate scatter/gather cycles; a cross-file join is only
+   * possible after all files have been processed. `runIngest` calls
+   * `SpendAttribution.attribute` once on the merged accumulator.
+   */
+  override finalize(
+    _config: GatherConfigType,
+    execution: GatherExecutionType
+  ): Promise<void> {
+    const { accessor, state } = execution;
+
+    const rawCampaignAcc = accessor.get(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY);
+    if (SegmentFoldGather.isCampaignAccumulators(rawCampaignAcc)) {
+      // Write back to the typed state property so runIngest can merge it.
+      accessor.set(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, rawCampaignAcc);
+    }
+    return Promise.resolve();
+  }
+
   // ── Private static helpers ──────────────────────────────────────────────────
 
   /**
@@ -198,6 +256,7 @@ export class SegmentFoldGather extends GatherStrategy {
     dimensionKey: GeoSegmentMetrics.DimensionKeyType
   ): GeoSegmentMetrics.Type {
     return {
+      'attributedSpend': null,
       'clickSeries': [],
       'counters': {
         'approvalLatencyCount': 0,
@@ -247,6 +306,17 @@ export class SegmentFoldGather extends GatherStrategy {
       && v !== null
       && 'approvedDelta' in v
       && 'dimensionKey' in v;
+  }
+
+  /**
+   * Type guard: narrow `unknown` to `GeoSegmentMetrics.CampaignAccumulatorsType`
+   * by checking for the required `campaignSpend` and `campaignCellClicks` fields.
+   */
+  private static isCampaignAccumulators(v: unknown): v is GeoSegmentMetrics.CampaignAccumulatorsType {
+    return typeof v === 'object'
+      && v !== null
+      && 'campaignSpend' in v
+      && 'campaignCellClicks' in v;
   }
 
   /**

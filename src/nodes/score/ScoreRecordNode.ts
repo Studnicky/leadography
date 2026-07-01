@@ -76,7 +76,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     }
 
     const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordType);
-    const { 'dimensionKey': dimensionKey, 'offerIdFacet': offerIdFacet, 'regionFacet': regionFacet } =
+    const { 'campaignIdFacet': campaignIdFacet, 'dimensionKey': dimensionKey, 'offerIdFacet': offerIdFacet, 'regionFacet': regionFacet } =
       ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment);
 
     const isQualityRecordType = recordType === 'lead_fact'
@@ -101,6 +101,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
       'approvalLatencyCountDelta': deltas.approvalLatencyCountDelta,
       'approvalLatencyMsDelta': deltas.approvalLatencyMsDelta,
       'approvedDelta': deltas.approvedDelta,
+      'campaignIdFacet': campaignIdFacet,
       'clickDelta': deltas.clickDelta,
       'complaintDelta': deltas.complaintDelta,
       'dimensionKey': dimensionKey,
@@ -144,6 +145,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     canonicalRecord: Record<string, unknown>,
     enrichment: NormalizeFlowState['enrichment']
   ): {
+    'campaignIdFacet': string | null;
     'dimensionKey': GeoSegmentMetrics.DimensionKeyType;
     'offerIdFacet': string | null;
     'regionFacet': string | null;
@@ -153,11 +155,13 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const lat = enrichment?.lat ?? null;
     const lng = enrichment?.lng ?? null;
 
+    const rawCampaignId = canonicalRecord['campaignId'];
     const rawDevice = canonicalRecord['device'];
     const rawOfferId = canonicalRecord['offerId'];
     const rawPage = canonicalRecord['page'];
     const rawRegion = canonicalRecord['region'];
 
+    const campaignIdFacet = typeof rawCampaignId === 'string' && rawCampaignId.length > 0 ? rawCampaignId : null;
     const device = typeof rawDevice === 'string' && rawDevice.length > 0 ? rawDevice : null;
     const geohash = lat !== null && lng !== null
       ? Geohash.encode(lat, lng, 3)
@@ -167,6 +171,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const regionFacet = typeof rawRegion === 'string' && rawRegion.length > 0 ? rawRegion : null;
 
     return {
+      'campaignIdFacet': campaignIdFacet,
       'dimensionKey': {
         'country': country,
         'daypart': daypart,
@@ -198,7 +203,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const rawApprovedAt = canonicalRecord['approvedAt'];
     const rawOccurredAt = canonicalRecord['occurredAt'];
 
-    // quality_fact fields
+    // quality_fact and spend_fact monetary fields
     const rawSaleValue = canonicalRecord['saleValue'];
     const rawRefundValue = canonicalRecord['refundValue'];
     const rawUnsubscribe = canonicalRecord['unsubscribe'];
@@ -246,7 +251,7 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     const payoutDelta = isPostbackFact && typeof rawPayout === 'number' && rawPayout > 0
       ? rawPayout
       : 0;
-    const saleValueDelta = isQualityFact && typeof rawSaleValue === 'number' && rawSaleValue > 0
+    const saleValueDelta = (isQualityFact || isSpendFact) && typeof rawSaleValue === 'number' && rawSaleValue > 0
       ? rawSaleValue
       : 0;
     const refundValueDelta = isQualityFact && typeof rawRefundValue === 'number' && rawRefundValue > 0

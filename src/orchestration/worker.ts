@@ -52,9 +52,6 @@ import type { PersistenceStoreInterface } from './persistence/PersistenceStoreIn
 
 import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
 import { DrillDown } from '../drilldown/modules/DrillDown.js';
-import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
-import { LeadographyIris } from '../ontology/LeadographyIris.js';
-import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.js';
 import { HoldoutSuggester } from '../experiments/HoldoutSuggester.js';
 import { LandingPageDiff } from '../experiments/LandingPageDiff.js';
@@ -64,9 +61,12 @@ import { Insights } from '../insights/Insights.js';
 import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
-import { EvaluateBucket } from '../nodes/score/EvaluateBucket.js';
+import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
+import { LeadographyIris } from '../ontology/LeadographyIris.js';
+import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { TrafficJoinProjector } from '../schemas/analysis/TrafficJoinProjector.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
+import { BucketScore } from '../scoring/BucketScore.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
@@ -455,6 +455,11 @@ class FoldAccumulator {
         existing.counters.totalCount += bucket.counters.totalCount;
         existing.counters.unsubscribeCount += bucket.counters.unsubscribeCount;
         existing.counters.validContactCount += bucket.counters.validContactCount;
+        // Attributed spend is additive across uploads, like counters.spend:
+        // each upload's runIngest attributes that upload's campaign traffic.
+        if (bucket.attributedSpend !== null) {
+          existing.attributedSpend = (existing.attributedSpend ?? 0) + bucket.attributedSpend;
+        }
         const remaining = 20 - existing.sampleIris.length;
         if (remaining > 0) {
           existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
@@ -1118,7 +1123,7 @@ class Query {
     const candidateIris: string[] = [];
     for (const binding of result.data) {
       const iriVal = binding.bindings['record'];
-      if (iriVal !== undefined && iriVal.type === 'uri' && !seenIris.has(iriVal.value)) {
+      if (iriVal?.type === 'uri' && !seenIris.has(iriVal.value)) {
         seenIris.add(iriVal.value);
         candidateIris.push(iriVal.value);
       }
@@ -1154,25 +1159,17 @@ class Query {
     const records = allRecords.filter((record) => {
       if (dk.geohash === '000') {
         if (record['geohash'] !== null) { return false; }
-      } else {
-        if (record['geohash'] !== dk.geohash) { return false; }
-      }
+      } else if (record['geohash'] !== dk.geohash) { return false; }
       if (dk.country === 'ZZ') {
         if (record['country'] !== null) { return false; }
-      } else {
-        if (record['country'] !== dk.country) { return false; }
-      }
+      } else if (record['country'] !== dk.country) { return false; }
       if (dk.daypart === 0) {
         const lh = record['localHour'];
         if (lh !== null && lh !== 0) { return false; }
-      } else {
-        if (record['localHour'] !== dk.daypart) { return false; }
-      }
+      } else if (record['localHour'] !== dk.daypart) { return false; }
       if (dk.device === null) {
         if (record['device'] !== null) { return false; }
-      } else {
-        if (record['device'] !== dk.device) { return false; }
-      }
+      } else if (record['device'] !== dk.device) { return false; }
       return true;
     });
 
@@ -1397,11 +1394,11 @@ class Recalc {
     const updated: Protocol.GeoSegmentMetricsType[] = [];
 
     for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
-      // Recompute the full metric set from stored counters + series.
-      bucket.metrics = EvaluateBucket.evaluate({
-        'clickSeries': bucket.clickSeries,
-        'counters': bucket.counters,
-        'cplSeries': bucket.cplSeries,
+      // Recompute the full metric set from stored counters + series through the
+      // shared BucketScore path. It reuses the bucket's persisted attributed
+      // spend so a config-driven re-tune produces a score consistent with the
+      // one first derived at ingest (identical ROAS / CPL / margin inputs).
+      bucket.metrics = BucketScore.derive(bucket, {
         'signals': config.signals,
         'sourceEval': config.sourceEval,
         'tierThresholds': config.tierThresholds

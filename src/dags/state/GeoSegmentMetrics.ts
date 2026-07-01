@@ -152,6 +152,13 @@ export namespace GeoSegmentMetrics {
    * pocket/evidence surfaces.
    */
   export type Type = {
+    /**
+     * Campaign-attributed ad spend for this bucket, set by the post-fold
+     * attribution pass in `SegmentFoldGather.finalize`. Null before finalize
+     * runs (fold-time partial evaluations) or when the bucket belongs to no
+     * campaign with click traffic.
+     */
+    'attributedSpend': number | null;
     /** Bounded rolling click-delta series for Kalman spike detection (capped at SERIES_CAP). */
     'clickSeries': number[];
     /** Additive count accumulators. */
@@ -190,6 +197,25 @@ export namespace GeoSegmentMetrics {
    * rebuildable; never persisted to the graph store.
    */
   export type FoldAccumulatorType = Record<string, Type>;
+
+  /**
+   * Campaign-level accumulators for spend attribution.
+   *
+   * Populated during the segment-fold reduce phase alongside the main bucket
+   * accumulator. After all records are folded, `SpendAttribution.attribute`
+   * uses these maps to distribute campaign-level spend across geo cells in
+   * proportion to each campaign's click traffic distribution.
+   *
+   * - `campaignSpend`: total ad spend per campaign (from spend_fact records).
+   * - `campaignCellClicks`: click count per (bucketKey, campaignId) pair
+   *   (from click_fact records only — records with real geo coordinates).
+   */
+  export type CampaignAccumulatorsType = {
+    /** Σ spend_fact.spend per campaignId. */
+    'campaignSpend': Record<string, number>;
+    /** click_fact click count per bucket key per campaignId. */
+    'campaignCellClicks': Record<string, Record<string, number>>;
+  };
 
   /**
    * Capped FIFO sample ring of decoded canonical records collected during the

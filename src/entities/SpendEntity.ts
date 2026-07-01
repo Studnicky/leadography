@@ -31,6 +31,7 @@ import {
   ImpressionsPrimitive,
   PlacementPrimitive,
   PublisherPrimitive,
+  SaleValuePrimitive,
   SpendPrimitive,
   UrlPrimitive
 } from '../schemas/primitives.js';
@@ -121,6 +122,12 @@ const SpendSpecific = {
       'default': null,
       'description': "Conversion count as reported by the platform's own attribution model. Compare with postback-attributed conversions to measure discrepancy.",
       'x-jt-predicate': LeadographyIris.reportedConversionsPred
+    },
+    'saleValue': {
+      'anyOf': [{ '$ref': SaleValuePrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': 'Monetary value of conversions as tracked by the ad platform (e.g. Google Conv. value). Used as the revenue numerator in the ROAS computation for spend_fact buckets.',
+      'x-jt-predicate': LeadographyIris.saleValuePred
     },
     'spend': {
       '$ref': SpendPrimitive.$id,
