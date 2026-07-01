@@ -571,6 +571,144 @@ export namespace MyrmCapabilities {
       'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker. Results will appear in the experiments panel.',
       'name': 'run-experiment',
       'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-bottom-tab',
+        'additionalProperties': false,
+        'description': 'Args for the set-bottom-tab command capability.',
+        'examples': [
+          { 'tab': 'anomalies' },
+          { 'tab': 'insights' },
+          { 'tab': 'pockets' }
+        ],
+        'properties': {
+          'tab': {
+            'description': 'The bottom panel to open. Valid values: anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects.',
+            'enum': ['anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects'],
+            'type': 'string'
+          }
+        },
+        'required': ['tab'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to open or switch to a specific bottom panel tab (anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects). Dispatches SET_BOTTOM_TAB so the app navigates to that tab. Use this instead of narrating "open the Anomalies tab" — actually open it.',
+      'name': 'set-bottom-tab',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-daypart',
+        'additionalProperties': false,
+        'description': 'Args for the set-daypart command capability.',
+        'examples': [
+          { 'hour': 14 },
+          { 'hour': 0 },
+          { 'hour': null }
+        ],
+        'properties': {
+          'hour': {
+            'description': 'Local hour of day to filter the map to (0–23), or null to clear the daypart filter and show all hours.',
+            'maximum': 23,
+            'minimum': 0,
+            'type': ['integer', 'null']
+          }
+        },
+        'required': ['hour'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to filter the map to traffic from a specific hour of day (0–23 local time), or clear that filter. Dispatches SET_DAYPART. Pass hour=null to remove the filter and show all dayparts.',
+      'name': 'set-daypart',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:toggle-trips',
+        'additionalProperties': false,
+        'description': 'Args for the toggle-trips command capability.',
+        'examples': [
+          { 'visible': true },
+          { 'visible': false }
+        ],
+        'properties': {
+          'visible': {
+            'description': 'Set to true to request and display click-to-lead trip paths on the map (REQUEST_TRIPS); set to false to hide them (SET_TRIPS_VISIBLE).',
+            'type': 'boolean'
+          }
+        },
+        'required': ['visible'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to show or hide the animated click→lead trip paths on the map. Pass visible=true to load and display trips; pass visible=false to hide them.',
+      'name': 'toggle-trips',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-theme',
+        'additionalProperties': false,
+        'description': 'Args for the set-theme command capability.',
+        'examples': [
+          { 'mode': 'dark', 'seed': 'default' },
+          { 'mode': 'light', 'seed': 'ocean' },
+          { 'mode': 'dark' }
+        ],
+        'properties': {
+          'mode': {
+            'description': 'Colour mode: dark or light.',
+            'enum': ['dark', 'light'],
+            'type': 'string'
+          },
+          'seed': {
+            'description': 'Palette seed string that controls the hue family of the generated colour scheme. Defaults to "default" when omitted.',
+            'type': 'string'
+          }
+        },
+        'required': ['mode'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to change the app colour theme. Pass mode (dark or light) and optionally a palette seed string. Dispatches SET_THEME to apply the new palette.',
+      'name': 'set-theme',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:generate-demo',
+        'additionalProperties': false,
+        'description': 'Args for the generate-demo command capability.',
+        'examples': [
+          {},
+          { 'count': 3000, 'platforms': ['everflow', 'google', 'meta'] },
+          { 'count': 10000, 'platforms': ['everflow'] }
+        ],
+        'properties': {
+          'count': {
+            'description': 'Number of synthetic records to generate across all selected platforms. Defaults to 5000. Valid range: 100–50000.',
+            'maximum': 50000,
+            'minimum': 100,
+            'type': 'number'
+          },
+          'platforms': {
+            'description': 'Platform IDs to include in the demo bundle. Valid values: cake, everflow, google, highlevel, hubspot, klaviyo, mailchimp, meta, redtrack, taboola, tiktok, tune. Defaults to [everflow, google] for a compact starter demo.',
+            'items': {
+              'enum': ['cake', 'everflow', 'google', 'highlevel', 'hubspot', 'klaviyo', 'mailchimp', 'meta', 'redtrack', 'taboola', 'tiktok', 'tune'],
+              'type': 'string'
+            },
+            'minItems': 1,
+            'type': 'array'
+          }
+        },
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use during onboarding or demo to generate synthetic lead data and load it into the app. Dispatches GEN_CONFIG_CHANGE (configures platforms and record count) then GENERATE_INGEST (triggers generation). Defaults to everflow + google, 5000 records. Safe for demo use — does not touch or overwrite real user data.',
+      'name': 'generate-demo',
+      'type': 'command'
     }
 
   ] as const satisfies CapabilityType[];
