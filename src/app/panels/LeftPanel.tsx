@@ -29,7 +29,6 @@ import { UploadPanel } from './UploadPanel.js';
 
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
-const ADAPTIVE_CLAMP = StageConfig.resolve().recordClamp;
 
 // ── Label overrides ───────────────────────────────────────────────────────────
 
@@ -46,7 +45,9 @@ const GROUP_LABEL_OVERRIDES: Record<string, string> = {
 const FIELD_LABEL_OVERRIDES: Record<string, string> = {
   'identity.corefAmbiguousMin': 'Review threshold',
   'identity.corefAutoThreshold': 'Auto-match confidence',
-  'llm.llmConfidenceThreshold': 'AI verification threshold'
+  'llm.llmConfidenceThreshold': 'AI verification threshold',
+  'performance.recordClampMax': 'Retention cap upper bound',
+  'performance.recordClampMin': 'Retention cap lower bound'
 };
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
@@ -275,6 +276,9 @@ export function LeftPanel(): React.JSX.Element {
   const dispatch = useDispatch();
   const [pendingClear, setPendingClear] = useState(false);
   const blankFillRate = state.genConfig.blankFillRate;
+  // Recomputed from current performance config so the suggestion stays in sync
+  // when the user adjusts the cap bounds in the Performance accordion.
+  const adaptiveCap = StageConfig.resolve({ 'performance': state.config.performance }).recordClamp;
 
   return (
     <div className='flex flex-col h-full'>
@@ -369,19 +373,24 @@ export function LeftPanel(): React.JSX.Element {
           }}>Reset</Button>
         </div>
 
-        {/* Memory Limit */}
+        {/* Retained Records Cap */}
         <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
           <div className='flex items-center justify-between mb-1'>
-            <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Memory limit</Label>
-            <span className='font-mono text-[11px] text-[var(--foreground)]'>{state.recordCount.toLocaleString()} / {state.cap.toLocaleString()}</span>
+            <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Retained records cap</Label>
+            <span className='font-mono text-[11px] text-[var(--foreground)]'>{state.recordCount.toLocaleString()} retained / {state.cap.toLocaleString()} cap</span>
           </div>
           <input
-            type='range' min={10_000} max={200_000} step={1_000}
+            type='range'
+            min={state.config.performance.recordClampMin}
+            max={state.config.performance.recordClampMax}
+            step={1_000}
             value={state.cap}
             className='w-full accent-[var(--primary)]'
             onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
           />
-          <p className='text-[10px] text-[var(--foreground-faint)] mt-1'>Adaptive default: {ADAPTIVE_CLAMP.toLocaleString()} records</p>
+          <p className='text-[10px] text-[var(--foreground-faint)] mt-1'>
+            Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The &ldquo;Retention cap lower/upper bound&rdquo; fields in Performance above set the slider range and suggestion bounds.
+          </p>
         </div>
 
       </div>

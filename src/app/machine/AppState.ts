@@ -136,6 +136,8 @@ export type AppStateType = {
   /** Global surface warnings when entire data surfaces are absent. */
   'dataGlobalWarnings': string[];
 
+  'drilldownCounters': Protocol.DrilldownPayloadType['counters'] | null;
+
   // Drilldown geo scope (from drilldown:map worker message)
   'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
 

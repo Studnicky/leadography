@@ -1,7 +1,7 @@
 /**
  * EvidenceView — renders the evidence load state from machine state.
  *
- * Displays the top-level verdict (tier / confidence / sample / threshold) plus
+ * Displays the top-level verdict (tier / score / sample / threshold) plus
  * a per-signal breakdown from `inputs` so the operator can see exactly why a
  * pocket was flagged. Dimension keys (platform, offer, device, day-part) are
  * rendered as context; metric keys are grouped below as signal values.
@@ -12,6 +12,9 @@
 import React from 'react';
 
 import { useAppState } from '../react/useAppState.js';
+import { Humanize } from '../vocab/Humanize.js';
+import { TermHint } from '../vocab/TermHint.js';
+import { TierVocab } from '../vocab/TierVocab.js';
 
 // ── Label + format tables ────────────────────────────────────────────────────
 
@@ -56,14 +59,6 @@ class Metric {
   }
 }
 
-/** Convert a camelCase key to a human-readable label as a fallback. */
-function humanizeKey(key: string): string {
-  const result = key
-    .replace(/([A-Z])/g, ' $1')
-    .replace(/^[a-z]/, c => { const result = c.toUpperCase(); return result; });
-  return result;
-}
-
 // ── Sub-components ───────────────────────────────────────────────────────────
 
 interface InputsBreakdownInterface {
@@ -79,14 +74,24 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
     if (!(key in inputs)) { return []; }
     const val = inputs[key];
     if (val === null || val === undefined || val === '') { return []; }
-    return [<React.Fragment key={key}><dt>{label}</dt><dd>{String(val)}</dd></React.Fragment>];
+    return [
+      <React.Fragment key={key}>
+        <dt><TermHint term={key}>{label}</TermHint></dt>
+        <dd>{String(val)}</dd>
+      </React.Fragment>
+    ];
   });
 
   // Known metric rows
   const metricRows = [...METRIC_DESCRIPTORS.entries()].flatMap(([key, desc]) => {
     if (!(key in inputs)) { return []; }
     const formatted = Metric.format(inputs[key], desc.format);
-    return [<React.Fragment key={key}><dt>{desc.label}</dt><dd>{formatted}</dd></React.Fragment>];
+    return [
+      <React.Fragment key={key}>
+        <dt><TermHint term={key}>{desc.label}</TermHint></dt>
+        <dd>{formatted}</dd>
+      </React.Fragment>
+    ];
   });
 
   // Unknown keys — render generically so future additions are visible
@@ -98,7 +103,8 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
       const display = typeof val === 'object' ? JSON.stringify(val) : String(val);
       return [
         <React.Fragment key={k}>
-          <dt>{humanizeKey(k)}</dt><dd>{display}</dd>
+          <dt><TermHint term={k}>{Humanize.label(k)}</TermHint></dt>
+          <dd>{display}</dd>
         </React.Fragment>
       ];
     });
@@ -143,10 +149,23 @@ export function EvidenceView(): React.JSX.Element {
       {ev.status === 'loaded' && (
         <>
           <dl>
-            <dt>Tier</dt><dd>{ev.evidence.tier}</dd>
-            <dt>Confidence</dt><dd>{(ev.evidence.confidence * 100).toFixed(0)}%</dd>
-            <dt>Sample</dt><dd>{ev.evidence.sampleSize.toLocaleString()} records</dd>
-            <dt>Threshold</dt><dd>{ev.evidence.thresholdCrossed}</dd>
+            <dt>Tier</dt>
+            <dd>
+              <TermHint term={ev.evidence.tier}>
+                {TierVocab.get(ev.evidence.tier).label}
+              </TermHint>
+              {' — '}{TierVocab.get(ev.evidence.tier).action}
+            </dd>
+            <dt>Score vs floor</dt>
+            <dd>
+              {(ev.evidence.confidence * 100).toFixed(0)}% vs{' '}
+              <TermHint term={ev.evidence.tier}>
+                {TierVocab.get(ev.evidence.tier).label}
+              </TermHint>
+              {' '}floor {ev.evidence.thresholdCrossed}
+            </dd>
+            <dt>Sample</dt>
+            <dd>{ev.evidence.sampleSize.toLocaleString()} records</dd>
           </dl>
           <InputsBreakdown inputs={ev.evidence.inputs} />
           {narrative !== null && (

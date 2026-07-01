@@ -1,4 +1,4 @@
-import type { ColorSpaceType } from './color.ts';
+import type { ColorSpaceType } from './Color.ts';
 
 export type FramingType = 'dark' | 'light';
 

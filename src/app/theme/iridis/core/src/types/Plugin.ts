@@ -1,4 +1,4 @@
-import type { TaskInterface } from './pipeline.ts';
+import type { TaskInterface } from './Pipeline.ts';
 
 /** A JSON Schema object contributed by a plugin for output/metadata slot validation. */
 export type JSONSchema = Record<string, unknown>;

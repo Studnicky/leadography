@@ -1,4 +1,4 @@
-import type { ColorIntentType } from './color.ts';
+import type { ColorIntentType } from './Color.ts';
 
 export type ContrastAlgorithmType = 'wcag21' | 'apca';
 

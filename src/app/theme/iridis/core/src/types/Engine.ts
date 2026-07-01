@@ -1,6 +1,6 @@
-import type { PluginInterface } from './plugin.ts';
-import type { TaskRegistryInterface } from './registry.ts';
-import type { InputInterface, PaletteStateInterface } from './state.ts';
+import type { PluginInterface } from './Plugin.ts';
+import type { TaskRegistryInterface } from './Registry.ts';
+import type { InputInterface, PaletteStateInterface } from './State.ts';
 
 export interface EngineInterface {
   adopt(plugin: PluginInterface): void;

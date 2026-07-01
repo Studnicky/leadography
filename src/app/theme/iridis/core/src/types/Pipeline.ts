@@ -1,6 +1,6 @@
-import type { EngineInterface } from './engine.ts';
-import type { TaskRegistryInterface } from './registry.ts';
-import type { PaletteStateInterface } from './state.ts';
+import type { EngineInterface } from './Engine.ts';
+import type { TaskRegistryInterface } from './Registry.ts';
+import type { PaletteStateInterface } from './State.ts';
 
 export type LifecyclePhaseType = 'onRunStart' | 'onRunEnd';
 

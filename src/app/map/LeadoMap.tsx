@@ -15,6 +15,7 @@ import { useStageController } from '../stage/useStageController.js';
 import { DaypartFilter } from './DaypartFilter.js';
 import { GeoFilter } from './GeoFilter.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
+import { MapLegend } from './MapLegend.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WORLD_COUNTRIES } from './worldCountries.js';
 
@@ -220,6 +221,7 @@ export function LeadoMap(): React.JSX.Element {
         viewState={viewState}
         views={view}
       />
+      <MapLegend />
     </div>
   );
 }

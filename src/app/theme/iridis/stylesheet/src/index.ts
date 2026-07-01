@@ -1,4 +1,4 @@
-import './types/augmentation.ts';
+import './types/Augmentation.ts';
 
 export { StylesheetPlugin, stylesheetPlugin } from './StylesheetPlugin.ts';
 export { EmitCssVars, emitCssVars }           from './tasks/EmitCssVars.ts';

@@ -1,4 +1,4 @@
-import type { LifecyclePhaseType, TaskInterface, TaskManifestInterface } from './pipeline.ts';
+import type { LifecyclePhaseType, TaskInterface, TaskManifestInterface } from './Pipeline.ts';
 
 export interface TaskRegistryInterface {
   has(name: string): boolean;

@@ -1,10 +1,10 @@
-import type { ColorRecordInterface } from './color.ts';
+import type { ColorRecordInterface } from './Color.ts';
 import type {
   ContrastAlgorithmType,
   ContrastPairInterface,
   RoleSchemaInterface
-} from './role.ts';
-import type { RuntimeOptionsInterface } from './runtime.ts';
+} from './Role.ts';
+import type { RuntimeOptionsInterface } from './Runtime.ts';
 
 export interface InputInterface {
   readonly 'bypass'?:    boolean;

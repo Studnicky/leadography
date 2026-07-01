@@ -32,7 +32,8 @@ const GLOSSARY_MAP: ReadonlyMap<string, string> = new Map<string, string>([
   ['spend',             'Total advertising dollars paid out in a period.'],
   ['tier',              'A scoring label assigned to a pocket: scale, watchlist, uncertain, or poison.'],
   ['uncertain',         'Tier: insufficient data to classify — collect more impressions before acting.'],
-  ['watchlist',         'Tier: borderline segment with mixed signals — monitor closely before committing budget.']
+  ['watchlist',         'Tier: borderline segment with mixed signals — monitor closely before committing budget.'],
+  ['z-score',           'A standard score measuring how many standard deviations an observed value is from the population mean. Pockets are flagged when a metric deviates by 2.5 or more standard deviations from the session cohort.']
 ]);
 
 /**

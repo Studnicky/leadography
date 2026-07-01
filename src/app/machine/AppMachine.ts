@@ -42,6 +42,7 @@ class InitialState {
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
+      'drilldownCounters': null,
       'drilldownMapScope': null,
       'drilldownPocketId': null,
       'drilldownTree': null,
@@ -173,7 +174,7 @@ const REDUCERS: ReducerMapType = {
 
   'CLOSE_DRILLDOWN': (state) => {return {
     'effects': [],
-    'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
+    'state': { ...state, 'drilldownCounters': null, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
   };},
 
   'CONFIRM_MAPPING': (state, event) => {
@@ -239,7 +240,7 @@ const REDUCERS: ReducerMapType = {
     }
     return {
       'effects': [],
-      'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
+      'state': { ...state, 'drilldownCounters': payload.counters, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
     };
   },
 

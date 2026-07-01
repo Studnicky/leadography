@@ -1,4 +1,4 @@
-import './types/augmentation.ts';
+import './types/Augmentation.ts';
 
 export { ContrastPlugin, contrastPlugin }         from './ContrastPlugin.ts';
 export { achromatopsiaMatrix, cvdMatrices, deuteranopiaMatrix, protanopiaMatrix, tritanopiaMatrix } from './data/cvdMatrices.ts';
