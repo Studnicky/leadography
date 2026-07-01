@@ -101,7 +101,8 @@ export type BottomTabType = typeof BottomTab[keyof typeof BottomTab];
 
 export const MapMode = Object.freeze({
   '2d': '2d',
-  '3d': '3d'
+  '3d': '3d',
+  'graph': 'graph'
 } as const);
 export type MapModeType = typeof MapMode[keyof typeof MapMode];
 

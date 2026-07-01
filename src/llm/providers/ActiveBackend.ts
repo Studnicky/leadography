@@ -9,12 +9,12 @@
  * @module
  */
 
+import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
 import type { ProviderIdType } from './ProviderId.js';
 
-import { ApiKeyStore } from './ApiKeyStore.js';
 import { PersistedStore } from '../../storage/PersistedStore.js';
 import { StorageKeys } from '../../storage/StorageKeys.js';
-import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
+import { ApiKeyStore } from './ApiKeyStore.js';
 
 const _store = new PersistedStore<string>(StorageKeys.LLM_BACKEND);
 
@@ -36,7 +36,8 @@ export class ActiveBackend {
   }
 
   static subscribe(listener: StoreListener<string>): () => void {
-    return _store.subscribe(listener);
+    const result = _store.subscribe(listener);
+    return result;
   }
 }
 

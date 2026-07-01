@@ -20,8 +20,8 @@
 import { StorageKeys } from './StorageKeys.js';
 
 export type StoreEvent<T> =
-  | { readonly 'type': 'set'; readonly 'value': T }
-  | { readonly 'type': 'clear' };
+  | { 'type': 'set'; 'value': T }
+  | { 'type': 'clear' };
 
 export type StoreListener<T> = (event: StoreEvent<T>) => void;
 

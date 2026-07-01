@@ -55,7 +55,7 @@ export namespace PipelineObserver {
         const elapsed = startMs !== undefined && completeMs !== undefined
           ? Math.round(completeMs - startMs)
           : 0;
-        logger.debug(Log.entry({
+        logger.trace(Log.entry({
           'component': 'pipeline',
           'context': { 'elapsed': elapsed, 'output': output ?? '(terminal)' },
           'message': `node end ${nodeName} -> ${output ?? '(terminal)'} (${elapsed}ms)`,
@@ -65,7 +65,7 @@ export namespace PipelineObserver {
       'onNodeStart': function(nodeName: string, _state: NodeStateInterface, placementPath: readonly string[]) {
         const key = `${nodeName}/${placementPath.join('/')}`;
         timing.event(TimingEvent.create().component('node').operation(key).status(TIMING_STATUS.START).build());
-        logger.debug(Log.entry({
+        logger.trace(Log.entry({
           'component': 'pipeline',
           'context': { 'path': placementPath.join('/') },
           'message': `node start ${nodeName} path=${placementPath.join('/')}`,
@@ -73,7 +73,7 @@ export namespace PipelineObserver {
         }));
       },
       'onPhaseEnter': function(dagName: string, phase: 'pre' | 'post', placementName: string, _state: NodeStateInterface, _placementPath: readonly string[]) {
-        logger.debug(Log.entry({
+        logger.trace(Log.entry({
           'component': 'pipeline',
           'context': { 'phase': phase, 'placement': placementName },
           'message': `phase enter dag=${dagName} ${phase}/${placementName}`,
@@ -81,7 +81,7 @@ export namespace PipelineObserver {
         }));
       },
       'onPhaseExit': function(dagName: string, phase: 'pre' | 'post', placementName: string, _state: NodeStateInterface, _placementPath: readonly string[]) {
-        logger.debug(Log.entry({
+        logger.trace(Log.entry({
           'component': 'pipeline',
           'context': { 'phase': phase, 'placement': placementName },
           'message': `phase exit dag=${dagName} ${phase}/${placementName}`,

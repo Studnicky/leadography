@@ -151,7 +151,7 @@ export class DecodeEdgeGuardNode extends ScalarNode<NormalizeFlowState, Output> 
       const validationErrors = LeadographyRegistry.validate(schema, record);
       if (!validationErrors.ok) {
         const reason = validationErrors.items
-          .map((e) => `${e.path ? e.path + ': ' : ''}${e.message}`)
+          .map((e) => { const result = `${e.path ? `${e.path  }: ` : ''}${e.message}`; return result; })
           .join('; ');
         const rejectReason = `schema validation failed at load: ${reason}`;
         state.decodeOutcome = { 'ok': false, 'reason': rejectReason };

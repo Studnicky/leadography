@@ -23,8 +23,8 @@ import { StorageKeys } from '../../storage/StorageKeys.js';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type OnboardingStateType = {
-  readonly 'complete': boolean;
-  readonly 'step': number;
+  'complete': boolean;
+  'step': number;
 };
 
 // ── Module-level singleton store ──────────────────────────────────────────────

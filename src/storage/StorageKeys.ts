@@ -17,7 +17,7 @@ export const StorageKeys = {
   /** User's preferred Ollama model name. */
   'OLLAMA_MODEL': 'leadography-ollama-model',
   /** Myrm-driven onboarding state: { complete: boolean, step: number }. */
-  'ONBOARDING': 'leadography-onboarding',
+  'ONBOARDING': 'leadography-onboarding'
 } as const;
 
 export type StorageKeyType = (typeof StorageKeys)[keyof typeof StorageKeys];

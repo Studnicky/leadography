@@ -194,8 +194,8 @@ export class LeadoLayerFactory {
     palette: PaletteArtifact['rgba'] | null
   ): Layer[] {
     if (pockets.length === 0) { return []; }
-    const scaleColor: Color = palette?.['tier-scale-base'] ?? FALLBACK_TIER['scale'];
-    const poisonColor: Color = palette?.['tier-poison-base'] ?? FALLBACK_TIER['poison'];
+    const scaleColor: Color = palette?.['tier-scale-base'] ?? FALLBACK_TIER.scale;
+    const poisonColor: Color = palette?.['tier-poison-base'] ?? FALLBACK_TIER.poison;
     const [sr, sg, sb] = rgbOf(scaleColor);
     const [pr, pg, pb] = rgbOf(poisonColor);
     const scalePockets = pockets.filter((p) => { return p.tier !== 'poison'; });
@@ -206,7 +206,8 @@ export class LeadoLayerFactory {
         'colorRange': [[sr, sg, sb, 0], [sr, sg, sb, 128], [sr, sg, sb, 210]],
         'data': scalePockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
-        'getWeight': (d: PocketType) => { return Math.log1p(d.count); },
+        'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
+          return result; },
         'id': 'heat-scale',
         'radiusPixels': 40
       }));
@@ -216,7 +217,8 @@ export class LeadoLayerFactory {
         'colorRange': [[pr, pg, pb, 0], [pr, pg, pb, 128], [pr, pg, pb, 210]],
         'data': poisonPockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
-        'getWeight': (d: PocketType) => { return Math.log1p(d.count); },
+        'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
+          return result; },
         'id': 'heat-poison',
         'radiusPixels': 40
       }));

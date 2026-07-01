@@ -43,7 +43,7 @@ export type AppEventType =
   | { 'drilldownConfig': DrillDownConfig.Type; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
-  | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
+  | { 'mode': '2d' | '3d' | 'graph'; 'type': 'SET_MAP_MODE'; }
   | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
   | { 'type': 'MAP_READY' }
   | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }

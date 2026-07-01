@@ -143,6 +143,20 @@ export class WorkerQueryClient {
     );
   }
 
+  graph(
+    args: Omit<Protocol.GraphQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.GraphResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.GraphQueryMsgType = { ...args, 'queryId': queryId, 'type': 'graph:query' };
+    return this._request(
+      msg,
+      (m): m is Protocol.GraphResultMsgType =>
+      {return m.type === 'graph:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
   explainBadData(
     args: Omit<Protocol.ExplainBadDataQueryMsgType, 'queryId' | 'type'>,
     timeoutMs = DEFAULT_TIMEOUT_MS

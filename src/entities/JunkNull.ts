@@ -17,7 +17,7 @@
  */
 
 /** Lowercase sentinel values that represent absent data in provider exports. */
-const JUNK_TOKENS = new Set(['', 'null', 'undefined', 'n/a', 'na', 'none', '-']);
+const JUNK_TOKENS = new Set(['', '-', 'n/a', 'na', 'none', 'null', 'undefined']);
 
 export namespace JunkNull {
 

@@ -14,7 +14,8 @@ export namespace CountryCode {
    * present in the centroid table. 'ZZ' and other non-codes return false.
    */
   export function isValid(code: string): boolean {
-    return CountryCentroid.CODES.includes(code);
+    const result = CountryCentroid.CODES.includes(code);
+    return result;
   }
 
   /**

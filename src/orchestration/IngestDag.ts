@@ -13,13 +13,10 @@
  *     graphio-chain for backward-compatible graph population (used by tests
  *     and the deferred graphio stage in Wave 2).
  *
- * Scatter-rows variants:
- *   - load-only: reservoir-batched scatter (capacity = batchSize, grouped by
- *     `type` field) with adaptive concurrency from `StageConfig`. Enables the
- *     high-throughput bounded-fold path on the browser hot path.
- *   - full: original sequential scatter (concurrency = 1, no reservoir).
- *     Preserves the deterministic per-item graph-write order required by the
- *     graphio chain and the insight preset test suite.
+ * Scatter-rows: both variants (load-only and full/graphio) use a reservoir-batched
+ * scatter (capacity = batchSize, grouped by `type` field) with adaptive concurrency
+ * from `StageConfig`. The N3 graph store is set-based so batched concurrency is
+ * safe on the full graphio path as well as the load path.
  *
  * Export: `IngestDag.build(services, opts?)` returns a `BuildResult` containing
  * the fully wired `Dagonizer` engine and a shared `EnrichGeoNode` instance.
@@ -307,18 +304,13 @@ export class IngestDag {
 
   // ── ingest-upload (top-level per-source DAG) ─────────────────────────────────
   //
-  // Load-only path (`withGraph: false`): reservoir-batched scatter with adaptive
-  // concurrency and batchSize from StageConfig. Enables the high-throughput
-  // stream → enrich → bounded-fold pipeline on the browser hot path.
-  //
-  // Full path (`withGraph: true`, default): original scatter without reservoir or
-  // explicit concurrency (defaults to 1). Preserves the original sequential
-  // per-item graph-write behavior required by the graphio chain and the insight
-  // preset tests.
+  // Both paths use the same reservoir-batched scatter with adaptive concurrency
+  // and batchSize from StageConfig. The N3 graph store is set-based (insertion
+  // order does not affect SPARQL results or segment-fold accumulation), so
+  // batched concurrency is safe on the full graphio path as well as the load path.
 
   static #buildIngestUpload(
-    config: StageConfig.ResolvedType,
-    withGraph: boolean
+    config: StageConfig.ResolvedType
   ): DAGType {
     const sharedParse = new DAGBuilder('ingest-upload', '1.0.0')
       .entrypoint('identify-format')
@@ -358,34 +350,23 @@ export class IngestDag {
       'partial': 'done'
     };
 
-    const withScatter = withGraph
-      // Full (graphio) path: original sequential scatter — no reservoir, no
-      // explicit concurrency. Preserves the deterministic per-item graph-write
-      // order required by the graphio chain and the insight preset test suite.
-      ? sharedParse.scatter(
-        'scatter-rows',
-        'parsedRows',
-        { 'dag': 'normalize-record' },
-        scatterOutputs,
-        {
-          'gather': { 'strategy': 'segment-fold' },
-          'inputs': { 'fileId': 'payload.fileId' }
-        }
-      )
-      // Load-only path: reservoir-batched scatter with adaptive concurrency and
-      // batchSize from StageConfig. Groups items by `type` for stratified batching.
-      : sharedParse.scatter(
-        'scatter-rows',
-        'parsedRows',
-        { 'dag': 'normalize-record' },
-        scatterOutputs,
-        {
-          'concurrency': config.concurrency,
-          'gather': { 'strategy': 'segment-fold' },
-          'inputs': { 'fileId': 'payload.fileId' },
-          'reservoir': { 'capacity': config.batchSize, 'keyField': 'type' }
-        }
-      );
+    // Both paths (load-only and full/graphio) use the same reservoir/concurrency
+    // knobs from StageConfig. The graphio chain writes to an N3 set-based store:
+    // insertion order does not affect SPARQL results or gather accumulation, so
+    // batched concurrency is safe on both paths. `segment-fold` is additive and
+    // order-independent.
+    const withScatter = sharedParse.scatter(
+      'scatter-rows',
+      'parsedRows',
+      { 'dag': 'normalize-record' },
+      scatterOutputs,
+      {
+        'concurrency': config.concurrency,
+        'gather': { 'strategy': 'segment-fold' },
+        'inputs': { 'fileId': 'payload.fileId' },
+        'reservoir': { 'capacity': config.batchSize, 'keyField': 'type' }
+      }
+    );
 
     const dag = withScatter
       .terminal('done')
@@ -519,7 +500,7 @@ export class IngestDag {
       engine.registerDAG(IngestDag.#buildNormalizeRecordLoad(services, llmClient), () => { return new NormalizeFlowState(); });
     }
 
-    engine.registerDAG(IngestDag.#buildIngestUpload(config, withGraph), () => { return new IngestUploadState(); });
+    engine.registerDAG(IngestDag.#buildIngestUpload(config), () => { return new IngestUploadState(); });
 
     return new IngestDag.BuildResult(engine, enrichGeoNode);
   }

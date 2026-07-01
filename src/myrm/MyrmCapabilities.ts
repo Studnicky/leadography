@@ -378,18 +378,18 @@ export namespace MyrmCapabilities {
         '$id': 'urn:leadography:myrm:args:set-map-mode',
         'additionalProperties': false,
         'description': 'Args for the set-map-mode command capability.',
-        'examples': [{ 'mode': '3d' }, { 'mode': '2d' }],
+        'examples': [{ 'mode': '3d' }, { 'mode': '2d' }, { 'mode': 'graph' }],
         'properties': {
           'mode': {
-            'description': 'Map display mode: 2d for flat top-down view, 3d for perspective globe view.',
-            'enum': ['2d', '3d'],
+            'description': 'Map display mode: 2d for flat top-down view, 3d for perspective globe view, graph for the data-relationship graph explorer.',
+            'enum': ['2d', '3d', 'graph'],
             'type': 'string'
           }
         },
         'required': ['mode'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to switch the map between flat (2D) and perspective globe (3D) view. Pass mode 2d or 3d.',
+      'description': 'Use when the user wants to switch the main stage between flat map (2d), perspective globe (3d), and data-graph explorer (graph) views. Pass mode 2d, 3d, or graph.',
       'name': 'set-map-mode',
       'type': 'command'
     },

@@ -48,7 +48,7 @@ export class ValidatePostEnrichNode extends ScalarNode<NormalizeFlowState, Outpu
     if (errors.ok) { return NodeOutputBuilder.of('ok'); }
 
     const reason = errors.items
-      .map((e) => `${e.path ? e.path + ': ' : ''}${e.message}`)
+      .map((e) => { const result = `${e.path ? `${e.path  }: ` : ''}${e.message}`; return result; })
       .join('; ');
     const rejectReason = `schema validation failed at enrich: ${reason}`;
     state.decodeOutcome = { 'ok': false, 'reason': rejectReason };

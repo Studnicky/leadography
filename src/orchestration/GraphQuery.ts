@@ -1,0 +1,556 @@
+/**
+ * GraphQuery — BFS typed-subgraph handler for the `graph:query` worker message.
+ *
+ * Traverses the reified RDF graph from a root entity IRI up to `depth` hops
+ * (capped at 3) over four edge classes with two distinct join topologies:
+ *
+ *   Identity   — `owl:sameAs` in `…:graph:identity` (symmetric, both directions).
+ *   Provenance — `prov:wasDerivedFrom` in `…:graph:provenance` (both directions).
+ *   Identity join-keys — DIRECT record↔record edges for genuinely low-fan-out
+ *                identifiers: clickId (click↔postback), transactionId
+ *                (postback↔spend), leadId (lead↔postback), and platform click
+ *                ids gclid/fbclid/ttclid/msclkid (click↔lead). Two records
+ *                sharing the value are linked directly.
+ *   Dimension join-keys — HUB-AND-SPOKE for high-fan-out dimensions. campaignId
+ *                and offerId do NOT create record↔record edges. Instead each
+ *                distinct value synthesizes ONE hub node; every record carrying
+ *                that value links to the hub. The traversal path
+ *                `spend → campaign-hub ← postback` is the value: two records that
+ *                share a campaignId connect through one Campaign node, never
+ *                directly. Hub nodes are synthetic (not in the data graph):
+ *                  campaignId → `urn:leadography:entity:campaign:{value}`
+ *                               (class CampaignClass, recordType campaign_fact).
+ *                  offerId    → `urn:leadography:dimension:offer:{value}`
+ *                               (class `urn:leadography:dimension:offer`).
+ *                Generators emit no campaign_fact rows, so the hub is the only
+ *                Campaign representation in the graph.
+ *
+ * For each visited data-graph subject, quads are fetched from `…:graph:data` and
+ * decoded via `EntitySchemaByType` + `LeadographyRegistry.fromQuads`. The
+ * `recordType` predicate is the fast class discriminator. Nodes that cannot
+ * decode cleanly are returned as `class: 'unknown'` rather than dropped. Hub
+ * nodes are recognized by IRI prefix and returned synthetically without a
+ * data-graph query.
+ *
+ * Label strategy (§5a):
+ *   click    → clickId value
+ *   lead     → email | phone | leadId (first non-null)
+ *   postback → transactionId value
+ *   spend    → campaignId value
+ *   campaign → campaignId value
+ *   hub      → the dimension value (campaignId / offerId)
+ *   else     → last `:` segment of the IRI
+ *
+ * @module
+ */
+
+import type { QuadInterface } from '@studnicky/json-tology/interfaces';
+
+import { DataFactory } from 'n3';
+
+import type { Protocol } from '../app/worker/protocol.js';
+import type { GraphStoreAdapterInterface } from '../graph/types/GraphStoreAdapterInterface.js';
+
+import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
+import { LeadographyIris } from '../ontology/LeadographyIris.js';
+import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
+
+// ── IRI constants ─────────────────────────────────────────────────────────────
+
+const OWL_SAME_AS           = `${LeadographyIris.OWL}sameAs` as const;
+const PROV_WAS_DERIVED_FROM = LeadographyIris.provWasDerivedFrom;
+
+/** Dimension class IRI for the synthesized offer hub. */
+const OFFER_DIMENSION_CLASS = 'urn:leadography:dimension:offer' as const;
+
+// ── Dimension-hub specifications (high-fan-out → hub-and-spoke) ────────────────
+
+/**
+ * A dimension hub: a synthetic node minted per distinct join-key value so that
+ * many records sharing the value converge on one node instead of forming an N²
+ * record↔record mesh.
+ */
+type HubSpecType = {
+  /** Ontology / dimension class IRI stamped on the synthesized hub node. */
+  'classIri': string;
+  /** IRI prefix; the hub IRI is `${iriPrefix}${value}`. */
+  'iriPrefix': string;
+  /** The join-key predicate IRI that feeds this hub. */
+  'predicate': string;
+  /** Human relation label for the record↔hub edge. */
+  'predicateLabel': string;
+  /** recordType discriminator stamped on the hub node; absent for pure dimensions. */
+  'recordType'?: string;
+};
+
+const DIMENSION_HUBS: readonly HubSpecType[] = [
+  {
+    'classIri':       LeadographyIris.CampaignClass,
+    'iriPrefix':      `${LeadographyIris.CampaignClass}:`,
+    'predicate':      LeadographyIris.campaignIdPred,
+    'predicateLabel': 'campaign',
+    'recordType':     'campaign_fact'
+  },
+  {
+    'classIri':       OFFER_DIMENSION_CLASS,
+    'iriPrefix':      `${OFFER_DIMENSION_CLASS}:`,
+    'predicate':      LeadographyIris.offerIdPred,
+    'predicateLabel': 'offer'
+  }
+];
+
+const DIMENSION_HUB_BY_PREDICATE: ReadonlyMap<string, HubSpecType> = new Map(
+  DIMENSION_HUBS.map((spec) => {return [spec.predicate, spec];})
+);
+
+// ── Identity join-key predicate set (low-fan-out → DIRECT record↔record) ───────
+
+const IDENTITY_KEY_PREDICATES: ReadonlySet<string> = new Set([
+  LeadographyIris.clickIdPred,
+  LeadographyIris.fbclidPred,
+  LeadographyIris.gclidPred,
+  LeadographyIris.leadIdPred,
+  LeadographyIris.msclkidPred,
+  LeadographyIris.transactionIdPred,
+  LeadographyIris.ttclidPred
+]);
+
+// ── Predicate → human relation label dispatch map ────────────────────────────
+
+const PREDICATE_LABEL: ReadonlyMap<string, string> = new Map([
+  [LeadographyIris.campaignIdPred,    'campaign'],
+  [LeadographyIris.clickIdPred,       'click'],
+  [LeadographyIris.fbclidPred,        'fbclid'],
+  [LeadographyIris.gclidPred,         'gclid'],
+  [LeadographyIris.leadIdPred,        'lead'],
+  [LeadographyIris.msclkidPred,       'msclkid'],
+  [LeadographyIris.offerIdPred,       'offer'],
+  [LeadographyIris.transactionIdPred, 'transaction'],
+  [LeadographyIris.ttclidPred,        'ttclid'],
+  [OWL_SAME_AS,           'identity'],
+  [PROV_WAS_DERIVED_FROM, 'derivedFrom']
+]);
+
+// ── recordType → ontology class IRI dispatch map ──────────────────────────────
+
+const CLASS_BY_RECORD_TYPE: ReadonlyMap<string, string> = new Map([
+  ['campaign_fact', LeadographyIris.CampaignClass],
+  ['click_fact',    LeadographyIris.ClickClass],
+  ['lead_fact',     LeadographyIris.LeadClass],
+  ['postback_fact', LeadographyIris.PostbackClass],
+  ['quality_fact',  LeadographyIris.QualityClass],
+  ['spend_fact',    LeadographyIris.SpendClass]
+]);
+
+// ── Internal types ────────────────────────────────────────────────────────────
+
+/** A discovered edge (subject → neighbor) with its predicate IRI. */
+type DiscoveredEdgeType = {
+  'dst': string;
+  'predicate': string;
+  'src': string;
+};
+
+const MAX_DEPTH     = 3;
+const DEFAULT_LIMIT = 500;
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Extract the last `:` segment of an IRI as a fallback label. */
+function iriSuffix(iri: string): string {
+  const idx = iri.lastIndexOf(':');
+  return idx >= 0 ? iri.slice(idx + 1) : iri;
+}
+
+/** Match an IRI against the dimension-hub prefixes; null when it is not a hub. */
+function matchHub(iri: string): HubSpecType | null {
+  for (const spec of DIMENSION_HUBS) {
+    if (iri.startsWith(spec.iriPrefix)) { return spec; }
+  }
+  return null;
+}
+
+/** Builds human-readable labels for decoded graph nodes following the §5a strategy. */
+class Label {
+  static build(
+    recordType: string,
+    decoded: Record<string, unknown>,
+    entityIri: string
+  ): string {
+    const str = (v: unknown): string | null => {
+      if (typeof v === 'string' && v.length > 0) { return v; }
+      return null;
+    };
+
+    if (recordType === 'click_fact') {
+      return str(decoded['clickId']) ?? iriSuffix(entityIri);
+    }
+    if (recordType === 'lead_fact') {
+      return (
+        str(decoded['email']) ??
+        str(decoded['phone']) ??
+        str(decoded['leadId']) ??
+        iriSuffix(entityIri)
+      );
+    }
+    if (recordType === 'postback_fact') {
+      return str(decoded['transactionId']) ?? iriSuffix(entityIri);
+    }
+    if (recordType === 'spend_fact') {
+      return str(decoded['campaignId']) ?? iriSuffix(entityIri);
+    }
+    if (recordType === 'campaign_fact') {
+      return str(decoded['campaignId']) ?? iriSuffix(entityIri);
+    }
+    return iriSuffix(entityIri);
+  }
+}
+
+/** Builds a flat properties bag from a decoded record for the graph inspector. */
+class Properties {
+  static build(
+    decoded: Record<string, unknown>
+  ): Record<string, null | number | string> {
+    const out: Record<string, null | number | string> = {};
+    for (const [k, v] of Object.entries(decoded)) {
+      if (v === null || typeof v === 'string' || typeof v === 'number') {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+}
+
+/**
+ * Check whether a predicate should be traversed given the edge filter.
+ * When both `predicates` and `excludePredicates` are specified, `predicates`
+ * acts as a whitelist and `excludePredicates` applies additionally.
+ */
+function predicateAllowed(
+  predicate: string,
+  edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
+): boolean {
+  if (edgeFilter === undefined) { return true; }
+  const { excludePredicates, predicates } = edgeFilter;
+  if (predicates !== undefined && !predicates.includes(predicate)) { return false; }
+  if (excludePredicates?.includes(predicate) === true) { return false; }
+  return true;
+}
+
+/**
+ * Typed subgraph BFS handler.
+ *
+ * `handle(msg, graphStore)` — executes BFS from `msg.entityIri`, respects
+ * `msg.depth` (capped at MAX_DEPTH), `msg.limit`, `msg.edgeFilter`, and
+ * `msg.nodeTypeFilter`, then decodes each visited node into an ontology-classed,
+ * labeled `GraphNodeType`. Dimension join-keys route through synthetic hub
+ * nodes; identity join-keys stay direct record↔record edges.
+ */
+export class GraphQuery {
+
+  /**
+   * Execute the graph:query BFS and return the typed subgraph.
+   *
+   * Every emitted edge references a node that is present in the returned node
+   * set — high-fan-out hub spokes beyond `limit` are dropped rather than
+   * force-materialized (the UI expands further on demand). On decode failure a
+   * data-graph node is recorded with `class: 'unknown'`, never silently dropped.
+   */
+  static async handle(
+    msg: Protocol.GraphQueryMsgType,
+    graphStore: GraphStoreAdapterInterface
+  ): Promise<Protocol.GraphSubgraphType> {
+    const depth      = Math.min(msg.depth, MAX_DEPTH);
+    const limit      = msg.limit ?? DEFAULT_LIMIT;
+    const edgeFilter = msg.edgeFilter;
+    const typeFilter = msg.nodeTypeFilter !== undefined
+      ? new Set(msg.nodeTypeFilter)
+      : null;
+
+    // ── BFS state ─────────────────────────────────────────────────────────────
+    const visited  = new Set<string>();
+    const edges: Protocol.GraphEdgeType[] = [];
+    const edgeKeys = new Set<string>(); // dedup key "src|dst|pred"
+
+    let frontier: string[] = [msg.entityIri];
+    visited.add(msg.entityIri);
+
+    for (let hop = 0; hop < depth && frontier.length > 0 && visited.size < limit; hop++) {
+      const nextFrontier: string[] = [];
+
+      for (const src of frontier) {
+        const discovered = await GraphQuery._findNeighbors(src, graphStore, edgeFilter);
+
+        for (const edge of discovered) {
+          // Bound the graph by `limit`: only admit a new neighbor when there is
+          // budget. Edges to already-visited nodes are always recorded; edges to
+          // unvisited nodes are dropped once the budget is exhausted so we never
+          // reference a node absent from the result.
+          if (!visited.has(edge.dst)) {
+            if (visited.size >= limit) { continue; }
+            visited.add(edge.dst);
+            nextFrontier.push(edge.dst);
+          }
+
+          const edgeKey = `${edge.src}|${edge.dst}|${edge.predicate}`;
+          if (!edgeKeys.has(edgeKey)) {
+            edgeKeys.add(edgeKey);
+            edges.push({
+              'dst':            edge.dst,
+              'predicate':      edge.predicate,
+              'predicateLabel': PREDICATE_LABEL.get(edge.predicate) ?? iriSuffix(edge.predicate),
+              'src':            edge.src
+            });
+          }
+        }
+      }
+
+      frontier = nextFrontier;
+    }
+
+    // ── Decode nodes ──────────────────────────────────────────────────────────
+    const nodesExplored = visited.size;
+    const nodes: Protocol.GraphNodeType[] = [];
+
+    for (const iri of visited) {
+      const node = await GraphQuery._decodeNode(iri, graphStore);
+      if (typeFilter !== null && !typeFilter.has(node.class)) { continue; }
+      nodes.push(node);
+    }
+
+    return {
+      'depth':         depth,
+      'edges':         edges,
+      'nodes':         nodes,
+      'nodesExplored': nodesExplored
+    };
+  }
+
+  // ── Private helpers ─────────────────────────────────────────────────────────
+
+  /**
+   * Fetch all single-hop neighbors of `src`.
+   *
+   * When `src` is a synthetic dimension hub, the neighbors are its spokes: every
+   * data-graph subject carrying the hub's predicate + value. Otherwise `src` is a
+   * data-graph record and neighbors come from identity, provenance, dimension-hub
+   * (record → hub), and identity-key (direct record↔record) edges.
+   */
+  private static async _findNeighbors(
+    src: string,
+    graphStore: GraphStoreAdapterInterface,
+    edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
+  ): Promise<DiscoveredEdgeType[]> {
+    const hub = matchHub(src);
+    if (hub !== null) {
+      return await GraphQuery._findHubSpokes(src, hub, graphStore, edgeFilter);
+    }
+    return await GraphQuery._findRecordNeighbors(src, graphStore, edgeFilter);
+  }
+
+  /**
+   * Expand a dimension hub into its spokes: all data-graph subjects that carry
+   * the hub's predicate with the hub's value. Emits hub → subject edges.
+   */
+  private static async _findHubSpokes(
+    hubIri: string,
+    hub: HubSpecType,
+    graphStore: GraphStoreAdapterInterface,
+    edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
+  ): Promise<DiscoveredEdgeType[]> {
+    if (!predicateAllowed(hub.predicate, edgeFilter)) { return []; }
+
+    const value    = hubIri.slice(hub.iriPrefix.length);
+    const dataNode = DataFactory.namedNode(LeadographyIris.dataGraph);
+
+    const all = await graphStore.getTriples({
+      'graph':     dataNode,
+      'predicate': DataFactory.namedNode(hub.predicate)
+    });
+
+    const results: DiscoveredEdgeType[] = [];
+    for (const t of all.data ?? []) {
+      if (t.subject.termType !== 'NamedNode') { continue; }
+      if (t.object.value !== value) { continue; }
+      results.push({ 'dst': t.subject.value, 'predicate': hub.predicate, 'src': hubIri });
+    }
+    return results;
+  }
+
+  /**
+   * Fetch identity, provenance, dimension-hub, and identity-key neighbors of a
+   * data-graph record subject.
+   */
+  private static async _findRecordNeighbors(
+    src: string,
+    graphStore: GraphStoreAdapterInterface,
+    edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
+  ): Promise<DiscoveredEdgeType[]> {
+    const results: DiscoveredEdgeType[] = [];
+    const srcNode = DataFactory.namedNode(src);
+
+    // ── Identity edges (owl:sameAs, symmetric) ────────────────────────────────
+    if (predicateAllowed(OWL_SAME_AS, edgeFilter)) {
+      const identityNode = DataFactory.namedNode(LeadographyIris.identityGraph);
+
+      const fwd = await graphStore.getTriples({
+        'graph':     identityNode,
+        'predicate': DataFactory.namedNode(OWL_SAME_AS),
+        'subject':   srcNode
+      });
+      for (const t of fwd.data ?? []) {
+        if (t.object.termType === 'NamedNode') {
+          results.push({ 'dst': t.object.value, 'predicate': OWL_SAME_AS, 'src': src });
+        }
+      }
+
+      const bwd = await graphStore.getTriples({
+        'graph':     identityNode,
+        'object':    srcNode,
+        'predicate': DataFactory.namedNode(OWL_SAME_AS)
+      });
+      for (const t of bwd.data ?? []) {
+        if (t.subject.termType === 'NamedNode') {
+          results.push({ 'dst': t.subject.value, 'predicate': OWL_SAME_AS, 'src': src });
+        }
+      }
+    }
+
+    // ── Provenance edges (prov:wasDerivedFrom, both directions) ───────────────
+    if (predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)) {
+      const provNode = DataFactory.namedNode(LeadographyIris.provenanceGraph);
+
+      const fwd = await graphStore.getTriples({
+        'graph':     provNode,
+        'predicate': DataFactory.namedNode(PROV_WAS_DERIVED_FROM),
+        'subject':   srcNode
+      });
+      for (const t of fwd.data ?? []) {
+        if (t.object.termType === 'NamedNode') {
+          results.push({ 'dst': t.object.value, 'predicate': PROV_WAS_DERIVED_FROM, 'src': src });
+        }
+      }
+
+      const bwd = await graphStore.getTriples({
+        'graph':     provNode,
+        'object':    srcNode,
+        'predicate': DataFactory.namedNode(PROV_WAS_DERIVED_FROM)
+      });
+      for (const t of bwd.data ?? []) {
+        if (t.subject.termType === 'NamedNode') {
+          results.push({ 'dst': t.subject.value, 'predicate': PROV_WAS_DERIVED_FROM, 'src': src });
+        }
+      }
+    }
+
+    // ── Join-key edges from the data graph ────────────────────────────────────
+    // Fetch src's data-graph triples once; route each join-key predicate to its
+    // topology: dimension keys → record→hub; identity keys → record↔record.
+    const dataNode   = DataFactory.namedNode(LeadographyIris.dataGraph);
+    const srcTriples = await graphStore.getTriples({ 'graph': dataNode, 'subject': srcNode });
+
+    for (const triple of srcTriples.data ?? []) {
+      const predIri = triple.predicate.value;
+
+      const hubSpec = DIMENSION_HUB_BY_PREDICATE.get(predIri);
+      if (hubSpec !== undefined) {
+        if (!predicateAllowed(predIri, edgeFilter)) { continue; }
+        const hubIri = `${hubSpec.iriPrefix}${triple.object.value}`;
+        results.push({ 'dst': hubIri, 'predicate': predIri, 'src': src });
+        continue;
+      }
+
+      if (IDENTITY_KEY_PREDICATES.has(predIri)) {
+        if (!predicateAllowed(predIri, edgeFilter)) { continue; }
+        const shared = await graphStore.getTriples({
+          'graph':     dataNode,
+          'object':    triple.object,
+          'predicate': triple.predicate
+        });
+        for (const s of shared.data ?? []) {
+          if (s.subject.termType !== 'NamedNode') { continue; }
+          if (s.subject.value === src) { continue; }
+          results.push({ 'dst': s.subject.value, 'predicate': predIri, 'src': src });
+        }
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * Resolve a visited IRI to a typed node.
+   *
+   * Synthetic dimension hubs are recognized by IRI prefix and returned directly
+   * (class + label + optional recordType, no properties) without a data-graph
+   * query. Data-graph records are fetched and decoded via the entity schemas.
+   */
+  private static async _decodeNode(
+    iri: string,
+    graphStore: GraphStoreAdapterInterface
+  ): Promise<Protocol.GraphNodeType> {
+    const hub = matchHub(iri);
+    if (hub !== null) {
+      const value = iri.slice(hub.iriPrefix.length);
+      if (hub.recordType !== undefined) {
+        return { 'class': hub.classIri, 'iri': iri, 'label': value, 'recordType': hub.recordType };
+      }
+      return { 'class': hub.classIri, 'iri': iri, 'label': value };
+    }
+
+    const dataNode    = DataFactory.namedNode(LeadographyIris.dataGraph);
+    const subjectNode = DataFactory.namedNode(iri);
+
+    const result = await graphStore.getTriples({ 'graph': dataNode, 'subject': subjectNode });
+    if (!result.success || result.data === null || result.data.length === 0) {
+      return { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) };
+    }
+
+    const quads = result.data as unknown as QuadInterface[];
+
+    // Fast-path: find recordType triple to avoid iterating all schemas.
+    const recordTypePredIri = LeadographyIris.recordTypePred;
+    let recordType: string | undefined;
+    for (const triple of result.data) {
+      if (triple.predicate.value === recordTypePredIri) {
+        recordType = triple.object.value;
+        break;
+      }
+    }
+
+    if (recordType !== undefined) {
+      const schema = EntitySchemaByType.map.get(recordType);
+      if (schema !== undefined) {
+        const instances = LeadographyRegistry.fromQuads(schema, quads) as unknown as Record<string, unknown>[];
+        if (instances.length > 0) {
+          const decoded = instances[0]!;
+          return {
+            'class':      CLASS_BY_RECORD_TYPE.get(recordType) ?? 'unknown',
+            'iri':        iri,
+            'label':      Label.build(recordType, decoded, iri),
+            'properties': Properties.build(decoded),
+            'recordType': recordType
+          };
+        }
+      }
+    }
+
+    // Fallback: try all schemas.
+    for (const [rt, schema] of EntitySchemaByType.map) {
+      const instances = LeadographyRegistry.fromQuads(schema, quads) as unknown as Record<string, unknown>[];
+      if (instances.length > 0) {
+        const decoded = instances[0]!;
+        return {
+          'class':      CLASS_BY_RECORD_TYPE.get(rt) ?? 'unknown',
+          'iri':        iri,
+          'label':      Label.build(rt, decoded, iri),
+          'properties': Properties.build(decoded),
+          'recordType': rt
+        };
+      }
+    }
+
+    return { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) };
+  }
+
+}

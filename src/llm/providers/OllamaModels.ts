@@ -6,9 +6,10 @@
  * @module
  */
 
+import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
+
 import { PersistedStore } from '../../storage/PersistedStore.js';
 import { StorageKeys } from '../../storage/StorageKeys.js';
-import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
 
 const _store = new PersistedStore<string>(StorageKeys.OLLAMA_MODEL);
 
@@ -26,7 +27,8 @@ export class OllamaModels {
   }
 
   static subscribe(listener: StoreListener<string>): () => void {
-    return _store.subscribe(listener);
+    const result = _store.subscribe(listener);
+    return result;
   }
 }
 

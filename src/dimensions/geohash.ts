@@ -80,6 +80,6 @@ export class Geohash {
    * @param s - Candidate geohash string.
    */
   static isValid(s: string): boolean {
-    return s.length > 0 && Array.from(s).every((c) => BASE32.includes(c));
+    return s.length > 0 && Array.from(s).every((c) => { const result = BASE32.includes(c); return result; });
   }
 }

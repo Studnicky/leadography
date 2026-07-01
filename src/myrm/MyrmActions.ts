@@ -256,7 +256,7 @@ const dispatch: Record<string, HandlerFn> = {
 
   'set-map-mode': (args, _lookup, _makeId) => {
     const mode = args['mode'];
-    if (mode !== '2d' && mode !== '3d') {return [];}
+    if (mode !== '2d' && mode !== '3d' && mode !== 'graph') {return [];}
     return [{ 'mode': mode, 'type': 'SET_MAP_MODE' }];
   },
 

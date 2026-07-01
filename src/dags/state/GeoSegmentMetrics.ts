@@ -211,10 +211,10 @@ export namespace GeoSegmentMetrics {
    *   (from click_fact records only — records with real geo coordinates).
    */
   export type CampaignAccumulatorsType = {
-    /** Σ spend_fact.spend per campaignId. */
-    'campaignSpend': Record<string, number>;
     /** click_fact click count per bucket key per campaignId. */
     'campaignCellClicks': Record<string, Record<string, number>>;
+    /** Σ spend_fact.spend per campaignId. */
+    'campaignSpend': Record<string, number>;
   };
 
   /**

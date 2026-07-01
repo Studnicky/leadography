@@ -1,44 +1,44 @@
-import * as React from 'react';
 import { ChevronDownIcon } from 'lucide-react';
+import * as React from 'react';
 
 import { cn } from '../lib/utils.js';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuTrigger,
+  DropdownMenuTrigger
 } from './dropdown-menu.js';
 
 type MultiSelectOption = {
-  readonly label: string;
-  readonly value: string;
+  readonly 'label': string;
+  readonly 'value': string;
 };
 
 type MultiSelectProps = {
-  readonly disabled?: boolean;
-  readonly onChange: (values: string[]) => void;
-  readonly options: readonly MultiSelectOption[];
-  readonly placeholder?: string;
-  readonly values: readonly string[];
+  readonly 'disabled'?: boolean;
+  readonly 'onChange': (values: string[]) => void;
+  readonly 'options': readonly MultiSelectOption[];
+  readonly 'placeholder'?: string;
+  readonly 'values': readonly string[];
 };
 
 export function MultiSelect({
-  options,
-  values,
-  onChange,
-  placeholder = 'Select…',
   disabled = false,
+  onChange,
+  options,
+  placeholder = 'Select…',
+  values
 }: MultiSelectProps): React.JSX.Element {
   const selectedLabels = options
-    .filter((opt) => values.includes(opt.value))
-    .map((opt) => opt.label)
+    .filter((opt) => { const result = values.includes(opt.value); return result; })
+    .map((opt) => { const result = opt.label; return result; })
     .join(', ');
 
   function handleCheckedChange(value: string, checked: boolean): void {
     if (checked) {
       onChange([...values, value]);
     } else {
-      onChange(values.filter((v) => v !== value));
+      onChange(values.filter((v) => {return v !== value;}));
     }
   }
 
@@ -48,13 +48,13 @@ export function MultiSelect({
         <div
           className={cn(
             'w-full h-8 rounded-md border border-input bg-transparent px-2 pr-8 text-[11px] text-[var(--foreground)] flex items-center justify-between cursor-pointer',
-            disabled && 'pointer-events-none opacity-50',
+            disabled && 'pointer-events-none opacity-50'
           )}
         >
           <span
             className={cn(
               'truncate',
-              values.length === 0 && 'text-muted-foreground',
+              values.length === 0 && 'text-muted-foreground'
             )}
           >
             {values.length === 0 ? placeholder : selectedLabels}
@@ -63,7 +63,7 @@ export function MultiSelect({
         </div>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-64 overflow-y-auto">
-        {options.map((opt) => (
+        {options.map((opt) => {return (
           <DropdownMenuCheckboxItem
             key={opt.value}
             checked={values.includes(opt.value)}
@@ -73,7 +73,7 @@ export function MultiSelect({
           >
             {opt.label}
           </DropdownMenuCheckboxItem>
-        ))}
+        );})}
       </DropdownMenuContent>
     </DropdownMenu>
   );
