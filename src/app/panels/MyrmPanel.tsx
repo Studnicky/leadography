@@ -22,6 +22,8 @@ import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
 import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { OllamaModels } from '../../llm/providers/OllamaModels.js';
+import { Onboarding } from '../onboarding/Onboarding.js';
+import { OnboardingScript } from '../onboarding/OnboardingScript.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
@@ -262,6 +264,14 @@ export function MyrmPanel(): React.JSX.Element {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Onboarding state — initialised once at mount from localStorage (not reactive)
+  const [onboardingActive, setOnboardingActive] = useState(() => { const result = !Onboarding.isComplete(); return result; });
+  const [onboardingStep, setOnboardingStep] = useState(() => { const result = Onboarding.state().step; return result; });
+  // True while the generate step is running and Next should be blocked
+  const [onboardingWaiting, setOnboardingWaiting] = useState(false);
+  // Track the phase we saw last so we can react to the ready transition
+  const onboardingPhaseRef = useRef<string>('idle');
+
   // Sprite mood inputs
   const [isListening, setIsListening] = useState(false);
   const [stepType, setStepType] = useState<StepTypeType>(null);
@@ -270,7 +280,8 @@ export function MyrmPanel(): React.JSX.Element {
   const [llmProbed, setLlmProbed] = useState(false);
   const [isAlerted, setIsAlerted] = useState(false);
   const prevToastCountRef = useRef(0);
-  const greetedRef = useRef(false);
+  // When onboarding is active, suppress the normal greeting by pre-setting greetedRef.
+  const greetedRef = useRef(!Onboarding.isComplete());
   const contextInitializedRef = useRef(false);
   const isDegradedRef = useRef(true);
 
@@ -333,6 +344,45 @@ export function MyrmPanel(): React.JSX.Element {
   useEffect((): void => {
     dispatch({ 'type': 'MYRM_LOAD_CONTEXT' });
   }, []);
+
+  // ── Onboarding: enter a step — push narration + dispatch action ───────────────
+  // Fires on mount (prevRef=-1 ensures the current step fires immediately) and
+  // whenever onboardingStep changes (user clicked Next). This handles both fresh
+  // users (step=0) and users returning at step N after a mid-tour reload.
+  const prevOnboardingStepRef = useRef(-1);
+  useEffect((): void => {
+    if (!onboardingActive) { return; }
+    if (onboardingStep === prevOnboardingStepRef.current) { return; }
+    prevOnboardingStepRef.current = onboardingStep;
+    const step = OnboardingScript.steps[onboardingStep];
+    if (step === undefined) { return; }
+    const turn: MyrmTurnType = { 'role': 'assistant', 'text': step.narration, 'ts': Date.now() };
+    setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+    if (step.action !== null) {
+      for (const event of step.action()) {
+        dispatch(event);
+      }
+    }
+    if (step.waitForReady) {
+      setOnboardingWaiting(true);
+      onboardingPhaseRef.current = 'idle';
+    }
+  }, [onboardingActive, onboardingStep, dispatch]);
+
+  // ── Onboarding: auto-advance when generate completes (phase → ready) ──────────
+  useEffect((): void => {
+    if (!onboardingWaiting) { return; }
+    const phase = state.stage.phase;
+    const prev = onboardingPhaseRef.current;
+    onboardingPhaseRef.current = phase;
+    if (prev !== 'ready' && phase === 'ready') {
+      setOnboardingWaiting(false);
+      // Auto-advance to the next step
+      const nextStep = onboardingStep + 1;
+      Onboarding.advance();
+      setOnboardingStep(nextStep);
+    }
+  }, [state.stage.phase, onboardingWaiting, onboardingStep]);
 
   // Initialize entries from stored context when the worker responds.
   useEffect((): void => {
@@ -676,7 +726,9 @@ export function MyrmPanel(): React.JSX.Element {
 
   function handleClearMemory(): void {
     setEntries([]);
-    greetedRef.current = false; // allow greeting to re-fire after clear
+    // When onboarding is active, keep greetedRef suppressed so the normal
+    // greeting does not fire on top of the onboarding flow.
+    greetedRef.current = onboardingActive ? true : false;
     contextInitializedRef.current = false; // allow re-init on next load
     dispatch({ 'type': 'MYRM_CLEAR_CONTEXT' });
   }
@@ -698,6 +750,53 @@ export function MyrmPanel(): React.JSX.Element {
           <div className='flex justify-center py-3 shrink-0'>
             <MyrmSprite mood={mood} />
           </div>
+
+          {/* Onboarding step controls — visible only during the guided tour */}
+          {onboardingActive && (
+            <div className='mx-3 mb-2 px-3 py-2 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1.5'>
+              <p className='text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] font-semibold'>
+                {'Guided tour — step '}{onboardingStep + 1}{' of '}{OnboardingScript.steps.length}
+              </p>
+              {onboardingWaiting && (
+                <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse'>
+                  Generating demo data… the map will fill in shortly.
+                </p>
+              )}
+              <div className='flex gap-2'>
+                <Button
+                  type='button'
+                  size='sm'
+                  disabled={onboardingWaiting}
+                  className='flex-1 h-7 text-[11px]'
+                  onClick={(): void => {
+                    const isLast = onboardingStep >= OnboardingScript.LAST_STEP_INDEX;
+                    if (isLast) {
+                      Onboarding.complete();
+                      setOnboardingActive(false);
+                      return;
+                    }
+                    const nextStep = onboardingStep + 1;
+                    Onboarding.advance();
+                    setOnboardingStep(nextStep);
+                  }}
+                >
+                  {onboardingStep >= OnboardingScript.LAST_STEP_INDEX ? 'Finish tour' : 'Next'}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  className='h-7 text-[11px]'
+                  onClick={(): void => {
+                    Onboarding.complete();
+                    setOnboardingActive(false);
+                  }}
+                >
+                  Skip tour
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* 2. Input directly below the sprite */}
           <form
