@@ -364,7 +364,11 @@ runtime pass should reproduce each, then mark CONFIRMED.
 - **Current masking (must be replaced):** the drilldown decode now catches `InstantiationError` and **skips** collided IRIs (worker.ts ~1147) — this hides the collision and drops data (violates never-drop-data + the no-try-shim rule).
 - **Root-cause fix:** mint IRIs that are **unique per source record** — incorporate the row locator (`sourceFileId` + `sourceRowNumber`, which SourceBlock documents as uniquely locating the raw row) into the IRI hash. Deterministic (stable across resume) AND collision-free. Then `fromQuads` never throws and the catch-skip is removed. CAVEAT: preserve the identity/coref design — logical duplicates are linked via vector coref + `owl:sameAs`, NOT by IRI equality; verify nothing dedups by IRI-equality before changing (if it does, route that dedup through coref).
 
-### F-RT-9b — Reify rejects still not surfaced in the Rejects tab (OPEN — Wave 2)
+### F-RT-9b — RESOLVED: validation rejects now surface in the Rejects tab
+- **Status:** RESOLVED by the ingestion re-architecture (F-RT-9 / #13). Validation moved to the decode trust boundary: `DecodeEdgeGuardNode` and `ValidatePostEnrichNode` push rejects to `state.rejects`; `runIngest` collects them (runIngest.ts:192-193) and returns them; the worker streams each via `reject:row` (worker.ts:684-693) → `AppMachine` appends to `state.rejects` (AppMachine.ts:424) → the Rejects tab renders them with reason + stage. Rejects are also persisted to the dead-letter graph.
+- **Minor residual:** pure reify-stage SHACL/unknown-type rejects (worker.ts:734) still go dead-letter-only (not `reject:row`), but reify rarely rejects now that records arrive clean/validated. Low priority; captured + queryable via explain-bad-data.
+
+### F-RT-9b-OLD — Reify rejects not surfaced in the Rejects tab (superseded above)
 - **Surface:** B-056…B-062 (Rejects tab)
 - **Lens:** C6 Meaning / observability
 - **Severity:** S1
