@@ -20,6 +20,7 @@ import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
+import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { DemoDataPanel } from './DemoDataPanel.js';
@@ -58,6 +59,15 @@ const FIELD_LABEL_OVERRIDES: Record<string, string> = {
   'sourceEval.spikeContaminationMax': 'Max spike penalty',
   'sourceEval.spikeContaminationSlope': 'Spike penalty steepness'
 };
+
+const THEME_SEED_PRESETS: readonly string[] = [
+  '#7FE7D8',
+  '#9B7FE7',
+  '#E7C77F',
+  '#E77F9B',
+  '#7FA8E7',
+  '#7FE79B'
+];
 
 const FIELD_HELP_OVERRIDES: Record<string, string> = {
   'sourceEval.baselineMax': 'How many past readings to remember per source before the oldest ones age out.',
@@ -290,6 +300,54 @@ function _AccordionSection({ children, defaultOpen = false, helpContext, label }
   );
 }
 
+// ── ThemeSwitcher ─────────────────────────────────────────────────────────────
+
+function _ThemeSwitcher({ dispatch, theme }: {
+  'dispatch': (event: AppEventType) => void;
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+}): React.JSX.Element {
+  return (
+    <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
+      <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Theme</Label>
+      <div className='flex gap-2 mt-1.5'>
+        <Button
+          type='button'
+          size='sm'
+          variant={theme.mode === 'dark' ? 'default' : 'outline'}
+          className='flex-1'
+          onClick={() => { dispatch({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' }); }}
+        >
+          Dark
+        </Button>
+        <Button
+          type='button'
+          size='sm'
+          variant={theme.mode === 'light' ? 'default' : 'outline'}
+          className='flex-1'
+          onClick={() => { dispatch({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' }); }}
+        >
+          Light
+        </Button>
+      </div>
+      <div className='flex items-center gap-1.5 mt-2'>
+        {THEME_SEED_PRESETS.map((hex) => {
+          const active = theme.seed === hex;
+          return (
+            <button
+              key={hex}
+              type='button'
+              aria-label={`Set theme seed color ${hex}`}
+              style={{ 'backgroundColor': hex }}
+              className={`w-5 h-5 rounded-full border ${active ? 'ring-2 ring-[var(--primary)] border-transparent' : 'border-[var(--border-subtle)]'}`}
+              onClick={() => { dispatch({ 'mode': theme.mode, 'schema': theme.schema, 'seed': hex, 'type': 'SET_THEME' }); }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function LeftPanel(): React.JSX.Element {
@@ -400,19 +458,32 @@ export function LeftPanel(): React.JSX.Element {
             <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Retained records cap</Label>
             <span className='font-mono text-[11px] text-[var(--foreground)]'>{state.recordCount.toLocaleString()} retained / {state.cap.toLocaleString()} cap</span>
           </div>
-          <input
-            type='range'
-            min={state.config.performance.recordClampMin}
-            max={state.config.performance.recordClampMax}
-            step={1_000}
-            value={state.cap}
-            className='w-full accent-[var(--primary)]'
-            onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
-          />
+          <div className='flex items-center gap-2'>
+            <input
+              type='range'
+              min={state.config.performance.recordClampMin}
+              max={state.config.performance.recordClampMax}
+              step={1_000}
+              value={state.cap}
+              className='w-full accent-[var(--primary)]'
+              onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
+            />
+            <Input
+              type='number'
+              min={state.config.performance.recordClampMin}
+              max={state.config.performance.recordClampMax}
+              step={1_000}
+              value={state.cap}
+              className='w-24 h-7 shrink-0 text-[11px]'
+              onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
+            />
+          </div>
           <p className='text-[10px] text-[var(--foreground-faint)] mt-1'>
             Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The &ldquo;Retention cap lower/upper bound&rdquo; fields in Performance above set the slider range and suggestion bounds.
           </p>
         </div>
+
+        <_ThemeSwitcher dispatch={dispatch} theme={state.theme} />
 
       </div>
 

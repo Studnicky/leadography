@@ -240,18 +240,23 @@ export namespace MyrmCapabilities {
         'description': 'Args for the trace-lineage query capability.',
         'examples': [
           { 'entityIri': 'urn:leadography:record:click:abc123' },
-          { 'entityIri': 'urn:leadography:record:lead:xyz789' }
+          { 'entityIri': 'urn:leadography:record:lead:xyz789' },
+          { 'pocketId': 'geo:us:tx:dallas' }
         ],
         'properties': {
           'entityIri': {
             'description': 'Absolute IRI of the entity or record to trace. Returns its identity cluster (transitive owl:sameAs) and provenance lineage (transitive prov:wasDerivedFrom ancestors).',
             'type': 'string'
+          },
+          'pocketId': {
+            'description': 'A pocket identifier the user can see in the UI (e.g. from the Pockets tab or a map click). When entityIri is omitted, the capability resolves a sample record IRI from this pocket automatically.',
+            'type': 'string'
           }
         },
-        'required': ['entityIri'],
+        'required': [],
         'type': 'object'
       },
-      'description': 'Use when the user wants to understand how a record or entity relates to others — which records are coreferent (the same entity via owl:sameAs) and which records this record was derived from (the provenance ancestry chain). Queries the identity and provenance named graphs using transitive property paths.',
+      'description': 'Use when the user wants to understand how a record or entity relates to others — which records are coreferent (the same entity via owl:sameAs) and which records this record was derived from (the provenance ancestry chain). Pass either an explicit entityIri, or a pocketId (the capability resolves a sample record IRI from that pocket automatically — prefer pocketId since users can see pocket ids but not raw entity IRIs). Queries the identity and provenance named graphs using transitive property paths.',
       'name': 'trace-lineage',
       'type': 'query'
     },

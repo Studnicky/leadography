@@ -330,7 +330,7 @@ const dispatch: Record<string, HandlerFn> = {
   'tune-config': (args, _lookup, _makeId) => {
     const config = args['config'];
     if (!isConfigPatch(config)) {return [];}
-    return [{ 'config': config, 'type': 'SET_CONFIG' }];
+    return [{ 'config': config, 'type': 'SET_CONFIG' }, { 'type': 'RETUNE' }];
   },
 
   'zoom-view': (args, _lookup, _makeId) => {

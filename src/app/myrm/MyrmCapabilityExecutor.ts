@@ -204,10 +204,26 @@ const queryHandlers: Record<string, HandlerFnType> = {
       return 'provenance: missing pocketId arg';
     }
     const result = await deps.queryClient.query({ 'pocketId': pocketId, 'queryVariant': 'provenance' });
-    if (result.payload === null) {
+    const payload = result.payload;
+    if (payload === null) {
       return `provenance: no provenance for ${pocketId}`;
     }
-    return `provenance for ${pocketId}: ${JSON.stringify(result.payload).slice(0, 300)}`;
+    if (!('confidence' in payload)) {
+      return `provenance: unexpected payload type for ${pocketId}`;
+    }
+    const rawPlatform = payload.inputs['platform'];
+    const sources = typeof rawPlatform === 'string' && rawPlatform.length > 0
+      ? rawPlatform.split(', ')
+      : [];
+    const sourceLine = sources.length > 0
+      ? `sources (${sources.length.toString()}): ${sources.join(', ')}`
+      : 'sources: none recorded';
+    return [
+      `provenance for ${pocketId}:`,
+      `  tier=${payload.tier} confidence=${payload.confidence.toFixed(3)} sampleSize=${payload.sampleSize.toString()}`,
+      `  ${sourceLine}`,
+      `  location: lat=${payload.lat.toFixed(4)} lng=${payload.lng.toFixed(4)}`
+    ].join('\n');
   },
 
   'semantic-search': async (args, _state, deps): Promise<string> => {
@@ -233,10 +249,27 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return ['semantic hits:', ...lines].join('\n');
   },
 
-  'trace-lineage': async (args, _state, deps): Promise<string> => {
-    const entityIri = typeof args['entityIri'] === 'string' ? args['entityIri'] : null;
+  'trace-lineage': async (args, state, deps): Promise<string> => {
+    const explicitEntityIri = typeof args['entityIri'] === 'string' && args['entityIri'].length > 0
+      ? args['entityIri']
+      : null;
+    const pocketId = typeof args['pocketId'] === 'string' && args['pocketId'].length > 0
+      ? args['pocketId']
+      : null;
+    let entityIri = explicitEntityIri;
+    if (entityIri === null && pocketId !== null) {
+      const pocket = state.pockets.find(p => { return p.pocketId === pocketId; });
+      if (pocket === undefined) {
+        return `trace-lineage: pocket ${pocketId} not found`;
+      }
+      const sampleIri = pocket.sampleIris[0];
+      if (sampleIri === undefined) {
+        return `trace-lineage: pocket ${pocketId} has no sample records to trace`;
+      }
+      entityIri = sampleIri;
+    }
     if (entityIri === null) {
-      return 'trace-lineage: missing entityIri arg';
+      return 'trace-lineage: missing entityIri or pocketId arg';
     }
     const result = await deps.queryClient.lineage({ 'entityIri': entityIri });
     if (result.entries.length === 0) {

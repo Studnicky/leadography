@@ -10,6 +10,8 @@
 
 import type React from 'react';
 
+import { useState } from 'react';
+
 import type { AppEventType } from '../machine/AppEvent.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
@@ -270,6 +272,7 @@ function _renderSubGrouped(
 export function TuningPanel(): React.JSX.Element {
   const state = useAppState();
   const dispatch = useDispatch();
+  const [pendingReset, setPendingReset] = useState(false);
 
   return (
     <section aria-label='Tuning' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
@@ -290,28 +293,52 @@ export function TuningPanel(): React.JSX.Element {
       })}
       <div className="flex gap-2 mt-2">
         <Button type='button' size="sm" className="flex-1" onClick={() => { dispatch({ 'type': 'RETUNE' }); }}>Apply</Button>
-        <Button
-          type='button'
-          variant="outline"
-          size="sm"
-          className="flex-1"
-          onClick={() => {
-            dispatch({
-              'config': {
-                'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
-                'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
-                'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
-                'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
-                'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
-                'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
-                'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
-              },
-              'type': 'SET_CONFIG'
-            });
-            dispatch({ 'type': 'RETUNE' });
-          }}
-        >Reset</Button>
+        {!pendingReset
+          && <Button
+            type='button'
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            onClick={() => { setPendingReset(true); }}
+          >Reset</Button>
+        }
       </div>
+      {pendingReset
+        && <div className="mt-2">
+          <p className="text-[11px] text-[var(--foreground-muted)]">Reset all tuning to defaults?</p>
+          <div className="flex gap-2 mt-1">
+            <Button
+              type='button'
+              variant="destructive"
+              size="sm"
+              className="flex-1"
+              onClick={() => {
+                dispatch({
+                  'config': {
+                    'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
+                    'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
+                    'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
+                    'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+                    'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+                    'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+                    'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
+                  },
+                  'type': 'SET_CONFIG'
+                });
+                dispatch({ 'type': 'RETUNE' });
+                setPendingReset(false);
+              }}
+            >Confirm reset</Button>
+            <Button
+              type='button'
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => { setPendingReset(false); }}
+            >Cancel</Button>
+          </div>
+        </div>
+      }
     </section>
   );
 }

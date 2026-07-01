@@ -2,7 +2,7 @@
  * MyrmPanel — three-tab panel: Chat / Config / Reasoning.
  *
  * Chat: multi-turn conversation with the Myrm ant-seer agent.
- * Config: inline LLM backend settings (replaces the removed LlmSettingsPanel).
+ * Config: inline LLM backend settings.
  * Reasoning: last assistant entry's step transcript.
  *
  * @module
@@ -724,7 +724,7 @@ export function MyrmPanel(): React.JSX.Element {
     }
   }
 
-  function handleClearMemory(): void {
+  function handleClearChat(): void {
     setEntries([]);
     // When onboarding is active, keep greetedRef suppressed so the normal
     // greeting does not fire on top of the onboarding flow.
@@ -838,10 +838,10 @@ export function MyrmPanel(): React.JSX.Element {
           <div className='flex justify-end px-3 pt-1 shrink-0'>
             <button
               type='button'
-              onClick={handleClearMemory}
+              onClick={handleClearChat}
               className='text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] transition-colors'
             >
-              Clear memory
+              Clear chat
             </button>
           </div>
 

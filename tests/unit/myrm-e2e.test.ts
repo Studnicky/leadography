@@ -712,15 +712,19 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'tune-config',
     'args': { 'config': { 'tierThresholds': { 'scaleFloor': 0.85 } } },
-    'label': 'tune-config with valid tierThresholds patch → SET_CONFIG (patch preserved)',
+    'label': 'tune-config with valid tierThresholds patch → SET_CONFIG + RETUNE (auto-chained)',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'SET_CONFIG') {
         assert.fail('events[0] must be SET_CONFIG');
       }
       assert.deepEqual(e0.config, { 'tierThresholds': { 'scaleFloor': 0.85 } });
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'RETUNE') {
+        assert.fail('events[1] must be RETUNE');
+      }
     }
   },
   {
