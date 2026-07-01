@@ -32,6 +32,9 @@ type ConfigPatchType = {
   'vectorCollection'?: string;
 };
 
+/** The discrete camera-control actions the stage D-pad and Myrm can request. */
+export type CameraControlActionType = 'fit' | 'pan-down' | 'pan-left' | 'pan-right' | 'pan-up' | 'zoom-in' | 'zoom-out';
+
 export type AppEventType =
   // ── UI events ───────────────────────────────────────────────────────────
   | { 'genConfig': Partial<GenConfigEntity.Type>; 'type': 'GEN_CONFIG_CHANGE'; }
@@ -47,6 +50,10 @@ export type AppEventType =
   | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
   | { 'type': 'MAP_READY' }
   | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
+  // ── Camera control ──────────────────────────────────────────────────────
+  | { 'action': CameraControlActionType; 'type': 'CAMERA_CONTROL'; }
+  // ── Graph focus ─────────────────────────────────────────────────────────
+  | { 'pocketId': string; 'type': 'FOCUS_POCKET'; }
   | { 'type': 'CLEAR' }
   | { 'cap': number; 'type': 'SET_CAP'; }
   | { 'config': ConfigPatchType; 'type': 'SET_CONFIG'; }

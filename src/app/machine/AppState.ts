@@ -13,6 +13,7 @@ import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { CameraControlActionType } from './AppEvent.js';
 
 /** The three playback states for the timeline cursor. */
 export const PlayState = Object.freeze({
@@ -123,6 +124,8 @@ export type AppStateType = {
   'askHits': Protocol.SemanticHitType[];
 
   // Camera navigation
+  'cameraCommand': { 'action': CameraControlActionType; 'nonce': number } | null;
+
   'cameraTarget': { 'lat': number; 'lng': number; 'zoom': number } | null;
 
   'cap': number;
@@ -154,6 +157,9 @@ export type AppStateType = {
   'experimentResult': ExperimentResultType | null;
   /** Demo-data generation config. All generation knobs in one place. */
   'genConfig': GenConfigEntity.Type;
+
+  // Graph explorer focus request (e.g. Myrm's focus-pocket capability)
+  'graphFocusRequest': { 'nonce': number; 'pocketId': string } | null;
 
   'groupBy': string[];
 

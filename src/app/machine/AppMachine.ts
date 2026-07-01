@@ -37,6 +37,7 @@ class InitialState {
     return {
       'anomalies': [],
       'askHits': [],
+      'cameraCommand': null,
       'cameraTarget': null,
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
@@ -50,6 +51,7 @@ class InitialState {
       'experimentPending': null,
       'experimentResult': null,
       'genConfig': GenConfigEntity.DEFAULTS,
+      'graphFocusRequest': null,
       'groupBy': [],
       'ingestProgress': new Map(),
       'insightCatalog': [],
@@ -141,6 +143,14 @@ const REDUCERS: ReducerMapType = {
       : { 'queryId': event.queryId, 'queryText': event.queryText, 'type': 'semantic:query' };
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
+
+  'CAMERA_CONTROL': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'cameraCommand': { 'action': event.action, 'nonce': state.cameraCommand === null ? 1 : state.cameraCommand.nonce + 1 }
+    }
+  };},
 
   'CLEAR': (state) => {return {
     'effects': [{ 'message': { 'type': 'clear' }, 'variant': 'sendWorker' }],
@@ -283,6 +293,14 @@ const REDUCERS: ReducerMapType = {
   'FLY_TO': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'cameraTarget': { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom } }
+  };},
+
+  'FOCUS_POCKET': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'graphFocusRequest': { 'nonce': (state.graphFocusRequest?.nonce ?? 0) + 1, 'pocketId': event.pocketId }
+    }
   };},
 
   'GEN_CONFIG_CHANGE': (state, event) => {

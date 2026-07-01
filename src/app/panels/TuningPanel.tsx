@@ -19,11 +19,45 @@ import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Label } from '../ui/label.js';
+import { Humanize } from '../vocab/Humanize.js';
 
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
 
+// ── Label overrides ───────────────────────────────────────────────────────────
+
+const FIELD_LABEL_OVERRIDES: Record<string, string> = {
+  'sourceEval.baselineMax': 'Baseline history size',
+  'sourceEval.bucketCount': 'Observation window (buckets)',
+  'sourceEval.bucketMs': 'Bucket duration',
+  'sourceEval.cvThreshold': 'Cadence regularity threshold (CV)',
+  'sourceEval.driftSigma': 'Anomaly sensitivity (sigma)',
+  'sourceEval.minBaselineSamples': 'Minimum samples before flagging',
+  'sourceEval.spikeContaminationMax': 'Max spike penalty',
+  'sourceEval.spikeContaminationSlope': 'Spike penalty steepness'
+};
+
+const FIELD_HELP_OVERRIDES: Record<string, string> = {
+  'sourceEval.baselineMax': 'How many past readings to remember per source before the oldest ones age out.',
+  'sourceEval.bucketCount': 'How many time slices make up the full observation window.',
+  'sourceEval.bucketMs': 'How long each time slice lasts.',
+  'sourceEval.cvThreshold': "How steady a source's activity must look before it's flagged as automated (bot-like).",
+  'sourceEval.driftSigma': "How far a source has to deviate from its normal pattern before it's flagged as anomalous.",
+  'sourceEval.minBaselineSamples': 'How many readings a source needs before it starts being checked for anomalies.',
+  'sourceEval.spikeContaminationMax': "The biggest single penalty a traffic spike can apply to a source's score.",
+  'sourceEval.spikeContaminationSlope': 'How quickly the penalty grows as a spike gets more severe.'
+};
+
 // ── Pure helpers ──────────────────────────────────────────────────────────────
+
+/** Apply per-path label overrides, falling back to the schema-derived label. */
+function _applyLabelOverrides(fields: SchemaIntrospect.FieldDescriptorType[]): SchemaIntrospect.FieldDescriptorType[] {
+  const result = fields.map((f) => {
+    const override = FIELD_LABEL_OVERRIDES[f.path];
+    return override !== undefined ? { ...f, 'label': override } : f;
+  });
+  return result;
+}
 
 /** Capitalise the first letter of a camelCase group key for use as a heading. */
 function _humanizeGroupKey(key: string): string {
@@ -128,10 +162,11 @@ function _renderField(
 ): React.JSX.Element {
   const value = _getConfigValue(config, field.path);
   const ctrl = field.control;
+  const help = FIELD_HELP_OVERRIDES[field.path] ?? field.description;
 
   if (ctrl.type === 'boolean') {
     return (
-      <div key={field.path} className="flex items-center gap-2 py-0.5" title={field.description}>
+      <div key={field.path} className="flex items-center gap-2 py-0.5" title={help}>
         <Checkbox
           checked={value as boolean}
           onCheckedChange={(checked) => { dispatch(_buildSetConfig(field.path, checked === true, config)); }}
@@ -145,11 +180,11 @@ function _renderField(
     const step = _numStep(ctrl);
     const useSlider = ctrl.max !== undefined && ctrl.max <= 1;
     return (
-      <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+      <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
         <div className="flex items-center justify-between">
           <span className="text-[11px] text-[var(--foreground-muted)]">{field.label}</span>
           <span className="font-mono text-[11px] text-[var(--foreground)]">
-            {(value as number).toFixed(step < 1 ? 2 : 0)}
+            {field.path === 'sourceEval.bucketMs' ? Humanize.duration(value as number) : (value as number).toFixed(step < 1 ? 2 : 0)}
           </span>
         </div>
         <input
@@ -171,7 +206,7 @@ function _renderField(
 
   if (ctrl.type === 'enum') {
     return (
-      <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+      <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
         <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
         <select
           className="w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
@@ -186,7 +221,7 @@ function _renderField(
 
   // string
   return (
-    <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+    <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
       <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
       <input
         type='text'
@@ -246,8 +281,8 @@ export function TuningPanel(): React.JSX.Element {
           <section aria-label={_humanizeGroupKey(group.group)} key={group.group} title={group.groupDescription} className="mb-2">
             <h4 className="text-[11px] font-medium text-[var(--foreground-muted)] mb-1">{_humanizeGroupKey(group.group)}</h4>
             {hasSubGroups
-              ? _renderSubGrouped(group.fields, state.config, dispatch)
-              : group.fields.map((f) => { const result = _renderField(f, state.config, dispatch);
+              ? _renderSubGrouped(_applyLabelOverrides(group.fields), state.config, dispatch)
+              : _applyLabelOverrides(group.fields).map((f) => { const result = _renderField(f, state.config, dispatch);
                 return result; })
             }
           </section>

@@ -26,6 +26,9 @@ const INNER_STYLE: React.CSSProperties = {
   'width': '100%'
 };
 
+const FOCUS_DURATION_MS = 300;
+const FOCUS_ZOOM = 4;
+
 export function GraphExplorer(): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const state = useAppState();
@@ -115,6 +118,24 @@ export function GraphExplorer(): React.JSX.Element {
     stageController.set(controller);
     return () => { stageController.set(null); };
   }, [cosmosState?.graph, stageController]);
+
+  // Myrm-driven focus-pocket: center and zoom the graph on a pocket's node by nonce.
+  const focusNonce = state.graphFocusRequest?.nonce;
+  useEffect(() => {
+    if (focusNonce === undefined) {return;}
+    const request = state.graphFocusRequest;
+    const graph = cosmosState?.graph;
+    if (request === null || graph === undefined) {return;}
+    const index = metaRef.current.findIndex((node) => {
+      return node.kind === 'pocket' && node.pocketId === request.pocketId;
+    });
+    if (index === -1) {return;}
+    const positions = graph.getPointPositions();
+    const x = positions[index * 2];
+    const y = positions[index * 2 + 1];
+    if (x === undefined || y === undefined) {return;}
+    graph.setZoomTransformByPointPositions(new Float32Array([x, y]), FOCUS_DURATION_MS, FOCUS_ZOOM, 0);
+  }, [focusNonce]);
 
   return (
     <div style={CONTAINER_STYLE}>

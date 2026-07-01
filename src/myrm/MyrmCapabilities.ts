@@ -396,6 +396,82 @@ export namespace MyrmCapabilities {
 
     {
       'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:fit-view',
+        'additionalProperties': false,
+        'description': 'Args for the fit-view command capability.',
+        'examples': [{}],
+        'properties': {},
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to fit or frame all visible data in the active stage view (2d map, 3d globe, or graph explorer). Takes no args.',
+      'name': 'fit-view',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:focus-pocket',
+        'additionalProperties': false,
+        'description': 'Args for the focus-pocket command capability.',
+        'examples': [{ 'pocketId': 'geo:us:tx:dallas' }],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier whose node to center and zoom on in the graph explorer.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to center and zoom the graph explorer on a specific pocket\'s node. Only takes effect in graph mode.',
+      'name': 'focus-pocket',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:pan-view',
+        'additionalProperties': false,
+        'description': 'Args for the pan-view command capability.',
+        'examples': [{ 'direction': 'up' }, { 'direction': 'left' }],
+        'properties': {
+          'direction': {
+            'description': 'The direction to pan the active stage view one step.',
+            'enum': ['down', 'left', 'right', 'up'],
+            'type': 'string'
+          }
+        },
+        'required': ['direction'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to pan the active stage view (map, globe, or graph) one step up, down, left, or right.',
+      'name': 'pan-view',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:zoom-view',
+        'additionalProperties': false,
+        'description': 'Args for the zoom-view command capability.',
+        'examples': [{ 'direction': 'in' }, { 'direction': 'out' }],
+        'properties': {
+          'direction': {
+            'description': 'Zoom the active stage view in or out one step.',
+            'enum': ['in', 'out'],
+            'type': 'string'
+          }
+        },
+        'required': ['direction'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to zoom the active stage view (map, globe, or graph) in or out one step.',
+      'name': 'zoom-view',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
         '$id': 'urn:leadography:myrm:args:show-insight',
         'additionalProperties': false,
         'description': 'Args for the show-insight command capability.',
