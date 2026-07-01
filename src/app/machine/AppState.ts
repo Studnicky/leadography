@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 /**
  * AppState — the single immutable state shape for the Leadography FSM.
  *
@@ -154,7 +153,6 @@ export type AppStateType = {
   'genConfig': GenConfigEntity.Type;
 
   'groupBy': string[];
-  'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
 
   // Ingest progress: keyed by uploadId
   'ingestProgress': Map<string, Protocol.IngestProgressType>;

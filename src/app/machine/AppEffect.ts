@@ -17,7 +17,6 @@ export type AppEffectType =
   | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; }
   | { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string; 'variant': 'derivePalette'; }
   | { 'css': string; 'variant': 'applyCssVars'; }
-  | { 'palette': Record<string, [number, number, number, number]>; 'pockets': Protocol.GeoSegmentMetricsType[]; 'variant': 'bakeHeatmap'; }
   | { 'variant': 'myrmLoadContext'; }
   | { 'turn': MyrmTurnType; 'variant': 'myrmSaveTurn'; }
   | { 'variant': 'myrmClearContext'; };

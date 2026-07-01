@@ -36,6 +36,12 @@
   --color-destructive: var(--severity-critical);
   --color-accent: var(--primary-dim);
   --color-accent-foreground: var(--foreground);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--foreground);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --color-secondary: var(--surface-raised);
+  --color-secondary-foreground: var(--foreground);
 }
 
 :root {
@@ -74,6 +80,12 @@
   --color-destructive: var(--severity-critical);
   --color-accent: var(--primary-dim);
   --color-accent-foreground: var(--foreground);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--foreground);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --color-secondary: var(--surface-raised);
+  --color-secondary-foreground: var(--foreground);
 }
 
 *, *::before, *::after {

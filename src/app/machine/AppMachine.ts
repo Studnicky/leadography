@@ -50,7 +50,6 @@ class InitialState {
       'experimentResult': null,
       'genConfig': GenConfigEntity.DEFAULTS,
       'groupBy': [],
-      'heatmapTextures': null,
       'ingestProgress': new Map(),
       'insightCatalog': [],
       'insightPendingPreset': null,
@@ -245,16 +244,9 @@ const REDUCERS: ReducerMapType = {
   },
 
   'EMBED_COMPLETE': (state) => {
-    const effects: AppEffectType[] = [];
-    if (state.palette !== null && state.pockets.size > 0) {
-      const plottable = Array.from(state.pockets.values()).filter((p) => {return !(p.lat === 0 && p.lng === 0);});
-      if (plottable.length > 0) {
-        effects.push({ 'palette': state.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
-      }
-    }
     const nextVariant: AppStateType['variant'] = state.variant === 'ingesting' ? 'ready' : state.variant;
     return {
-      'effects': effects,
+      'effects': [],
       'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' }, 'variant': nextVariant }
     };
   },
@@ -331,11 +323,6 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
   };},
 
-  'HEATMAP_BAKED': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'heatmapTextures': { 'poison': event.poison, 'scale': event.scale } }
-  };},
-
   'INGEST_PROGRESS': (state, event) => {
     const nextProgress = new Map(state.ingestProgress);
     nextProgress.set(event.progress.uploadId, event.progress);
@@ -406,14 +393,10 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'PALETTE_DERIVED': (state, event) => {
-    const effects: AppEffectType[] = [{ 'css': event.palette.cssVars, 'variant': 'applyCssVars' as const }];
-    if (state.pockets.size > 0) {
-      const plottable = Array.from(state.pockets.values()).filter((p) => {return !(p.lat === 0 && p.lng === 0);});
-      if (plottable.length > 0) {
-        effects.push({ 'palette': event.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
-      }
-    }
-    return { 'effects': effects, 'state': { ...state, 'palette': event.palette } };
+    return {
+      'effects': [{ 'css': event.palette.cssVars, 'variant': 'applyCssVars' as const }],
+      'state': { ...state, 'palette': event.palette }
+    };
   },
 
   'PAUSE': (state) => {return {

@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 /**
  * AppEvent — the full discriminated union of FSM inputs.
  *
@@ -102,7 +101,6 @@ export type AppEventType =
   // ── Theme events ───────────────────────────────────────────────────────────
   | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
   | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
-  | { 'poison': ImageBitmap; 'scale': ImageBitmap; 'type': 'HEATMAP_BAKED'; }
   // ── UI events ──────────────────────────────────────────────────────────────
   | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
   | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }

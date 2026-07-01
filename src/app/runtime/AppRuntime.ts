@@ -25,7 +25,6 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
-import { HeatmapBaker } from '../map/HeatmapBaker.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
 import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
@@ -249,10 +248,6 @@ export class AppRuntime {
           document.head.appendChild(el);
         }
         el.textContent = effect.css;
-      },
-      'bakeHeatmap': async (effect) => {
-        const textures = await HeatmapBaker.bake(effect.pockets, effect.palette);
-        await this._bus.publish('event', { 'poison': textures.poison, 'scale': textures.scale, 'type': 'HEATMAP_BAKED' });
       },
       'composeNarrative': async (effect) => {
         const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
