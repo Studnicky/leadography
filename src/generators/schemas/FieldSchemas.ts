@@ -145,18 +145,20 @@ export namespace FieldSchemas {
   export const memberRating = clamp(CountPrimitive, { 'max': 5, 'min': 1 });
 
   /**
-   * Affiliate or partner payout per conversion.
+   * Affiliate or partner payout per conversion (CPL — cost per lead).
    * Base: PayoutPrimitive (non-negative number).
-   * Demo range: [0, 200].
+   * Demo range: [12, 65] — realistic lead-gen CPL range. Generators set
+   * payout=0 for non-approved conversions independently of this schema.
    */
-  export const payout = clamp(PayoutPrimitive, { 'max': 200.0, 'min': 0 });
+  export const payout = clamp(PayoutPrimitive, { 'max': 65.0, 'min': 12.0 });
 
   /**
-   * Gross revenue attributed to the row.
+   * Gross revenue attributed to the row (advertiser-side value of the lead).
    * Base: RevenuePrimitive (non-negative number).
-   * Demo range: [0, 400].
+   * Demo range: [18, 100] — realistic lead-gen revenue range (margin over CPL).
+   * Generators set revenue=0 for non-approved conversions independently.
    */
-  export const revenue = clamp(RevenuePrimitive, { 'max': 400.0, 'min': 0 });
+  export const revenue = clamp(RevenuePrimitive, { 'max': 100.0, 'min': 18.0 });
 
   /**
    * Advertising spend in USD.

@@ -114,16 +114,24 @@ export class SegmentFoldGather extends GatherStrategy {
         'daypart': dk.daypart,
         'device': dk.device,
         'geohash': dk.geohash,
-        'offerId': dk.offerId,
-        'page': dk.page,
-        'platform': dk.platform,
-        'region': dk.region
+        'page': dk.page
       });
 
       let bucket = accumulator[bucketKey];
       if (bucket === undefined) {
         bucket = SegmentFoldGather.emptyBucket(contribution.dimensionKey);
         accumulator[bucketKey] = bucket;
+      }
+
+      // Accumulate platform and drilldown facets (deduplicated insertion-order sets).
+      if (!bucket.platforms.includes(contribution.platformFacet)) {
+        bucket.platforms.push(contribution.platformFacet);
+      }
+      if (contribution.regionFacet !== null && !bucket.facets.regions.includes(contribution.regionFacet)) {
+        bucket.facets.regions.push(contribution.regionFacet);
+      }
+      if (contribution.offerIdFacet !== null && !bucket.facets.offerIds.includes(contribution.offerIdFacet)) {
+        bucket.facets.offerIds.push(contribution.offerIdFacet);
       }
 
       bucket.counters.approvedCount += contribution.approvedDelta;
@@ -213,6 +221,7 @@ export class SegmentFoldGather extends GatherStrategy {
       },
       'cplSeries': [],
       'dimensionKey': dimensionKey,
+      'facets': { 'offerIds': [], 'regions': [] },
       'metrics': {
         'approvedLeadRate': null,
         'confidence': null,
@@ -223,6 +232,7 @@ export class SegmentFoldGather extends GatherStrategy {
         'tier': null,
         'trafficQuality': null
       },
+      'platforms': [],
       'sampleIris': [],
       'updatedAt': 0
     };

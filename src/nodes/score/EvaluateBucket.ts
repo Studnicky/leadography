@@ -221,12 +221,25 @@ export namespace EvaluateBucket {
     // ── Composite ──────────────────────────────────────────────────────────────
 
     const hasAnySignal = Object.values(signalValues).some(v => {return v !== null;});
+    const nonNullSignalCount = Object.values(signalValues).filter(v => {return v !== null;}).length;
+
+    // Cold-start bypass: thin buckets that lack sufficient signal evidence must
+    // not be authoritatively classified as 'poison'. A bucket is cold-start when
+    // its total sample is below minBaselineSamples AND fewer than 2 signals are
+    // non-null. Label it 'uncertain' so low-confidence pockets are visible but
+    // not counted as fraud.
+    const isColdStart =
+      counters.totalCount < sourceEval.minBaselineSamples &&
+      nonNullSignalCount < 2;
 
     let tier: GeoSegmentMetrics.MetricsType['tier'] = null;
     let trafficQuality: number | null = null;
     let signalsBreakdown: GeoSegmentMetrics.SignalsBreakdownType | null = null;
 
-    if (hasAnySignal) {
+    if (isColdStart && hasAnySignal) {
+      tier = 'uncertain';
+      signalsBreakdown = { ...signalValues };
+    } else if (hasAnySignal) {
       const result = TrafficQuality.composite({
         'signals': signalValues,
         'signalsConfig': signalsConfig,
@@ -247,7 +260,6 @@ export namespace EvaluateBucket {
     // 60% sample size + 40% signal completeness (non-null / 7).
 
     const sampleScore = Math.min(1, counters.totalCount / MIN_CONFIDENCE_SAMPLE);
-    const nonNullSignalCount = Object.values(signalValues).filter(v => {return v !== null;}).length;
     const completeness = nonNullSignalCount / 7;
     const confidence = 0.6 * sampleScore + 0.4 * completeness;
 

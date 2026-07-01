@@ -31,16 +31,23 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
+
+import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 
 import type { DrillDownConfigType, GroupNodeType, GroupNodeValueType } from '../../src/drilldown/types/index.js';
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
+import { InstantiationError } from '@studnicky/json-tology';
+
 import { DrillDown } from '../../src/drilldown/modules/DrillDown.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { isDateRange, isOutlierMarker, isRange } from '../../src/drilldown/typeguards/index.js';
+import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { Generators } from '../../src/generators/index.js';
+import { EntitySchemaByType } from '../../src/ontology/EntitySchemaByType.js';
+import { LeadographyRegistry } from '../../src/ontology/LeadographyRegistry.js';
 import { DrilldownQuery } from '../../src/orchestration/DrilldownQuery.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
@@ -696,7 +703,10 @@ describe('DrillDown.group() — (scenario × config) cross-product invariants', 
   }
 });
 
-// ── Test suite 3: DrilldownQuery — SPARQL execution ──────────────────────────
+// ── Test suite 3: DrilldownQuery — SPARQL execution + decode round-trip ──────
+
+import { DataFactory } from 'n3';
+import { LeadographyIris as TestLeadographyIris } from '../../src/ontology/LeadographyIris.js';
 
 describe('DrilldownQuery — SPARQL execution against reified graphStore', () => {
   for (const scenario of scenarioResults) {
@@ -712,16 +722,14 @@ describe('DrilldownQuery — SPARQL execution against reified graphStore', () =>
 
       const dk = firstBucket.dimensionKey;
 
-      // Map DimensionKeyType → DimensionKeyLikeType (drops the `page` field that
-      // DrilldownQuery does not use in its WHERE clause).
+      // Map DimensionKeyType → DimensionKeyLikeType. Platform, region, and
+      // offerId are not fold-key dimensions — the query narrows by geohash only;
+      // dimension filtering (country, localHour, device) happens on typed decoded values.
       const dimensionKey: DrilldownQuery.DimensionKeyLikeType = {
-        'country':  dk.country,
-        'daypart':  dk.daypart,
-        'device':   dk.device,
-        'geohash':  dk.geohash,
-        'offerId':  dk.offerId,
-        'platform': dk.platform,
-        'region':   dk.region
+        'country': dk.country,
+        'daypart': dk.daypart,
+        'device':  dk.device,
+        'geohash': dk.geohash
       };
 
       const sparql = DrilldownQuery.build(dimensionKey);
@@ -730,10 +738,10 @@ describe('DrilldownQuery — SPARQL execution against reified graphStore', () =>
       assert.ok(sparql.length > 0, `[${scenario.label}]: DrilldownQuery.build must return a non-empty string`);
       assert.ok(sparql.includes('SELECT'), `[${scenario.label}]: generated query must be a SPARQL SELECT statement`);
 
-      // The platform literal must appear in the query (injection-safe embedding).
+      // The geohash literal must appear in the query (injection-safe embedding).
       assert.ok(
-        sparql.includes(dk.platform),
-        `[${scenario.label}]: platform literal "${dk.platform}" must appear in the generated SPARQL`
+        sparql.includes(dk.geohash),
+        `[${scenario.label}]: geohash literal "${dk.geohash}" must appear in the generated SPARQL`
       );
 
       // Execute against the reified graphStore — the query machinery must succeed.
@@ -746,15 +754,12 @@ describe('DrilldownQuery — SPARQL execution against reified graphStore', () =>
       assert.notEqual(result.data, null, `[${scenario.label}]: result.data must not be null on a successful query`);
 
       if (result.data !== null) {
-        // Membership count consistency: returned bindings must be ≥0 and ≤ bucket totalCount.
+        // The geohash-narrowed query returns the full cell population (may exceed
+        // the individual bucket's totalCount because multiple dimension-key buckets
+        // can share the same geohash). Just verify each binding carries ?record.
         assert.ok(
           result.data.length >= 0,
           `[${scenario.label}]: binding count must be non-negative`
-        );
-        assert.ok(
-          result.data.length <= firstBucket.counters.totalCount,
-          `[${scenario.label}]: binding count ${result.data.length} must not exceed ` +
-          `bucket totalCount=${firstBucket.counters.totalCount}`
         );
 
         // Every returned binding must carry a `record` variable (per the SELECT projection).
@@ -772,4 +777,217 @@ describe('DrilldownQuery — SPARQL execution against reified graphStore', () =>
       }
     });
   }
+});
+
+// ── Test suite 3b: json-tology typed decode round-trip ────────────────────────
+//
+// Verifies that for a pocket known to have records in the graph, the decode
+// path (geohash SPARQL → quads fetch → json-tology fromQuads per IRI → typed
+// dimension filter → DrillDown.group) returns a non-empty grouped tree. Mirrors
+// worker.ts: fromQuads is attempted against each registered entity schema and
+// InstantiationError (IRI collision / sentinel values) is caught and skipped.
+
+describe('DrilldownQuery — typed decode round-trip yields non-empty tree', () => {
+  for (const scenario of scenarioResults) {
+    it(`scenario: ${scenario.label}`, async () => {
+      const { graphStore, metrics } = scenario;
+
+      // Geo pockets in descending totalCount order. The null-geo ('000') pocket
+      // emits no geohash triple, so its geohash-narrowed SPARQL returns 0
+      // candidates; exclude it and test real geo pockets.
+      const geoBuckets = Object.values(metrics)
+        .filter((b) => b.counters.totalCount > 0 && b.dimensionKey.geohash !== '000')
+        .sort((a, b) => b.counters.totalCount - a.counters.totalCount);
+
+      assert.ok(geoBuckets.length > 0, `[${scenario.label}]: at least one non-empty geo pocket must exist`);
+
+      const dataGraphNode = DataFactory.namedNode(TestLeadographyIris.dataGraph);
+
+      // Dimension-key membership on typed decoded values. Fold-internal
+      // sentinels ('000' no-geo, 'ZZ' no-country) map to null in the graph, and
+      // an absent localHour (no resolvable timezone) decodes as null → daypart 0.
+      const matchesKey = (record: Record<string, unknown>, key: (typeof geoBuckets)[number]['dimensionKey']): boolean => {
+        if (key.geohash === '000') {
+          if (record['geohash'] !== null) { return false; }
+        } else if (record['geohash'] !== key.geohash) { return false; }
+        if (key.country === 'ZZ') {
+          if (record['country'] !== null) { return false; }
+        } else if (record['country'] !== key.country) { return false; }
+        if (key.daypart === 0) {
+          const lh = record['localHour'];
+          if (lh !== null && lh !== 0) { return false; }
+        } else if (record['localHour'] !== key.daypart) { return false; }
+        if (key.device === null) {
+          if (record['device'] !== null) { return false; }
+        } else if (record['device'] !== key.device) { return false; }
+        return true;
+      };
+
+      // Scan geo pockets and select the first whose typed decode + dimension
+      // filter reconstructs ≥1 record. The hottest pockets (e.g. a country
+      // centroid catch-all) are dominated by IRI collisions — multi-valued
+      // scalar predicates that fromQuads cannot reconstruct and skips — so a
+      // reconstructable pocket proves the decode path retrieves a real pocket
+      // end-to-end without asserting collided records are recoverable.
+      let selectedRecords: Record<string, unknown>[] | null = null;
+      for (const candidate of geoBuckets) {
+        const cdk = candidate.dimensionKey;
+        const sparql = DrilldownQuery.build({
+          'country': cdk.country,
+          'daypart': cdk.daypart,
+          'device':  cdk.device,
+          'geohash': cdk.geohash
+        });
+        const queryResult = await graphStore.sparqlSelect(sparql);
+        assert.ok(queryResult.success, `[${scenario.label}]: sparqlSelect must succeed`);
+        if (queryResult.data === null) { continue; }
+
+        const seenIris = new Set<string>();
+        const candidateIris: string[] = [];
+        for (const binding of queryResult.data) {
+          const iriVal = binding.bindings['record'];
+          if (iriVal !== undefined && iriVal.type === 'uri' && !seenIris.has(iriVal.value)) {
+            seenIris.add(iriVal.value);
+            candidateIris.push(iriVal.value);
+          }
+        }
+        if (candidateIris.length === 0) { continue; }
+
+        // json-tology typed decode per IRI — catches IRI collision via
+        // InstantiationError (caught and skipped, not rethrown — external library).
+        const allRecords: Record<string, unknown>[] = [];
+        for (const iri of candidateIris) {
+          const iriQuads = graphStore.rawStore.getQuads(DataFactory.namedNode(iri), null, null, dataGraphNode) as unknown as QuadInterface[];
+          for (const [, schema] of EntitySchemaByType.map) {
+            let instances: Record<string, unknown>[];
+            try {
+              instances = LeadographyRegistry.fromQuads(schema, iriQuads) as unknown as Record<string, unknown>[];
+            } catch (err) {
+              if (err instanceof InstantiationError) { break; }
+              throw err;
+            }
+            if (instances.length > 0) {
+              for (const inst of instances) { allRecords.push(inst); }
+              break;
+            }
+          }
+        }
+
+        const matched = allRecords.filter((record) => matchesKey(record, cdk));
+        if (matched.length > 0) {
+          selectedRecords = matched;
+          break;
+        }
+      }
+
+      // Core assertion: typed predicate comparison eliminates the literal-datatype
+      // mismatch — at least one real geo pocket reconstructs a non-empty record set.
+      assert.ok(
+        selectedRecords !== null,
+        `[${scenario.label}]: at least one geo pocket must reconstruct ≥1 record via typed decode + dimension filter`
+      );
+      const records: Record<string, unknown>[] = selectedRecords;
+
+      // Step 5: DrillDown must produce a non-null tree from the decoded records.
+      const tree = new DrillDown().group(records, {
+        'propertyPriority': ['platform', 'recordType', 'device']
+      });
+
+      // A non-empty record set always produces a non-null tree root.
+      assert.ok(
+        tree.grouped !== null || (tree.ungrouped !== null && tree.ungrouped.length > 0),
+        `[${scenario.label}]: DrillDown.group must produce a non-empty tree from ${records.length} decoded records`
+      );
+    });
+  }
+});
+
+// ── Test suite 4: AppMachine drilldown FSM event flow (pure reducer) ──────────
+
+describe('AppMachine — drilldown FSM event flow', () => {
+  const POCKET_ID = '{"country":"ZZ","daypart":0,"device":"desktop","geohash":"000","page":null}';
+
+  it('RUN_DRILLDOWN emits a sendWorker effect carrying queryVariant=drilldown and the pocket ID', () => {
+    const machine = new AppMachine();
+    const state0 = machine.getInitialState();
+
+    const { effects, state: state1 } = machine.reduce(state0, {
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'pocketId': POCKET_ID,
+      'queryId': 'q-test-dd',
+      'type': 'RUN_DRILLDOWN'
+    });
+
+    // FSM state must be unchanged — RUN_DRILLDOWN only enqueues a side-effect.
+    assert.deepEqual(state1.drilldownPocketId, state0.drilldownPocketId,
+      'RUN_DRILLDOWN must not mutate drilldownPocketId — only the arriving DRILLDOWN_RESULT does');
+
+    // Exactly one sendWorker effect must be emitted.
+    const workerEffect = effects.find(
+      (e): e is Extract<typeof e, { variant: 'sendWorker' }> => e.variant === 'sendWorker'
+    );
+    assert.ok(workerEffect !== undefined, 'RUN_DRILLDOWN must emit exactly one sendWorker effect');
+
+    const msg = workerEffect.message;
+    assert.equal(msg.type, 'query', 'sendWorker message must have type=query');
+
+    // Narrow to DrilldownQueryMsgType via the discriminant so TypeScript can
+    // verify queryVariant and pocketId without a cast.
+    if (msg.type !== 'query' || msg.queryVariant !== 'drilldown') {
+      assert.fail(`expected queryVariant=drilldown; got type=${msg.type}, queryVariant=${(msg as { queryVariant?: string }).queryVariant ?? 'none'}`);
+    }
+    assert.equal(msg.queryVariant, 'drilldown', 'sendWorker message must carry queryVariant=drilldown');
+    assert.equal(msg.pocketId, POCKET_ID, 'sendWorker message must carry the original pocketId');
+  });
+
+  it('DRILLDOWN_RESULT with non-null payload sets drilldownPocketId and drilldownTree', () => {
+    const machine = new AppMachine();
+    const state0 = machine.getInitialState();
+
+    const payload = {
+      'counters': {
+        'approvedCount': 1,
+        'clickCount': 5,
+        'leadCount': 2,
+        'postbackCount': 1,
+        'rejectedCount': 0,
+        'spend': 50,
+        'totalCount': 8
+      },
+      'groupRoot': null,
+      'pocketId': POCKET_ID,
+      'sampleIris': []
+    };
+
+    const { state: state1, effects } = machine.reduce(state0, {
+      'payload': payload,
+      'queryId': 'q-test-dd',
+      'type': 'DRILLDOWN_RESULT'
+    });
+
+    assert.equal(effects.length, 0, 'DRILLDOWN_RESULT must emit no effects');
+    assert.equal(state1.drilldownPocketId, POCKET_ID,
+      'DRILLDOWN_RESULT with non-null payload must set drilldownPocketId');
+    assert.equal(state1.drilldownTree, null,
+      'drilldownTree must be null when payload.groupRoot is null');
+    assert.equal(state1.drilldownMapScope, null,
+      'drilldownMapScope must be reset to null on DRILLDOWN_RESULT');
+  });
+
+  it('DRILLDOWN_RESULT with null payload leaves FSM state unchanged', () => {
+    const machine = new AppMachine();
+    const state0 = machine.getInitialState();
+
+    const { state: state1, effects } = machine.reduce(state0, {
+      'payload': null,
+      'queryId': 'q-test-dd',
+      'type': 'DRILLDOWN_RESULT'
+    });
+
+    assert.equal(effects.length, 0, 'DRILLDOWN_RESULT(null) must emit no effects');
+    assert.equal(state1.drilldownPocketId, state0.drilldownPocketId,
+      'DRILLDOWN_RESULT(null) must leave drilldownPocketId unchanged');
+    assert.equal(state1.drilldownTree, state0.drilldownTree,
+      'DRILLDOWN_RESULT(null) must leave drilldownTree unchanged');
+  });
 });

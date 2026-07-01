@@ -138,6 +138,13 @@ export namespace Scenario {
   };
 
   // ── Static geo table ───────────────────────────────────────────────────────
+  //
+  // Geo quality tiers govern default postback approval probability (absent
+  // planted findings). Tier A (US) = 78% approval; Tier B (CA/GB/AU) = 62%;
+  // tier is determined by country at runtime rather than storing it here.
+  //
+  // Click generation weights: ~65% US (indices 0–9), ~35% tier-B intl (10–13).
+  // Finding 2 (Phoenix evening) is always index 0.
 
   const GEOS: GeoType[] = [
     // Index 0 — HIGH VALUE (Finding 2): Phoenix, AZ (America/Phoenix, UTC-7, no DST)
@@ -151,6 +158,7 @@ export namespace Scenario {
       'utcOffsetMinutes': -420,
       'zip': '85004'
     },
+    // Indices 1–9: remaining US cities (Tier A)
     {
       'city': 'Los Angeles',
       'country': 'US',
@@ -240,8 +248,52 @@ export namespace Scenario {
       'tz': 'America/Los_Angeles',
       'utcOffsetMinutes': -480,
       'zip': '89101'
+    },
+    // Indices 10–13: Tier B (CA / GB / AU) — solid international lead-gen markets
+    {
+      'city': 'Toronto',
+      'country': 'CA',
+      'lat': 43.6532,
+      'lng': -79.3832,
+      'region': 'ON',
+      'tz': 'America/Toronto',
+      'utcOffsetMinutes': -300,
+      'zip': 'M5H 2N2'
+    },
+    {
+      'city': 'Vancouver',
+      'country': 'CA',
+      'lat': 49.2827,
+      'lng': -123.1207,
+      'region': 'BC',
+      'tz': 'America/Vancouver',
+      'utcOffsetMinutes': -480,
+      'zip': 'V5K 0A1'
+    },
+    {
+      'city': 'London',
+      'country': 'GB',
+      'lat': 51.5074,
+      'lng': -0.1278,
+      'region': 'England',
+      'tz': 'Europe/London',
+      'utcOffsetMinutes': 0,
+      'zip': 'EC1A 1BB'
+    },
+    {
+      'city': 'Sydney',
+      'country': 'AU',
+      'lat': -33.8688,
+      'lng': 151.2093,
+      'region': 'NSW',
+      'tz': 'Australia/Sydney',
+      'utcOffsetMinutes': 600,
+      'zip': '2000'
     }
   ];
+
+  // Last index of US geos (indices 0–9) — used for weighted click geo selection.
+  const US_GEO_MAX_IDX = 9;
 
   // ── create ─────────────────────────────────────────────────────────────────
 
@@ -330,7 +382,12 @@ export namespace Scenario {
 
     for (let i = 0; i < clickCount; i += 1) {
       const campaign = rng.pick({ 'items': campaigns });
-      const geoIdx = rng.int({ 'max': GEOS.length - 1, 'min': 0 });
+      // Weighted geo selection: ~65% US (indices 0–9), ~35% tier-B intl (10+).
+      // Concentrates traffic in English-speaking lead-gen markets so pockets
+      // accumulate enough records to score meaningfully.
+      const geoIdx = rng.bool({ 'probability': 0.65 })
+        ? rng.int({ 'max': US_GEO_MAX_IDX, 'min': 0 })
+        : rng.int({ 'max': GEOS.length - 1, 'min': 0 });
       const device = rng.pick({ 'items': DEVICES });
 
       // Timestamp: spread uniformly across the 30-day window
@@ -392,11 +449,17 @@ export namespace Scenario {
           // Evening pocket: always approved, higher payout handled by postback generators
           truth = 'approved';
         } else {
-          truth = rng.bool({ 'probability': 0.65 }) ? 'approved' : 'rejected';
+          // Phoenix outside evening — still good US traffic, Tier A rate
+          truth = rng.bool({ 'probability': 0.78 }) ? 'approved' : 'rejected';
         }
       } else {
-        // Default: ~65% approved
-        truth = rng.bool({ 'probability': 0.65 }) ? 'approved' : 'rejected';
+        // Geo-tier approval rates: US (Tier A) = 78%, CA/GB/AU (Tier B) = 62%.
+        // Concentrating traffic in these markets AND varying quality by tier creates
+        // the pocket-level differentiation needed for scale/watchlist/poison scoring.
+        const clickGeo = GEOS[click.geoIdx];
+        const country = clickGeo?.country ?? 'US';
+        const approvalProb = country === 'US' ? 0.78 : 0.62;
+        truth = rng.bool({ 'probability': approvalProb }) ? 'approved' : 'rejected';
       }
 
       postbackTruth.set(click.clickId, truth);

@@ -57,7 +57,7 @@ export const GeoPointBlock = {
   'properties': {
     'geohash': {
       'anyOf': [{ 'type': 'string' }, { 'type': 'null' }],
-      'description': 'Geohash-4 derived from resolved lat/lng; "0000" when coordinates are absent. Emitted by EnrichGeoNode and used as the geographic bucket key for drilldown queries.',
+      'description': 'Geohash-3 derived from resolved lat/lng; null when coordinates are absent. Emitted by EnrichGeoNode and used as the geographic bucket key for drilldown queries.',
       'x-jt-predicate': LeadographyIris.geohashPred
     },
     'latitude': {

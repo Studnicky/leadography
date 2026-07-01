@@ -115,6 +115,14 @@ export namespace Breakdown {
   // ── Private namespace constants ────────────────────────────────────────────
 
   /**
+   * Tier-1 geo indices within GEO_TABLE — US (5 entries), CA (2), GB (2), AU (2).
+   * These 11 entries receive a combined ~70% of picks when targetCountry is null,
+   * concentrating demo traffic in English-speaking lead-gen markets so pockets
+   * accumulate enough records to score across the full scale/watchlist/poison range.
+   */
+  const TIER1_COUNTRIES = new Set(['AU', 'CA', 'GB', 'US']);
+
+  /**
    * Placement vocabularies keyed by platform. Affiliate networks map to null —
    * they have no "placement" concept; callers omit the column entirely.
    */
@@ -278,17 +286,29 @@ export namespace Breakdown {
   }
 
   /**
+   * Pre-built tier-1 geo pool (US / CA / GB / AU entries from GEO_TABLE).
+   * Derived once at module load time — avoids repeated filter calls per pick.
+   */
+  const TIER1_GEO_POOL: readonly GeoEntryType[] = GEO_TABLE.filter((e) => {
+    const result = TIER1_COUNTRIES.has(e.country);
+    return result;
+  });
+
+  /**
    * Pick a geo entry from GEO_TABLE, with optional country-bias policy.
    *
-   * Bias policy (when targetCountry is non-null):
+   * When targetCountry is non-null (explicit bias):
    *   ~80 % of picks draw from GEO_TABLE entries whose country matches targetCountry.
    *   ~20 % of picks draw uniformly from the full GEO_TABLE (geographic spread).
    *   When GEO_TABLE has no entry for targetCountry, a GeoEntryType is synthesised from
    *   CountryCentroid.lookup — lat/lng from the centroid; city, region, postalCode, and
    *   timezone are empty strings.
    *
-   * When targetCountry is null: calls rng.pick({ items: GEO_TABLE }) — byte-identical
-   * to the pre-knob behaviour; no extra rng draws.
+   * When targetCountry is null (default demo distribution):
+   *   ~70 % of picks draw from TIER1_GEO_POOL (US / CA / GB / AU entries).
+   *   ~30 % of picks draw uniformly from the full GEO_TABLE.
+   *   This concentrates traffic in English-speaking lead-gen markets so pockets
+   *   accumulate enough records to reach scoring thresholds.
    */
   export function pickGeo(input: {
     readonly 'rng': Rng.ApiType;
@@ -296,6 +316,11 @@ export namespace Breakdown {
   }): GeoEntryType {
     const { rng, targetCountry } = input;
     if (targetCountry === null) {
+      // Default distribution: 70% tier-1 (US/CA/GB/AU), 30% global spread.
+      const useTier1 = rng.bool({ 'probability': 0.70 });
+      if (useTier1 && TIER1_GEO_POOL.length > 0) {
+        return rng.pick({ 'items': TIER1_GEO_POOL });
+      }
       return rng.pick({ 'items': GEO_TABLE });
     }
     // Country-biased pick: 80% target, 20% global spread.

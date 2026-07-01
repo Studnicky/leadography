@@ -119,7 +119,7 @@ export async function runIngest(
   if (options.timing !== undefined) {
     dagOpts.timing = options.timing;
   }
-  const engine = IngestDag.build(services, dagOpts);
+  const { engine, geoNode } = IngestDag.build(services, dagOpts);
 
   const allRejects: RejectCapture.Type[] = [];
   const allSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
@@ -215,6 +215,9 @@ export async function runIngest(
       }
     }
   }
+
+  // Emit geo enrichment summary — single line covering all processed sources.
+  geoNode.logSummary();
 
   // Persist all parse-level rejects collected across all files to the dead-letter graph.
   await RejectsGraph.write(allRejects, services.graphStore);

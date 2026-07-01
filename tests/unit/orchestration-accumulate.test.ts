@@ -15,9 +15,9 @@
  *       (confirmed: hubspot, highlevel, mailchimp). Scenarios without a
  *       confirmed enrichment platform omit this assertion.
  *   (f) Geohash parity: the geohash stored in the graph equals
- *       Geohash.encode(lat, lng, 4) computed independently from the same
- *       coordinates. Asserted only for enrichment-capable scenarios (same gate
- *       as (d)).
+ *       Geohash.encode(lat, lng, 3) computed independently from the same
+ *       coordinates (precision 3, ~630 km cells). Asserted only for
+ *       enrichment-capable scenarios (same gate as (d)).
  *   (e) Insights.run over the accumulated store returns a well-formed result
  *       (columns non-empty, rows array). Asserted for every scenario.
  *
@@ -328,7 +328,9 @@ for (const scenario of SCENARIOS) {
         );
 
         // Parity: fetch one record that has lat, lng, and geohash; verify the
-        // stored geohash equals Geohash.encode(lat, lng, 4) independently.
+        // stored geohash equals Geohash.encode(lat, lng, 3) independently.
+        // Precision 3 (~630 km cells) is the shared constant used by
+        // EnrichGeoNode and ScoreRecordNode after the bucket-fragmentation fix.
         const parityQuery = [
           `SELECT ?s ?lat ?lng ?geohash WHERE {`,
           `  GRAPH <urn:leadography:graph:data> {`,
@@ -345,13 +347,13 @@ for (const scenario of SCENARIOS) {
           const lng = parseFloat(row.bindings['lng']?.value ?? '');
           const storedGeohash = row.bindings['geohash']?.value ?? '';
           const expectedGeohash = Number.isFinite(lat) && Number.isFinite(lng)
-            ? Geohash.encode(lat, lng, 4)
-            : '0000';
+            ? Geohash.encode(lat, lng, 3)
+            : '000';
           assert.equal(
             storedGeohash,
             expectedGeohash,
             `[${scenario.label}] stored geohash "${storedGeohash}" must match ` +
-            `Geohash.encode(${String(lat)},${String(lng)},4)="${expectedGeohash}"`
+            `Geohash.encode(${String(lat)},${String(lng)},3)="${expectedGeohash}"`
           );
         }
       });

@@ -21,6 +21,7 @@ import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
+import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
 import { Geohash } from '../../dimensions/geohash.js';
@@ -75,7 +76,8 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     }
 
     const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordType);
-    const dimensionKey = ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment, platform);
+    const { 'dimensionKey': dimensionKey, 'offerIdFacet': offerIdFacet, 'regionFacet': regionFacet } =
+      ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment);
 
     const isQualityRecordType = recordType === 'lead_fact'
       || recordType === 'postback_fact'
@@ -104,12 +106,15 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
       'dimensionKey': dimensionKey,
       'duplicateDelta': deltas.duplicateDelta,
       'leadDelta': deltas.leadDelta,
+      'offerIdFacet': offerIdFacet,
       'payoutDelta': deltas.payoutDelta,
       'perRecordComposite': qualityEval !== null ? qualityEval.composite : null,
       'perRecordTier': qualityEval !== null ? qualityEval.tier : null,
+      'platformFacet': platform,
       'postbackDelta': deltas.postbackDelta,
       'recordIri': recordIri,
       'refundValueDelta': deltas.refundValueDelta,
+      'regionFacet': regionFacet,
       'rejectedDelta': deltas.rejectedDelta,
       'reportedConversionsDelta': deltas.reportedConversionsDelta,
       'revenueDelta': deltas.revenueDelta,
@@ -127,15 +132,22 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
   // ── Private static helpers ──────────────────────────────────────────────────
 
   /**
-   * Build the dimension key from the canonical record, enrichment data, and
-   * platform. Country falls back to 'ZZ' when absent; geohash falls back to
-   * '0000' when coordinates are unavailable.
+   * Build the dimension key from the canonical record and enrichment data.
+   * Country falls back to 'ZZ' when absent; geohash falls back to '000' when
+   * coordinates are unavailable (precision-3 sentinel).
+   *
+   * Platform, region, and offerId are NOT part of the key — they are returned
+   * as separate facets so that Google spend rows (platform='google') and
+   * Everflow postback rows (platform='everflow') merge into the same bucket.
    */
   private static buildDimensionKey(
     canonicalRecord: Record<string, unknown>,
-    enrichment: NormalizeFlowState['enrichment'],
-    platform: string
-  ) {
+    enrichment: NormalizeFlowState['enrichment']
+  ): {
+    'dimensionKey': GeoSegmentMetrics.DimensionKeyType;
+    'offerIdFacet': string | null;
+    'regionFacet': string | null;
+  } {
     const country = enrichment?.country ?? 'ZZ';
     const daypart = enrichment?.localHour ?? 0;
     const lat = enrichment?.lat ?? null;
@@ -148,21 +160,22 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
 
     const device = typeof rawDevice === 'string' && rawDevice.length > 0 ? rawDevice : null;
     const geohash = lat !== null && lng !== null
-      ? Geohash.encode(lat, lng, 4)
-      : '0000';
-    const offerId = typeof rawOfferId === 'string' && rawOfferId.length > 0 ? rawOfferId : null;
+      ? Geohash.encode(lat, lng, 3)
+      : '000';
+    const offerIdFacet = typeof rawOfferId === 'string' && rawOfferId.length > 0 ? rawOfferId : null;
     const page = typeof rawPage === 'string' && rawPage.length > 0 ? rawPage : null;
-    const region = typeof rawRegion === 'string' && rawRegion.length > 0 ? rawRegion : null;
+    const regionFacet = typeof rawRegion === 'string' && rawRegion.length > 0 ? rawRegion : null;
 
     return {
-      'country': country,
-      'daypart': daypart,
-      'device': device,
-      'geohash': geohash,
-      'offerId': offerId,
-      'page': page,
-      'platform': platform,
-      'region': region
+      'dimensionKey': {
+        'country': country,
+        'daypart': daypart,
+        'device': device,
+        'geohash': geohash,
+        'page': page
+      },
+      'offerIdFacet': offerIdFacet,
+      'regionFacet': regionFacet
     };
   }
 

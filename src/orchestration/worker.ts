@@ -32,6 +32,7 @@
 
 import type { CheckpointStoreInterface } from '@studnicky/dagonizer/contracts';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
+import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 import type { NamedNode } from 'n3';
 
 import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
@@ -51,6 +52,9 @@ import type { PersistenceStoreInterface } from './persistence/PersistenceStoreIn
 
 import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
 import { DrillDown } from '../drilldown/modules/DrillDown.js';
+import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
+import { LeadographyIris } from '../ontology/LeadographyIris.js';
+import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.js';
 import { HoldoutSuggester } from '../experiments/HoldoutSuggester.js';
 import { LandingPageDiff } from '../experiments/LandingPageDiff.js';
@@ -154,11 +158,16 @@ class SampleCsv {
   }
 }
 
-class Geohash4 {
+class Geohash3 {
+  // Precision-3 geohash: 3 chars × 5 bits = 15 bits total.
+  // Lon bits occupy even positions (MSB-first): 14, 12, 10, 8, 6, 4, 2, 0 → 8 bits.
+  // Lat bits occupy odd positions:              13, 11,  9, 7, 5, 3, 1    → 7 bits.
+  // Cell center: lng = −180 + (lonInt + 0.5) × (360/256)
+  //              lat =  −90 + (latInt + 0.5) × (180/128)
   static decode(gh: string): { 'lat': number; 'lng': number } | null {
-    if (gh.length !== 4) { return null; }
+    if (gh.length !== 3) { return null; }
     let bits = 0;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const ch = gh[i];
       if (ch === undefined) { return null; }
       const val = GH_CHAR_MAP[ch];
@@ -167,13 +176,15 @@ class Geohash4 {
     }
     let lonInt = 0;
     let latInt = 0;
-    for (let i = 0; i < 10; i++) {
-      lonInt = (lonInt << 1) | ((bits >>> (19 - 2 * i)) & 1);
-      latInt = (latInt << 1) | ((bits >>> (18 - 2 * i)) & 1);
+    for (let i = 0; i < 8; i++) {
+      lonInt = (lonInt << 1) | ((bits >>> (14 - 2 * i)) & 1);
+    }
+    for (let i = 0; i < 7; i++) {
+      latInt = (latInt << 1) | ((bits >>> (13 - 2 * i)) & 1);
     }
     return {
-      'lat': -90 + (latInt + 0.5) * (180 / 1024),
-      'lng': -180 + (lonInt + 0.5) * (360 / 1024)
+      'lat': -90 + (latInt + 0.5) * (180 / 128),
+      'lng': -180 + (lonInt + 0.5) * (360 / 256)
     };
   }
 }
@@ -184,13 +195,13 @@ type PocketCoordType = { 'geoType': Protocol.GeoType; 'lat': number; 'lng': numb
 
 class PocketCoord {
   static resolve(country: string, geohash: string): PocketCoordType {
-    // A real geohash-4 cell (not the '0000' no-geo sentinel) comes from the
+    // A real geohash-3 cell (not the '000' no-geo sentinel) comes from the
     // record's own coordinates → derived geo at cell precision. Prefer it over
     // the coarser country centroid.
-    if (geohash !== '0000') {
-      const gh4 = Geohash4.decode(geohash);
-      if (gh4 !== null) {
-        return { 'geoType': 'derived', 'lat': gh4.lat, 'lng': gh4.lng };
+    if (geohash !== '000') {
+      const gh3 = Geohash3.decode(geohash);
+      if (gh3 !== null) {
+        return { 'geoType': 'derived', 'lat': gh3.lat, 'lng': gh3.lng };
       }
     }
     // No usable cell: fall back to the country centroid — inferred, country-level.
@@ -399,12 +410,12 @@ function bucketToPocket(
     'h3Cell': bucket.dimensionKey.geohash,
     'lat': coord.lat,
     'lng': coord.lng,
-    'offer': bucket.dimensionKey.offerId,
+    'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
     'page': bucket.dimensionKey.page,
     'pocketId': pocketId,
     'sampleIris': [...bucket.sampleIris],
     'score': bucket.metrics.trafficQuality ?? 0,
-    'source': bucket.dimensionKey.platform,
+    'source': bucket.platforms.length > 0 ? bucket.platforms.join(', ') : null,
     'tier': bucket.metrics.tier ?? 'uncertain'
   };
 }
@@ -419,7 +430,12 @@ class FoldAccumulator {
     for (const [key, bucket] of Object.entries(source)) {
       const existing = target[key];
       if (existing === undefined) {
-        target[key] = { ...bucket, 'sampleIris': [...bucket.sampleIris] };
+        target[key] = {
+          ...bucket,
+          'facets': { 'offerIds': [...bucket.facets.offerIds], 'regions': [...bucket.facets.regions] },
+          'platforms': [...bucket.platforms],
+          'sampleIris': [...bucket.sampleIris]
+        };
       } else {
         existing.counters.approvalLatencyCount += bucket.counters.approvalLatencyCount;
         existing.counters.approvalLatencyMsSum += bucket.counters.approvalLatencyMsSum;
@@ -446,6 +462,16 @@ class FoldAccumulator {
         existing.updatedAt = Math.max(existing.updatedAt, bucket.updatedAt);
         // Copy metric fields from the source bucket (more recent evaluation)
         existing.metrics = { ...bucket.metrics };
+        // Union platforms and facets (insertion-ordered, deduplicated)
+        for (const p of bucket.platforms) {
+          if (!existing.platforms.includes(p)) { existing.platforms.push(p); }
+        }
+        for (const r of bucket.facets.regions) {
+          if (!existing.facets.regions.includes(r)) { existing.facets.regions.push(r); }
+        }
+        for (const o of bucket.facets.offerIds) {
+          if (!existing.facets.offerIds.includes(o)) { existing.facets.offerIds.push(o); }
+        }
       }
     }
   }
@@ -1021,8 +1047,8 @@ class Query {
           'device': bucket.dimensionKey.device,
           'leadCount': bucket.counters.leadCount,
           'margin': bucket.metrics.margin,
-          'offerId': bucket.dimensionKey.offerId,
-          'platform': bucket.dimensionKey.platform,
+          'offerId': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
+          'platform': bucket.platforms.length > 0 ? bucket.platforms.join(', ') : null,
           'revenuePerLead': bucket.metrics.revenuePerLead,
           'spend': bucket.counters.spend
         },
@@ -1076,61 +1102,93 @@ class Query {
     }
     const dk = bucket.dimensionKey;
 
-    // Exhaustive query keyed on the pocket's full dimension key. Pushed-down
-    // FILTERs (platform, geohash, country, localHour, device, offerId, region)
-    // replace the prior client-side dimMatch block; the returned row set is
-    // exactly the pocket membership, with no post-query JS filtering required.
+    // Geohash-narrowed candidate fetch. geohash is stored as a plain string
+    // literal — no xsd datatype — so the SPARQL match is always correct.
+    // Dimension-key filtering (country, localHour, device) happens below on
+    // typed decoded values, eliminating the xsd:integer vs plain-string mismatch.
     const sparql = DrilldownQuery.build(dk);
 
-    let result: Awaited<ReturnType<typeof services.graphStore.sparqlSelect>> | null = null;
-    try {
-      result = await services.graphStore.sparqlSelect(sparql);
-    } catch { /* default null */ }
-    if (result === null || !result.success || result.data === null) {
+    const result = await services.graphStore.sparqlSelect(sparql);
+    if (!result.success || result.data === null) {
       return { 'groupRoot': null, 'mapPoints': [] };
     }
 
-    // Build one DataRecord per IRI (multiple bindings per IRI due to OPTIONAL joins)
-    const recordMap = new Map<string, Record<string, unknown>>();
+    // Collect candidate record IRIs from the geohash-narrowed SELECT.
+    const seenIris = new Set<string>();
+    const candidateIris: string[] = [];
     for (const binding of result.data) {
-      const bm = binding.bindings;
-      const iriVal = bm['record'];
-      if (iriVal === undefined) {
-        continue;
+      const iriVal = binding.bindings['record'];
+      if (iriVal !== undefined && iriVal.type === 'uri' && !seenIris.has(iriVal.value)) {
+        seenIris.add(iriVal.value);
+        candidateIris.push(iriVal.value);
       }
-      const iri = iriVal.value;
-      if (!recordMap.has(iri)) {
-        recordMap.set(iri, { '_iri': iri });
-      }
-      const rec = recordMap.get(iri);
-      if (rec === undefined) {
-        continue;
-      }
-      for (const [varName, bv] of Object.entries(bm)) {
-        if (varName === 'record') {
-          continue;
-        }
-        if (bv !== undefined && rec[varName] === undefined) {
-          rec[varName] = bv.value;
+    }
+
+    if (candidateIris.length === 0) {
+      return { 'groupRoot': null, 'mapPoints': [] };
+    }
+
+    // Data graph the ABox quads live in — used per-IRI to fetch each subject's quads.
+    const dataGraphNode = DataFactory.namedNode(LeadographyIris.dataGraph);
+
+    // Per-IRI json-tology typed decode. With unique-per-row IRIs (sourceFileId +
+    // sourceRowNumber in the hash) each subject's quads are always singly-valued —
+    // fromQuads decodes cleanly without collision-driven array errors.
+    const allRecords: Record<string, unknown>[] = [];
+    for (const iri of candidateIris) {
+      const subjectNode = DataFactory.namedNode(iri);
+      const iriQuads = services.graphStore.rawStore.getQuads(subjectNode, null, null, dataGraphNode) as unknown as QuadInterface[];
+      for (const [, schema] of EntitySchemaByType.map) {
+        const instances = LeadographyRegistry.fromQuads(schema, iriQuads) as unknown as Record<string, unknown>[];
+        if (instances.length > 0) {
+          for (const inst of instances) { allRecords.push(inst); }
+          break;
         }
       }
     }
 
-    // All rows returned by the pushed-down query are pocket members — no
-    // client-side post-filter required.
-    const records: Record<string, unknown>[] = [...recordMap.values()];
-    // Build map points from the filtered records.
-    const mapPoints: Protocol.MapPointType[] = [];
-    for (const rec of records) {
-      const lat = Number(rec['lat']);
-      const lng = Number(rec['lng']);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        mapPoints.push({ 'lat': lat, 'lng': lng, 'magnitude': undefined, 'tier': undefined });
+    // Dimension-key filter on typed decoded values.
+    // Fold-internal sentinels ('000' for no-geo, 'ZZ' for no-country) map to
+    // null in the graph: no-geo records emit no geohash triple (decoded as null),
+    // no-country records emit no country triple (decoded as null).
+    const records = allRecords.filter((record) => {
+      if (dk.geohash === '000') {
+        if (record['geohash'] !== null) { return false; }
+      } else {
+        if (record['geohash'] !== dk.geohash) { return false; }
       }
-    }
+      if (dk.country === 'ZZ') {
+        if (record['country'] !== null) { return false; }
+      } else {
+        if (record['country'] !== dk.country) { return false; }
+      }
+      if (dk.daypart === 0) {
+        const lh = record['localHour'];
+        if (lh !== null && lh !== 0) { return false; }
+      } else {
+        if (record['localHour'] !== dk.daypart) { return false; }
+      }
+      if (dk.device === null) {
+        if (record['device'] !== null) { return false; }
+      } else {
+        if (record['device'] !== dk.device) { return false; }
+      }
+      return true;
+    });
 
     if (records.length === 0) {
       return { 'groupRoot': null, 'mapPoints': [] };
+    }
+
+    // Build map points from decoded records. json-tology decodes latitude and
+    // longitude as typed numbers, so a typeof guard is sufficient.
+    const mapPoints: Protocol.MapPointType[] = [];
+    for (const rec of records) {
+      const lat = typeof rec['latitude'] === 'number' ? rec['latitude'] : null;
+      const lng = typeof rec['longitude'] === 'number' ? rec['longitude'] : null;
+      if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
+        mapPoints.push({ 'lat': lat, 'lng': lng, 'magnitude': undefined, 'tier': undefined });
+      }
     }
 
     const tree = new DrillDown().group(records, msg.drilldownConfig);
@@ -1361,12 +1419,12 @@ class Recalc {
         'h3Cell': bucket.dimensionKey.geohash,
         'lat': coord.lat,
         'lng': coord.lng,
-        'offer': bucket.dimensionKey.offerId,
+        'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
         'page': bucket.dimensionKey.page,
         'pocketId': pocketId,
         'sampleIris': [...bucket.sampleIris],
         'score': bucket.metrics.trafficQuality ?? 0,
-        'source': bucket.dimensionKey.platform,
+        'source': bucket.platforms.length > 0 ? bucket.platforms.join(', ') : null,
         'tier': bucket.metrics.tier ?? 'uncertain'
       });
     }

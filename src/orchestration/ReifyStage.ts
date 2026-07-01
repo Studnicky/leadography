@@ -10,12 +10,7 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 
-import { CampaignEntity } from '../entities/CampaignEntity.js';
-import { ClickEntity } from '../entities/ClickEntity.js';
-import { LeadEntity } from '../entities/LeadEntity.js';
-import { PostbackEntity } from '../entities/PostbackEntity.js';
-import { QualityEntity } from '../entities/QualityEntity.js';
-import { SpendEntity } from '../entities/SpendEntity.js';
+import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
@@ -25,16 +20,7 @@ import { Log } from './Log.js';
 
 type EntitySchema = Record<string, unknown> & { '$id': string };
 
-// ── Module-private schema dispatch ────────────────────────────────────────────
-
-const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
-  ['campaign_fact', CampaignEntity.Schema],
-  ['click_fact', ClickEntity.Schema],
-  ['lead_fact', LeadEntity.Schema],
-  ['postback_fact', PostbackEntity.Schema],
-  ['quality_fact', QualityEntity.Schema],
-  ['spend_fact', SpendEntity.Schema]
-]);
+// ── Required-key collection ────────────────────────────────────────────────────
 
 function collectRequiredKeys(schema: EntitySchema): string[] {
   const keys: string[] = [];
@@ -65,7 +51,7 @@ function collectRequiredKeys(schema: EntitySchema): string[] {
 }
 
 const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
+  Array.from(EntitySchemaByType.map.entries()).map(([recordType, schema]) => {
     return [recordType, collectRequiredKeys(schema)] as const;
   })
 );
@@ -80,40 +66,6 @@ class RequiredFields {
       result[key] = record[key];
     }
     return result;
-  }
-}
-
-type IriMintResult =
-  | { 'iri': string; 'ok': true; }
-  | { 'error': string; 'ok': false };
-
-function tryForRecord(
-  iriMint: DagServices.Interface['iriMint'],
-  recordType: string,
-  requiredFields: Record<string, unknown>
-): IriMintResult {
-  try {
-    return { 'iri': iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields }), 'ok': true };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { 'error': message, 'ok': false };
-  }
-}
-
-type ToQuadsResult =
-  | { 'ok': true; 'quads': ReturnType<typeof LeadographyRegistry.toQuads> }
-  | { 'error': string; 'ok': false; };
-
-function tryToQuads(
-  schema: EntitySchema,
-  rec: Record<string, unknown>,
-  options: { 'graphIri': string; 'iriFor': (ctx: { 'depth': number; 'path': string; 'value': unknown }) => string | undefined }
-): ToQuadsResult {
-  try {
-    return { 'ok': true, 'quads': LeadographyRegistry.toQuads(schema, rec, options) };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { 'error': message, 'ok': false };
   }
 }
 
@@ -191,7 +143,7 @@ export namespace ReifyStage {
         const sourceFileId = typeof rec['sourceFileId'] === 'string' ? rec['sourceFileId'] : fileId;
         const detectedModel = typeof rec['detectedModel'] === 'string' ? rec['detectedModel'] : null;
 
-        const schema = SCHEMA_BY_TYPE.get(recordType);
+        const schema = EntitySchemaByType.map.get(recordType);
         if (schema === undefined) {
           batchRejects.push({
             'detectedModel': detectedModel,
@@ -208,20 +160,11 @@ export namespace ReifyStage {
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
 
-        const iriMintResult = tryForRecord(services.iriMint, recordType, requiredFields);
-        if (!iriMintResult.ok) {
-          batchRejects.push({
-            'detectedModel': detectedModel,
-            'fileId': sourceFileId,
-            'rawRow': null,
-            'reason': iriMintResult.error,
-            'rowIndex': rowIndex,
-            'stage': 'reify',
-            'timestamp': Date.now()
-          });
-          continue;
-        }
-        const recordIri = iriMintResult.iri;
+        const recordIri = services.iriMint.forRecord({
+          'recordType': recordType,
+          'requiredFields': requiredFields,
+          'sourceLocator': { 'sourceFileId': sourceFileId, 'sourceRowNumber': rowIndex }
+        });
 
         const iriFor = ({ depth, value }: { 'depth': number; 'path': string; 'value': unknown }): string | undefined => {
           if (depth !== 0) { return undefined; }
@@ -231,27 +174,19 @@ export namespace ReifyStage {
           for (const key of requiredKeys) {
             rf[key] = recVal[key];
           }
-          const innerResult = tryForRecord(services.iriMint, recordType, rf);
-          return innerResult.ok ? innerResult.iri : undefined;
+          const sfid = typeof recVal['sourceFileId'] === 'string' ? recVal['sourceFileId'] : sourceFileId;
+          const srn = typeof recVal['sourceRowNumber'] === 'number' ? recVal['sourceRowNumber'] : rowIndex;
+          return services.iriMint.forRecord({
+            'recordType': recordType,
+            'requiredFields': rf,
+            'sourceLocator': { 'sourceFileId': sfid, 'sourceRowNumber': srn }
+          });
         };
 
-        const toQuadsResult = tryToQuads(schema, rec, {
+        const quads = LeadographyRegistry.toQuads(schema, rec, {
           'graphIri': LeadographyIris.dataGraph,
           'iriFor': iriFor
         });
-        if (!toQuadsResult.ok) {
-          batchRejects.push({
-            'detectedModel': detectedModel,
-            'fileId': sourceFileId,
-            'rawRow': null,
-            'reason': `toQuads failed at reify: ${toQuadsResult.error}`,
-            'rowIndex': rowIndex,
-            'stage': 'reify',
-            'timestamp': Date.now()
-          });
-          continue;
-        }
-        const { quads } = toQuadsResult;
 
         const report = LeadographyRegistry.validateWithShacl(shapes, quads);
         if (!report.conforms) {

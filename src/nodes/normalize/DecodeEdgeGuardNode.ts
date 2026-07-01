@@ -5,21 +5,27 @@
  * Resolves the adapter identified by `state.detectedModel`, runs its
  * `adapter.decode({ row })` codec, and routes on the outcome:
  *
- *   ok:true  → sets `state.decodeOutcome` + `state.canonicalRecord`; routes
- *              to the `ok` output port.
+ *   ok:true  → normalise via junk→null + default-fill + validate (non-throwing);
+ *              on validation success sets `state.canonicalRecord` and routes to
+ *              the `ok` output port. On validation failure routes to `rejected`
+ *              (load-stage reject — captured in dead-letter, never silently dropped).
  *   ok:false → sets `state.decodeOutcome` with the reason; routes to the
- *              `rejected` output port. The bad row is captured as an
- *              inspectable artifact (REQ-DAG-1) — never silently dropped.
+ *              `rejected` output port.
  *
  * A null, 'ambiguous', or 'unknown' `detectedModel` also routes to `rejected`
  * since no adapter can be resolved.
  *
- * UTC normalisation (REQ-NORM-UTC): after a successful decode, if
+ * Normalisation pipeline (REQ-NORM-1):
+ *   1. `JunkNull.apply` — junk strings → null (in-place on adapter output).
+ *   2. `EntityDefaults.fill` — absent optional properties → null so `toQuads`
+ *      receives no `undefined` values for declared schema fields.
+ *   3. `LeadographyRegistry.validate(schema, record)` — non-throwing; returns
+ *      `ValidationErrors` with `.ok` boolean. Invalid records route to `rejected`.
+ *   4. `OccurredAtUtc.set` — derives `occurredAtUtc` from `occurredAt` (UTC ISO-8601).
+ *
+ * UTC normalisation (REQ-NORM-UTC): after a successful decode+validate, if
  * `canonicalRecord.occurredAtUtc` is absent or null, `OccurredAtUtc.set`
  * derives it from `canonicalRecord.occurredAt` via `new Date().toISOString()`.
- * This runs for every successfully-decoded record, independent of
- * geo/timezone enrichment, so `occurredAtUtcPred` quads are emitted by both
- * the inline graphio path (`ProjectQuadsNode`) and `ReifyStage`.
  *
  * @module
  */
@@ -30,6 +36,11 @@ import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
+
+import { JunkNull } from '../../entities/JunkNull.js';
+import { EntityDefaults } from '../../ontology/EntityDefaults.js';
+import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
+import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
 
 type Output = 'ok' | 'rejected';
 
@@ -123,8 +134,56 @@ export class DecodeEdgeGuardNode extends ScalarNode<NormalizeFlowState, Output> 
       return NodeOutputBuilder.of('rejected');
     }
 
-    state.canonicalRecord = outcome.value;
+    const record = outcome.value;
+
+    // ── Step 1: junk strings → null ───────────────────────────────────────────
+    JunkNull.apply(record);
+
+    // ── Step 2: absent optional schema properties → null ─────────────────────
+    // Needed so `toQuads` at reify never sees `undefined` for a declared property.
+    const recordType = typeof record['recordType'] === 'string' ? record['recordType'] : null;
+    const schema = recordType !== null ? EntitySchemaByType.map.get(recordType) : undefined;
+
+    if (schema !== undefined) {
+      EntityDefaults.fill(schema, record);
+
+      // ── Step 3: non-throwing schema validation ───────────────────────────
+      const validationErrors = LeadographyRegistry.validate(schema, record);
+      if (!validationErrors.ok) {
+        const reason = validationErrors.items
+          .map((e) => `${e.path ? e.path + ': ' : ''}${e.message}`)
+          .join('; ');
+        const rejectReason = `schema validation failed at load: ${reason}`;
+        state.decodeOutcome = { 'ok': false, 'reason': rejectReason };
+        // Push to state.rejects so the dead-letter graph captures load-stage
+        // validation failures (REQ-DAG-1 — never silently drop data).
+        state.rejects.push({
+          'detectedModel': state.detectedModel,
+          'fileId': state.fileId,
+          'rawRow': state.rawRow,
+          'reason': rejectReason,
+          'rowIndex': state.rowIndex,
+          'stage': 'decode',
+          'timestamp': Date.now()
+        });
+        return NodeOutputBuilder.of('rejected');
+      }
+    }
+
+    state.canonicalRecord = record;
+
+    // ── Step 4: UTC normalisation ────────────────────────────────────────────
     OccurredAtUtc.set(state.canonicalRecord);
+
+    // ── Step 5: pipeline source locator stamp ────────────────────────────────
+    // Adapters always emit sourceFileId/sourceRowNumber as null. Stamp the
+    // pipeline-level locators here so downstream IRI minting can produce a
+    // per-row unique identifier (sourceFileId + sourceRowNumber uniquely locate
+    // the raw row per SourceBlock docs). Both fields are nullable in the schema,
+    // so overwriting null with non-null values is valid.
+    state.canonicalRecord['sourceFileId'] = state.fileId;
+    state.canonicalRecord['sourceRowNumber'] = state.rowIndex;
+
     return NodeOutputBuilder.of('ok');
   }
 

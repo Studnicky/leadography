@@ -119,7 +119,7 @@ export class ProjectEnrichmentNode extends ScalarNode<NormalizeFlowState, Output
       );
     }
 
-    // geohash — always emit; '0000' is a valid fallback value for coord-absent records
+    // geohash — emit only when resolved; null means no coordinates, no triple emitted
     if (enrichment.geohash !== null) {
       state.quads.push(
         DataFactory.quad(subject, GEOHASH_PRED, DataFactory.literal(enrichment.geohash), DATA_GRAPH)

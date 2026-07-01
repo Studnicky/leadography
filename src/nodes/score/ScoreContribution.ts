@@ -49,6 +49,18 @@ export namespace ScoreContribution {
     'dimensionKey': GeoSegmentMetrics.DimensionKeyType;
     /** 1 if lead_fact with duplicateFlag === true; 0 otherwise. */
     'duplicateDelta': number;
+    /**
+     * Offer ID from the source record; null when absent.
+     * Accumulated as a drilldown facet — not part of the bucket key.
+     */
+    'offerIdFacet': string | null;
+    /** Source platform adapter id for this record (e.g. 'google', 'everflow'). */
+    'platformFacet': string;
+    /**
+     * ISO 3166-2 region code from the source record; null when absent.
+     * Accumulated as a drilldown facet — not part of the bucket key.
+     */
+    'regionFacet': string | null;
     /** Count of lead_fact records (0 or 1). */
     'leadDelta': number;
     /** PostbackEntity.payout (> 0) or 0. */

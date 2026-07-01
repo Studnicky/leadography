@@ -259,9 +259,10 @@ const REDUCERS: ReducerMapType = {
         effects.push({ 'palette': state.palette.rgba, 'pockets': plottable, 'variant': 'bakeHeatmap' });
       }
     }
+    const nextVariant: AppStateType['variant'] = state.variant === 'ingesting' ? 'ready' : state.variant;
     return {
       'effects': effects,
-      'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
+      'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' }, 'variant': nextVariant }
     };
   },
 

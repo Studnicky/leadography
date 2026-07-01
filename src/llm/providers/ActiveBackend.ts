@@ -1,7 +1,7 @@
 /**
  * ActiveBackend — persists the user's chosen provider in localStorage.
  *
- * Storage key: `leadography-llm-backend`
+ * Storage key: `leadography-llm-backend` (see StorageKeys.LLM_BACKEND)
  *
  * The special value `"none"` means the user has explicitly disabled LLM
  * access. `null` means no explicit choice — auto-pick the best backend.
@@ -12,23 +12,32 @@
 import type { ProviderIdType } from './ProviderId.js';
 
 import { ApiKeyStore } from './ApiKeyStore.js';
+import { PersistedStore } from '../../storage/PersistedStore.js';
+import { StorageKeys } from '../../storage/StorageKeys.js';
+import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
 
-const STORAGE_KEY = 'leadography-llm-backend';
+const _store = new PersistedStore<string>(StorageKeys.LLM_BACKEND);
 
 export class ActiveBackend {
   static load(): ProviderIdType | 'none' | null {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw === null) { return null; }
-      if (raw === 'none') { return 'none'; }
-      if (ApiKeyStore.isProviderId(raw)) { return raw; }
-      return null;
-    } catch {
-      return null;
-    }
+    const raw = _store.get();
+    if (raw === null) { return null; }
+    if (raw === 'none') { return 'none'; }
+    if (ApiKeyStore.isProviderId(raw)) { return raw; }
+    return null;
   }
 
   static save(id: ProviderIdType | 'none'): void {
-    localStorage.setItem(STORAGE_KEY, id);
+    _store.set(id);
+  }
+
+  static clear(): void {
+    _store.clear();
+  }
+
+  static subscribe(listener: StoreListener<string>): () => void {
+    return _store.subscribe(listener);
   }
 }
+
+export type { StoreEvent, StoreListener };

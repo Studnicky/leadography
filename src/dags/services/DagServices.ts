@@ -130,7 +130,7 @@ export namespace DagServices {
      * Mint a deterministic record IRI from a recordType and the required-fields object.
      * @returns `urn:leadography:<recordType>:<fnv1a-32-hex>`
      */
-    forRecord(args: { 'recordType': string; 'requiredFields': Record<string, unknown> }): string;
+    forRecord(args: { 'recordType': string; 'requiredFields': Record<string, unknown>; 'sourceLocator': { 'sourceFileId': string; 'sourceRowNumber': number } }): string;
   }
 
   /**

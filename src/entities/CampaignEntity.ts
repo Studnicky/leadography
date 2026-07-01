@@ -29,6 +29,7 @@ export namespace CampaignEntity {
     'properties': {
       'accountId': {
         'anyOf': [{ '$ref': AccountIdPrimitive.$id }, { 'type': 'null' }],
+        'default': null,
         'description': 'Ad account that owns this campaign on the platform. Enables multi-account and cross-account campaign aggregation.',
         'x-jt-predicate': LeadographyIris.accountIdPred
       },
@@ -49,6 +50,7 @@ export namespace CampaignEntity {
       },
       'status': {
         'anyOf': [{ '$ref': StatusPrimitive.$id }, { 'type': 'null' }],
+        'default': null,
         'description': "Current activation state of the campaign on the platform (e.g. 'active', 'paused', 'archived'). Filters active vs. historical campaigns.",
         'x-jt-predicate': LeadographyIris.statusPred
       }

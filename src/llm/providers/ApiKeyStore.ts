@@ -1,7 +1,7 @@
 /**
  * ApiKeyStore — persists per-provider API keys in localStorage.
  *
- * Storage key: `leadography-llm-keys`
+ * Storage key: `leadography-llm-keys` (see StorageKeys.LLM_API_KEYS)
  * Shape: `Partial<Record<ProviderIdType, string>>`
  *
  * @module
@@ -9,7 +9,9 @@
 
 import type { ProviderIdType } from './ProviderId.js';
 
-const STORAGE_KEY = 'leadography-llm-keys';
+import { PersistedStore } from '../../storage/PersistedStore.js';
+import { StorageKeys } from '../../storage/StorageKeys.js';
+import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
 
 const VALID_IDS: readonly string[] = [
   'gemini-nano',
@@ -23,33 +25,38 @@ const VALID_IDS: readonly string[] = [
   'ollama'
 ];
 
+const _store = new PersistedStore<Partial<Record<ProviderIdType, string>>>(StorageKeys.LLM_API_KEYS);
+
 export class ApiKeyStore {
   static readonly #VALID_ID_SET: ReadonlySet<string> = new Set(VALID_IDS);
 
   static isProviderId(value: string): value is ProviderIdType {
-    const result = ApiKeyStore.#VALID_ID_SET.has(value);
-    return result;
+    return ApiKeyStore.#VALID_ID_SET.has(value);
   }
 
   static load(): Partial<Record<ProviderIdType, string>> {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw === null) {return {};}
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {return {};}
-      const result: Partial<Record<ProviderIdType, string>> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (ApiKeyStore.isProviderId(k) && typeof v === 'string' && v.length > 0) {
-          result[k] = v;
-        }
+    const parsed = _store.get();
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { return {}; }
+    const result: Partial<Record<ProviderIdType, string>> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (ApiKeyStore.isProviderId(k) && typeof v === 'string' && v.length > 0) {
+        result[k] = v;
       }
-      return result;
-    } catch {
-      return {};
     }
+    return result;
   }
 
   static save(keys: Partial<Record<ProviderIdType, string>>): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(keys));
+    _store.set(keys);
+  }
+
+  static clear(): void {
+    _store.clear();
+  }
+
+  static subscribe(listener: StoreListener<Partial<Record<ProviderIdType, string>>>): () => void {
+    return _store.subscribe(listener);
   }
 }
+
+export type { StoreEvent, StoreListener };

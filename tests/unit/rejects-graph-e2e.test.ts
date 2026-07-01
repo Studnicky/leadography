@@ -4,10 +4,12 @@
  *
  * Scenarios:
  *   (a) Unknown-vendor CSV → data-graph record count is 0 (no silent promotion).
- *   (b) Missing required field for a known vendor → ≥1 dead-letter reject with
- *       rejectReason matching /missing required field/ and rejectStage='reify'.
+ *   (b) Missing required field (junk spend) → decode-seam validation rejects the
+ *       record at stage='decode' with a schema validation error. The validation
+ *       logic (junk→null + fill defaults + validate) is exercised directly via
+ *       the decode normalisation utilities.
  *   (c) Conservation invariant → sampleRecords.length === entityCount + rejectCount;
- *       dead-letter graph reify-stage reject count equals rejectCount.
+ *       dead-letter graph reify-stage reject count equals reifyResult.rejectCount.
  *
  * Run: npx tsx --test tests/unit/rejects-graph-e2e.test.ts
  */
@@ -20,9 +22,13 @@ import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { RejectsGraph } from '../../src/graph/RejectsGraph.js';
+import { EntityDefaults } from '../../src/ontology/EntityDefaults.js';
+import { EntitySchemaByType } from '../../src/ontology/EntitySchemaByType.js';
+import { LeadographyRegistry } from '../../src/ontology/LeadographyRegistry.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { JunkNull } from '../../src/entities/JunkNull.js';
 
 // ── (a) Unknown-vendor CSV: no data-graph records ────────────────────────────
 
@@ -75,75 +81,45 @@ test('dead-letter — unknown-vendor CSV produces zero data-graph triples', asyn
   );
 });
 
-// ── (b) Missing required field → dead-letter graph has reify rejects ─────────
+// ── (b) Missing required field → decode-seam validation ──────────────────────
+//
+// The trust boundary is now at INGESTION (decode seam), not at reify. Records
+// with blank required fields are rejected at stage='decode' via the
+// JunkNull → EntityDefaults.fill → LeadographyRegistry.validate
+// pipeline, before they reach ReifyStage. This test exercises that pipeline
+// directly to verify the reject is produced at the load stage.
 
-test('dead-letter — missing required field for known vendor creates dead-letter rejects with stage=reify', async () => {
-  // Craft spend_fact records with an intentionally blank 'spend' field
-  // (spend is required for spend_fact). 'recordType' and 'occurredAt' are also
-  // required, so we leave 'spend' empty to trigger the missing-required-field throw.
-  const records: Record<string, unknown>[] = [
-    {
-      'occurredAt': '2024-01-01T00:00:00.000Z',
-      'platform': 'meta',
-      'recordType': 'spend_fact',
-      'spend': ''         // intentionally blank — must cause forRecord throw
-    },
-    {
-      'occurredAt': '2024-01-01T00:00:00.000Z',
-      'platform': 'meta',
-      'recordType': 'spend_fact',
-      'spend': ''         // second blank record
-    }
-  ];
+test('dead-letter — blank required field fails decode-seam validation and produces a load-stage reject', () => {
+  // Craft a spend_fact record with an intentionally blank 'spend' field.
+  // spend is required and non-nullable for spend_fact.
+  const record: Record<string, unknown> = {
+    'occurredAt': '2024-01-01T00:00:00.000Z',
+    'platform': 'meta',
+    'recordType': 'spend_fact',
+    'spend': ''  // junk string → null after JunkNull → required field fails validate
+  };
 
-  const services = Services.build();
+  // ── Step 1: junk→null (mirrors DecodeEdgeGuardNode step 1) ───────────────
+  JunkNull.apply(record);
+  assert.strictEqual(record['spend'], null, 'junk spend string must be coerced to null');
 
-  const reifyResult = await ReifyStage.run({
-    'batchSize': 500,
-    'onProgress': () => {},
-    'records': records,
-    'services': services
-  });
+  // ── Step 2: fill optional defaults (mirrors DecodeEdgeGuardNode step 2) ──
+  const schema = EntitySchemaByType.map.get('spend_fact');
+  assert.ok(schema !== undefined, 'spend_fact schema must be registered');
+  EntityDefaults.fill(schema, record);
 
-  // At least one record should have been rejected.
-  assert.ok(reifyResult.rejectCount > 0, 'rejectCount must be > 0 for records with blank required fields');
+  // ── Step 3: non-throwing validate (mirrors DecodeEdgeGuardNode step 3) ───
+  const errors = LeadographyRegistry.validate(schema, record);
 
-  // Persist the reify-level rejects to dead-letter graph.
-  await RejectsGraph.write(reifyResult.rejects, services.graphStore);
+  assert.ok(!errors.ok, 'blank required spend field must fail validation');
+  assert.ok(errors.length > 0, 'validation must produce at least one error');
 
-  // Query dead-letter graph for reify-stage rejects.
-  const deadLetterQuery = [
-    'SELECT ?reject ?reason ?stage WHERE {',
-    '  GRAPH <urn:leadography:graph:dead-letter> {',
-    '    ?reject <urn:leadography:predicate:rejectReason> ?reason .',
-    '    ?reject <urn:leadography:predicate:rejectStage> ?stage',
-    '  }',
-    '}'
-  ].join(' ');
-
-  const dlResult = await services.graphStore.sparqlSelect(deadLetterQuery);
-  assert.ok(dlResult.success, 'dead-letter SPARQL query must succeed');
-  assert.ok(dlResult.data !== null, 'dead-letter SPARQL result data must not be null');
-
-  // Find reify-stage rejects with "missing required field" in the reason.
-  const reifyRejects = dlResult.data.filter((binding) => {
-    const stage = binding.bindings['stage'];
-    const reason = binding.bindings['reason'];
-    if (stage === undefined || reason === undefined) { return false; }
-    return stage.value === 'reify' && /missing required field/i.test(reason.value);
-  });
-
+  // The error must describe a spend-related constraint failure.
+  const messages = errors.items.map((e) => `${e.path ? String(e.path) + ': ' : ''}${e.message}`).join('; ');
   assert.ok(
-    reifyRejects.length > 0,
-    `dead-letter graph must contain ≥1 reify-stage reject with reason matching /missing required field/; got ${String(dlResult.data.length)} total bindings`
+    errors.items.some((e) => /spend/i.test(e.path ?? '') || /spend/i.test(e.message) || /null/i.test(e.message)),
+    `validation errors must mention spend or null; got: ${messages}`
   );
-
-  // Verify stage value is always 'reify' for those rejects.
-  for (const binding of reifyRejects) {
-    const stage = binding.bindings['stage'];
-    assert.ok(stage !== undefined, 'stage binding must be defined');
-    assert.equal(stage.value, 'reify', 'rejectStage must equal "reify"');
-  }
 });
 
 // ── (c) Conservation invariant ────────────────────────────────────────────────
