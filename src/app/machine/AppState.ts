@@ -8,11 +8,10 @@
 import type { ColumnFiltersState, PaginationState, RowSelectionState, SortingState } from '@tanstack/react-table';
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
-import type { FileFormat } from '../../generators/types/FileFormat.js';
-import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 
@@ -39,12 +38,6 @@ type InsightResultType = {
 type ExperimentResultType = {
   'analysis': Protocol.ExperimentAnalysisType;
   'rows': Protocol.ExperimentRowType[];
-};
-
-type GenSelectionType = {
-  'format': FileFormat.Type;
-  'platform': PlatformId.Type;
-  'weightPct': number;
 };
 
 export type SchemaMappingProposalType = {
@@ -128,7 +121,7 @@ export type AppStateType = {
 
   // Semantic ask
   'askHits': Protocol.SemanticHitType[];
-  'blankFillRate': number | null;
+
   // Camera navigation
   'cameraTarget': { 'lat': number; 'lng': number; 'zoom': number } | null;
 
@@ -136,11 +129,10 @@ export type AppStateType = {
 
   /** Full pipeline config. `thresholds` and `weights` are convenience sub-views kept in sync. */
   'config': ConfigEntity.Type;
-  'count': number;
+
   // Data gaps
   /** Per-pocket DataGap records, keyed by pocketId. */
   'dataGaps': Map<string, DataGap.Type[]>;
-
   /** Global surface warnings when entire data surfaces are absent. */
   'dataGlobalWarnings': string[];
 
@@ -154,12 +146,14 @@ export type AppStateType = {
 
   // Evidence (cold path)
   'evidence': EvidenceLoadStateType;
+
   // Experiment analysis
   'experimentPending': Protocol.ExperimentAnalysisType | null;
   'experimentResult': ExperimentResultType | null;
+  /** Demo-data generation config. All generation knobs in one place. */
+  'genConfig': GenConfigEntity.Type;
 
   'groupBy': string[];
-  'gzip': boolean;
   'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
 
   // Ingest progress: keyed by uploadId
@@ -210,13 +204,9 @@ export type AppStateType = {
 
   'selectedPocketId': string | null;
 
-  // Generator config (DemoDataPanel state)
-  'selections': GenSelectionType[];
-
   'stage': StageContextType;
 
   'tableViews': Record<string, TableViewStateType>;
-  'targetCountries': string[];
   // Theme + derived palette
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
 

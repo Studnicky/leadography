@@ -688,13 +688,13 @@ export namespace MyrmCapabilities {
         ],
         'properties': {
           'count': {
-            'description': 'Number of synthetic records to generate across all selected platforms. Defaults to 5000. Valid range: 100–50000.',
+            'description': 'Number of synthetic records to generate across all selected platforms. Defaults to 5000 (the GOOD_SAMPLE value). Valid range: 100–50000.',
             'maximum': 50000,
             'minimum': 100,
             'type': 'number'
           },
           'platforms': {
-            'description': 'Platform IDs to include in the demo bundle. Valid values: cake, everflow, google, highlevel, hubspot, klaviyo, mailchimp, meta, redtrack, taboola, tiktok, tune. Defaults to [everflow, google] for a compact starter demo.',
+            'description': 'Platform IDs to include in the demo bundle. Valid values: cake, everflow, google, highlevel, hubspot, klaviyo, mailchimp, meta, redtrack, taboola, tiktok, tune. Defaults to [everflow, google] from the GOOD_SAMPLE config.',
             'items': {
               'enum': ['cake', 'everflow', 'google', 'highlevel', 'hubspot', 'klaviyo', 'mailchimp', 'meta', 'redtrack', 'taboola', 'tiktok', 'tune'],
               'type': 'string'
@@ -706,8 +706,123 @@ export namespace MyrmCapabilities {
         'required': [],
         'type': 'object'
       },
-      'description': 'Use during onboarding or demo to generate synthetic lead data and load it into the app. Dispatches GEN_CONFIG_CHANGE (configures platforms and record count) then GENERATE_INGEST (triggers generation). Defaults to everflow + google, 5000 records. Safe for demo use — does not touch or overwrite real user data.',
+      'description': 'Use during onboarding or demo to generate synthetic lead data and load it into the app. Applies the GOOD_SAMPLE configuration (seed 1337, 5000 records, everflow+google, blankFillRate 0.12, all other knobs at defaults) unless overridden by count or platforms args. GOOD_SAMPLE is a transparent config — all values are set via GEN_CONFIG_CHANGE so they appear in the UI. Safe for demo use — does not touch or overwrite real user data.',
       'name': 'generate-demo',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-gen-config',
+        'additionalProperties': false,
+        'description': 'Args for the set-gen-config command capability. All fields are optional — supply only what you want to change.',
+        'examples': [
+          { 'seed': 42 },
+          { 'count': 8000, 'geoClusterProb': 0.9 },
+          { 'approvalRateTierA': 0.85, 'approvalRateTierB': 0.70, 'seed': 1337 },
+          { 'payoutMax': 100, 'payoutMin': 20, 'revenueMax': 150, 'revenueMin': 30 }
+        ],
+        'properties': {
+          'anchorJitterDeg': {
+            'description': 'Jitter radius in degrees (±) applied to geo anchor positions. Range [0, 5].',
+            'maximum': 5,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'approvalRateTierA': {
+            'description': 'Postback approval probability for US (Tier-A) markets. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'approvalRateTierB': {
+            'description': 'Postback approval probability for CA/GB/AU (Tier-B) markets. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'blankFillRate': {
+            'anyOf': [
+              { 'type': 'null' },
+              { 'maximum': 0.9, 'minimum': 0, 'type': 'number' }
+            ],
+            'description': 'Fixed optional-field emptiness rate override, or null to use the random per-run draw in [emptyRateMin, emptyRateMax].'
+          },
+          'count': {
+            'description': 'Total number of synthetic records. Range [0, 50000].',
+            'maximum': 50000,
+            'minimum': 0,
+            'type': 'integer'
+          },
+          'emptyRateMax': {
+            'description': 'Upper bound of the random per-run empty-field rate when blankFillRate is null. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'emptyRateMin': {
+            'description': 'Lower bound of the random per-run empty-field rate when blankFillRate is null. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'geoClusterProb': {
+            'description': 'Probability of clustering clicks around campaign geo anchors. Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'geoTierBias': {
+            'description': 'Fraction of ad-platform breakdown rows using Tier-1 geo markets (US/CA/GB/AU). Range [0, 1].',
+            'maximum': 1,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'gzip': {
+            'description': 'Whether to gzip-compress the output files.',
+            'type': 'boolean'
+          },
+          'payoutMax': {
+            'description': 'Upper bound of affiliate payout per approved conversion ($). Range [0, 10000].',
+            'maximum': 10000,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'payoutMin': {
+            'description': 'Lower bound of affiliate payout per approved conversion ($). Range [0, 10000].',
+            'maximum': 10000,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'revenueMax': {
+            'description': 'Upper bound of gross revenue per approved conversion ($). Range [0, 10000].',
+            'maximum': 10000,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'revenueMin': {
+            'description': 'Lower bound of gross revenue per approved conversion ($). Range [0, 10000].',
+            'maximum': 10000,
+            'minimum': 0,
+            'type': 'number'
+          },
+          'seed': {
+            'description': 'Deterministic RNG seed. Same seed always produces byte-identical output. Range [0, 2147483647].',
+            'maximum': 2147483647,
+            'minimum': 0,
+            'type': 'integer'
+          },
+          'targetCountries': {
+            'description': 'ISO 3166-1 alpha-2 country codes to bias geo distribution toward. Pass empty array to use the weighted tier-1 distribution.',
+            'items': { 'type': 'string' },
+            'type': 'array'
+          }
+        },
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to change any generation config knob — seed, geo clustering, approval rates, payout/revenue ranges, empty-field rate, gzip, target countries, or record count — without triggering generation. Dispatches GEN_CONFIG_CHANGE with only the supplied fields; all others remain unchanged. Supply only the knobs you want to set; omit the rest. After setting config, the user can say "generate" to trigger ingestion.',
+      'name': 'set-gen-config',
       'type': 'command'
     }
 

@@ -56,14 +56,15 @@ export namespace Tiktok {
    * Placements fall back to 'in_feed' if the rng exhausts the pool.
    */
   const sampleCombos = (input: {
+    readonly 'geoTierBias': number;
     readonly 'rng': Rng.ApiType;
     readonly 'targetCountry': string | null;
   }): readonly ComboType[] => {
-    const { rng, targetCountry } = input;
+    const { geoTierBias, rng, targetCountry } = input;
 
     const geos: Breakdown.GeoEntryType[] = [];
     for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-      geos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': targetCountry }));
+      geos.push(Breakdown.pickGeo({ 'geoTierBias': geoTierBias, 'rng': rng, 'targetCountry': targetCountry }));
     }
 
     const deviceSet = new Set<Breakdown.DeviceType>();
@@ -122,7 +123,7 @@ export namespace Tiktok {
     const { options, scenario } = input;
     const rng = Rng.create({ 'seed': options.seed + 3 });
     const values = Values.create({ 'rng': rng });
-    const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+    const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
     const campaigns = scenario.campaignsForPlatform('tiktok');
     const clicks = scenario.clicksForPlatform('tiktok');
 
@@ -165,7 +166,7 @@ export namespace Tiktok {
         const firstClick = dayClicks[0];
         const dayEpochMs = firstClick !== undefined ? firstClick.epochMs : scenario.baseEpochMs;
 
-        const combos = sampleCombos({ 'rng': rng, 'targetCountry': options.targetCountry });
+        const combos = sampleCombos({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry });
         if (combos.length === 0) {
           continue;
         }

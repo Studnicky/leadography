@@ -17,9 +17,9 @@
 import type { PlatformId } from '../types/PlatformId.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
-import { Rng } from '../internal/Rng.js';
 import { CountryCentroid } from '../../geo/CountryCentroid.js';
 import { GeohashTzMap } from '../../geo/GeohashTzMap.js';
+import { Rng } from '../internal/Rng.js';
 
 export namespace Scenario {
 
@@ -33,11 +33,8 @@ export namespace Scenario {
   //
   // ANCHOR_SEED_XOR: XOR offset into anchorRng seed so geo decisions use a
   // disjoint RNG stream from click data. "ANCH" in ASCII big-endian.
+  // This is an implementation detail for RNG stream isolation — not user-facing.
   const ANCHOR_SEED_XOR = 0x414E_4348;
-  // 80% of a campaign's clicks draw from its 1–2 area anchors; 20% spread.
-  const GEO_CLUSTER_PROB = 0.80;
-  // ±0.10° ≈ ±11 km jitter — tight enough to stay in the same geohash-3 cell.
-  const ANCHOR_JITTER_DEG = 0.10;
 
   // Countries whose geo entries are curated in the 14-city GEOS table.
   const GEOS_COUNTRIES = new Set(['AU', 'CA', 'GB', 'US']);
@@ -106,9 +103,9 @@ export namespace Scenario {
 
   /** A geo anchor for a campaign: 1–2 entries per campaign mapping campaign to area. */
   export type CampaignAnchorType = {
-    readonly 'country': string;
-    readonly 'lat': number;
-    readonly 'lng': number;
+    'country': string;
+    'lat': number;
+    'lng': number;
   };
 
   /**
@@ -117,7 +114,7 @@ export namespace Scenario {
    */
   export type DataType = {
     'baseEpochMs': number;
-    'campaignAnchors': ReadonlyMap<string, ReadonlyArray<CampaignAnchorType>>;
+    'campaignAnchors': ReadonlyMap<string, readonly CampaignAnchorType[]>;
     'campaigns': CampaignType[];
     'campaignsForPlatform': (platformId: PlatformId.Type) => CampaignType[];
     'clicks': ClickType[];
@@ -503,7 +500,9 @@ export namespace Scenario {
     // Pre-compute per-campaign anchor geoIdx arrays (1–2 per campaign).
     // When targetCountry is set, all campaigns anchor to that country.
     const campaignAnchorIdxMap = new Map<string, readonly number[]>();
-    const campaignAnchorEntries = new Map<string, ReadonlyArray<CampaignAnchorType>>();
+    const campaignAnchorEntries = new Map<string, readonly CampaignAnchorType[]>();
+    const geoClusterProb = options.geoClusterProb;
+    const anchorJitterDeg = options.anchorJitterDeg;
 
     for (const campaign of campaigns) {
       let anchorIdxs: readonly number[];
@@ -546,7 +545,7 @@ export namespace Scenario {
       // 20% spread across the full geos range → realistic long-tail diversity.
       const anchors = campaignAnchorIdxMap.get(campaign.campaignId) ?? [0];
       let geoIdx: number;
-      if (anchorRng.bool({ 'probability': GEO_CLUSTER_PROB })) {
+      if (anchorRng.bool({ 'probability': geoClusterProb })) {
         // Clustered: pick from campaign anchor geoIdxs.
         const pickIdx = anchors.length === 1
           ? 0
@@ -563,8 +562,8 @@ export namespace Scenario {
       // the same geohash-3 cell (~5° × 5°) as the anchor city, so every
       // generator that emits click.lat/click.lng lands in the same bucket.
       const anchorGeo = geos[geoIdx] ?? geos[0]!;
-      const lat = anchorGeo.lat + anchorRng.float({ 'max': ANCHOR_JITTER_DEG, 'min': -ANCHOR_JITTER_DEG });
-      const lng = anchorGeo.lng + anchorRng.float({ 'max': ANCHOR_JITTER_DEG, 'min': -ANCHOR_JITTER_DEG });
+      const lat = anchorGeo.lat + anchorRng.float({ 'max': anchorJitterDeg, 'min': -anchorJitterDeg });
+      const lng = anchorGeo.lng + anchorRng.float({ 'max': anchorJitterDeg, 'min': -anchorJitterDeg });
 
       const device = rng.pick({ 'items': DEVICES });
 
@@ -630,15 +629,16 @@ export namespace Scenario {
           truth = 'approved';
         } else {
           // Phoenix outside evening — still good US traffic, Tier A rate
-          truth = rng.bool({ 'probability': 0.78 }) ? 'approved' : 'rejected';
+          truth = rng.bool({ 'probability': options.approvalRateTierA }) ? 'approved' : 'rejected';
         }
       } else {
-        // Geo-tier approval rates: US (Tier A) = 78%, CA/GB/AU (Tier B) = 62%.
+        // Geo-tier approval rates: Tier A (US) uses approvalRateTierA,
+        // Tier B (CA/GB/AU) uses approvalRateTierB — both from resolved options.
         // Concentrating traffic in these markets AND varying quality by tier creates
         // the pocket-level differentiation needed for scale/watchlist/poison scoring.
         const clickGeo = geos[click.geoIdx];
         const country = clickGeo?.country ?? 'US';
-        const approvalProb = country === 'US' ? 0.78 : 0.62;
+        const approvalProb = country === 'US' ? options.approvalRateTierA : options.approvalRateTierB;
         truth = rng.bool({ 'probability': approvalProb }) ? 'approved' : 'rejected';
       }
 

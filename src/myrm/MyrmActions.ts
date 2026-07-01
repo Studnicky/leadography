@@ -19,6 +19,7 @@ import type { PlatformId } from '../generators/types/PlatformId.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
 import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
+import { GenConfigEntity } from '../schemas/config/GenConfigEntity.js';
 
 type LookupFn = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 type MakeIdFn = () => string;
@@ -119,17 +120,19 @@ const dispatch: Record<string, HandlerFn> = {
   'export-download': (_args, _lookup, _makeId) => {return [{ 'type': 'GENERATE_DOWNLOAD' }];},
 
   'generate-demo': (args, _lookup, _makeId) => {
-    const DEFAULT_PLATFORMS: PlatformId.Type[] = ['everflow', 'google'];
-    const DEFAULT_COUNT = 5000;
+    // Start from GOOD_SAMPLE — a transparent recommended config. Override only
+    // what the user explicitly passed (count, platforms). All other knobs come
+    // from GOOD_SAMPLE so the user can see and adjust them in the UI.
+    const good = GenConfigEntity.GOOD_SAMPLE;
     const rawPlatforms = args['platforms'];
     const platforms: PlatformId.Type[] = Array.isArray(rawPlatforms) && rawPlatforms.length > 0
       ? rawPlatforms.filter(isPlatformId)
-      : DEFAULT_PLATFORMS;
+      : good.selections.map(s => { const result = s.platform; return result; });
     if (platforms.length === 0) {return [];}
     const rawCount = args['count'];
     const count = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 100
       ? Math.round(rawCount)
-      : DEFAULT_COUNT;
+      : good.count;
     const weightPct = Math.floor(100 / platforms.length);
     const remainder = 100 - weightPct * platforms.length;
     const selections = platforms.map((platform, index) => {
@@ -137,8 +140,9 @@ const dispatch: Record<string, HandlerFn> = {
       const w = index === 0 ? weightPct + remainder : weightPct;
       return { 'format': format, 'platform': platform, 'weightPct': w };
     });
+    const genConfig: GenConfigEntity.Type = { ...good, 'count': count, 'selections': selections };
     return [
-      { 'blankFillRate': null, 'count': count, 'gzip': false, 'selections': selections, 'targetCountries': [], 'type': 'GEN_CONFIG_CHANGE' },
+      { 'genConfig': genConfig, 'type': 'GEN_CONFIG_CHANGE' },
       { 'type': 'GENERATE_INGEST' }
     ];
   },
@@ -199,6 +203,49 @@ const dispatch: Record<string, HandlerFn> = {
     if (hour === null) {return [{ 'daypart': null, 'type': 'SET_DAYPART' }];}
     if (typeof hour !== 'number' || !Number.isInteger(hour) || hour < 0 || hour > 23) {return [];}
     return [{ 'daypart': hour, 'type': 'SET_DAYPART' }];
+  },
+
+  'set-gen-config': (args, _lookup, _makeId) => {
+    // Build a partial genConfig from whatever fields the user supplied.
+    const patch: Partial<GenConfigEntity.Type> = {};
+    const anchorJitterDeg = args['anchorJitterDeg'];
+    if (typeof anchorJitterDeg === 'number') { patch.anchorJitterDeg = anchorJitterDeg; }
+    const approvalRateTierA = args['approvalRateTierA'];
+    if (typeof approvalRateTierA === 'number') { patch.approvalRateTierA = approvalRateTierA; }
+    const approvalRateTierB = args['approvalRateTierB'];
+    if (typeof approvalRateTierB === 'number') { patch.approvalRateTierB = approvalRateTierB; }
+    if ('blankFillRate' in args) {
+      const bfr = args['blankFillRate'];
+      if (bfr === null || typeof bfr === 'number') { patch.blankFillRate = bfr; }
+    }
+    const count = args['count'];
+    if (typeof count === 'number' && Number.isFinite(count)) { patch.count = Math.round(count); }
+    const emptyRateMax = args['emptyRateMax'];
+    if (typeof emptyRateMax === 'number') { patch.emptyRateMax = emptyRateMax; }
+    const emptyRateMin = args['emptyRateMin'];
+    if (typeof emptyRateMin === 'number') { patch.emptyRateMin = emptyRateMin; }
+    const geoClusterProb = args['geoClusterProb'];
+    if (typeof geoClusterProb === 'number') { patch.geoClusterProb = geoClusterProb; }
+    const geoTierBias = args['geoTierBias'];
+    if (typeof geoTierBias === 'number') { patch.geoTierBias = geoTierBias; }
+    const gzip = args['gzip'];
+    if (typeof gzip === 'boolean') { patch.gzip = gzip; }
+    const payoutMax = args['payoutMax'];
+    if (typeof payoutMax === 'number') { patch.payoutMax = payoutMax; }
+    const payoutMin = args['payoutMin'];
+    if (typeof payoutMin === 'number') { patch.payoutMin = payoutMin; }
+    const revenueMax = args['revenueMax'];
+    if (typeof revenueMax === 'number') { patch.revenueMax = revenueMax; }
+    const revenueMin = args['revenueMin'];
+    if (typeof revenueMin === 'number') { patch.revenueMin = revenueMin; }
+    const seed = args['seed'];
+    if (typeof seed === 'number' && Number.isFinite(seed)) { patch.seed = Math.round(seed); }
+    const targetCountries = args['targetCountries'];
+    if (Array.isArray(targetCountries) && targetCountries.every(c => {return typeof c === 'string';})) {
+      patch.targetCountries = targetCountries;
+    }
+    if (Object.keys(patch).length === 0) {return [];}
+    return [{ 'genConfig': patch, 'type': 'GEN_CONFIG_CHANGE' }];
   },
 
   'set-group-by': (args, _lookup, _makeId) => {

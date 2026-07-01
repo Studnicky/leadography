@@ -28,8 +28,6 @@ import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
-import { Values } from '../internal/Values.js';
-import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
 // Unique per-platform seed offset — keeps Everflow's RNG stream disjoint.
 const SEED_OFFSET = 0x45_46_4c_4f; // "EFLO"
@@ -72,11 +70,10 @@ const emitRows = async function* (input: {
 
   const { options, scenario } = input;
   const rng = Rng.create({ 'seed': options.seed + SEED_OFFSET });
-  const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
   // Per-run optional-field emptiness rate — sampled once, applied to every optional column.
-  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+  const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
 
   const clicks = scenario.clicksForPlatform('everflow');
   const campaignMap = new Map(
@@ -103,8 +100,8 @@ const emitRows = async function* (input: {
     const phoenixEvening = click.geoIdx === 0
       && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
-    const payoutBase = values.number({ 'schema': FieldSchemas.payout });
-    const revenueBase = values.number({ 'schema': FieldSchemas.revenue });
+    const payoutBase = rng.float({ 'max': options.payoutMax, 'min': options.payoutMin });
+    const revenueBase = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
 
     let rawPayout: number;
     let rawRevenue: number;

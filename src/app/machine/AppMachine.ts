@@ -19,6 +19,7 @@ import type { AppEventType } from './AppEvent.js';
 import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewStateType, ToastType } from './AppState.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -36,11 +37,9 @@ class InitialState {
     return {
       'anomalies': [],
       'askHits': [],
-      'blankFillRate': null,
       'cameraTarget': null,
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
-      'count': 10_000,
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
       'drilldownMapScope': null,
@@ -49,8 +48,8 @@ class InitialState {
       'evidence': { 'status': 'idle' },
       'experimentPending': null,
       'experimentResult': null,
+      'genConfig': GenConfigEntity.DEFAULTS,
       'groupBy': [],
-      'gzip': false,
       'heatmapTextures': null,
       'ingestProgress': new Map(),
       'insightCatalog': [],
@@ -72,10 +71,8 @@ class InitialState {
       'rejects': [],
       'selectedDaypart': null,
       'selectedPocketId': null,
-      'selections': [],
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'tableViews': {},
-      'targetCountries': [],
       'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
       'timeline': null,
@@ -159,20 +156,16 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': {
       ...InitialState.make(),
-      'blankFillRate': state.blankFillRate,
       'cap': state.cap,
       'config': state.config,
-      'count': state.count,
-      'gzip': state.gzip,
+      'genConfig': state.genConfig,
       'insightCatalog': state.insightCatalog,
       'mapMode': state.mapMode,
       'mapReady': state.mapReady,
       'palette': null,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
-      'selections': state.selections,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
-      'targetCountries': state.targetCountries,
       'theme': state.theme,
       'thresholds': state.thresholds
       // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
@@ -299,18 +292,42 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'cameraTarget': { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom } }
   };},
 
-  'GEN_CONFIG_CHANGE': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'blankFillRate': event.blankFillRate, 'count': event.count, 'gzip': event.gzip, 'selections': event.selections, 'targetCountries': event.targetCountries }
-  };},
+  'GEN_CONFIG_CHANGE': (state, event) => {
+    const patch = event.genConfig;
+    // blankFillRate is the only nullable field — `in` check distinguishes null (clear
+    // override) from undefined (not in patch). All other fields use `??` safely.
+    const merged: GenConfigEntity.Type = {
+      'anchorJitterDeg': patch.anchorJitterDeg ?? state.genConfig.anchorJitterDeg,
+      'approvalRateTierA': patch.approvalRateTierA ?? state.genConfig.approvalRateTierA,
+      'approvalRateTierB': patch.approvalRateTierB ?? state.genConfig.approvalRateTierB,
+      'blankFillRate': 'blankFillRate' in patch ? patch.blankFillRate ?? null : state.genConfig.blankFillRate,
+      'count': patch.count ?? state.genConfig.count,
+      'emptyRateMax': patch.emptyRateMax ?? state.genConfig.emptyRateMax,
+      'emptyRateMin': patch.emptyRateMin ?? state.genConfig.emptyRateMin,
+      'geoClusterProb': patch.geoClusterProb ?? state.genConfig.geoClusterProb,
+      'geoTierBias': patch.geoTierBias ?? state.genConfig.geoTierBias,
+      'gzip': patch.gzip ?? state.genConfig.gzip,
+      'payoutMax': patch.payoutMax ?? state.genConfig.payoutMax,
+      'payoutMin': patch.payoutMin ?? state.genConfig.payoutMin,
+      'revenueMax': patch.revenueMax ?? state.genConfig.revenueMax,
+      'revenueMin': patch.revenueMin ?? state.genConfig.revenueMin,
+      'seed': patch.seed ?? state.genConfig.seed,
+      'selections': patch.selections ?? state.genConfig.selections,
+      'targetCountries': patch.targetCountries ?? state.genConfig.targetCountries
+    };
+    return {
+      'effects': [],
+      'state': { ...state, 'genConfig': merged }
+    };
+  },
 
   'GENERATE_DOWNLOAD': (state) => {return {
-    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'variant': 'streamDownload' }],
+    'effects': [{ 'genConfig': state.genConfig, 'variant': 'streamDownload' }],
     'state': state
   };},
 
   'GENERATE_INGEST': (state) => {return {
-    'effects': [{ 'blankFillRate': state.blankFillRate, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'variant': 'generateAndIngest' }],
+    'effects': [{ 'genConfig': state.genConfig, 'variant': 'generateAndIngest' }],
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
   };},
 

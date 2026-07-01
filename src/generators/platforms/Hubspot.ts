@@ -24,8 +24,6 @@ import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { GeoOffset } from '../internal/GeoOffset.js';
 import { Rng } from '../internal/Rng.js';
-import { Values } from '../internal/Values.js';
-import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
 // Unique per-platform seed offset — keeps HubSpot's formatting RNG stream disjoint.
 const CONTACT_OWNERS = [
@@ -88,7 +86,6 @@ const emitRows = async function* (input: {
   const { options, scenario } = input;
   // await ensures this async generator composes correctly with async pipelines.
   const rng = await Promise.resolve(Rng.create({ 'seed': options.seed + SEED_OFFSET }));
-  const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
   const clicks = scenario.clicksForPlatform('hubspot');
@@ -181,9 +178,9 @@ const emitRows = async function* (input: {
       leadStatus = 'OPEN';
     }
 
-    // Deal value — base drawn from canonical revenue schema; Finding 2 multiplier applied on top.
+    // Deal value — base drawn from revenue range; Finding 2 multiplier applied on top.
     const campaign = campaignMap.get(click.campaignId);
-    const baseDeal = values.number({ 'schema': FieldSchemas.revenue });
+    const baseDeal = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
     const approvedDeal = phoenixEvening ? baseDeal * HIGH_VALUE_MULT : baseDeal;
     const rawDeal = truth === 'approved' ? approvedDeal : 0;
 

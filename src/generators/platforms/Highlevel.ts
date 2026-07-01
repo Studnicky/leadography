@@ -24,8 +24,6 @@ import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { GeoOffset } from '../internal/GeoOffset.js';
 import { Rng } from '../internal/Rng.js';
-import { Values } from '../internal/Values.js';
-import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
 const EMAIL_DOMAINS = [
   'aol.com',
@@ -86,7 +84,6 @@ const emitRows = async function* (input: {
   const { options, scenario } = input;
   // await ensures this async generator composes correctly with async pipelines.
   const rng = await Promise.resolve(Rng.create({ 'seed': options.seed + SEED_OFFSET }));
-  const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
   const clicks = scenario.clicksForPlatform('highlevel');
@@ -154,10 +151,10 @@ const emitRows = async function* (input: {
       pipelineStage = 'New Lead';
     }
 
-    // Lead value — base drawn from canonical revenue schema; Finding 2 multiplier applied on top.
+    // Lead value — base drawn from revenue range; Finding 2 multiplier applied on top.
     const campaign = campaignMap.get(click.campaignId);
     const offerId = campaign?.offerId ?? 'offer_01_auto';
-    const baseValue = values.number({ 'schema': FieldSchemas.revenue });
+    const baseValue = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
     const approvedValue = phoenixEvening ? baseValue * HIGH_VALUE_MULT : baseValue;
     const rawValue = truth === 'approved' ? approvedValue : 0;
 
