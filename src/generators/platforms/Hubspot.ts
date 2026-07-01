@@ -24,8 +24,6 @@ import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { GeoOffset } from '../internal/GeoOffset.js';
 import { Rng } from '../internal/Rng.js';
-import { Values } from '../internal/Values.js';
-import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
 // Unique per-platform seed offset — keeps HubSpot's formatting RNG stream disjoint.
 const CONTACT_OWNERS = [
@@ -88,7 +86,6 @@ const emitRows = async function* (input: {
   const { options, scenario } = input;
   // await ensures this async generator composes correctly with async pipelines.
   const rng = await Promise.resolve(Rng.create({ 'seed': options.seed + SEED_OFFSET }));
-  const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
   const clicks = scenario.clicksForPlatform('hubspot');
@@ -133,9 +130,11 @@ const emitRows = async function* (input: {
     const emailValid = isRotten ? prng.bool({ 'probability': 0.3 }) : prng.bool({ 'probability': 0.92 });
     const phoneValid = isRotten ? prng.bool({ 'probability': 0.25 }) : prng.bool({ 'probability': 0.88 });
 
-    // Lead geo offset: CRM form address diverges from click IP centroid by a few km.
+    // Lead geo offset: CRM form address diverges from click IP by a few km.
+    // Uses click.lat/click.lng (campaign-anchored coords) so the lead record
+    // lands in the same geohash-3 cell as the affiliate postback for this click.
     // Drawn from prng (not rng) — keeps the main rng stream (Deal Value, etc.) unchanged.
-    const leadGeo = GeoOffset.lead(geo.lat, geo.lng, prng);
+    const leadGeo = GeoOffset.lead(click.lat, click.lng, prng);
 
     const isDuplicate = isLying ? rng.bool({ 'probability': 0.7 }) : rng.bool({ 'probability': 0.04 });
 
@@ -179,9 +178,9 @@ const emitRows = async function* (input: {
       leadStatus = 'OPEN';
     }
 
-    // Deal value — base drawn from canonical revenue schema; Finding 2 multiplier applied on top.
+    // Deal value — base drawn from revenue range; Finding 2 multiplier applied on top.
     const campaign = campaignMap.get(click.campaignId);
-    const baseDeal = values.number({ 'schema': FieldSchemas.revenue });
+    const baseDeal = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
     const approvedDeal = phoenixEvening ? baseDeal * HIGH_VALUE_MULT : baseDeal;
     const rawDeal = truth === 'approved' ? approvedDeal : 0;
 

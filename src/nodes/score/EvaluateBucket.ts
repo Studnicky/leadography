@@ -23,8 +23,9 @@
  *                     max(0, 1 − min(1, |cplDeviation|))
  *                   null otherwise
  *   platformTruth = 1 − |reportedConversions − postbackCount| /
- *                     max(reportedConversions, postbackCount, 1)
- *                   null when both are 0
+ *                     max(reportedConversions, postbackCount)
+ *                   null when either reportedConversions = 0 or postbackCount = 0
+ *                   (requires both sides to compare — absent data is not a discrepancy)
  *   cadence       = min(1, cv / (2 × CV_THRESHOLD))  over non-zero click entries
  *                   (near-zero CV = bot-regular = low authenticity)
  *                   null when fewer than MIN_CV_OBSERVATIONS non-zero entries
@@ -66,6 +67,15 @@ export namespace EvaluateBucket {
 
   /** Input for {@link EvaluateBucket.evaluate}. */
   export type InputType = {
+    /**
+     * Campaign-attributed ad spend for this bucket in USD.
+     *
+     * When provided (post-fold attribution pass), replaces `counters.spend`
+     * for all monetization computations (ROAS, CPL, margin). When absent,
+     * falls back to `counters.spend` so the call site is backward-compatible
+     * with fold-time partial evaluations.
+     */
+    'attributedSpend'?: number;
     /** Bounded rolling click-delta series for Kalman spike detection. */
     'clickSeries': number[];
     /** Additive count accumulators for the bucket. */
@@ -88,11 +98,18 @@ export namespace EvaluateBucket {
    * series under the supplied config. Pure: no inputs are mutated.
    */
   export function evaluate(input: InputType): GeoSegmentMetrics.MetricsType {
-    const { clickSeries, counters, cplSeries, 'signals': signalsConfig, 'sourceEval': sourceEval, tierThresholds } = input;
+    const { attributedSpend, clickSeries, counters, cplSeries, 'signals': signalsConfig, 'sourceEval': sourceEval, tierThresholds } = input;
+
+    // ── Effective spend ────────────────────────────────────────────────────────
+    // Post-fold attribution replaces raw counters.spend for all monetization
+    // signals. During fold-time partial evaluations attributedSpend is absent
+    // and counters.spend is used unchanged (backward-compatible).
+
+    const effectiveSpend = attributedSpend !== undefined ? attributedSpend : counters.spend;
 
     // ── CPL ────────────────────────────────────────────────────────────────────
 
-    const currentCpl = Metrics.cpl({ 'leads': counters.leadCount, 'spend': counters.spend });
+    const currentCpl = Metrics.cpl({ 'leads': counters.leadCount, 'spend': effectiveSpend });
 
     // ── Kalman spike detection ─────────────────────────────────────────────────
 
@@ -138,9 +155,9 @@ export namespace EvaluateBucket {
     // spend > 0 → ROAS path; else CPL deviation path; null when neither available.
 
     let monetizationSignal: number | null = null;
-    if (counters.spend > 0) {
+    if (effectiveSpend > 0) {
       const totalRevenue = counters.revenue + counters.saleValue;
-      const roas = totalRevenue / counters.spend;
+      const roas = totalRevenue / effectiveSpend;
       monetizationSignal = Math.min(1, roas / ROAS_TARGET);
     } else if (cplSeries.length >= MIN_CV_OBSERVATIONS && currentCpl !== null) {
       const baseline = PatternOfLife.baseline(cplSeries);
@@ -150,10 +167,14 @@ export namespace EvaluateBucket {
 
     // ── Signal: platformTruth ──────────────────────────────────────────────────
     // Agreement between platform-reported conversions and actual postback count.
+    // Only computed when BOTH sides have data: reportedConversions (from the ad
+    // platform) AND postbackCount (from the affiliate/conversion tracker).
+    // When only one side is present, there is no comparison to make — null is
+    // the correct value rather than treating absent data as total discrepancy.
 
     let platformTruthSignal: number | null = null;
-    const maxConv = Math.max(counters.reportedConversions, counters.postbackCount);
-    if (maxConv > 0) {
+    if (counters.reportedConversions > 0 && counters.postbackCount > 0) {
+      const maxConv = Math.max(counters.reportedConversions, counters.postbackCount);
       const discrepancy = Math.abs(counters.reportedConversions - counters.postbackCount);
       platformTruthSignal = 1 - Math.min(1, discrepancy / maxConv);
     }
@@ -221,12 +242,25 @@ export namespace EvaluateBucket {
     // ── Composite ──────────────────────────────────────────────────────────────
 
     const hasAnySignal = Object.values(signalValues).some(v => {return v !== null;});
+    const nonNullSignalCount = Object.values(signalValues).filter(v => {return v !== null;}).length;
+
+    // Cold-start bypass: thin buckets that lack sufficient signal evidence must
+    // not be authoritatively classified as 'poison'. A bucket is cold-start when
+    // its total sample is below minBaselineSamples AND fewer than 2 signals are
+    // non-null. Label it 'uncertain' so low-confidence pockets are visible but
+    // not counted as fraud.
+    const isColdStart =
+      counters.totalCount < sourceEval.minBaselineSamples &&
+      nonNullSignalCount < 2;
 
     let tier: GeoSegmentMetrics.MetricsType['tier'] = null;
     let trafficQuality: number | null = null;
     let signalsBreakdown: GeoSegmentMetrics.SignalsBreakdownType | null = null;
 
-    if (hasAnySignal) {
+    if (isColdStart && hasAnySignal) {
+      tier = 'uncertain';
+      signalsBreakdown = { ...signalValues };
+    } else if (hasAnySignal) {
       const result = TrafficQuality.composite({
         'signals': signalValues,
         'signalsConfig': signalsConfig,
@@ -240,14 +274,17 @@ export namespace EvaluateBucket {
     // ── Derived scalar metrics ─────────────────────────────────────────────────
 
     const approvedLeadRate = alr;
-    const margin = Metrics.margin({ 'payout': counters.payout, 'revenue': counters.revenue });
+    // When attributed spend is available, margin = revenue − attributedSpend
+    // (ad margin). Otherwise fall back to revenue − payout (affiliate margin).
+    const margin = effectiveSpend > 0
+      ? counters.revenue - effectiveSpend
+      : Metrics.margin({ 'payout': counters.payout, 'revenue': counters.revenue });
     const revenuePerLead = Metrics.revenuePerLead({ 'leads': counters.leadCount, 'revenue': counters.revenue });
 
     // ── Confidence ─────────────────────────────────────────────────────────────
     // 60% sample size + 40% signal completeness (non-null / 7).
 
     const sampleScore = Math.min(1, counters.totalCount / MIN_CONFIDENCE_SAMPLE);
-    const nonNullSignalCount = Object.values(signalValues).filter(v => {return v !== null;}).length;
     const completeness = nonNullSignalCount / 7;
     const confidence = 0.6 * sampleScore + 0.4 * completeness;
 
@@ -255,7 +292,7 @@ export namespace EvaluateBucket {
       'approvedLeadRate': approvedLeadRate,
       'confidence': confidence,
       'cpl': currentCpl,
-      'margin': counters.revenue > 0 || counters.payout > 0 ? margin : null,
+      'margin': counters.revenue > 0 || counters.payout > 0 || effectiveSpend > 0 ? margin : null,
       'revenuePerLead': revenuePerLead,
       'signals': signalsBreakdown,
       'tier': tier,

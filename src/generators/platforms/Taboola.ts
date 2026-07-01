@@ -73,7 +73,7 @@ export namespace Taboola {
     const clicks = scenario.clicksForPlatform('taboola');
 
     // Per-run optional-field emptiness rate (one RNG consumption at init)
-    const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+    const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
 
     // Build day-click map: `campaignId||isoDate` → mutable click array
     const dayClickMap = new Map<string, Scenario.ClickType[]>();
@@ -122,7 +122,7 @@ export namespace Taboola {
         // Sample geos and devices for this campaign-day
         const sampledGeos: Breakdown.GeoEntryType[] = [];
         for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-          sampledGeos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry }));
+          sampledGeos.push(Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }));
         }
 
         const sampledDevices: Breakdown.DeviceType[] = [];

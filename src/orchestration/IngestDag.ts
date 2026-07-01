@@ -21,8 +21,10 @@
  *     Preserves the deterministic per-item graph-write order required by the
  *     graphio chain and the insight preset test suite.
  *
- * Export: `IngestDag.build(services, opts?)` returns a fully wired
- * `Dagonizer` instance ready for `engine.execute('ingest-upload', state)`.
+ * Export: `IngestDag.build(services, opts?)` returns a `BuildResult` containing
+ * the fully wired `Dagonizer` engine and a shared `EnrichGeoNode` instance.
+ * Call `result.geoNode.logSummary()` after all sources are processed to emit
+ * the geo enrichment summary to the worker console.
  *
  * @module
  */
@@ -62,6 +64,7 @@ import { DetectModelNode } from '../nodes/normalize/DetectModelNode.js';
 import { NormalizeFlowState } from '../nodes/normalize/NormalizeFlowState.js';
 import { ProjectQuadsNode } from '../nodes/normalize/ProjectQuadsNode.js';
 import { SeedRowNode } from '../nodes/normalize/SeedRowNode.js';
+import { ValidatePostEnrichNode } from '../nodes/normalize/ValidatePostEnrichNode.js';
 import { ScoreRecordNode } from '../nodes/score/ScoreRecordNode.js';
 import { SegmentFoldGather } from '../nodes/score/SegmentFoldGather.js';
 import { PipelineObserver } from './PipelineObserver.js';
@@ -103,10 +106,13 @@ export class IngestDag {
 
   // ── enrich-chain (shared between both normalize-record variants) ─────────────
 
-  static #buildEnrichChain(services: DagServices.Interface): DAGType {
+  static #buildEnrichChain(
+    enrichGeoNode: EnrichGeoNode,
+    services: DagServices.Interface
+  ): DAGType {
     const dag = new DAGBuilder('enrich-chain', '1.0.0')
       .entrypoint('enrich-geo')
-      .node('enrich-geo', new EnrichGeoNode(services.geo), {
+      .node('enrich-geo', enrichGeoNode, {
         'enriched': 'enrich-localtime',
         'skipped': 'enrich-localtime'
       })
@@ -184,7 +190,7 @@ export class IngestDag {
       })
       .embeddedDAG('run-enrich', 'enrich-chain', {
         'error': 'reject-terminal',
-        'success': 'score-record'
+        'success': 'validate-post-enrich'
       }, {
         'inputs': {
           'row.canonicalRecord': 'canonicalRecord',
@@ -203,6 +209,10 @@ export class IngestDag {
           'quads': 'row.quads',
           'recordIri': 'row.recordIri'
         }
+      })
+      .node('validate-post-enrich', new ValidatePostEnrichNode(), {
+        'ok': 'score-record',
+        'rejected': 'reject-terminal'
       })
       .node('score-record', new ScoreRecordNode(services.scoring), {
         'error': 'done',
@@ -242,7 +252,7 @@ export class IngestDag {
       })
       .embeddedDAG('run-enrich', 'enrich-chain', {
         'error': 'reject-terminal',
-        'success': 'project-enrichment'
+        'success': 'validate-post-enrich'
       }, {
         'inputs': {
           'row.canonicalRecord': 'canonicalRecord',
@@ -261,6 +271,10 @@ export class IngestDag {
           'quads': 'row.quads',
           'recordIri': 'row.recordIri'
         }
+      })
+      .node('validate-post-enrich', new ValidatePostEnrichNode(), {
+        'ok': 'project-enrichment',
+        'rejected': 'reject-terminal'
       })
       .node('project-enrichment', new ProjectEnrichmentNode(), {
         'projected': 'run-graphio',
@@ -383,6 +397,19 @@ export class IngestDag {
   // ── Public factory ────────────────────────────────────────────────────────────
 
   /**
+   * Result shape returned by `IngestDag.build()`.
+   * `engine` is the fully wired Dagonizer instance.
+   * `geoNode` is the shared EnrichGeoNode — call `geoNode.logSummary()` once
+   * after all sources are processed to emit the per-ingest geo summary line.
+   */
+  static readonly BuildResult = class {
+    constructor(
+      public readonly engine: Dagonizer<IngestUploadState>,
+      public readonly geoNode: EnrichGeoNode
+    ) {}
+  };
+
+  /**
    * Build a fully wired `Dagonizer` engine for the `ingest-upload` pipeline.
    *
    * @param services - Resolved DagServices (geo, time, adapters, scoring, etc.)
@@ -400,7 +427,7 @@ export class IngestDag {
   static build(
     services: DagServices.Interface,
     opts: { 'forcedModel'?: string; 'graph'?: boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
-  ): Dagonizer<IngestUploadState> {
+  ): InstanceType<typeof IngestDag.BuildResult> {
     const config = opts.stageConfig ?? StageConfig.resolve();
     const withGraph = opts.graph !== false;
     const llmClient = opts.llmClient ?? new NoopLlmClient();
@@ -415,6 +442,18 @@ export class IngestDag {
       })]
       : [];
     const engine = new Dagonizer<IngestUploadState>({ 'observers': observers });
+
+    // Shared EnrichGeoNode instance — used both in the embedded enrich-chain DAG
+    // and as a flat registered node. All rows flow through this one instance so
+    // its accumulated counters cover the full ingest run.
+    const geoNodeOpts: { 'logger'?: Logger; 'timing'?: TimingInterface } = {};
+    if (opts.logger !== undefined) {
+      geoNodeOpts.logger = opts.logger;
+    }
+    if (opts.timing !== undefined) {
+      geoNodeOpts.timing = opts.timing;
+    }
+    const enrichGeoNode = new EnrichGeoNode(services.geo, geoNodeOpts);
 
     // ── Detection nodes ──────────────────────────────────────────────────────
     engine.registerNode(new IdentifyFormatNode());
@@ -435,10 +474,13 @@ export class IngestDag {
     engine.registerNode(new DecodeEdgeGuardNode(services.adapters));
 
     // ── Enrich nodes ─────────────────────────────────────────────────────────
-    engine.registerNode(new EnrichGeoNode(services.geo));
+    engine.registerNode(enrichGeoNode);
     engine.registerNode(new EnrichLocalTimeNode(services.time));
     engine.registerNode(new ResolveJoinKeysNode());
     engine.registerNode(new CurrencyNode(services.time));
+
+    // ── Post-enrich validation ─────────────────────────────────────────────
+    engine.registerNode(new ValidatePostEnrichNode());
 
     // ── Score node ───────────────────────────────────────────────────────────
     engine.registerNode(new ScoreRecordNode(services.scoring));
@@ -456,7 +498,7 @@ export class IngestDag {
 
     // ── DAG registrations ────────────────────────────────────────────────────
 
-    engine.registerDAG(IngestDag.#buildEnrichChain(services), () => {
+    engine.registerDAG(IngestDag.#buildEnrichChain(enrichGeoNode, services), () => {
       return new RowEnrichState({
         'canonicalRecord': null,
         'decodeOutcome': null,
@@ -479,6 +521,6 @@ export class IngestDag {
 
     engine.registerDAG(IngestDag.#buildIngestUpload(config, withGraph), () => { return new IngestUploadState(); });
 
-    return engine;
+    return new IngestDag.BuildResult(engine, enrichGeoNode);
   }
 }

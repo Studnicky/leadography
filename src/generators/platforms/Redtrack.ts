@@ -21,8 +21,6 @@ import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
-import { Values } from '../internal/Values.js';
-import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
 // Unique per-platform seed offset
 const SEED_OFFSET = 0x52_54_52_4b; // "RTRK"
@@ -59,10 +57,9 @@ const emitRows = async function* (input: {
 
   const { options, scenario } = input;
   const rng = Rng.create({ 'seed': options.seed + SEED_OFFSET });
-  const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
-  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+  const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
 
   const clicks = scenario.clicksForPlatform('redtrack');
   const campaignMap = new Map(
@@ -84,11 +81,11 @@ const emitRows = async function* (input: {
     const offerName = campaign?.campaignName ?? 'Unknown Offer';
     const campaignName = campaign?.campaignName ?? 'Unknown Campaign';
 
-    const geoEntry = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
-    const country = geoEntry.country;
-    const region = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.region });
-    const city = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.city });
-    const postal = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': geoEntry.postalCode });
+    const scenGeo = scenario.geos[click.geoIdx];
+    const country = scenGeo?.country ?? '';
+    const region = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.region ?? '' });
+    const city = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.city ?? '' });
+    const postal = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': scenGeo?.zip ?? '' });
 
     const osValue = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': rng.pick({ 'items': OS_VALUES }) });
 
@@ -114,6 +111,8 @@ const emitRows = async function* (input: {
       'datetime': clickDatetime,
       'device': click.device,
       'ip': ip,
+      'latitude': click.lat,
+      'longitude': click.lng,
       'offer': offerName,
       'offer_id': offerId,
       'os': osValue,
@@ -141,8 +140,8 @@ const emitRows = async function* (input: {
     const phoenixEvening = click.geoIdx === 0
       && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
-    const payoutBase = values.number({ 'schema': FieldSchemas.payout });
-    const revenueBase = values.number({ 'schema': FieldSchemas.revenue });
+    const payoutBase = rng.float({ 'max': options.payoutMax, 'min': options.payoutMin });
+    const revenueBase = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
 
     let rawPayout: number;
     let rawRevenue: number;
@@ -196,6 +195,8 @@ const emitRows = async function* (input: {
       'datetime': convDatetime,
       'device': click.device,
       'ip': ip,
+      'latitude': click.lat,
+      'longitude': click.lng,
       'offer': offerName,
       'offer_id': offerId,
       'os': osValue,

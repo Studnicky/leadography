@@ -132,7 +132,7 @@ export namespace Meta {
     const rng = Rng.create({ 'seed': options.seed + 1 });
     const values = Values.create({ 'rng': rng });
     // One per-run emptiness rate governs all OPTIONAL fields (REQ-GEN-3).
-    const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+    const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
     const campaigns = scenario.campaignsForPlatform('meta');
     const clicks = scenario.clicksForPlatform('meta');
 
@@ -216,10 +216,10 @@ export namespace Meta {
           // ── Sample breakdown dimensions ────────────────────────────────────
           const sampledGeos: Breakdown.GeoEntryType[] = [];
           for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-            sampledGeos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry }));
+            sampledGeos.push(Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }));
           }
           if (sampledGeos.length === 0) {
-            sampledGeos.push(Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry }));
+            sampledGeos.push(Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }));
           }
 
           const sampledDevices = sampleDevices({

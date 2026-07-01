@@ -153,6 +153,14 @@ export class EnrichLocalTimeNode extends ScalarNode<RowEnrichState, Output> {
     enrichment.provenance['localHour'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
     enrichment.provenance['weekday'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
 
+    // Write the derived local-time values back to the canonical record so the
+    // sample ring retains them and ReifyStage.toQuads emits localHour /
+    // localWeekday via TemporalBlock's x-jt-predicates. This makes the daypart
+    // dimension round-trip through the graph, matching the geohash write-back in
+    // EnrichGeoNode — without it, drilldown cannot reconstruct daypart membership.
+    canonicalRecord['localHour'] = localHour;
+    canonicalRecord['localWeekday'] = weekday;
+
     state.row.enrichment = enrichment;
 
     return Promise.resolve(NodeOutputBuilder.of('derived'));

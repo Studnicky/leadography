@@ -20,10 +20,10 @@
  *       bad data; asserts non-empty answer and ≤7-step budget.
  *   6. Parameterized MyrmActions.toEvents table — exhaustive capability-to-FSM-event
  *      mapping; covers EVERY capability in MyrmCapabilities.registry (12 query
- *      capabilities → [], 12 command capabilities × valid args + edge variants).
- *      No Ollama, deterministic, 44 scenarios total.
+ *      capabilities → [], 17 command capabilities × valid args + edge variants).
+ *      No Ollama, deterministic, 59 scenarios total.
  *
- * Ollama-backed test blocks: 6 (sections 2 [3 questions], 3, 4, 5b). Pure tests: 44.
+ * Ollama-backed test blocks: 6 (sections 2 [3 questions], 3, 4, 5b). Pure tests: 59.
  *
  * Run: npx tsx --test tests/unit/myrm-e2e.test.ts
  * Requirements: Ollama running locally with llama3.2:3b pulled.
@@ -291,7 +291,7 @@ test(
 //
 // Covers EVERY capability in MyrmCapabilities.registry:
 //   • All 12 query capabilities → [] (not in dispatch map; no side-effects)
-//   • All 12 command capabilities × valid args (correct event shape) AND
+//   • All 17 command capabilities × valid args (correct event shape) AND
 //     edge variants (missing/wrong-typed required fields → [])
 //   • Unknown capability → []
 //
@@ -816,6 +816,217 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
     'capability': 'run-experiment',
     'args': { 'analysis': 'multivariate' },
     'label': 'run-experiment with unrecognised analysis type → [] (invalid enum rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  // ── set-bottom-tab (command) ──────────────────────────────────────────────────
+
+  {
+    'capability': 'set-bottom-tab',
+    'args': { 'tab': 'anomalies' },
+    'label': 'set-bottom-tab anomalies → SET_BOTTOM_TAB with tab=anomalies',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[0] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e0.tab, 'anomalies');
+    }
+  },
+  {
+    'capability': 'set-bottom-tab',
+    'args': { 'tab': 'insights' },
+    'label': 'set-bottom-tab insights → SET_BOTTOM_TAB with tab=insights',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[0] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e0.tab, 'insights');
+    }
+  },
+  {
+    'capability': 'set-bottom-tab',
+    'args': { 'tab': 'not-a-tab' },
+    'label': 'set-bottom-tab with unrecognised tab → [] (invalid enum rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  // ── set-daypart (command) ─────────────────────────────────────────────────────
+
+  {
+    'capability': 'set-daypart',
+    'args': { 'hour': 14 },
+    'label': 'set-daypart with valid hour → SET_DAYPART with daypart=14',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_DAYPART') {
+        assert.fail('events[0] must be SET_DAYPART');
+      }
+      assert.equal(e0.daypart, 14);
+    }
+  },
+  {
+    'capability': 'set-daypart',
+    'args': { 'hour': null },
+    'label': 'set-daypart with null → SET_DAYPART with daypart=null (clears filter)',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_DAYPART') {
+        assert.fail('events[0] must be SET_DAYPART');
+      }
+      assert.equal(e0.daypart, null);
+    }
+  },
+  {
+    'capability': 'set-daypart',
+    'args': { 'hour': 25 },
+    'label': 'set-daypart with out-of-range hour → [] (invalid range rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  // ── toggle-trips (command) ────────────────────────────────────────────────────
+
+  {
+    'capability': 'toggle-trips',
+    'args': { 'visible': true },
+    'label': 'toggle-trips visible=true → REQUEST_TRIPS',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'REQUEST_TRIPS') {
+        assert.fail('events[0] must be REQUEST_TRIPS');
+      }
+      assert.ok(typeof e0.queryId === 'string' && e0.queryId.length > 0);
+    }
+  },
+  {
+    'capability': 'toggle-trips',
+    'args': { 'visible': false },
+    'label': 'toggle-trips visible=false → SET_TRIPS_VISIBLE with visible=false',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_TRIPS_VISIBLE') {
+        assert.fail('events[0] must be SET_TRIPS_VISIBLE');
+      }
+      assert.equal(e0.visible, false);
+    }
+  },
+  {
+    'capability': 'toggle-trips',
+    'args': { 'visible': 'yes' },
+    'label': 'toggle-trips with non-boolean visible → [] (invalid type rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  // ── set-theme (command) ───────────────────────────────────────────────────────
+
+  {
+    'capability': 'set-theme',
+    'args': { 'mode': 'dark', 'seed': 'ocean' },
+    'label': 'set-theme dark with seed → SET_THEME (mode=dark, seed=ocean)',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_THEME') {
+        assert.fail('events[0] must be SET_THEME');
+      }
+      assert.equal(e0.mode, 'dark');
+      assert.equal(e0.seed, 'ocean');
+    }
+  },
+  {
+    'capability': 'set-theme',
+    'args': { 'mode': 'light' },
+    'label': 'set-theme light without seed → SET_THEME (mode=light, seed=default)',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_THEME') {
+        assert.fail('events[0] must be SET_THEME');
+      }
+      assert.equal(e0.mode, 'light');
+      assert.equal(e0.seed, 'default');
+    }
+  },
+  {
+    'capability': 'set-theme',
+    'args': { 'mode': 'system' },
+    'label': 'set-theme with unrecognised mode → [] (invalid enum rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  // ── generate-demo (command) ───────────────────────────────────────────────────
+
+  {
+    'capability': 'generate-demo',
+    'args': {},
+    'label': 'generate-demo no args → GEN_CONFIG_CHANGE (everflow+google, 5000) + GENERATE_INGEST',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 2);
+      const e0 = events[0];
+      const e1 = events[1];
+      if (e0 === undefined || e0.type !== 'GEN_CONFIG_CHANGE') {
+        assert.fail('events[0] must be GEN_CONFIG_CHANGE');
+      }
+      assert.equal(e0.genConfig.count, 5000);
+      assert.equal(e0.genConfig.gzip, false);
+      assert.equal(e0.genConfig.blankFillRate, 0.12);
+      assert.deepEqual(e0.genConfig.targetCountries, []);
+      assert.equal(e0.genConfig.selections.length, 2);
+      const platforms = e0.genConfig.selections.map(s => { return s.platform; });
+      assert.ok(platforms.includes('everflow'));
+      assert.ok(platforms.includes('google'));
+      if (e1 === undefined || e1.type !== 'GENERATE_INGEST') {
+        assert.fail('events[1] must be GENERATE_INGEST');
+      }
+    }
+  },
+  {
+    'capability': 'generate-demo',
+    'args': { 'count': 2000, 'platforms': ['meta', 'tiktok'] },
+    'label': 'generate-demo explicit platforms+count → GEN_CONFIG_CHANGE (meta+tiktok, 2000) + GENERATE_INGEST',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 2);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'GEN_CONFIG_CHANGE') {
+        assert.fail('events[0] must be GEN_CONFIG_CHANGE');
+      }
+      assert.equal(e0.genConfig.count, 2000);
+      assert.equal(e0.genConfig.selections.length, 2);
+      const platforms = e0.genConfig.selections.map(s => { return s.platform; });
+      assert.ok(platforms.includes('meta'));
+      assert.ok(platforms.includes('tiktok'));
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'GENERATE_INGEST') {
+        assert.fail('events[1] must be GENERATE_INGEST');
+      }
+    }
+  },
+  {
+    'capability': 'generate-demo',
+    'args': { 'platforms': ['not-a-platform'] },
+    'label': 'generate-demo with all invalid platforms → [] (no valid platforms after filter)',
     'lookup': noCoordLookup,
     'verify': (events) => { assert.equal(events.length, 0); }
   },

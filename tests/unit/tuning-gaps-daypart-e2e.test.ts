@@ -29,6 +29,7 @@ import { DaypartFilter } from '../../src/app/map/DaypartFilter.js';
 import { Generators } from '../../src/generators/index.js';
 import { EvaluateBucket } from '../../src/nodes/score/EvaluateBucket.js';
 import { ComputeDataGaps } from '../../src/orchestration/computeDataGaps.js';
+import { BucketScore } from '../../src/scoring/BucketScore.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
@@ -129,23 +130,27 @@ const hasApprovalLatencyAndPositiveScore = (b: GeoSegmentMetrics.Type): boolean 
 // Empirically verified signal values for the everflow + meta scenario mix:
 //   meta bucket:      cadence ≈ 0.63, contamination = 0.5 (Kalman spike boost),
 //                     monetization = 0 (ROAS = 0: spend > 0, revenue = 0),
-//                     platformTruth = 0 (rc > 0, pb = 0)
+//                     platformTruth = null (rc > 0, pb = 0 — only one side present)
 //   everflow buckets: contamination > 0, cadence = null, positives = 0 or null,
-//                     delayedValue > 0 (approved postbacks now carry approvedAt epoch ms)
+//                     delayedValue > 0 (approved postbacks now carry approvedAt epoch ms),
+//                     platformTruth = null (rc = 0, pb > 0 — only one side present)
 //   ALL buckets:      validity = null (no lead_fact in fold), suppression = 0
 //                     (no quality_fact)
 //
 // Directional derivation (meta bucket, default weights):
-//   base = (0.63 × 0.20 + 0 × 0.30 + 0 × 0.20) / (0.20 + 0.30 + 0.20) = 0.18
-//   penalty = 0.5 × 0.25 = 0.125  →  score = clamp(0.18 − 0.125) = 0.055
+//   platformTruth is null → excluded from base denominator
+//   base = (0.63 × 0.20 + 0 × 0.30) / (0.20 + 0.30) = 0.252
+//   penalty = 0.5 × 0.25 = 0.125  →  score = clamp(0.252 − 0.125) = 0.127
 //
 //   contamination (penalty, > 0): disable → penalty = 0 → score rises;
 //                                  weight×3 → larger deduction → score falls.
 //   cadence (positive, > 0):       disable → numerator = 0 → score falls;
 //                                  weight×3 → larger numerator contribution → score rises.
-//   monetization, platformTruth (positive, = 0, denominator effect only):
+//   monetization (positive, = 0, denominator effect only):
 //     disable → removes weight from denominator → cadence share increases → score rises;
 //     weight×3 → swells denominator → cadence diluted → score falls (can clamp to 0).
+//   platformTruth (positive, null in fold — no bucket has both rc > 0 and pb > 0):
+//     mutation is a no-op → score unchanged.
 //   suppression (penalty, = 0 in fold):       mutation is a no-op → score unchanged.
 //   validity (positive signal, null in fold):  mutation is a no-op → score unchanged.
 //   delayedValue (penalty, > 0 in everflow buckets — approved postbacks with latency):
@@ -211,10 +216,16 @@ const SIGNAL_MUTATIONS: ReadonlyArray<SignalMutationEntry> = [
       'monetization': { 'enabled': true, 'weight': base.monetization.weight * 3 }
     })
   },
-  // — platformTruth (positive signal, = 0 in meta, denominator effect) ─────────
+  // — platformTruth (null in this fold — mutation is a no-op) ─────────────────
+  // platformTruth is null for both meta and everflow buckets in this mix:
+  //   meta buckets:     reportedConversions > 0, postbackCount = 0 → null
+  //   everflow buckets: reportedConversions = 0, postbackCount > 0 → null
+  // platformTruth is only computed when BOTH sides have data. No bucket in this
+  // fold has both ad-platform reportedConversions AND affiliate postbackCount > 0,
+  // so enabling/disabling or reweighting the signal is always a no-op here.
   {
-    'expectation': 'higher',
-    'findBucket': isMetaBucket,
+    'expectation': 'unchanged',
+    'findBucket': hasScoredBucket,
     'label': 'platformTruth-disabled',
     'mutateSignals': (base) => ({
       ...base,
@@ -222,8 +233,8 @@ const SIGNAL_MUTATIONS: ReadonlyArray<SignalMutationEntry> = [
     })
   },
   {
-    'expectation': 'lower',
-    'findBucket': isMetaBucket,
+    'expectation': 'unchanged',
+    'findBucket': hasScoredBucket,
     'label': 'platformTruth-weight-tripled',
     'mutateSignals': (base) => ({
       ...base,
@@ -309,7 +320,7 @@ const TIER_MUTATIONS: ReadonlyArray<TierMutationEntry> = [
     'thresholds': { 'poisonFloor': 0, 'scaleFloor': 0, 'watchFloor': 0 }
   },
   {
-    // scaleFloor = 1.0: practical scores in this fold (max ≈ 0.19) never reach 1.0.
+    // scaleFloor = 1.0: practical scores never reach exactly 1.0 (penalties always > 0).
     'assertTier': (tier) => {
       assert.notEqual(tier, 'scale', 'scaleFloor=1.0: practical scores do not reach 1.0');
     },
@@ -425,20 +436,18 @@ for (const sr of scenarioResults) {
       }
       const [, bucket] = entry;
 
-      const baseline = EvaluateBucket.evaluate({
-        'clickSeries': bucket.clickSeries,
-        'counters': bucket.counters,
-        'cplSeries': bucket.cplSeries,
+      // Re-derive through BucketScore.derive — the same path runIngest and the
+      // worker re-tune use. It reuses bucket.attributedSpend, so the re-derived
+      // score is consistent with the score baked into bucket.metrics at ingest
+      // (which drove findBucket selection).
+      const baseline = BucketScore.derive(bucket, {
         'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
         'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
         'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
       });
       assert.ok(baseline.trafficQuality !== null, 'baseline must produce a composite score');
 
-      const mutated = EvaluateBucket.evaluate({
-        'clickSeries': bucket.clickSeries,
-        'counters': bucket.counters,
-        'cplSeries': bucket.cplSeries,
+      const mutated = BucketScore.derive(bucket, {
         'signals': mutation.mutateSignals(ConfigEntity.CONFIG_DEFAULTS.signals),
         'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
         'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds

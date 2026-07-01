@@ -2,6 +2,9 @@
  * Options — resolves user-facing GeneratorOptions to a fully-specified
  * ResolvedOptions by applying defaults and validating the count field.
  *
+ * Defaults for new knobs come from GenConfigEntity.DEFAULTS — a single
+ * authoritative source, no module-level constants here.
+ *
  * @module
  */
 
@@ -9,12 +12,11 @@ import type { GeneratorOptions } from '../types/GeneratorOptions.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
 import { CountryCentroid } from '../../geo/CountryCentroid.js';
+import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 
 export namespace Options {
 
-  const DEFAULT_CHAOS = 0.25;
-  const DEFAULT_GZIP = false;
-  const DEFAULT_SEED = 1337;
+  const D = GenConfigEntity.DEFAULTS;
 
   /**
    * Applies defaults and validates. Throws if count is negative.
@@ -49,11 +51,22 @@ export namespace Options {
     }
 
     return {
+      'anchorJitterDeg': options.anchorJitterDeg ?? D.anchorJitterDeg,
+      'approvalRateTierA': options.approvalRateTierA ?? D.approvalRateTierA,
+      'approvalRateTierB': options.approvalRateTierB ?? D.approvalRateTierB,
       'blankFillRate': blankFillRate,
-      'chaos': options.chaos ?? DEFAULT_CHAOS,
+      'chaos': options.chaos ?? 0.25,
       'count': options.count,
-      'gzip': options.gzip ?? DEFAULT_GZIP,
-      'seed': options.seed ?? DEFAULT_SEED,
+      'emptyRateMax': options.emptyRateMax ?? D.emptyRateMax,
+      'emptyRateMin': options.emptyRateMin ?? D.emptyRateMin,
+      'geoClusterProb': options.geoClusterProb ?? D.geoClusterProb,
+      'geoTierBias': options.geoTierBias ?? D.geoTierBias,
+      'gzip': options.gzip ?? D.gzip,
+      'payoutMax': options.payoutMax ?? D.payoutMax,
+      'payoutMin': options.payoutMin ?? D.payoutMin,
+      'revenueMax': options.revenueMax ?? D.revenueMax,
+      'revenueMin': options.revenueMin ?? D.revenueMin,
+      'seed': options.seed ?? D.seed,
       'targetCountry': targetCountry
     };
   };

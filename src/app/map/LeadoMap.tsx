@@ -177,7 +177,6 @@ export function LeadoMap(): React.JSX.Element {
       'countries': WORLD_COUNTRIES,
       'currentTime': currentTime,
       'drilldownMapScope': state.drilldownMapScope,
-      'heatmapTextures': state.heatmapTextures,
       'palette': palette,
       'pockets': pockets,
       'selectedPocketId': state.selectedPocketId,
@@ -185,7 +184,7 @@ export function LeadoMap(): React.JSX.Element {
       'trips': state.trips,
       'tripsVisible': state.tripsVisible
     }); return result; },
-    [animTimeMs, currentTime, state.heatmapTextures, is3D, state.drilldownMapScope, palette, pockets, state.selectedPocketId, state.timeline, state.trips, state.tripsVisible]
+    [animTimeMs, currentTime, is3D, state.drilldownMapScope, palette, pockets, state.selectedPocketId, state.timeline, state.trips, state.tripsVisible]
   );
   const view = useMemo(
     () => {return is3D ? new _GlobeView({ 'id': 'globe' }) : new MapView({ 'id': 'map', 'repeat': true });},

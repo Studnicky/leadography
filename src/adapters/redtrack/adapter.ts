@@ -74,6 +74,13 @@ const orNull = (s: string | undefined): string | null => {
   return s;
 };
 
+/** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
+const parseCoord = (v: number | string | null | undefined): number | null => {
+  if (v === undefined || v === null || v === '') { return null; }
+  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  return Number.isFinite(n) ? n : null;
+};
+
 // ── Field map ────────────────────────────────────────────────────────────────
 
 const FIELD_MAP: ReadonlyMap<string, string> = new Map([
@@ -85,6 +92,8 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
   ['datetime', LeadographyIris.occurredAtPred],
   ['device', LeadographyIris.devicePred],
   ['ip', LeadographyIris.ipPred],
+  ['latitude', LeadographyIris.latitudePred],
+  ['longitude', LeadographyIris.longitudePred],
   ['offer_id', LeadographyIris.offerIdPred],
   ['payout', LeadographyIris.payoutPred],
   ['postal', LeadographyIris.postalCodePred],
@@ -153,11 +162,11 @@ export namespace Adapter {
           'fbclid': null,
           'gclid': null,
           'ip': orNull(row['ip']),
-          'latitude': null,
+          'latitude': parseCoord(row['latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': null,
+          'longitude': parseCoord(row['longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,

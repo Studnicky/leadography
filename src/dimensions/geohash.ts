@@ -72,4 +72,14 @@ export class Geohash {
 
     return hash;
   }
+
+  /**
+   * Return true iff `s` is a non-empty string whose every character belongs
+   * to the Geohash base-32 alphabet.
+   *
+   * @param s - Candidate geohash string.
+   */
+  static isValid(s: string): boolean {
+    return s.length > 0 && Array.from(s).every((c) => BASE32.includes(c));
+  }
 }

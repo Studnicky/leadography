@@ -23,9 +23,15 @@ export namespace IriMint {
     'seedParts': string[];
   };
 
+  export type SourceLocatorType = {
+    'sourceFileId': string;
+    'sourceRowNumber': number;
+  };
+
   export type ForRecordArgsType = {
     'recordType': string;
     'requiredFields': Record<string, unknown>;
+    'sourceLocator': SourceLocatorType;
   };
 
   // ── Minters ──────────────────────────────────────────────────────────────────
@@ -46,7 +52,16 @@ export namespace IriMint {
   }
 
   /**
-   * Mint a deterministic record IRI from a recordType and a required-fields object.
+   * Mint a deterministic record IRI from a recordType, a required-fields object,
+   * and a source locator (sourceFileId + sourceRowNumber).
+   *
+   * The source locator uniquely identifies the raw input row that produced this
+   * record so that two records sharing the same required-field values (e.g. the
+   * same `recordType` + `occurredAt`) but originating from different source rows
+   * receive distinct IRIs — preventing multi-valued scalar merges in the graph.
+   *
+   * Determinism guarantee: same source row always produces the same IRI across
+   * resume / re-run (no Date.now() or random component — REQ-ONT-6).
    *
    * Object key order is normalised by `Hash64.value` so field insertion order does
    * not affect the resulting IRI.
@@ -58,13 +73,17 @@ export namespace IriMint {
    * @throws {Error} when any required field value is null, undefined, or empty string
    */
   export function forRecord(args: ForRecordArgsType): string {
-    const { recordType, requiredFields } = args;
+    const { recordType, requiredFields, sourceLocator } = args;
     for (const [key, value] of Object.entries(requiredFields)) {
       if (value === null || value === undefined || value === '') {
         throw new Error(`missing required field '${key}' for IRI minting (recordType=${recordType})`);
       }
     }
-    const hash = Hash64.value(requiredFields);
+    // Include the source locator under a sentinel key so that two records sharing
+    // identical required-field values but from different source rows mint distinct
+    // IRIs. The `@@` prefix cannot appear in schema field names (URI chars only),
+    // so it is reserved and safe from collision with real required keys.
+    const hash = Hash64.value({ '@@loc': sourceLocator, ...requiredFields });
     return `urn:leadography:${recordType}:${hash}`;
   }
 }

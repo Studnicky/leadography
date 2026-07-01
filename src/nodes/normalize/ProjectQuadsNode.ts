@@ -110,7 +110,15 @@ class IriFor {
       for (const key of requiredKeys) {
         requiredFields[key] = rec[key];
       }
-      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
+      // Read source locators stamped by DecodeEdgeGuardNode so the IRI is
+      // unique per source row, not just per required-field tuple.
+      const sfid = typeof rec['sourceFileId'] === 'string' ? rec['sourceFileId'] : '';
+      const srn = typeof rec['sourceRowNumber'] === 'number' ? rec['sourceRowNumber'] : 0;
+      return iriMint.forRecord({
+        'recordType': recordType,
+        'requiredFields': requiredFields,
+        'sourceLocator': { 'sourceFileId': sfid, 'sourceRowNumber': srn }
+      });
     };
   }
 

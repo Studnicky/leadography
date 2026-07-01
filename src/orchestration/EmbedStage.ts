@@ -84,10 +84,11 @@ class TryIriMint {
   static forRecord(
     iriMint: DagServices.Interface['iriMint'],
     recordType: string,
-    requiredFields: Record<string, unknown>
+    requiredFields: Record<string, unknown>,
+    sourceLocator: { 'sourceFileId': string; 'sourceRowNumber': number }
   ): string | null {
     try {
-      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields });
+      return iriMint.forRecord({ 'recordType': recordType, 'requiredFields': requiredFields, 'sourceLocator': sourceLocator });
     } catch {
       return null;
     }
@@ -177,7 +178,9 @@ export namespace EmbedStage {
 
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
-        const recordIri = TryIriMint.forRecord(services.iriMint, recordType, requiredFields);
+        const sfid = typeof rec['sourceFileId'] === 'string' ? rec['sourceFileId'] : '';
+        const srn = typeof rec['sourceRowNumber'] === 'number' ? rec['sourceRowNumber'] : 0;
+        const recordIri = TryIriMint.forRecord(services.iriMint, recordType, requiredFields, { 'sourceFileId': sfid, 'sourceRowNumber': srn });
         if (recordIri === null) {
           // Record was rejected upstream (missing required field); skip for embedding.
           continue;

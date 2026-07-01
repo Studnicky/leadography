@@ -17,6 +17,8 @@
 import type { PlatformId } from '../types/PlatformId.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { CountryCentroid } from '../../geo/CountryCentroid.js';
+import { GeohashTzMap } from '../../geo/GeohashTzMap.js';
 import { Rng } from '../internal/Rng.js';
 
 export namespace Scenario {
@@ -26,6 +28,32 @@ export namespace Scenario {
   const BASE_ANCHOR_MS = 1_761_868_800_000;
   const WINDOW_DAYS = 30;
   const HIGH_VALUE_GEO_IDX = 0; // Phoenix is always index 0
+
+  // ── Geo-clustering constants ───────────────────────────────────────────────
+  //
+  // ANCHOR_SEED_XOR: XOR offset into anchorRng seed so geo decisions use a
+  // disjoint RNG stream from click data. "ANCH" in ASCII big-endian.
+  // This is an implementation detail for RNG stream isolation — not user-facing.
+  const ANCHOR_SEED_XOR = 0x414E_4348;
+
+  // Countries whose geo entries are curated in the 14-city GEOS table.
+  const GEOS_COUNTRIES = new Set(['AU', 'CA', 'GB', 'US']);
+
+  // Index range [lo, hi] of GEOS entries for each tier-1 country.
+  const GEO_COUNTRY_RANGES: Readonly<Record<string, readonly [number, number]>> = {
+    'AU': [13, 13],
+    'CA': [10, 11],
+    'GB': [12, 12],
+    'US': [0, 9]
+  };
+
+  // Lazy module-level GeohashTzMap singleton: loaded once per process on first
+  // Scenario.create() call, reused for all subsequent anchor validations.
+  let _geoMapCache: GeohashTzMap | null = null;
+  const getGeoMap = (): GeohashTzMap => {
+    _geoMapCache ??= new GeohashTzMap();
+    return _geoMapCache;
+  };
 
   // ── Sub-types ─────────────────────────────────────────────────────────────
 
@@ -40,6 +68,8 @@ export namespace Scenario {
   /**
    * A click event with platform-specific tracking IDs and join keys.
    * geoIdx is a stable index into DataType.geos.
+   * lat/lng are campaign-anchored jittered coordinates (±0.10°) so all
+   * generators for the same click produce the same geohash-3 bucket.
    */
   export type ClickType = {
     'campaignId': string;
@@ -49,6 +79,8 @@ export namespace Scenario {
     'fbclid': string | null;
     'gclid': string | null;
     'geoIdx': number;
+    'lat': number;
+    'lng': number;
     'subid': string;
     'transactionId': string;
     'ttclid': string | null;
@@ -69,12 +101,20 @@ export namespace Scenario {
   /** The truth status of a click as seen by the affiliate network. */
   export type PostbackStatusType = 'approved' | 'disqualified' | 'pending' | 'rejected';
 
+  /** A geo anchor for a campaign: 1–2 entries per campaign mapping campaign to area. */
+  export type CampaignAnchorType = {
+    'country': string;
+    'lat': number;
+    'lng': number;
+  };
+
   /**
    * The fully-realized scenario world. Function properties are pre-computed
    * closures over the generated data — they do not advance RNG state on call.
    */
   export type DataType = {
     'baseEpochMs': number;
+    'campaignAnchors': ReadonlyMap<string, readonly CampaignAnchorType[]>;
     'campaigns': CampaignType[];
     'campaignsForPlatform': (platformId: PlatformId.Type) => CampaignType[];
     'clicks': ClickType[];
@@ -138,6 +178,13 @@ export namespace Scenario {
   };
 
   // ── Static geo table ───────────────────────────────────────────────────────
+  //
+  // Geo quality tiers govern default postback approval probability (absent
+  // planted findings). Tier A (US) = 78% approval; Tier B (CA/GB/AU) = 62%;
+  // tier is determined by country at runtime rather than storing it here.
+  //
+  // Click generation weights: ~65% US (indices 0–9), ~35% tier-B intl (10–13).
+  // Finding 2 (Phoenix evening) is always index 0.
 
   const GEOS: GeoType[] = [
     // Index 0 — HIGH VALUE (Finding 2): Phoenix, AZ (America/Phoenix, UTC-7, no DST)
@@ -151,6 +198,7 @@ export namespace Scenario {
       'utcOffsetMinutes': -420,
       'zip': '85004'
     },
+    // Indices 1–9: remaining US cities (Tier A)
     {
       'city': 'Los Angeles',
       'country': 'US',
@@ -240,8 +288,101 @@ export namespace Scenario {
       'tz': 'America/Los_Angeles',
       'utcOffsetMinutes': -480,
       'zip': '89101'
+    },
+    // Indices 10–13: Tier B (CA / GB / AU) — solid international lead-gen markets
+    {
+      'city': 'Toronto',
+      'country': 'CA',
+      'lat': 43.6532,
+      'lng': -79.3832,
+      'region': 'ON',
+      'tz': 'America/Toronto',
+      'utcOffsetMinutes': -300,
+      'zip': 'M5H 2N2'
+    },
+    {
+      'city': 'Vancouver',
+      'country': 'CA',
+      'lat': 49.2827,
+      'lng': -123.1207,
+      'region': 'BC',
+      'tz': 'America/Vancouver',
+      'utcOffsetMinutes': -480,
+      'zip': 'V5K 0A1'
+    },
+    {
+      'city': 'London',
+      'country': 'GB',
+      'lat': 51.5074,
+      'lng': -0.1278,
+      'region': 'England',
+      'tz': 'Europe/London',
+      'utcOffsetMinutes': 0,
+      'zip': 'EC1A 1BB'
+    },
+    {
+      'city': 'Sydney',
+      'country': 'AU',
+      'lat': -33.8688,
+      'lng': 151.2093,
+      'region': 'NSW',
+      'tz': 'Australia/Sydney',
+      'utcOffsetMinutes': 600,
+      'zip': '2000'
     }
   ];
+
+  // Last index of US geos (indices 0–9) — used for weighted click geo selection.
+  const US_GEO_MAX_IDX = 9;
+
+  // ── Geo-clustering helpers ─────────────────────────────────────────────────
+
+  /**
+   * Weighted campaign country selector: 72% US | 15% CA | 8% GB | 5% AU.
+   * Mirrors the click-level tier-1 concentration while assigning per-campaign
+   * identity. Uses anchorRng — disjoint from the main click-generation stream.
+   */
+  const selectCampaignCountry = (anchorRng: Rng.ApiType): string => {
+    const p = anchorRng.float({ 'max': 1, 'min': 0 });
+    if (p < 0.72) { return 'US'; }
+    if (p < 0.87) { return 'CA'; }
+    if (p < 0.95) { return 'GB'; }
+    return 'AU';
+  };
+
+  /**
+   * Derive 1–2 area anchor geoIdxs for a campaign in the given GEOS country.
+   * Each candidate is validated via GeohashTzMap.lookup to confirm the curated
+   * coordinate is actually inside the expected country. Falls back to [lo].
+   */
+  const deriveAnchorIdxs = (
+    country: string,
+    anchorRng: Rng.ApiType,
+    geos: GeoType[]
+  ): readonly number[] => {
+    const range = GEO_COUNTRY_RANGES[country];
+    if (range === undefined) { return [0]; }
+
+    const [lo, hi] = range;
+    const wantTwo = hi > lo && anchorRng.bool({ 'probability': 0.5 });
+    const targetCount = wantTwo ? 2 : 1;
+    const picked: number[] = [];
+    const seen = new Set<number>();
+
+    for (let attempt = 0; attempt < 20 && picked.length < targetCount; attempt++) {
+      const idx = anchorRng.int({ 'max': hi, 'min': lo });
+      if (seen.has(idx)) { continue; }
+      seen.add(idx);
+      const geo = geos[idx];
+      if (geo === undefined) { continue; }
+      const resolved = getGeoMap().lookup(geo.lat, geo.lng);
+      if (resolved.country === country) {
+        picked.push(idx);
+      }
+    }
+
+    return picked.length > 0 ? picked : [lo];
+  };
 
   // ── create ─────────────────────────────────────────────────────────────────
 
@@ -324,13 +465,106 @@ export namespace Scenario {
     // Finding 1: rotten publisher subid
     const rottenPublisherSubid = `pub_rotten_${String(options.seed % 999).padStart(3, '0')}`;
 
+    // ── Geo-clustering setup ───────────────────────────────────────────────
+    //
+    // anchorRng: a disjoint RNG stream (seed XOR ANCHOR_SEED_XOR) used for
+    // all geo anchor and jitter decisions. This keeps the main `rng` stream
+    // (device, timestamp, clickHex, subid, txnId) byte-identical with the
+    // pre-clustering behaviour, so non-geo fields are unaffected.
+
+    // Build the live geos array. For targetCountry values outside GEOS_COUNTRIES
+    // (e.g. 'DE', 'ZW'), append a synthetic entry from CountryCentroid so that
+    // all generators (affiliate + CRM) can resolve the correct country + coords.
+    const geos: GeoType[] = [...GEOS];
+    let targetCountryGeoIdx: number | null = null;
+
+    if (options.targetCountry !== null && !GEOS_COUNTRIES.has(options.targetCountry)) {
+      const centroid = CountryCentroid.lookup({ 'country': options.targetCountry });
+      if (centroid !== null) {
+        geos.push({
+          'city': '',
+          'country': options.targetCountry,
+          'lat': centroid.lat,
+          'lng': centroid.lng,
+          'region': '',
+          'tz': 'UTC',
+          'utcOffsetMinutes': 0,
+          'zip': ''
+        });
+        targetCountryGeoIdx = geos.length - 1;
+      }
+    }
+
+    const anchorRng = Rng.create({ 'seed': options.seed ^ ANCHOR_SEED_XOR });
+
+    // Pre-compute per-campaign anchor geoIdx arrays (1–2 per campaign).
+    // When targetCountry is set, all campaigns anchor to that country.
+    const campaignAnchorIdxMap = new Map<string, readonly number[]>();
+    const campaignAnchorEntries = new Map<string, readonly CampaignAnchorType[]>();
+    const geoClusterProb = options.geoClusterProb;
+    const anchorJitterDeg = options.anchorJitterDeg;
+
+    for (const campaign of campaigns) {
+      let anchorIdxs: readonly number[];
+
+      if (options.targetCountry !== null) {
+        // targetCountry mode: every campaign anchors to the target country.
+        if (targetCountryGeoIdx !== null) {
+          // Non-GEOS country: all campaigns use the synthetic entry.
+          anchorIdxs = [targetCountryGeoIdx];
+        } else {
+          // GEOS country (US/CA/GB/AU): pick from that country's geoIdx range.
+          anchorIdxs = deriveAnchorIdxs(options.targetCountry, anchorRng, geos);
+        }
+      } else {
+        // Demo mode: weighted tier selection → US 72%, CA 15%, GB 8%, AU 5%.
+        const country = selectCampaignCountry(anchorRng);
+        anchorIdxs = deriveAnchorIdxs(country, anchorRng, geos);
+      }
+
+      campaignAnchorIdxMap.set(campaign.campaignId, anchorIdxs);
+      campaignAnchorEntries.set(
+        campaign.campaignId,
+        anchorIdxs.map((idx) => {
+          const g = geos[idx] ?? geos[0]!;
+          return { 'country': g.country, 'lat': g.lat, 'lng': g.lng } satisfies CampaignAnchorType;
+        })
+      );
+    }
+
     // ── Clicks ─────────────────────────────────────────────────────────────
     const clickCount = Math.max(50, options.count);
     const clicks: ClickType[] = [];
 
     for (let i = 0; i < clickCount; i += 1) {
       const campaign = rng.pick({ 'items': campaigns });
-      const geoIdx = rng.int({ 'max': GEOS.length - 1, 'min': 0 });
+      // main rng: unchanged from pre-clustering — device, timestamp, etc. unaffected.
+
+      // Campaign-anchored geo selection via anchorRng (disjoint from main rng).
+      // 80% draws from the campaign's 1–2 area anchors → dense pocket clusters.
+      // 20% spread across the full geos range → realistic long-tail diversity.
+      const anchors = campaignAnchorIdxMap.get(campaign.campaignId) ?? [0];
+      let geoIdx: number;
+      if (anchorRng.bool({ 'probability': geoClusterProb })) {
+        // Clustered: pick from campaign anchor geoIdxs.
+        const pickIdx = anchors.length === 1
+          ? 0
+          : anchorRng.int({ 'max': anchors.length - 1, 'min': 0 });
+        geoIdx = anchors[pickIdx] ?? 0;
+      } else {
+        // Spread: weighted random from full geos table (65% US, 35% tier-B+long-tail).
+        geoIdx = anchorRng.bool({ 'probability': 0.65 })
+          ? anchorRng.int({ 'max': US_GEO_MAX_IDX, 'min': 0 })
+          : anchorRng.int({ 'max': geos.length - 1, 'min': 0 });
+      }
+
+      // Jitter lat/lng ±0.10° around the geoIdx city coords. Stays within
+      // the same geohash-3 cell (~5° × 5°) as the anchor city, so every
+      // generator that emits click.lat/click.lng lands in the same bucket.
+      const anchorGeo = geos[geoIdx] ?? geos[0]!;
+      const lat = anchorGeo.lat + anchorRng.float({ 'max': anchorJitterDeg, 'min': -anchorJitterDeg });
+      const lng = anchorGeo.lng + anchorRng.float({ 'max': anchorJitterDeg, 'min': -anchorJitterDeg });
+
       const device = rng.pick({ 'items': DEVICES });
 
       // Timestamp: spread uniformly across the 30-day window
@@ -358,6 +592,8 @@ export namespace Scenario {
         'fbclid': fbclid,
         'gclid': gclid,
         'geoIdx': geoIdx,
+        'lat': lat,
+        'lng': lng,
         'subid': subid,
         'transactionId': `txn_${String(i).padStart(6, '0')}_${hexSegment(rng, 4)}`,
         'ttclid': ttclid
@@ -384,7 +620,7 @@ export namespace Scenario {
         truth = rng.bool({ 'probability': 0.75 }) ? 'disqualified' : 'rejected';
       } else if (click.geoIdx === HIGH_VALUE_GEO_IDX) {
         // Finding 2: Phoenix geo — check local evening hours
-        const geo = GEOS[click.geoIdx];
+        const geo = geos[click.geoIdx];
         const localHour = geo !== undefined
           ? localHourFromEpoch(click.epochMs, geo.utcOffsetMinutes)
           : localHourFromEpoch(click.epochMs, -420);
@@ -392,11 +628,18 @@ export namespace Scenario {
           // Evening pocket: always approved, higher payout handled by postback generators
           truth = 'approved';
         } else {
-          truth = rng.bool({ 'probability': 0.65 }) ? 'approved' : 'rejected';
+          // Phoenix outside evening — still good US traffic, Tier A rate
+          truth = rng.bool({ 'probability': options.approvalRateTierA }) ? 'approved' : 'rejected';
         }
       } else {
-        // Default: ~65% approved
-        truth = rng.bool({ 'probability': 0.65 }) ? 'approved' : 'rejected';
+        // Geo-tier approval rates: Tier A (US) uses approvalRateTierA,
+        // Tier B (CA/GB/AU) uses approvalRateTierB — both from resolved options.
+        // Concentrating traffic in these markets AND varying quality by tier creates
+        // the pocket-level differentiation needed for scale/watchlist/poison scoring.
+        const clickGeo = geos[click.geoIdx];
+        const country = clickGeo?.country ?? 'US';
+        const approvalProb = country === 'US' ? options.approvalRateTierA : options.approvalRateTierB;
+        truth = rng.bool({ 'probability': approvalProb }) ? 'approved' : 'rejected';
       }
 
       postbackTruth.set(click.clickId, truth);
@@ -439,11 +682,12 @@ export namespace Scenario {
 
     return {
       'baseEpochMs': baseEpochMs,
+      'campaignAnchors': campaignAnchorEntries,
       'campaigns': campaigns,
       'campaignsForPlatform': campaignsForPlatform,
       'clicks': clicks,
       'clicksForPlatform': clicksForPlatform,
-      'geos': GEOS,
+      'geos': geos,
       'highValueGeoIdx': HIGH_VALUE_GEO_IDX,
       'lyingCampaignId': lyingCampaignId,
       'offsetMinutes': offsetMinutes,

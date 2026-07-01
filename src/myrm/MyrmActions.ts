@@ -1,7 +1,7 @@
 /**
  * MyrmActions — pure mapper from a command capability + generic args to AppEventType[].
  *
- * Only the 11 command capabilities produce events. Query capability names and
+ * Only command capabilities produce events. Query capability names and
  * unknown names return an empty array. Missing or wrong-typed required fields
  * are silently skipped (return []) — the caller should treat an empty result
  * as a no-op without throwing.
@@ -14,9 +14,12 @@
 
 import type { AppEventType } from '../app/machine/AppEvent.js';
 import type { Protocol } from '../app/worker/protocol.js';
+import type { FileFormat } from '../generators/types/FileFormat.js';
+import type { PlatformId } from '../generators/types/PlatformId.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
 import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
+import { GenConfigEntity } from '../schemas/config/GenConfigEntity.js';
 
 type LookupFn = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 type MakeIdFn = () => string;
@@ -44,6 +47,41 @@ const CONFIG_PATCH_GROUPS = new Set<string>([
   'sourceEval',
   'tierThresholds',
   'vectorCollection'
+]);
+
+const BOTTOM_TABS = [
+  'anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects'
+] as const;
+
+type BottomTabType = typeof BOTTOM_TABS[number];
+
+function isBottomTab(value: unknown): value is BottomTabType {
+  return typeof value === 'string' && (BOTTOM_TABS as readonly string[]).includes(value);
+}
+
+const PLATFORM_IDS: readonly PlatformId.Type[] = [
+  'cake', 'everflow', 'google', 'highlevel', 'hubspot', 'klaviyo',
+  'mailchimp', 'meta', 'redtrack', 'taboola', 'tiktok', 'tune'
+];
+
+function isPlatformId(value: unknown): value is PlatformId.Type {
+  return typeof value === 'string' && (PLATFORM_IDS as readonly string[]).includes(value);
+}
+
+/** Native file format for each platform generator. */
+const PLATFORM_FORMATS = new Map<PlatformId.Type, FileFormat.Type>([
+  ['cake', 'csv'],
+  ['everflow', 'csv'],
+  ['google', 'csv'],
+  ['highlevel', 'csv'],
+  ['hubspot', 'csv'],
+  ['klaviyo', 'csv'],
+  ['mailchimp', 'csv'],
+  ['meta', 'csv'],
+  ['redtrack', 'ndjson'],
+  ['taboola', 'json'],
+  ['tiktok', 'csv'],
+  ['tune', 'json']
 ]);
 
 function isStringArray(value: unknown): value is string[] {
@@ -80,6 +118,34 @@ function isConfigPatch(value: unknown): value is LocalConfigPatch {
 const dispatch: Record<string, HandlerFn> = {
 
   'export-download': (_args, _lookup, _makeId) => {return [{ 'type': 'GENERATE_DOWNLOAD' }];},
+
+  'generate-demo': (args, _lookup, _makeId) => {
+    // Start from GOOD_SAMPLE — a transparent recommended config. Override only
+    // what the user explicitly passed (count, platforms). All other knobs come
+    // from GOOD_SAMPLE so the user can see and adjust them in the UI.
+    const good = GenConfigEntity.GOOD_SAMPLE;
+    const rawPlatforms = args['platforms'];
+    const platforms: PlatformId.Type[] = Array.isArray(rawPlatforms) && rawPlatforms.length > 0
+      ? rawPlatforms.filter(isPlatformId)
+      : good.selections.map(s => { const result = s.platform; return result; });
+    if (platforms.length === 0) {return [];}
+    const rawCount = args['count'];
+    const count = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 100
+      ? Math.round(rawCount)
+      : good.count;
+    const weightPct = Math.floor(100 / platforms.length);
+    const remainder = 100 - weightPct * platforms.length;
+    const selections = platforms.map((platform, index) => {
+      const format = PLATFORM_FORMATS.get(platform) ?? 'csv';
+      const w = index === 0 ? weightPct + remainder : weightPct;
+      return { 'format': format, 'platform': platform, 'weightPct': w };
+    });
+    const genConfig: GenConfigEntity.Type = { ...good, 'count': count, 'selections': selections };
+    return [
+      { 'genConfig': genConfig, 'type': 'GEN_CONFIG_CHANGE' },
+      { 'type': 'GENERATE_INGEST' }
+    ];
+  },
 
   'navigate': (args, lookup, makeId) => {
     const pocketId = args['pocketId'];
@@ -126,6 +192,62 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' }];
   },
 
+  'set-bottom-tab': (args, _lookup, _makeId) => {
+    const tab = args['tab'];
+    if (!isBottomTab(tab)) {return [];}
+    return [{ 'tab': tab, 'type': 'SET_BOTTOM_TAB' }];
+  },
+
+  'set-daypart': (args, _lookup, _makeId) => {
+    const hour = args['hour'];
+    if (hour === null) {return [{ 'daypart': null, 'type': 'SET_DAYPART' }];}
+    if (typeof hour !== 'number' || !Number.isInteger(hour) || hour < 0 || hour > 23) {return [];}
+    return [{ 'daypart': hour, 'type': 'SET_DAYPART' }];
+  },
+
+  'set-gen-config': (args, _lookup, _makeId) => {
+    // Build a partial genConfig from whatever fields the user supplied.
+    const patch: Partial<GenConfigEntity.Type> = {};
+    const anchorJitterDeg = args['anchorJitterDeg'];
+    if (typeof anchorJitterDeg === 'number') { patch.anchorJitterDeg = anchorJitterDeg; }
+    const approvalRateTierA = args['approvalRateTierA'];
+    if (typeof approvalRateTierA === 'number') { patch.approvalRateTierA = approvalRateTierA; }
+    const approvalRateTierB = args['approvalRateTierB'];
+    if (typeof approvalRateTierB === 'number') { patch.approvalRateTierB = approvalRateTierB; }
+    if ('blankFillRate' in args) {
+      const bfr = args['blankFillRate'];
+      if (bfr === null || typeof bfr === 'number') { patch.blankFillRate = bfr; }
+    }
+    const count = args['count'];
+    if (typeof count === 'number' && Number.isFinite(count)) { patch.count = Math.round(count); }
+    const emptyRateMax = args['emptyRateMax'];
+    if (typeof emptyRateMax === 'number') { patch.emptyRateMax = emptyRateMax; }
+    const emptyRateMin = args['emptyRateMin'];
+    if (typeof emptyRateMin === 'number') { patch.emptyRateMin = emptyRateMin; }
+    const geoClusterProb = args['geoClusterProb'];
+    if (typeof geoClusterProb === 'number') { patch.geoClusterProb = geoClusterProb; }
+    const geoTierBias = args['geoTierBias'];
+    if (typeof geoTierBias === 'number') { patch.geoTierBias = geoTierBias; }
+    const gzip = args['gzip'];
+    if (typeof gzip === 'boolean') { patch.gzip = gzip; }
+    const payoutMax = args['payoutMax'];
+    if (typeof payoutMax === 'number') { patch.payoutMax = payoutMax; }
+    const payoutMin = args['payoutMin'];
+    if (typeof payoutMin === 'number') { patch.payoutMin = payoutMin; }
+    const revenueMax = args['revenueMax'];
+    if (typeof revenueMax === 'number') { patch.revenueMax = revenueMax; }
+    const revenueMin = args['revenueMin'];
+    if (typeof revenueMin === 'number') { patch.revenueMin = revenueMin; }
+    const seed = args['seed'];
+    if (typeof seed === 'number' && Number.isFinite(seed)) { patch.seed = Math.round(seed); }
+    const targetCountries = args['targetCountries'];
+    if (Array.isArray(targetCountries) && targetCountries.every(c => {return typeof c === 'string';})) {
+      patch.targetCountries = targetCountries;
+    }
+    if (Object.keys(patch).length === 0) {return [];}
+    return [{ 'genConfig': patch, 'type': 'GEN_CONFIG_CHANGE' }];
+  },
+
   'set-group-by': (args, _lookup, _makeId) => {
     const groupBy = args['groupBy'];
     if (!isStringArray(groupBy) || groupBy.length === 0) {return [];}
@@ -136,6 +258,16 @@ const dispatch: Record<string, HandlerFn> = {
     const mode = args['mode'];
     if (mode !== '2d' && mode !== '3d') {return [];}
     return [{ 'mode': mode, 'type': 'SET_MAP_MODE' }];
+  },
+
+  'set-theme': (args, _lookup, _makeId) => {
+    const mode = args['mode'];
+    if (mode !== 'dark' && mode !== 'light') {return [];}
+    const rawSeed = args['seed'];
+    const seed = typeof rawSeed === 'string' && rawSeed.length > 0 ? rawSeed : 'default';
+    const rawSchema = args['schema'];
+    const schema = typeof rawSchema === 'string' ? rawSchema : undefined;
+    return [{ 'mode': mode, 'schema': schema, 'seed': seed, 'type': 'SET_THEME' }];
   },
 
   'set-thresholds': (args, _lookup, _makeId) => {
@@ -172,6 +304,13 @@ const dispatch: Record<string, HandlerFn> = {
     const rawTopK = args['topK'];
     const topK: number | undefined = typeof rawTopK === 'number' ? rawTopK : undefined;
     return [{ 'queryId': queryId, 'queryText': queryText, 'topK': topK, 'type': 'ASK_SEMANTIC' }];
+  },
+
+  'toggle-trips': (args, _lookup, makeId) => {
+    const visible = args['visible'];
+    if (typeof visible !== 'boolean') {return [];}
+    if (visible) {return [{ 'queryId': makeId(), 'type': 'REQUEST_TRIPS' }];}
+    return [{ 'type': 'SET_TRIPS_VISIBLE', 'visible': false }];
   },
 
   'tune-config': (args, _lookup, _makeId) => {

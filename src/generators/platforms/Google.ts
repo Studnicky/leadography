@@ -69,7 +69,7 @@ export namespace Google {
     const clicks = scenario.clicksForPlatform('google');
 
     // Call resolveEmptyRate exactly once at init; null override falls through to emptinessRate
-    const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+    const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
 
     // Build day-click map: `campaignId||isoDate` → mutable click array
     const dayClickMap = new Map<string, Scenario.ClickType[]>();
@@ -118,7 +118,7 @@ export namespace Google {
         const geos: Breakdown.GeoEntryType[] = [];
         const seenGeos = new Set<string>();
         for (let g = 0; g < 60 && geos.length < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-          const geo = Breakdown.pickGeo({ 'rng': rng, 'targetCountry': options.targetCountry });
+          const geo = Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry });
           if (!seenGeos.has(geo.city)) {
             seenGeos.add(geo.city);
             geos.push(geo);

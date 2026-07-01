@@ -25,7 +25,6 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
-import { HeatmapBaker } from '../map/HeatmapBaker.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
 import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
@@ -250,10 +249,6 @@ export class AppRuntime {
         }
         el.textContent = effect.css;
       },
-      'bakeHeatmap': async (effect) => {
-        const textures = await HeatmapBaker.bake(effect.pockets, effect.palette);
-        await this._bus.publish('event', { 'poison': textures.poison, 'scale': textures.scale, 'type': 'HEATMAP_BAKED' });
-      },
       'composeNarrative': async (effect) => {
         const llm = (await LlmProvider.resolve()) ?? new NoopLlmClient();
         const mapper = new EvidencePayloadMapper();
@@ -276,17 +271,29 @@ export class AppRuntime {
         // Re-resolve the active LLM backend before the upload batch so the
         // worker has the freshest config (handles key rotation mid-session).
         const llmConfig = await LlmProvider.resolveConfig();
-        const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
+        const gc = effect.genConfig;
+        const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
         for (const item of plan) {
           const exp = await Generators.generateExport({
             'options': {
-              ...(effect.blankFillRate !== null ? { 'blankFillRate': effect.blankFillRate } : {}),
+              'anchorJitterDeg': gc.anchorJitterDeg,
+              'approvalRateTierA': gc.approvalRateTierA,
+              'approvalRateTierB': gc.approvalRateTierB,
+              ...(gc.blankFillRate !== null ? { 'blankFillRate': gc.blankFillRate } : {}),
               'count': item.count,
+              'emptyRateMax': gc.emptyRateMax,
+              'emptyRateMin': gc.emptyRateMin,
               'format': item.format,
-              'gzip': effect.gzip,
+              'geoClusterProb': gc.geoClusterProb,
+              'geoTierBias': gc.geoTierBias,
+              'gzip': gc.gzip,
+              'payoutMax': gc.payoutMax,
+              'payoutMin': gc.payoutMin,
               'platform': item.platform,
-              'seed': 1337,
-              ...(effect.targetCountries.length === 1 ? { 'targetCountry': effect.targetCountries[0] } : {})
+              'revenueMax': gc.revenueMax,
+              'revenueMin': gc.revenueMin,
+              'seed': gc.seed,
+              ...(gc.targetCountries.length === 1 ? { 'targetCountry': gc.targetCountries[0] } : {})
             }
           });
           const uploadId = `demo-${Date.now()}-${item.platform}`;
@@ -318,19 +325,32 @@ export class AppRuntime {
         this._worker.send(effect.message);
       },
       'streamDownload': async (effect) => {
-        const plan = Generators.plan({ 'selections': effect.selections, 'totalCount': effect.count });
+        const gc = effect.genConfig;
+        const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
         for (const item of plan) {
           const stream = Generators.stream({
             'options': {
-              ...(effect.blankFillRate !== null ? { 'blankFillRate': effect.blankFillRate } : {}),
+              'anchorJitterDeg': gc.anchorJitterDeg,
+              'approvalRateTierA': gc.approvalRateTierA,
+              'approvalRateTierB': gc.approvalRateTierB,
+              ...(gc.blankFillRate !== null ? { 'blankFillRate': gc.blankFillRate } : {}),
               'count': item.count,
+              'emptyRateMax': gc.emptyRateMax,
+              'emptyRateMin': gc.emptyRateMin,
               'format': item.format,
-              'gzip': effect.gzip,
+              'geoClusterProb': gc.geoClusterProb,
+              'geoTierBias': gc.geoTierBias,
+              'gzip': gc.gzip,
+              'payoutMax': gc.payoutMax,
+              'payoutMin': gc.payoutMin,
               'platform': item.platform,
-              ...(effect.targetCountries.length === 1 ? { 'targetCountry': effect.targetCountries[0] } : {})
+              'revenueMax': gc.revenueMax,
+              'revenueMin': gc.revenueMin,
+              'seed': gc.seed,
+              ...(gc.targetCountries.length === 1 ? { 'targetCountry': gc.targetCountries[0] } : {})
             }
           });
-          const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': effect.gzip, 'platform': item.platform });
+          const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': gc.gzip, 'platform': item.platform });
           await StreamDownload.save({ 'filename': filename, 'stream': stream });
         }
       }

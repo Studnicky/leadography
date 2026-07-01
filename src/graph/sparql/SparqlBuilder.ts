@@ -36,7 +36,13 @@ export class SparqlBuilder {
    *
    * When `options.graph` is supplied, the entire WHERE body is wrapped in a
    * `GRAPH <graph> { … }` clause. Emission order inside the WHERE (or GRAPH)
-   * body: BGP triples → FILTER expressions → OPTIONAL blocks.
+   * body: BGP triples → UNION groups → OPTIONAL blocks → FILTER expressions.
+   *
+   * OPTIONALs are emitted before FILTERs even though SPARQL 1.1 scopes FILTERs
+   * to the entire group regardless of textual position. Comunica 5.x hangs when
+   * a FILTER referencing an OPTIONAL-bound variable appears before that OPTIONAL
+   * block in the query text inside a GRAPH clause. Placing OPTIONALs first
+   * avoids the hang without altering query semantics.
    */
   public static select(options: SparqlTerm.SelectOptionsType): string {
     const varList = options.variables
@@ -160,7 +166,7 @@ export class SparqlBuilder {
       lines.push(`${SparqlBuilder.tripleToken(triple)} .`);
     }
 
-    // UNION groups — emitted after the BGP, before FILTERs
+    // UNION groups — emitted after BGP triples, before OPTIONAL blocks
     for (const unionBlock of (where.unions ?? [])) {
       const parts = unionBlock.alternatives.map((alt) => {
         const inner = SparqlBuilder.serializeWhereBody(alt);
@@ -169,12 +175,9 @@ export class SparqlBuilder {
       lines.push(parts.join('\nUNION\n'));
     }
 
-    // FILTER expressions (emitted after UNIONs, before OPTIONALs)
-    for (const filter of (where.filters ?? [])) {
-      lines.push(filter.sparql);
-    }
-
     // OPTIONAL blocks — single-line form: `OPTIONAL { s p o }`
+    // Emitted before FILTERs: Comunica 5.x hangs when a FILTER referencing an
+    // OPTIONAL-bound variable appears before that OPTIONAL in the query text.
     for (const optional of (where.optionals ?? [])) {
       const innerParts: string[] = optional.triples.map((t) => {
         const result = SparqlBuilder.tripleToken(t);
@@ -184,6 +187,12 @@ export class SparqlBuilder {
         innerParts.push(f.sparql);
       }
       lines.push(`OPTIONAL { ${innerParts.join(' ')} }`);
+    }
+
+    // FILTER expressions — emitted after OPTIONALs so variable bindings from
+    // OPTIONAL blocks are visible before the filter text in the serialized query.
+    for (const filter of (where.filters ?? [])) {
+      lines.push(filter.sparql);
     }
 
     return lines.join('\n');

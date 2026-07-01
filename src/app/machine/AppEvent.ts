@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 /**
  * AppEvent — the full discriminated union of FSM inputs.
  *
@@ -10,11 +9,10 @@
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
-import type { FileFormat } from '../../generators/types/FileFormat.js';
-import type { PlatformId } from '../../generators/types/PlatformId.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { TableViewStateType } from './AppState.js';
@@ -34,15 +32,9 @@ type ConfigPatchType = {
   'vectorCollection'?: string;
 };
 
-type GenSelectionType = {
-  'format': FileFormat.Type;
-  'platform': PlatformId.Type;
-  'weightPct': number;
-};
-
 export type AppEventType =
   // ── UI events ───────────────────────────────────────────────────────────
-  | { 'blankFillRate': number | null; 'count': number; 'gzip': boolean; 'selections': GenSelectionType[]; 'targetCountries': string[]; 'type': 'GEN_CONFIG_CHANGE'; }
+  | { 'genConfig': Partial<GenConfigEntity.Type>; 'type': 'GEN_CONFIG_CHANGE'; }
   | { 'type': 'GENERATE_DOWNLOAD' }
   | { 'type': 'GENERATE_INGEST' }
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
@@ -109,7 +101,6 @@ export type AppEventType =
   // ── Theme events ───────────────────────────────────────────────────────────
   | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
   | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
-  | { 'poison': ImageBitmap; 'scale': ImageBitmap; 'type': 'HEATMAP_BAKED'; }
   // ── UI events ──────────────────────────────────────────────────────────────
   | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
   | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }

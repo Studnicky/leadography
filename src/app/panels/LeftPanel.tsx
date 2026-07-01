@@ -6,27 +6,26 @@
  * @module
  */
 
+import { HelpCircle } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 
-import { HelpCircle } from 'lucide-react';
-
 import type { AppEventType } from '../machine/AppEvent.js';
 
+import { StageConfig } from '../../orchestration/StageConfig.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
-import { StageConfig } from '../../orchestration/StageConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
+import { Checkbox } from '../ui/checkbox.js';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
+import { Label } from '../ui/label.js';
 import { DemoDataPanel } from './DemoDataPanel.js';
 import { SchemaMappingPanel } from './SchemaMappingPanel.js';
 import { SourceConfirmPanel } from './SourceConfirmPanel.js';
 import { StageStatus } from './StageStatus.js';
 import { UploadPanel } from './UploadPanel.js';
-import { Button } from '../ui/button.js';
-import { Checkbox } from '../ui/checkbox.js';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
-import { Label } from '../ui/label.js';
 
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
@@ -41,22 +40,23 @@ const GROUP_LABEL_OVERRIDES: Record<string, string> = {
   'signals': 'Signals',
   'sourceEval': 'Source Evaluation',
   'tierThresholds': 'Tier Thresholds',
-  'vectorCollection': 'Vector Collection',
+  'vectorCollection': 'Vector Collection'
 };
 
 const FIELD_LABEL_OVERRIDES: Record<string, string> = {
   'identity.corefAmbiguousMin': 'Review threshold',
   'identity.corefAutoThreshold': 'Auto-match confidence',
-  'llm.llmConfidenceThreshold': 'AI verification threshold',
+  'llm.llmConfidenceThreshold': 'AI verification threshold'
 };
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
 function _applyLabelOverrides(fields: SchemaIntrospect.FieldDescriptorType[]): SchemaIntrospect.FieldDescriptorType[] {
-  return fields.map((f) => {
+  const result = fields.map((f) => {
     const override = FIELD_LABEL_OVERRIDES[f.path];
     return override !== undefined ? { ...f, 'label': override } : f;
   });
+  return result;
 }
 
 function _humanizeGroupKey(key: string): string {
@@ -226,7 +226,8 @@ function _renderSubGrouped(
     return (
       <fieldset key={mid} className="border border-[var(--border-subtle)] rounded p-2 mb-1.5">
         <legend className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--foreground-muted)] px-1">{mid}</legend>
-        {subFields.map((f) => { return _renderField(f, config, dispatch); })}
+        {subFields.map((f) => { const result = _renderField(f, config, dispatch);
+          return result; })}
       </fieldset>
     );
   });
@@ -234,11 +235,11 @@ function _renderSubGrouped(
 
 // ── AccordionSection ──────────────────────────────────────────────────────────
 
-function _AccordionSection({ children, defaultOpen = false, label, helpContext }: {
-  children: React.ReactNode;
-  defaultOpen?: boolean;
-  label: string;
-  helpContext?: string;
+function _AccordionSection({ children, defaultOpen = false, helpContext, label }: {
+  'children': React.ReactNode;
+  'defaultOpen'?: boolean;
+  'helpContext'?: string;
+  'label': string;
 }): React.JSX.Element {
   const [open, setOpen] = useState(defaultOpen);
   const dispatch = useDispatch();
@@ -273,7 +274,7 @@ export function LeftPanel(): React.JSX.Element {
   const state = useAppState();
   const dispatch = useDispatch();
   const [pendingClear, setPendingClear] = useState(false);
-  const blankFillRate = state.blankFillRate;
+  const blankFillRate = state.genConfig.blankFillRate;
 
   return (
     <div className='flex flex-col h-full'>
@@ -323,7 +324,7 @@ export function LeftPanel(): React.JSX.Element {
                       type='range' min={0} max={90} step={1}
                       value={Math.round((blankFillRate ?? 0.1) * 100)}
                       className='w-full accent-[var(--primary)]'
-                      onChange={e => { dispatch({ 'blankFillRate': Number(e.target.value) / 100, 'count': state.count, 'gzip': state.gzip, 'selections': state.selections, 'targetCountries': state.targetCountries, 'type': 'GEN_CONFIG_CHANGE' }); }}
+                      onChange={e => { dispatch({ 'genConfig': { 'blankFillRate': Number(e.target.value) / 100 }, 'type': 'GEN_CONFIG_CHANGE' }); }}
                     />
                   </div>
                 </div>
@@ -340,7 +341,8 @@ export function LeftPanel(): React.JSX.Element {
               <div className='px-3 py-2.5'>
                 {hasSubGroups
                   ? _renderSubGrouped(_applyLabelOverrides(group.fields), state.config, dispatch)
-                  : _applyLabelOverrides(group.fields).map((f) => { return _renderField(f, state.config, dispatch); })
+                  : _applyLabelOverrides(group.fields).map((f) => { const result = _renderField(f, state.config, dispatch);
+                    return result; })
                 }
               </div>
             </_AccordionSection>

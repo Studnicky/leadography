@@ -174,7 +174,8 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
     try {
       state.recordIri = this.#services.iriMint.forRecord({
         'recordType': recordType,
-        'requiredFields': requiredFields
+        'requiredFields': requiredFields,
+        'sourceLocator': { 'sourceFileId': fileId, 'sourceRowNumber': rowIndex }
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

@@ -26,7 +26,7 @@ import { RegistryRef } from './RegistryRef.js';
 const registry = JsonTology.create({
   'baseIri': 'urn:leadography:',
   'enableCanonicalPredicates': true,
-  'enableDefaults': false,
+  'enableDefaults': true,
   'enableDuplicateDetection': true,
   'enableInlineWarnings': true,
   'enableStrictGraph': true,

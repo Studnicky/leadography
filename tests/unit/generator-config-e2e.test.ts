@@ -4,9 +4,9 @@
  *
  * targetCountry tests:
  *   - 'DE' (present in GEO_TABLE): majority of geo-resolved ingest buckets carry 'DE'
- *     with a non-'0000' geohash.
+ *     with a non-'000' geohash.
  *   - 'ZW' (absent from GEO_TABLE but present in CountryCentroid): synthesised entries
- *     still produce 'ZW' buckets with a non-'0000' geohash derived from the centroid.
+ *     still produce 'ZW' buckets with a non-'000' geohash derived from the centroid.
  *
  * blankFillRate tests:
  *   - 0.0 → optional fields are populated in ≥ 90 % of rows.
@@ -92,12 +92,12 @@ test('targetCountry=DE — majority of geo buckets carry DE with non-0000 geohas
     `DE fraction ${deFraction.toFixed(3)} should be > 0.5 (80% target bias → expect majority)`
   );
 
-  // All DE buckets should carry a non-'0000' geohash (centroid yields real coords).
+  // All DE buckets should carry a non-'000' geohash (centroid yields real coords).
   for (const b of countryBuckets) {
     assert.notEqual(
       b.dimensionKey.geohash,
-      '0000',
-      `DE bucket geohash must not be '0000', got '${b.dimensionKey.geohash}'`
+      '000',
+      `DE bucket geohash must not be '000', got '${b.dimensionKey.geohash}'`
     );
   }
 });
@@ -134,8 +134,8 @@ test('targetCountry=ZW — synthesised centroid produces ZW buckets with non-000
   for (const b of zwBuckets) {
     assert.notEqual(
       b.dimensionKey.geohash,
-      '0000',
-      `ZW bucket geohash must not be '0000', got '${b.dimensionKey.geohash}'`
+      '000',
+      `ZW bucket geohash must not be '000', got '${b.dimensionKey.geohash}'`
     );
   }
 });

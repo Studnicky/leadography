@@ -2,8 +2,9 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core';
 import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
+import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
-import { ArcLayer, BitmapLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
+import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
 import type { PaletteArtifact } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
@@ -88,6 +89,11 @@ const OCEAN_POLYGON: [number, number][] = [
   [-180, -89.9], [180, -89.9], [180, 89.9], [-180, 89.9]
 ];
 
+/** Extract the R, G, B components from a Color, defaulting to 0 if undefined. */
+function rgbOf(c: Color): readonly [number, number, number] {
+  return [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0];
+}
+
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
 export class LeadoLayerFactory {
@@ -96,7 +102,6 @@ export class LeadoLayerFactory {
     'countries': FeatureCollection<Geometry> | null;
     'currentTime': number;
     'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
-    'heatmapTextures': { 'poison': ImageBitmap; 'scale': ImageBitmap } | null;
     'palette': PaletteArtifact['rgba'] | null;
     'pockets': PocketType[];
     'selectedPocketId': string | null;
@@ -107,7 +112,7 @@ export class LeadoLayerFactory {
     const pal = args.palette ?? null;
     const layers: Layer[] = LeadoLayerFactory.basemap(args.countries, pal);
     const mapped = GeoFilter.partition(args.pockets).plottable;
-    layers.push(...LeadoLayerFactory.heatmap(args.heatmapTextures));
+    layers.push(...LeadoLayerFactory.heatmap(mapped, pal));
     layers.push(LeadoLayerFactory.arcs(mapped, pal));
     layers.push(LeadoLayerFactory.nodes(mapped, pal));
     if (args.selectedPocketId !== null) {
@@ -177,28 +182,46 @@ export class LeadoLayerFactory {
   }
 
   /**
-   * Pre-baked heatmap textures rendered as georeferenced bitmap layers.
-   * Two BitmapLayer instances (scale and poison) covering the full world extent.
-   * Returns an empty array when textures have not yet been computed.
+   * Per-frame GPU density heatmap driven directly by scored pockets.
+   * Two HeatmapLayer instances: one for scale/uncertain/watchlist tiers (green)
+   * and one for poison-tier pockets (red). HeatmapLayer aggregates in screen
+   * space each frame — it projects correctly in both MapView (2D) and
+   * _GlobeView (3D), unlike BitmapLayer whose Mercator bounds don't map onto
+   * a sphere and whose ±90° lat values produce undefined Mercator coordinates.
    */
   private static heatmap(
-    textures: { 'poison': ImageBitmap; 'scale': ImageBitmap } | null
+    pockets: PocketType[],
+    palette: PaletteArtifact['rgba'] | null
   ): Layer[] {
-    if (textures === null) { return []; }
-    return [
-      new BitmapLayer({
-        'bounds': [-180, -90, 180, 90],
+    if (pockets.length === 0) { return []; }
+    const scaleColor: Color = palette?.['tier-scale-base'] ?? FALLBACK_TIER['scale'];
+    const poisonColor: Color = palette?.['tier-poison-base'] ?? FALLBACK_TIER['poison'];
+    const [sr, sg, sb] = rgbOf(scaleColor);
+    const [pr, pg, pb] = rgbOf(poisonColor);
+    const scalePockets = pockets.filter((p) => { return p.tier !== 'poison'; });
+    const poisonPockets = pockets.filter((p) => { return p.tier === 'poison'; });
+    const layers: Layer[] = [];
+    if (scalePockets.length > 0) {
+      layers.push(new HeatmapLayer<PocketType>({
+        'colorRange': [[sr, sg, sb, 0], [sr, sg, sb, 128], [sr, sg, sb, 210]],
+        'data': scalePockets,
+        'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
+        'getWeight': (d: PocketType) => { return Math.log1p(d.count); },
         'id': 'heat-scale',
-        'image': textures.scale,
-        'opacity': 0.65
-      }),
-      new BitmapLayer({
-        'bounds': [-180, -90, 180, 90],
+        'radiusPixels': 40
+      }));
+    }
+    if (poisonPockets.length > 0) {
+      layers.push(new HeatmapLayer<PocketType>({
+        'colorRange': [[pr, pg, pb, 0], [pr, pg, pb, 128], [pr, pg, pb, 210]],
+        'data': poisonPockets,
+        'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
+        'getWeight': (d: PocketType) => { return Math.log1p(d.count); },
         'id': 'heat-poison',
-        'image': textures.poison,
-        'opacity': 0.65
-      })
-    ];
+        'radiusPixels': 40
+      }));
+    }
+    return layers;
   }
 
   /**

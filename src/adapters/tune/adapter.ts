@@ -84,6 +84,13 @@ const orNull = (s: string | undefined): string | null => {
   return s;
 };
 
+/** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
+const parseCoord = (v: number | string | null | undefined): number | null => {
+  if (v === undefined || v === null || v === '') { return null; }
+  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  return Number.isFinite(n) ? n : null;
+};
+
 // ── Field map ────────────────────────────────────────────────────────────────
 // Natural sort order: 'Stat.aff_sub2' precedes 'Stat.aff_sub' in perfectionist natural sort.
 
@@ -101,6 +108,8 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
   ['Stat.datetime', LeadographyIris.occurredAtPred],
   ['Stat.device', LeadographyIris.devicePred],
   ['Stat.ip', LeadographyIris.ipPred],
+  ['Stat.latitude', LeadographyIris.latitudePred],
+  ['Stat.longitude', LeadographyIris.longitudePred],
   ['Stat.offer_id', LeadographyIris.offerIdPred],
   ['Stat.payout', LeadographyIris.payoutPred],
   ['Stat.region', LeadographyIris.regionPred],
@@ -163,11 +172,11 @@ export namespace Adapter {
           'fbclid': null,
           'gclid': null,
           'ip': orNull(row['Stat.ip']),
-          'latitude': null,
+          'latitude': parseCoord(row['Stat.latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': null,
+          'longitude': parseCoord(row['Stat.longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,

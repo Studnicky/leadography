@@ -22,6 +22,8 @@ import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
 import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { OllamaModels } from '../../llm/providers/OllamaModels.js';
+import { Onboarding } from '../onboarding/Onboarding.js';
+import { OnboardingScript } from '../onboarding/OnboardingScript.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
@@ -262,6 +264,14 @@ export function MyrmPanel(): React.JSX.Element {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Onboarding state — initialised once at mount from localStorage (not reactive)
+  const [onboardingActive, setOnboardingActive] = useState(() => { const result = !Onboarding.isComplete(); return result; });
+  const [onboardingStep, setOnboardingStep] = useState(() => { const result = Onboarding.state().step; return result; });
+  // True while the generate step is running and Next should be blocked
+  const [onboardingWaiting, setOnboardingWaiting] = useState(false);
+  // Track the phase we saw last so we can react to the ready transition
+  const onboardingPhaseRef = useRef<string>('idle');
+
   // Sprite mood inputs
   const [isListening, setIsListening] = useState(false);
   const [stepType, setStepType] = useState<StepTypeType>(null);
@@ -270,7 +280,8 @@ export function MyrmPanel(): React.JSX.Element {
   const [llmProbed, setLlmProbed] = useState(false);
   const [isAlerted, setIsAlerted] = useState(false);
   const prevToastCountRef = useRef(0);
-  const greetedRef = useRef(false);
+  // When onboarding is active, suppress the normal greeting by pre-setting greetedRef.
+  const greetedRef = useRef(!Onboarding.isComplete());
   const contextInitializedRef = useRef(false);
   const isDegradedRef = useRef(true);
 
@@ -334,6 +345,45 @@ export function MyrmPanel(): React.JSX.Element {
     dispatch({ 'type': 'MYRM_LOAD_CONTEXT' });
   }, []);
 
+  // ── Onboarding: enter a step — push narration + dispatch action ───────────────
+  // Fires on mount (prevRef=-1 ensures the current step fires immediately) and
+  // whenever onboardingStep changes (user clicked Next). This handles both fresh
+  // users (step=0) and users returning at step N after a mid-tour reload.
+  const prevOnboardingStepRef = useRef(-1);
+  useEffect((): void => {
+    if (!onboardingActive) { return; }
+    if (onboardingStep === prevOnboardingStepRef.current) { return; }
+    prevOnboardingStepRef.current = onboardingStep;
+    const step = OnboardingScript.steps[onboardingStep];
+    if (step === undefined) { return; }
+    const turn: MyrmTurnType = { 'role': 'assistant', 'text': step.narration, 'ts': Date.now() };
+    setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+    if (step.action !== null) {
+      for (const event of step.action()) {
+        dispatch(event);
+      }
+    }
+    if (step.waitForReady) {
+      setOnboardingWaiting(true);
+      onboardingPhaseRef.current = 'idle';
+    }
+  }, [onboardingActive, onboardingStep, dispatch]);
+
+  // ── Onboarding: auto-advance when generate completes (phase → ready) ──────────
+  useEffect((): void => {
+    if (!onboardingWaiting) { return; }
+    const phase = state.stage.phase;
+    const prev = onboardingPhaseRef.current;
+    onboardingPhaseRef.current = phase;
+    if (prev !== 'ready' && phase === 'ready') {
+      setOnboardingWaiting(false);
+      // Auto-advance to the next step
+      const nextStep = onboardingStep + 1;
+      Onboarding.advance();
+      setOnboardingStep(nextStep);
+    }
+  }, [state.stage.phase, onboardingWaiting, onboardingStep]);
+
   // Initialize entries from stored context when the worker responds.
   useEffect((): void => {
     if (state.myrmContextTurns === null) { return; } // not yet loaded from worker
@@ -348,7 +398,6 @@ export function MyrmPanel(): React.JSX.Element {
   }, [state.myrmContextTurns]);
 
   // Consume an explain request dispatched by a sidebar help button.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect((): void => {
     const req = state.myrmExplainRequest;
     if (req === null) { return; }
@@ -379,6 +428,13 @@ export function MyrmPanel(): React.JSX.Element {
     const id = setTimeout((): void => { setHasEureka(false); }, 3000);
     return (): void => { clearTimeout(id); };
   }, [hasEureka]);
+
+  // Clear confused (error) mood after 2.5 s — transient reactions must not stick.
+  useEffect((): (() => void) => {
+    if (error === null) { return (): void => { /* no timer */ }; }
+    const id = setTimeout((): void => { setError(null); }, 2500);
+    return (): void => { clearTimeout(id); };
+  }, [error]);
 
   // Onboarding greeting — fires once, state-aware, after LLM probe completes for data-present states.
   useEffect((): void => {
@@ -443,7 +499,7 @@ export function MyrmPanel(): React.JSX.Element {
     for (const milestone of POCKET_MILESTONES) {
       if (milestone <= state.pockets.size && !pocketMilestonesHitRef.current.has(milestone)) {
         pocketMilestonesHitRef.current.add(milestone);
-        toAdd.push(_narrTurn(POCKET_MILESTONE_LABELS[milestone]));
+        toAdd.push(_narrTurn(POCKET_MILESTONE_LABELS[milestone] ?? 'Milestone reached.'));
       }
     }
     if (toAdd.length > 0) {
@@ -622,7 +678,7 @@ export function MyrmPanel(): React.JSX.Element {
           'turn': {
             'role': 'assistant' as const,
             'text': `[Summary] ${summary ?? 'conversation condensed'}`,
-            'ts': toSummarize[0].turn.ts
+            'ts': (toSummarize[0]?.turn.ts) ?? Date.now()
           }
         };
         withUser = [summaryEntry, ...toKeep];
@@ -670,7 +726,9 @@ export function MyrmPanel(): React.JSX.Element {
 
   function handleClearMemory(): void {
     setEntries([]);
-    greetedRef.current = false; // allow greeting to re-fire after clear
+    // When onboarding is active, keep greetedRef suppressed so the normal
+    // greeting does not fire on top of the onboarding flow.
+    greetedRef.current = onboardingActive ? true : false;
     contextInitializedRef.current = false; // allow re-init on next load
     dispatch({ 'type': 'MYRM_CLEAR_CONTEXT' });
   }
@@ -688,58 +746,61 @@ export function MyrmPanel(): React.JSX.Element {
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>
-          <div className='flex justify-center py-3'>
+          {/* 1. Sprite at very top */}
+          <div className='flex justify-center py-3 shrink-0'>
             <MyrmSprite mood={mood} />
           </div>
 
-          {isDegraded && (
-            <div role='alert' className='mx-3 mb-2 px-3 py-2 rounded bg-amber-500/15 text-amber-500 text-[11px]'>
-              No LLM connected. Configure one in Config tab.
+          {/* Onboarding step controls — visible only during the guided tour */}
+          {onboardingActive && (
+            <div className='mx-3 mb-2 px-3 py-2 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1.5'>
+              <p className='text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] font-semibold'>
+                {'Guided tour — step '}{onboardingStep + 1}{' of '}{OnboardingScript.steps.length}
+              </p>
+              {onboardingWaiting && (
+                <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse'>
+                  Generating demo data… the map will fill in shortly.
+                </p>
+              )}
+              <div className='flex gap-2'>
+                <Button
+                  type='button'
+                  size='sm'
+                  disabled={onboardingWaiting}
+                  className='flex-1 h-7 text-[11px]'
+                  onClick={(): void => {
+                    const isLast = onboardingStep >= OnboardingScript.LAST_STEP_INDEX;
+                    if (isLast) {
+                      Onboarding.complete();
+                      setOnboardingActive(false);
+                      return;
+                    }
+                    const nextStep = onboardingStep + 1;
+                    Onboarding.advance();
+                    setOnboardingStep(nextStep);
+                  }}
+                >
+                  {onboardingStep >= OnboardingScript.LAST_STEP_INDEX ? 'Finish tour' : 'Next'}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  className='h-7 text-[11px]'
+                  onClick={(): void => {
+                    Onboarding.complete();
+                    setOnboardingActive(false);
+                  }}
+                >
+                  Skip tour
+                </Button>
+              </div>
             </div>
           )}
 
-          <div className='flex justify-end px-3 pt-1'>
-            <button
-              type='button'
-              onClick={handleClearMemory}
-              className='text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] transition-colors'
-            >
-              Clear memory
-            </button>
-          </div>
-
-          <ul aria-label='Conversation' className='flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-2'>
-            {entries.map((entry, i) => {
-              const isUser = entry.turn.role === 'user';
-              return (
-                <li key={String(i)} className={isUser ? 'ml-8' : 'mr-8'}>
-                  <div className='text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] mb-0.5 font-bold'>
-                    {isUser ? 'You' : 'Myrm'}
-                  </div>
-                  <div className={
-                    isUser
-                      ? 'px-3 py-1.5 rounded-lg bg-[var(--primary-dim)] text-[12px]'
-                      : 'px-3 py-1.5 rounded-lg bg-[var(--surface-raised)] text-[12px]'
-                  }>
-                    {entry.turn.text}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {pending && (
-            <p className='text-[11px] text-[var(--foreground-muted)] px-3 animate-pulse'>Myrm is thinking…</p>
-          )}
-
-          {error !== null && (
-            <p role='alert' className='px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)] text-[11px] rounded mx-3'>
-              {error}
-            </p>
-          )}
-
+          {/* 2. Input directly below the sprite */}
           <form
-            className='border-t border-[var(--border)] p-2 flex gap-1.5 mt-auto shrink-0'
+            className='border-b border-[var(--border)] p-2 flex gap-1.5 shrink-0'
             onSubmit={(e) => {
               e.preventDefault();
               if (input.trim() === '' || pending) { return; }
@@ -757,6 +818,54 @@ export function MyrmPanel(): React.JSX.Element {
             />
             <Button type='submit' size='sm' disabled={input.trim() === '' || pending}>Send</Button>
           </form>
+
+          {isDegraded && (
+            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-amber-500/15 text-amber-500 text-[11px] shrink-0'>
+              No LLM connected. Configure one in Config tab.
+            </div>
+          )}
+
+          {pending && (
+            <p className='text-[11px] text-[var(--foreground-muted)] px-3 pt-1 animate-pulse shrink-0'>Myrm is thinking…</p>
+          )}
+
+          {error !== null && (
+            <p role='alert' className='px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)] text-[11px] rounded mx-3 mt-1 shrink-0'>
+              {error}
+            </p>
+          )}
+
+          <div className='flex justify-end px-3 pt-1 shrink-0'>
+            <button
+              type='button'
+              onClick={handleClearMemory}
+              className='text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] transition-colors'
+            >
+              Clear memory
+            </button>
+          </div>
+
+          {/* 3. Messages newest-first — scroll down for history */}
+          <ul aria-label='Conversation' className='flex-1 overflow-y-auto px-3 py-2 flex flex-col gap-2'>
+            {[...entries].reverse().map((entry, reversedIdx) => {
+              const origIdx = entries.length - 1 - reversedIdx;
+              const isUser = entry.turn.role === 'user';
+              return (
+                <li key={String(origIdx)} className={isUser ? 'ml-8' : 'mr-8'}>
+                  <div className='text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] mb-0.5 font-bold'>
+                    {isUser ? 'You' : 'Myrm'}
+                  </div>
+                  <div className={
+                    isUser
+                      ? 'px-3 py-1.5 rounded-lg bg-[var(--primary-dim)] text-[12px]'
+                      : 'px-3 py-1.5 rounded-lg bg-[var(--surface-raised)] text-[12px]'
+                  }>
+                    {entry.turn.text}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </TabsContent>
 
         <TabsContent value='config' className='flex-1 overflow-y-auto m-0'>

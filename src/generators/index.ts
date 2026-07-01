@@ -290,15 +290,10 @@ export namespace Generators {
    * Taboola and Tune). Gzip compresses the stream when gzip=true.
    */
   export const stream = (input: {
-    readonly 'options': {
-      readonly 'blankFillRate'?: number;
-      readonly 'chaos'?: number;
-      readonly 'count': number;
+    readonly 'options': GeneratorOptions.Type & {
       readonly 'format': FileFormat.Type;
       readonly 'gzip': boolean;
       readonly 'platform': PlatformId.Type;
-      readonly 'seed'?: number;
-      readonly 'targetCountry'?: string;
     };
   }): ReadableStream<Uint8Array> => {
     const { options } = input;

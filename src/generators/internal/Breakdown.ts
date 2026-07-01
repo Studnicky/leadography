@@ -115,6 +115,14 @@ export namespace Breakdown {
   // ── Private namespace constants ────────────────────────────────────────────
 
   /**
+   * Tier-1 geo indices within GEO_TABLE — US (5 entries), CA (2), GB (2), AU (2).
+   * These 11 entries receive a combined ~70% of picks when targetCountry is null,
+   * concentrating demo traffic in English-speaking lead-gen markets so pockets
+   * accumulate enough records to score across the full scale/watchlist/poison range.
+   */
+  const TIER1_COUNTRIES = new Set(['AU', 'CA', 'GB', 'US']);
+
+  /**
    * Placement vocabularies keyed by platform. Affiliate networks map to null —
    * they have no "placement" concept; callers omit the column entirely.
    */
@@ -137,11 +145,8 @@ export namespace Breakdown {
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
   );
 
-  /** Lower bound of the per-run optional-field emptiness rate. */
-  const EMPTY_RATE_MIN = 0.10;
-
-  /** Upper bound of the per-run optional-field emptiness rate. */
-  const EMPTY_RATE_MAX = 0.30;
+  // EMPTY_RATE_MIN and EMPTY_RATE_MAX were removed — callers now pass
+  // emptyRateMin/emptyRateMax from ResolvedOptions (sourced from GenConfigEntity.DEFAULTS).
 
   // ── Exported data ──────────────────────────────────────────────────────────
 
@@ -245,7 +250,7 @@ export namespace Breakdown {
   // ── Exported functions ─────────────────────────────────────────────────────
 
   /**
-   * Sample a per-run optional-field emptiness rate uniformly in [0.10, 0.30].
+   * Sample a per-run optional-field emptiness rate uniformly in [emptyRateMin, emptyRateMax].
    *
    * Call ONCE at generator init and store the result. Then pass the stored rate to
    * Chaos.maybeDrop({ 'probability': rate, 'rng': rng, 'value': field }) for
@@ -255,8 +260,12 @@ export namespace Breakdown {
    * Two generators using the same seed but different SEED_OFFSETs will each
    * independently sample their own rate, ensuring per-platform diversity.
    */
-  export function emptinessRate(input: { readonly 'rng': Rng.ApiType }): number {
-    const rate = input.rng.float({ 'max': EMPTY_RATE_MAX, 'min': EMPTY_RATE_MIN });
+  export function emptinessRate(input: {
+    readonly 'emptyRateMax': number;
+    readonly 'emptyRateMin': number;
+    readonly 'rng': Rng.ApiType;
+  }): number {
+    const rate = input.rng.float({ 'max': input.emptyRateMax, 'min': input.emptyRateMin });
     return rate;
   }
 
@@ -264,38 +273,58 @@ export namespace Breakdown {
    * Resolve the per-run optional-field emptiness rate.
    *
    * When override is a finite number, clamp it to [0, 0.9] and return it — no rng draw.
-   * When override is null, delegate to emptinessRate({ rng }), consuming exactly one rng
-   * float — byte-identical to the pre-knob behaviour for default runs.
+   * When override is null, delegate to emptinessRate({ rng, emptyRateMin, emptyRateMax }),
+   * consuming exactly one rng float.
    */
   export function resolveEmptyRate(input: {
+    readonly 'emptyRateMax': number;
+    readonly 'emptyRateMin': number;
     readonly 'override': number | null;
     readonly 'rng': Rng.ApiType;
   }): number {
     if (input.override !== null) {
       return Math.min(0.9, Math.max(0, input.override));
     }
-    return emptinessRate({ 'rng': input.rng });
+    return emptinessRate({ 'emptyRateMax': input.emptyRateMax, 'emptyRateMin': input.emptyRateMin, 'rng': input.rng });
   }
+
+  /**
+   * Pre-built tier-1 geo pool (US / CA / GB / AU entries from GEO_TABLE).
+   * Derived once at module load time — avoids repeated filter calls per pick.
+   */
+  const TIER1_GEO_POOL: readonly GeoEntryType[] = GEO_TABLE.filter((e) => {
+    const result = TIER1_COUNTRIES.has(e.country);
+    return result;
+  });
 
   /**
    * Pick a geo entry from GEO_TABLE, with optional country-bias policy.
    *
-   * Bias policy (when targetCountry is non-null):
+   * When targetCountry is non-null (explicit bias):
    *   ~80 % of picks draw from GEO_TABLE entries whose country matches targetCountry.
    *   ~20 % of picks draw uniformly from the full GEO_TABLE (geographic spread).
    *   When GEO_TABLE has no entry for targetCountry, a GeoEntryType is synthesised from
    *   CountryCentroid.lookup — lat/lng from the centroid; city, region, postalCode, and
    *   timezone are empty strings.
    *
-   * When targetCountry is null: calls rng.pick({ items: GEO_TABLE }) — byte-identical
-   * to the pre-knob behaviour; no extra rng draws.
+   * When targetCountry is null (default demo distribution):
+   *   ~70 % of picks draw from TIER1_GEO_POOL (US / CA / GB / AU entries).
+   *   ~30 % of picks draw uniformly from the full GEO_TABLE.
+   *   This concentrates traffic in English-speaking lead-gen markets so pockets
+   *   accumulate enough records to reach scoring thresholds.
    */
   export function pickGeo(input: {
+    readonly 'geoTierBias': number;
     readonly 'rng': Rng.ApiType;
     readonly 'targetCountry': string | null;
   }): GeoEntryType {
-    const { rng, targetCountry } = input;
+    const { geoTierBias, rng, targetCountry } = input;
     if (targetCountry === null) {
+      // Default distribution: geoTierBias fraction goes to tier-1 (US/CA/GB/AU), rest global spread.
+      const useTier1 = rng.bool({ 'probability': geoTierBias });
+      if (useTier1 && TIER1_GEO_POOL.length > 0) {
+        return rng.pick({ 'items': TIER1_GEO_POOL });
+      }
       return rng.pick({ 'items': GEO_TABLE });
     }
     // Country-biased pick: 80% target, 20% global spread.

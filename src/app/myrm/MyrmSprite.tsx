@@ -99,7 +99,7 @@ const SPRITE_CSS = `
   flex-shrink: 0;
   z-index: 1;
   animation: float-bob 4.2s ease-in-out infinite, ghost-flicker 5.5s ease-in-out infinite;
-  transition: opacity 0.35s ease;
+  transition: filter 0.4s ease, opacity 0.35s ease;
 }
 
 .myrm::after {
@@ -137,6 +137,7 @@ const SPRITE_CSS = `
     0 0 44px var(--myrm-glow),
     inset 0 0 18px color-mix(in srgb, var(--myrm-spark) 22%, transparent);
   z-index: 1;
+  transition: box-shadow 0.4s ease;
 }
 
 .myrm-body::before {
@@ -249,6 +250,7 @@ const SPRITE_CSS = `
   box-shadow: 0 6px 12px var(--myrm-iris-core);
   animation: eye-drift 3s linear infinite;
   z-index: 1;
+  transition: background 0.4s ease, box-shadow 0.4s ease;
 }
 
 .myrm-flames {
@@ -294,6 +296,7 @@ const SPRITE_CSS = `
   box-shadow: 0 0 10px var(--myrm-iris-core);
   animation: eye-drift 5s alternate infinite;
   z-index: 3;
+  transition: background 0.4s ease, box-shadow 0.4s ease;
 }
 
 .myrm-iris::before {
@@ -424,12 +427,25 @@ const SPRITE_CSS = `
 /* ═══════════════════════════════════════════════════════════════
    FX
 ═══════════════════════════════════════════════════════════════ */
+
+/* Fade-in when FX elements are mounted on mood change */
+@keyframes myrm-fx-enter {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
 .fx {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   pointer-events: none;
+  animation: myrm-fx-enter 0.35s ease;
+}
+
+/* Non-.fx FX containers also fade in on mount (containers have no own animation) */
+.zzz, .fx-listen, .fx-stairs {
+  animation: myrm-fx-enter 0.35s ease;
 }
 
 /* Listening */
@@ -938,6 +954,8 @@ function renderFx(mood: MyrmMood.Type): React.JSX.Element | null {
           <div className="orbit o5"><div className="orbit-path"/><div className="orbit-spin"><div className="orb"/></div></div>
         </div>
       );
+    default:
+      return null;
   }
 }
 
@@ -952,8 +970,8 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
   const eyeRef = useRef<HTMLDivElement>(null);
 
   // Eye gaze: lerp --gx/--gy toward the pointer via RAF. Disabled when asleep.
-  useEffect((): (() => void) | void => {
-    if (mood === 'degraded') { return; }
+  useEffect((): (() => void) => {
+    if (mood === 'degraded') { return (): void => { /* gaze disabled: degraded mood */ }; }
 
     let gx = 0;
     let gy = 0;
@@ -984,7 +1002,8 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
           const r = eye.getBoundingClientRect();
           const dx = ptrX - (r.left + r.width / 2);
           const dy = ptrY - (r.top + r.height / 2);
-          const d = Math.hypot(dx, dy) || 1;
+          const rawD = Math.hypot(dx, dy);
+          const d = rawD !== 0 ? rawD : 1;
           const reach = Math.min(1, d / 40);
           tx = (dx / d) * MAX * reach;
           ty = (dy / d) * MAX * reach;
@@ -1036,9 +1055,10 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
         </defs>
       </svg>
 
-      {/* Stage: 160×160 clip area — carries the mood class for CSS state overrides */}
+      {/* Stage: 160×160 clip area — carries the mood class and data-mood for CSS state overrides */}
       <div
         className={`stage-${mood}`}
+        data-mood={mood}
         style={{
           'alignItems': 'center',
           'borderRadius': 6,
@@ -1047,6 +1067,7 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
           'justifyContent': 'center',
           'overflow': 'hidden',
           'position': 'relative',
+          'transition': 'opacity 0.35s ease',
           'width': 160
         }}
       >

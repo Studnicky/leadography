@@ -4,9 +4,9 @@
  *
  * The `segment-fold` gather node folds each scored canonical record into a
  * `GeoSegmentMetrics.Type` bucket keyed by a `DimensionKeyType`
- * (geo × daypart × platform × device × page × offer). These aggregates drive
- * the map, counters, and pockets list directly via the reactive store
- * (GRAPH-STORE.md §1) — no SPARQL is issued per frame.
+ * (geo × daypart × device × page). These aggregates drive the map, counters,
+ * and pockets list directly via the reactive store (GRAPH-STORE.md §1) — no
+ * SPARQL is issued per frame.
  *
  * `sampleIris` carries back-references to the canonical record IRIs so a
  * selected pocket can expand into a bounded graph query for its evidence
@@ -26,8 +26,12 @@
 export namespace GeoSegmentMetrics {
 
   /**
-   * Dimension key that uniquely identifies a geo × daypart × platform ×
-   * device × page × offer bucket.
+   * Dimension key that uniquely identifies a geo × daypart × device × page bucket.
+   *
+   * Platform, region, and offerId are NOT part of the key — they are accumulated
+   * as display/drilldown facets on the bucket so that Google spend rows and
+   * Everflow postback rows merge into the same geo segment, enabling cross-platform
+   * monetization (ROAS) signals.
    *
    * All nullable dimensions are null when not available from the source row;
    * the fold groups them under the null bucket rather than a catch-all string.
@@ -39,16 +43,21 @@ export namespace GeoSegmentMetrics {
     'daypart': number;
     /** Device category: 'desktop' | 'mobile' | 'tablet' | null. */
     'device': string | null;
-    /** Coarse geohash-4 bucket key for the H3/heatmap layer. */
+    /** Coarse geohash-3 bucket key for the H3/heatmap layer (~630 km cells). */
     'geohash': string;
-    /** Offer identifier (e.g. 'offer_01_auto'). */
-    'offerId': string | null;
     /** Canonical landing page URL key; null when absent. */
     'page': string | null;
-    /** Source platform adapter id (e.g. 'meta', 'everflow'). */
-    'platform': string;
-    /** ISO 3166-2 region/state code (e.g. 'AZ'). */
-    'region': string | null;
+  };
+
+  /**
+   * Drilldown facets accumulated per bucket. Not part of the fold key — used
+   * for display labelling and DrillDown groupBy dimensions only.
+   */
+  export type FacetsType = {
+    /** Unique offer IDs observed in the bucket (insertion-ordered, deduplicated). */
+    'offerIds': string[];
+    /** Unique ISO 3166-2 region codes observed in the bucket (deduplicated). */
+    'regions': string[];
   };
 
   /**
@@ -143,6 +152,13 @@ export namespace GeoSegmentMetrics {
    * pocket/evidence surfaces.
    */
   export type Type = {
+    /**
+     * Campaign-attributed ad spend for this bucket, set by the post-fold
+     * attribution pass in `SegmentFoldGather.finalize`. Null before finalize
+     * runs (fold-time partial evaluations) or when the bucket belongs to no
+     * campaign with click traffic.
+     */
+    'attributedSpend': number | null;
     /** Bounded rolling click-delta series for Kalman spike detection (capped at SERIES_CAP). */
     'clickSeries': number[];
     /** Additive count accumulators. */
@@ -151,8 +167,19 @@ export namespace GeoSegmentMetrics {
     'cplSeries': number[];
     /** The dimension combination that uniquely identifies this bucket. */
     'dimensionKey': DimensionKeyType;
+    /**
+     * Drilldown facets: deduplicated sets of platform IDs, offer IDs, and regions
+     * observed across all records folded into this bucket. Not part of the fold key;
+     * used for UI display and DrillDown groupBy dimensions.
+     */
+    'facets': FacetsType;
     /** Derived metrics (computed after counters are updated). */
     'metrics': MetricsType;
+    /**
+     * Deduplicated list of source platform IDs that contributed records to this
+     * bucket (e.g. ['everflow', 'google']). Used to label the pocket in the UI.
+     */
+    'platforms': string[];
     /**
      * Canonical record IRIs sampled into this bucket for graph drilldown
      * (GIU-2). Capped at a bounded maximum (e.g. 20) to keep O(1) memory.
@@ -170,6 +197,25 @@ export namespace GeoSegmentMetrics {
    * rebuildable; never persisted to the graph store.
    */
   export type FoldAccumulatorType = Record<string, Type>;
+
+  /**
+   * Campaign-level accumulators for spend attribution.
+   *
+   * Populated during the segment-fold reduce phase alongside the main bucket
+   * accumulator. After all records are folded, `SpendAttribution.attribute`
+   * uses these maps to distribute campaign-level spend across geo cells in
+   * proportion to each campaign's click traffic distribution.
+   *
+   * - `campaignSpend`: total ad spend per campaign (from spend_fact records).
+   * - `campaignCellClicks`: click count per (bucketKey, campaignId) pair
+   *   (from click_fact records only — records with real geo coordinates).
+   */
+  export type CampaignAccumulatorsType = {
+    /** Σ spend_fact.spend per campaignId. */
+    'campaignSpend': Record<string, number>;
+    /** click_fact click count per bucket key per campaignId. */
+    'campaignCellClicks': Record<string, Record<string, number>>;
+  };
 
   /**
    * Capped FIFO sample ring of decoded canonical records collected during the

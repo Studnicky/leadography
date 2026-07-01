@@ -29,8 +29,6 @@ import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
-import { Values } from '../internal/Values.js';
-import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
 // Unique per-platform seed offset
 const SEED_OFFSET = 0x43_41_4b_45; // "CAKE"
@@ -89,11 +87,10 @@ const emitRows = async function* (input: {
 
   const { options, scenario } = input;
   const rng = Rng.create({ 'seed': options.seed + SEED_OFFSET });
-  const values = Values.create({ 'rng': rng });
   const chaos = options.chaos;
 
   // Sample the per-run optional-field emptiness rate once at init.
-  const emptyRate = Breakdown.resolveEmptyRate({ 'override': options.blankFillRate, 'rng': rng });
+  const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
 
   const clicks = scenario.clicksForPlatform('cake');
   const campaignMap = new Map(
@@ -134,8 +131,8 @@ const emitRows = async function* (input: {
     const phoenixEvening = click.geoIdx === 0
       && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
-    const pricePaidBase = values.number({ 'schema': FieldSchemas.payout });
-    const priceReceivedBase = values.number({ 'schema': FieldSchemas.revenue });
+    const pricePaidBase = rng.float({ 'max': options.payoutMax, 'min': options.payoutMin });
+    const priceReceivedBase = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
 
     let rawPricePaid: number;
     let rawPriceReceived: number;
@@ -252,6 +249,8 @@ const emitRows = async function* (input: {
       'Device': deviceCell,
       'Disposition': dispositionCell,
       'IP Address': ipCell,
+      'Latitude': click.lat,
+      'Longitude': click.lng,
       'Offer ID': offerId,
       'Offer Name': offerName,
       'Price Paid': pricePaidCell,
@@ -280,6 +279,8 @@ const emitRows = async function* (input: {
         'Device': deviceCell,
         'Disposition': 'Duplicate',
         'IP Address': ipCell,
+        'Latitude': click.lat,
+        'Longitude': click.lng,
         'Offer ID': offerId,
         'Offer Name': offerName,
         'Price Paid': '0.00',

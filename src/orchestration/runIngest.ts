@@ -37,6 +37,10 @@ import type { TieredGraphStore } from '../graph/TieredGraphStore.js';
 
 import { RejectsGraph } from '../graph/RejectsGraph.js';
 import { IngestUploadState } from '../nodes/detection/IngestUploadState.js';
+import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
+import { BucketScore } from '../scoring/BucketScore.js';
+import { SpendAttribution } from '../scoring/SpendAttribution.js';
+import { TrafficQuality } from '../scoring/TrafficQuality.js';
 import { IngestDag } from './IngestDag.js';
 import { Log } from './Log.js';
 import { Services } from './Services.js';
@@ -119,11 +123,20 @@ export async function runIngest(
   if (options.timing !== undefined) {
     dagOpts.timing = options.timing;
   }
-  const engine = IngestDag.build(services, dagOpts);
+  const { engine, geoNode } = IngestDag.build(services, dagOpts);
 
   const allRejects: RejectCapture.Type[] = [];
   const allSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
   const metrics: GeoSegmentMetrics.FoldAccumulatorType = {};
+
+  // Global campaign accumulators merged across all per-file ingest cycles.
+  // Campaign spend (ad platform) and click distribution (affiliate platform)
+  // arrive in different files; the cross-file join is performed here after all
+  // files are merged, then SpendAttribution computes per-cell attributed spend.
+  const globalCampaignAcc: GeoSegmentMetrics.CampaignAccumulatorsType = {
+    'campaignCellClicks': {},
+    'campaignSpend': {}
+  };
 
   for (const source of options.sources) {
     options.logger?.debug(Log.entry({
@@ -214,7 +227,46 @@ export async function runIngest(
         existing.updatedAt = Math.max(existing.updatedAt, bucket.updatedAt);
       }
     }
+
+    // Merge per-file campaign accumulators into the global maps.
+    // campaign spend (ad platform files) and click distribution (affiliate
+    // platform files) arrive in separate files; the cross-file join is
+    // deferred to the post-merge attribution pass below.
+    const fileCampaignAcc = state.campaignAccumulators;
+    for (const [campaignId, spend] of Object.entries(fileCampaignAcc.campaignSpend)) {
+      globalCampaignAcc.campaignSpend[campaignId] =
+        (globalCampaignAcc.campaignSpend[campaignId] ?? 0) + spend;
+    }
+    for (const [bucketKey, clickMap] of Object.entries(fileCampaignAcc.campaignCellClicks)) {
+      const existing = globalCampaignAcc.campaignCellClicks[bucketKey] ?? {};
+      for (const [campaignId, clicks] of Object.entries(clickMap)) {
+        existing[campaignId] = (existing[campaignId] ?? 0) + clicks;
+      }
+      globalCampaignAcc.campaignCellClicks[bucketKey] = existing;
+    }
   }
+
+  // ── Post-merge spend attribution ─────────────────────────────────────────────
+  // Now that all files are merged, run SpendAttribution once on the combined
+  // campaign accumulators. Campaign spend (from Google/Meta spend_fact files)
+  // and click distribution (from Everflow/Redtrack click_fact files) are now
+  // in the same globalCampaignAcc map, enabling the cross-platform join.
+  for (const [bucketKey, bucket] of Object.entries(metrics)) {
+    const attributedSpend = SpendAttribution.attribute(globalCampaignAcc, bucketKey);
+    bucket.attributedSpend = attributedSpend > 0 ? attributedSpend : null;
+    if (attributedSpend > 0) {
+      // Re-derive through the shared BucketScore path so the score baked into
+      // bucket.metrics matches every downstream re-derivation (worker re-tune).
+      bucket.metrics = BucketScore.derive(bucket, {
+        'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+        'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+        'tierThresholds': TrafficQuality.DEFAULT_THRESHOLDS
+      });
+    }
+  }
+
+  // Emit geo enrichment summary — single line covering all processed sources.
+  geoNode.logSummary();
 
   // Persist all parse-level rejects collected across all files to the dead-letter graph.
   await RejectsGraph.write(allRejects, services.graphStore);
