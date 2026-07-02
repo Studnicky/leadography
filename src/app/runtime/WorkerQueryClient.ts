@@ -185,4 +185,31 @@ export class WorkerQueryClient {
     );
   }
 
+  /** Fetch individual records for the given pockets — the record-level LOD tier. */
+  viewportRecords(
+    args: Omit<Protocol.ViewportRecordsQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.ViewportRecordsResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.ViewportRecordsQueryMsgType = { ...args, 'queryId': queryId, 'type': 'records:viewport' };
+    return this._request(
+      msg,
+      (m): m is Protocol.ViewportRecordsResultMsgType =>
+      {return m.type === 'records:viewport:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
+  /** Fetch the current session's pocket-pair campaign-association arcs. */
+  arcAssociations(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Protocol.ArcAssociationsResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.ArcAssociationsQueryMsgType = { 'queryId': queryId, 'type': 'arcs:associations' };
+    return this._request(
+      msg,
+      (m): m is Protocol.ArcAssociationsResultMsgType =>
+      {return m.type === 'arcs:associations:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
 }

@@ -93,6 +93,7 @@ import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
 import { TimelineQuery } from './timelineQuery.js';
+import { ViewportRecordsCap } from './ViewportRecordsCap.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
@@ -1382,6 +1383,94 @@ class RejectMapping {
   }
 }
 
+/** One decoded canonical record paired with the subject IRI it was fetched from. */
+type DecodedRecordType = { 'iri': string; 'record': Record<string, unknown> };
+
+/**
+ * GraphRecordFetch — geohash-pushed-down candidate fetch + typed decode +
+ * dimension-key filter, shared by the drilldown query (`Query.drilldownFromGraph`)
+ * and the viewport-records query (`ViewportRecordsHandler`). Both need the
+ * exact same bucket's full record set reconstructed from the graph; this is
+ * the one place that logic lives.
+ */
+class GraphRecordFetch {
+  static async forDimensionKey(
+    dk: GeoSegmentMetrics.DimensionKeyType,
+    services: DagServices.Interface
+  ): Promise<DecodedRecordType[]> {
+    // Geohash-narrowed candidate fetch. geohash is stored as a plain string
+    // literal — no xsd datatype — so the SPARQL match is always correct.
+    // Dimension-key filtering (country, localHour, device) happens below on
+    // typed decoded values, eliminating the xsd:integer vs plain-string mismatch.
+    const sparql = DrilldownQuery.build(dk);
+
+    const result = await services.graphStore.sparqlSelect(sparql);
+    if (!result.success || result.data === null) {
+      return [];
+    }
+
+    // Collect candidate record IRIs from the geohash-narrowed SELECT.
+    const seenIris = new Set<string>();
+    const candidateIris: string[] = [];
+    for (const binding of result.data) {
+      const iriVal = binding.bindings['record'];
+      if (iriVal?.type === 'uri' && !seenIris.has(iriVal.value)) {
+        seenIris.add(iriVal.value);
+        candidateIris.push(iriVal.value);
+      }
+    }
+
+    if (candidateIris.length === 0) {
+      return [];
+    }
+
+    // Data graph the ABox quads live in — used per-IRI to fetch each subject's quads.
+    const dataGraphNode = DataFactory.namedNode(LeadographyIris.dataGraph);
+
+    // Per-IRI json-tology typed decode. With unique-per-row IRIs (sourceFileId +
+    // sourceRowNumber in the hash) each subject's quads are always singly-valued —
+    // fromQuads decodes cleanly without collision-driven array errors.
+    const decoded: DecodedRecordType[] = [];
+    for (const iri of candidateIris) {
+      const subjectNode = DataFactory.namedNode(iri);
+      const iriQuads = services.graphStore.rawStore.getQuads(subjectNode, null, null, dataGraphNode) as unknown as QuadInterface[];
+      for (const [, schema] of EntitySchemaByType.map) {
+        const instances = LeadographyRegistry.fromQuads(schema, iriQuads) as unknown as Record<string, unknown>[];
+        if (instances.length > 0) {
+          for (const inst of instances) { decoded.push({ 'iri': iri, 'record': inst }); }
+          break;
+        }
+      }
+    }
+
+    // Dimension-key filter on typed decoded values.
+    // Fold-internal sentinels ('000' for no-geo, 'ZZ' for no-country) mean
+    // "absent" in the graph: no-geo records emit no geohash triple, no-country
+    // records emit no country triple. json-tology's `fromQuads` OMITS the key
+    // entirely for a nullable property with no matching quad (`undefined`,
+    // confirmed by direct decode inspection) rather than filling in an
+    // explicit `null` — so an absence check must accept BOTH `null` and
+    // `undefined` (F-U-11's sentinel-bucket fix), not just `null`.
+    const isAbsent = (value: unknown): boolean => { return value === null || value === undefined; };
+    return decoded.filter(({ record }) => {
+      if (dk.geohash === '000') {
+        if (!isAbsent(record['geohash'])) { return false; }
+      } else if (record['geohash'] !== dk.geohash) { return false; }
+      if (dk.country === 'ZZ') {
+        if (!isAbsent(record['country'])) { return false; }
+      } else if (record['country'] !== dk.country) { return false; }
+      if (dk.daypart === 0) {
+        const lh = record['localHour'];
+        if (!isAbsent(lh) && lh !== 0) { return false; }
+      } else if (record['localHour'] !== dk.daypart) { return false; }
+      if (dk.device === null) {
+        if (!isAbsent(record['device'])) { return false; }
+      } else if (record['device'] !== dk.device) { return false; }
+      return true;
+    });
+  }
+}
+
 class Query {
   static async handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): Promise<void> {
     const bucket = activeMetrics[msg.pocketId];
@@ -1498,76 +1587,8 @@ class Query {
     }
     const dk = bucket.dimensionKey;
 
-    // Geohash-narrowed candidate fetch. geohash is stored as a plain string
-    // literal — no xsd datatype — so the SPARQL match is always correct.
-    // Dimension-key filtering (country, localHour, device) happens below on
-    // typed decoded values, eliminating the xsd:integer vs plain-string mismatch.
-    const sparql = DrilldownQuery.build(dk);
-
-    const result = await services.graphStore.sparqlSelect(sparql);
-    if (!result.success || result.data === null) {
-      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
-    }
-
-    // Collect candidate record IRIs from the geohash-narrowed SELECT.
-    const seenIris = new Set<string>();
-    const candidateIris: string[] = [];
-    for (const binding of result.data) {
-      const iriVal = binding.bindings['record'];
-      if (iriVal?.type === 'uri' && !seenIris.has(iriVal.value)) {
-        seenIris.add(iriVal.value);
-        candidateIris.push(iriVal.value);
-      }
-    }
-
-    if (candidateIris.length === 0) {
-      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
-    }
-
-    // Data graph the ABox quads live in — used per-IRI to fetch each subject's quads.
-    const dataGraphNode = DataFactory.namedNode(LeadographyIris.dataGraph);
-
-    // Per-IRI json-tology typed decode. With unique-per-row IRIs (sourceFileId +
-    // sourceRowNumber in the hash) each subject's quads are always singly-valued —
-    // fromQuads decodes cleanly without collision-driven array errors.
-    const allRecords: Record<string, unknown>[] = [];
-    for (const iri of candidateIris) {
-      const subjectNode = DataFactory.namedNode(iri);
-      const iriQuads = services.graphStore.rawStore.getQuads(subjectNode, null, null, dataGraphNode) as unknown as QuadInterface[];
-      for (const [, schema] of EntitySchemaByType.map) {
-        const instances = LeadographyRegistry.fromQuads(schema, iriQuads) as unknown as Record<string, unknown>[];
-        if (instances.length > 0) {
-          for (const inst of instances) { allRecords.push(inst); }
-          break;
-        }
-      }
-    }
-
-    // Dimension-key filter on typed decoded values.
-    // Fold-internal sentinels ('000' for no-geo, 'ZZ' for no-country) mean
-    // "absent" in the graph: no-geo records emit no geohash triple, no-country
-    // records emit no country triple. json-tology's `fromQuads` OMITS the key
-    // entirely for a nullable property with no matching quad (`undefined`,
-    // confirmed by direct decode inspection) rather than filling in an
-    // explicit `null` — so an absence check must accept BOTH `null` and
-    // `undefined` (F-U-11's sentinel-bucket fix), not just `null`.
-    const isAbsent = (value: unknown): boolean => { return value === null || value === undefined; };
-    const records = allRecords.filter((record) => {
-      if (dk.geohash === '000') {
-        if (!isAbsent(record['geohash'])) { return false; }
-      } else if (record['geohash'] !== dk.geohash) { return false; }
-      if (dk.country === 'ZZ') {
-        if (!isAbsent(record['country'])) { return false; }
-      } else if (record['country'] !== dk.country) { return false; }
-      if (dk.daypart === 0) {
-        const lh = record['localHour'];
-        if (!isAbsent(lh) && lh !== 0) { return false; }
-      } else if (record['localHour'] !== dk.daypart) { return false; }
-      if (dk.device === null) {
-        if (!isAbsent(record['device'])) { return false; }
-      } else if (record['device'] !== dk.device) { return false; }
-      return true;
-    });
+    const decoded = await GraphRecordFetch.forDimensionKey(dk, services);
+    const records = decoded.map((d) => { const result = d.record; return result; });
 
     if (records.length === 0) {
       return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
@@ -2269,6 +2290,125 @@ class GraphQueryHandler {
   }
 }
 
+// ── Record-level LOD tier — individual records for the visible viewport ──────
+
+class ViewportRecordsHandler {
+  static async handle(msg: Protocol.ViewportRecordsQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'points': [],
+        'queryId': msg.queryId,
+        'returned': 0,
+        'total': 0,
+        'type': 'records:viewport:result'
+      } satisfies Protocol.ViewportRecordsResultMsgType);
+      return;
+    }
+
+    const seenIris = new Set<string>();
+    const points: Protocol.RecordPointType[] = [];
+    try {
+      for (const pocketId of msg.pocketIds) {
+        const bucket = activeMetrics[pocketId];
+        if (bucket === undefined) { continue; }
+        const tier = bucket.metrics.tier ?? 'uncertain';
+        const decoded = await GraphRecordFetch.forDimensionKey(bucket.dimensionKey, services);
+        for (const { iri, record } of decoded) {
+          if (seenIris.has(iri)) { continue; }
+          const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
+          const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
+          if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) { continue; }
+          seenIris.add(iri);
+          points.push({
+            'campaign': typeof record['campaignId'] === 'string' ? record['campaignId'] : null,
+            'id': iri,
+            'lat': lat,
+            'lng': lng,
+            'occurredAtUtc': typeof record['occurredAtUtc'] === 'string' ? record['occurredAtUtc'] : null,
+            'source': typeof record['platform'] === 'string' ? record['platform'] : null,
+            'tier': tier
+          });
+        }
+      }
+    } catch { /* fall through with whatever points were collected before the throw */ }
+
+    const windowed = ViewportRecordsCap.apply(points);
+
+    ctx.postMessage({
+      'points': windowed.points,
+      'queryId': msg.queryId,
+      'returned': windowed.returned,
+      'total': windowed.total,
+      'type': 'records:viewport:result'
+    } satisfies Protocol.ViewportRecordsResultMsgType);
+  }
+}
+
+// ── Campaign-association arcs ────────────────────────────────────────────────
+
+class ArcAssociationsHandler {
+  /**
+   * Builds pocket-pair association arcs from `activeCampaignAcc.campaignCellClicks`
+   * — the cross-upload accumulator that already maps each pocket (bucket key)
+   * to the click count it contributed per campaignId (F-LIVE-1). Two pockets
+   * that both received clicks for the same campaign are joined by an arc
+   * weighted by the shared click volume (`min` of the two pockets' click
+   * counts for that campaign, summed across every shared campaign) — the
+   * strongest cross-pocket join already computed by the pipeline, requiring
+   * no new graph traversal.
+   */
+  static handle(msg: Protocol.ArcAssociationsQueryMsgType, ctx: WorkerContextType): void {
+    let associations: Protocol.ArcAssociationType[] = [];
+    try {
+      const pocketClicksByCampaign = new Map<string, Map<string, number>>();
+      for (const [pocketId, clicksByCampaign] of Object.entries(activeCampaignAcc.campaignCellClicks)) {
+        for (const [campaignId, clicks] of Object.entries(clicksByCampaign)) {
+          if (clicks <= 0) { continue; }
+          let pocketClicks = pocketClicksByCampaign.get(campaignId);
+          if (pocketClicks === undefined) {
+            pocketClicks = new Map<string, number>();
+            pocketClicksByCampaign.set(campaignId, pocketClicks);
+          }
+          pocketClicks.set(pocketId, clicks);
+        }
+      }
+
+      const weightByPair = new Map<string, { 'aPocketId': string; 'bPocketId': string; 'weight': number }>();
+      for (const pocketClicks of pocketClicksByCampaign.values()) {
+        const entries = [...pocketClicks.entries()];
+        for (let i = 0; i < entries.length; i++) {
+          for (let j = i + 1; j < entries.length; j++) {
+            const a = entries[i];
+            const b = entries[j];
+            if (a === undefined || b === undefined) { continue; }
+            const [aPocketId, aClicks] = a;
+            const [bPocketId, bClicks] = b;
+            const pairKey = aPocketId < bPocketId ? `${aPocketId} ${bPocketId}` : `${bPocketId} ${aPocketId}`;
+            const orderedA = aPocketId < bPocketId ? aPocketId : bPocketId;
+            const orderedB = aPocketId < bPocketId ? bPocketId : aPocketId;
+            const addedWeight = Math.min(aClicks, bClicks);
+            const existing = weightByPair.get(pairKey);
+            if (existing === undefined) {
+              weightByPair.set(pairKey, { 'aPocketId': orderedA, 'bPocketId': orderedB, 'weight': addedWeight });
+            } else {
+              existing.weight += addedWeight;
+            }
+          }
+        }
+      }
+
+      associations = [...weightByPair.values()];
+    } catch { /* default [] */ }
+
+    ctx.postMessage({
+      'associations': associations,
+      'queryId': msg.queryId,
+      'type': 'arcs:associations:result'
+    } satisfies Protocol.ArcAssociationsResultMsgType);
+  }
+}
+
 // ── Boot hydration ────────────────────────────────────────────────────────────
 
 class Hydrate {
@@ -2476,6 +2616,14 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'explain-bad-data:query') {
     void ExplainBadDataQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'records:viewport') {
+    void ViewportRecordsHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'arcs:associations') {
+    ArcAssociationsHandler.handle(msg, workerContext);
     return;
   }
   if (msg.type === 'myrm:save-turn') {

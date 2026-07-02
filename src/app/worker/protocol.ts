@@ -37,6 +37,13 @@
  *   - MyrmLoadContextMsgType / MyrmContextMsgType: load all stored turns.
  *   - MyrmClearContextMsgType: wipe the myrm session graph.
  *
+ * Record-level LOD + campaign-association arc additions:
+ *   - ViewportRecordsQueryMsgType / ViewportRecordsResultMsgType: individual
+ *     record points for the pockets currently visible at high zoom, windowed
+ *     and cap-honest.
+ *   - ArcAssociationsQueryMsgType / ArcAssociationsResultMsgType: pocket-pair
+ *     campaign-association weights driving the map's arc layer.
+ *
  * @module
  */
 
@@ -226,6 +233,38 @@ export namespace Protocol {
     'column': string;
     'confidence': number | null;
     'predicateIRI': string | null;
+  };
+
+  /**
+   * A single individual ingested record, projected for the record-level LOD
+   * tier (rendered once the map zooms past `RECORD_LOD_ZOOM_THRESHOLD` in
+   * LeadoMap.tsx). `tier` is the owning pocket's banded tier — a record has
+   * no tier of its own, only the fold bucket it belongs to does. `campaign`
+   * and `source` are the record's own `campaignId`/`platform` fields, decoded
+   * straight from the graph; either may be null when the source row never
+   * carried that value.
+   */
+  export type RecordPointType = {
+    'campaign': string | null;
+    'id': string;
+    'lat': number;
+    'lng': number;
+    'occurredAtUtc': string | null;
+    'source': string | null;
+    'tier': LeadTierType;
+  };
+
+  /**
+   * One pocket-pair campaign-association arc — two pockets that received
+   * click traffic from at least one shared `campaignId`, weighted by the
+   * shared click volume (`min` of each pocket's click count for that
+   * campaign, summed across every shared campaign). Drives the map's arc
+   * layer (F-map-lod-2) in place of the prior pure spatial-proximity arcs.
+   */
+  export type ArcAssociationType = {
+    'aPocketId': string;
+    'bPocketId': string;
+    'weight': number;
   };
 
   // ── Worker → UI messages ──────────────────────────────────────────────────
@@ -662,9 +701,32 @@ export namespace Protocol {
     'type': 'myrm:context';
   };
 
+  /**
+   * Worker→UI: individual record points for a `records:viewport` request.
+   * `returned` is `points.length`; `total` is the full uncapped match count
+   * across every requested pocket. `returned < total` means the response was
+   * windowed — the UI must show an honest "showing N of M" state, never a
+   * silent truncation.
+   */
+  export type ViewportRecordsResultMsgType = {
+    'points': RecordPointType[];
+    'queryId': string;
+    'returned': number;
+    'total': number;
+    'type': 'records:viewport:result';
+  };
+
+  /** Worker→UI: pocket-pair campaign-association arcs for the whole session's data. */
+  export type ArcAssociationsResultMsgType = {
+    'associations': ArcAssociationType[];
+    'queryId': string;
+    'type': 'arcs:associations:result';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | AnomalyDetectedMsgType
+    | ArcAssociationsResultMsgType
     | ClearedMsgType
     | GraphResultMsgType
     | DataGapsMsgType
@@ -693,6 +755,7 @@ export namespace Protocol {
     | SourceDetectedMsgType
     | TimelineResultMsgType
     | TripsResultMsgType
+    | ViewportRecordsResultMsgType
     | WorkerLogMsgType;
 
   // ── UI → Worker messages ────────────────────────────────────────────────
@@ -959,7 +1022,31 @@ export namespace Protocol {
     'type': 'myrm:clear-context';
   };
 
+  /**
+   * UI→Worker: fetch individual records for the pockets currently visible in
+   * the viewport at the record-level LOD zoom (F-map-lod-1). `pocketIds` are
+   * real (non-synthetic, non-grouped) pocket ids already narrowed by the
+   * caller's own tier/daypart display filters and viewport bounds — the
+   * worker looks each one up in the fold accumulator and pushes the fetch
+   * down to that pocket's exact geohash + dimension key (the same
+   * `DrilldownQuery`-style narrowing the drilldown query uses), rather than a
+   * raw geohash-only match that could pull in a different, filtered-out
+   * bucket sharing the same geohash cell.
+   */
+  export type ViewportRecordsQueryMsgType = {
+    'pocketIds': string[];
+    'queryId': string;
+    'type': 'records:viewport';
+  };
+
+  /** UI→Worker: fetch the current session's pocket-pair campaign-association arcs. */
+  export type ArcAssociationsQueryMsgType = {
+    'queryId': string;
+    'type': 'arcs:associations';
+  };
+
   export type UiToWorkerMsgType =
+    | ArcAssociationsQueryMsgType
     | ConfirmMappingMsgType
     | ConfirmSourceMsgType
     | ClearMsgType
@@ -983,6 +1070,7 @@ export namespace Protocol {
     | SetLlmConfigMsgType
     | TimelineQueryMsgType
     | TripsQueryMsgType
-    | UploadMsgType;
+    | UploadMsgType
+    | ViewportRecordsQueryMsgType;
 
 }

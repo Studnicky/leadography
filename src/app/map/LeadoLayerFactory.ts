@@ -20,10 +20,11 @@ type TripDatumType = {
   'timestamps': number[];
 };
 
+/** One campaign-association arc, resolved to endpoint coordinates. `weight` is normalized to [0, 1] (of the batch's max weight) for alpha/width modulation. */
 type ArcDatumType = {
   'sourcePosition': [number, number];
   'targetPosition': [number, number];
-  'tier': Protocol.LeadTierType;
+  'weight': number;
 };
 
 type PocketType = Protocol.GeoSegmentMetricsType;
@@ -35,11 +36,6 @@ type TimelineCentroidDatumType = {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const ARC_CANDIDATE_LIMIT = 30;
-// Squared degrees (~5° radius). Arcs only between nearby pockets — genuine spatial
-// cohesion, never fabricated cross-continental links.
-const ARC_MAX_DIST_SQ = 25;
-
 // Level-of-detail sizing. radiusUnits 'meters' means the node scales with zoom;
 // the min/max pixel clamp keeps it visible when zoomed far out and capped when
 // zoomed in — the inverse-proportionate LOD the map needs at every zoom.
@@ -48,6 +44,21 @@ const NODE_MAX_PIXELS = 42;
 const NODE_RADIUS_METERS_PER_SQRT = 9000;
 
 const HIGHLIGHT_MIN_PIXELS = 10;
+
+// Record-level LOD tier (F-map-lod-1) — individual record points render smaller
+// than pocket-aggregate nodes so the two tiers are visually distinct even when
+// both could theoretically render at the same zoom.
+const RECORD_POINT_MIN_PIXELS = 2;
+const RECORD_POINT_MAX_PIXELS = 10;
+const RECORD_POINT_RADIUS_METERS = 4000;
+
+// Association-arc alpha/width modulation range (F-map-lod-2). A weight of 0
+// (the batch's weakest association) still reads faintly; a weight of 1 (the
+// strongest) is fully visible without overwhelming the basemap.
+const ARC_ALPHA_MIN = 30;
+const ARC_ALPHA_MAX = 190;
+const ARC_WIDTH_MIN = 1;
+const ARC_WIDTH_MAX = 4;
 
 // Fallback constants used when palette is null or missing a key.
 const FALLBACK_TIER: Record<Protocol.LeadTierType, Color> = {
@@ -99,16 +110,24 @@ export class LeadoLayerFactory {
    * The layers whose construction cost does NOT depend on per-frame playback
    * time (F-PERF-2) — basemap, heatmap, arcs, nodes, highlight, drilldown
    * scope. Callers memoize this on `[pockets, palette, selectedPocketId,
-   * drilldownMapScope]` only, so `GeoFilter.partition`'s full traversal, the
-   * heatmap's two `.filter()` passes, and the arc layer's O(30×n)
-   * nearest-neighbor computation run once per genuine data/selection change,
-   * not once per animation frame.
+   * drilldownMapScope, associations, pocketLookup]`, so `GeoFilter.partition`'s
+   * full traversal and the heatmap's two `.filter()` passes run once per
+   * genuine data/selection change, not once per animation frame.
    */
   static buildStatic(args: {
+    /** Pocket-pair campaign-association arcs (F-map-lod-2) — see `arcs()`. */
+    'associations': Protocol.ArcAssociationType[];
     'countryMesh': Feature<MultiLineString> | null;
     'countryPolygons': FeatureCollection<Geometry> | null;
     'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
     'palette': PaletteArtifactType['rgba'] | null;
+    /**
+     * pocketId → pocket lookup for arc endpoint resolution. Real (non-synthetic)
+     * pockets only, already narrowed by the caller's tier/daypart filters —
+     * distinct from `pockets` below, which may be LOD-grouped into synthetic
+     * `grp:` aggregates that carry no resolvable real pocketId.
+     */
+    'pocketLookup': ReadonlyMap<string, PocketType>;
     'pockets': PocketType[];
     'renderBasemap': boolean;
     'selectedPocketId': string | null;
@@ -119,7 +138,7 @@ export class LeadoLayerFactory {
       : [];
     const mapped = GeoFilter.partition(args.pockets).plottable;
     layers.push(...LeadoLayerFactory.heatmap(mapped, pal));
-    layers.push(LeadoLayerFactory.arcs(mapped, pal));
+    layers.push(LeadoLayerFactory.arcs(args.associations, args.pocketLookup, pal));
     layers.push(LeadoLayerFactory.nodes(mapped, pal));
     if (args.selectedPocketId !== null) {
       layers.push(LeadoLayerFactory.highlight(mapped, args.selectedPocketId));
@@ -313,15 +332,47 @@ export class LeadoLayerFactory {
     return new ScatterplotLayer(props);
   }
 
-  static arcs(pockets: PocketType[], palette: PaletteArtifactType['rgba'] | null): Layer {
-    const data = LeadoLayerFactory.arcData(pockets);
+  /**
+   * Campaign-association arcs (F-map-lod-2) — connects pockets that share
+   * real campaign click traffic (`Protocol.ArcAssociationType`, computed
+   * worker-side from the cross-upload spend/click accumulator), NOT nearest-
+   * neighbor spatial proximity. `weight` (already normalized to the batch's
+   * max in `LeadoMap`) modulates alpha and width so a strongly shared
+   * campaign reads as a bolder connection than a weakly shared one. Renders
+   * empty when there are no associations in the data — never falls back to a
+   * fabricated proximity link.
+   */
+  static arcs(
+    associations: Protocol.ArcAssociationType[],
+    pocketLookup: ReadonlyMap<string, PocketType>,
+    palette: PaletteArtifactType['rgba'] | null
+  ): Layer {
+    const maxWeight = associations.reduce((m, a) => { const result = Math.max(m, a.weight);
+      return result; }, 0);
+    const data: ArcDatumType[] = [];
+    for (const assoc of associations) {
+      const a = pocketLookup.get(assoc.aPocketId);
+      const b = pocketLookup.get(assoc.bPocketId);
+      if (a === undefined || b === undefined) { continue; }
+      data.push({
+        'sourcePosition': [a.lng, a.lat],
+        'targetPosition': [b.lng, b.lat],
+        'weight': maxWeight > 0 ? assoc.weight / maxWeight : 0
+      });
+    }
+    const baseColor = MapPaletteRoles.foregroundMuted(palette);
+    const [r, g, b] = rgbOf(baseColor);
+    const arcColor = (d: ArcDatumType): Color => {
+      const alpha = ARC_ALPHA_MIN + d.weight * (ARC_ALPHA_MAX - ARC_ALPHA_MIN);
+      return [r, g, b, alpha];
+    };
     const props: ArcLayerProps<ArcDatumType> = {
       'data': data,
-      'getSourceColor': (d: ArcDatumType) => { const c = tierColor(d.tier, palette); return [c[0], c[1], c[2], 70]; },
+      'getSourceColor': arcColor,
       'getSourcePosition': (d: ArcDatumType) => { const result = d.sourcePosition; return result; },
-      'getTargetColor': (d: ArcDatumType) => { const c = tierColor(d.tier, palette); return [c[0], c[1], c[2], 70]; },
+      'getTargetColor': arcColor,
       'getTargetPosition': (d: ArcDatumType) => { const result = d.targetPosition; return result; },
-      'getWidth': 1,
+      'getWidth': (d: ArcDatumType) => { return ARC_WIDTH_MIN + d.weight * (ARC_WIDTH_MAX - ARC_WIDTH_MIN); },
       'id': 'pocket-arcs',
       'pickable': false
     };
@@ -419,47 +470,27 @@ export class LeadoLayerFactory {
     return null;
   }
 
-  private static arcData(pockets: PocketType[]): ArcDatumType[] {
-    if (pockets.length < 2) {
-      return [];
-    }
-    const sorted = [...pockets].sort((a, b) => { return b.score - a.score; });
-    const top = sorted.slice(0, Math.min(ARC_CANDIDATE_LIMIT, sorted.length));
-    const arcs: ArcDatumType[] = [];
-    top.forEach((source) => {
-      const nearest = LeadoLayerFactory.findNearest(source, pockets);
-      if (nearest === null) {
-        return;
-      }
-      const dx = nearest.lng - source.lng;
-      const dy = nearest.lat - source.lat;
-      if (dx * dx + dy * dy >= ARC_MAX_DIST_SQ) {
-        return;
-      }
-      arcs.push({
-        'sourcePosition': [source.lng, source.lat],
-        'targetPosition': [nearest.lng, nearest.lat],
-        'tier': source.tier
-      });
-    });
-    return arcs;
-  }
-
-  private static findNearest(source: PocketType, pockets: PocketType[]): PocketType | null {
-    let minDist = Infinity;
-    let nearest: PocketType | null = null;
-    pockets.forEach((candidate) => {
-      if (candidate.pocketId === source.pocketId) {
-        return;
-      }
-      const dx = candidate.lng - source.lng;
-      const dy = candidate.lat - source.lat;
-      const dist = dx * dx + dy * dy;
-      if (dist < minDist) {
-        minDist = dist;
-        nearest = candidate;
-      }
-    });
-    return nearest;
+  /**
+   * Record-level LOD tier (F-map-lod-1) — individual record points, rendered
+   * in place of pocket-aggregate nodes once the map zooms past the
+   * record-LOD threshold (`RECORD_LOD_ZOOM_THRESHOLD` in `LeadoMap.tsx`).
+   * Smaller radius than pocket nodes so the two tiers are visually distinct;
+   * colored by the owning pocket's tier (a record has no tier of its own).
+   * Non-pickable — clicking a record is a no-op, not a full record inspector.
+   */
+  static recordPoints(points: Protocol.RecordPointType[], palette: PaletteArtifactType['rgba'] | null): Layer {
+    const pal = palette ?? {};
+    const props: ScatterplotLayerProps<Protocol.RecordPointType> = {
+      'data': points,
+      'getFillColor': (d: Protocol.RecordPointType) => { const result = tierColor(d.tier, pal); return result; },
+      'getPosition': (d: Protocol.RecordPointType) => { return [d.lng, d.lat, 0]; },
+      'getRadius': RECORD_POINT_RADIUS_METERS,
+      'id': 'record-points',
+      'pickable': false,
+      'radiusMaxPixels': RECORD_POINT_MAX_PIXELS,
+      'radiusMinPixels': RECORD_POINT_MIN_PIXELS,
+      'radiusUnits': 'meters'
+    };
+    return new ScatterplotLayer(props);
   }
 }
