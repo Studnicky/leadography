@@ -11,17 +11,21 @@
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type React from 'react';
 
+import { CheckIcon, RefreshCwIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { BackendAvailabilityType, ProviderIdType } from '../../llm/providers/ProviderId.js';
 import type { MyrmStep } from '../../myrm/MyrmStep.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+import type { AppEventType } from '../machine/AppEvent.js';
 
 import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
 import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
 import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
+import { BackendMatrix } from '../../llm/providers/BackendMatrix.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
-import { OllamaModels } from '../../llm/providers/OllamaModels.js';
+import { PreferredModels } from '../../llm/providers/PreferredModels.js';
+import { ThemePreference } from '../../storage/ThemePreference.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
@@ -32,12 +36,19 @@ import { OnboardingScript } from '../onboarding/OnboardingScript.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
+import { PALETTE_PRESETS } from '../theme/PalettePresets.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { Collapsible } from '../ui/Collapsible.js';
 import { CollapsibleContent } from '../ui/CollapsibleContent.js';
 import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
 import { Input } from '../ui/input.js';
+import { Label } from '../ui/label.js';
+import { Select } from '../ui/Select.js';
+import { SelectContent } from '../ui/SelectContent.js';
+import { SelectItem } from '../ui/SelectItem.js';
+import { SelectTrigger } from '../ui/SelectTrigger.js';
+import { SelectValue } from '../ui/SelectValue.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
@@ -111,14 +122,125 @@ function _statusClass(b: BackendAvailabilityType): string {
   return 'bg-[var(--surface-raised)] text-[var(--foreground-muted)] border-transparent';
 }
 
+function _byDisplayName(a: BackendAvailabilityType, b: BackendAvailabilityType): number {
+  const result = a.displayName.localeCompare(b.displayName);
+  return result;
+}
+
+/** Ready/available backends first, then the rest — alpha-sorted by display name within each group. */
+function _sortBackends(backends: readonly BackendAvailabilityType[]): BackendAvailabilityType[] {
+  const ready = backends
+    .filter((b) => { const result = b.runnable; return result; })
+    .toSorted(_byDisplayName);
+  const rest = backends
+    .filter((b) => { return !b.runnable; })
+    .toSorted(_byDisplayName);
+  return [...ready, ...rest];
+}
+
+function _activeSummary(activeId: ProviderIdType | 'none' | null, sortedBackends: readonly BackendAvailabilityType[]): string {
+  if (activeId === 'none') { return 'LLM disabled — Myrm will use fallback responses.'; }
+  if (activeId === null) {
+    const resolved = BackendMatrix.pickBest(sortedBackends);
+    if (resolved === null) { return 'Currently: no backend available.'; }
+    return resolved.resolvedModel !== undefined
+      ? `Currently: ${resolved.displayName} — ${resolved.resolvedModel}`
+      : `Currently: ${resolved.displayName}`;
+  }
+  const active = sortedBackends.find((b) => { return b.id === activeId; });
+  if (active === undefined) { return `Currently: ${activeId}`; }
+  return active.resolvedModel !== undefined
+    ? `Currently: ${active.displayName} — ${active.resolvedModel}`
+    : `Currently: ${active.displayName}`;
+}
+
+// ── ThemeSwitcher ─────────────────────────────────────────────────────────────
+
+function _PaletteSwatch({ color }: { 'color': string }): React.JSX.Element {
+  return (
+    <span
+      aria-hidden='true'
+      style={{ 'backgroundColor': color }}
+      className='inline-block size-3 rounded-full border border-[var(--border-subtle)] shrink-0'
+    />
+  );
+}
+
+function _ThemeSwitcher({ dispatch, theme }: {
+  'dispatch': (event: AppEventType) => void;
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+}): React.JSX.Element {
+  const activePreset = PALETTE_PRESETS.find((preset) => { return preset.schema === theme.schema && preset.seed === theme.seed; }) ?? PALETTE_PRESETS[0];
+
+  return (
+    <div className='px-3 py-2.5 border-b border-[var(--border-subtle)] shrink-0'>
+      <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Theme</Label>
+      <div className='flex gap-2 mt-1.5'>
+        <Button
+          type='button'
+          size='sm'
+          variant={theme.mode === 'dark' ? 'default' : 'outline'}
+          className='flex-1'
+          onClick={() => {
+            dispatch({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' });
+            ThemePreference.save({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed });
+          }}
+        >
+          Dark
+        </Button>
+        <Button
+          type='button'
+          size='sm'
+          variant={theme.mode === 'light' ? 'default' : 'outline'}
+          className='flex-1'
+          onClick={() => {
+            dispatch({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' });
+            ThemePreference.save({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed });
+          }}
+        >
+          Light
+        </Button>
+      </div>
+      <div className='mt-2'>
+        <Select
+          value={activePreset.id}
+          onValueChange={(id) => {
+            const preset = PALETTE_PRESETS.find((p) => { return p.id === id; }) ?? PALETTE_PRESETS[0];
+            dispatch({ 'mode': theme.mode, 'schema': preset.schema, 'seed': preset.seed, 'type': 'SET_THEME' });
+            ThemePreference.save({ 'mode': theme.mode, 'schema': preset.schema, 'seed': preset.seed });
+          }}
+        >
+          <SelectTrigger size='sm' className='w-full text-[11px]'>
+            <SelectValue>
+              <_PaletteSwatch color={activePreset.seed} />
+              <span>{activePreset.name}</span>
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {PALETTE_PRESETS.map((preset) => {
+              return (
+                <SelectItem key={preset.id} value={preset.id}>
+                  <_PaletteSwatch color={preset.seed} />
+                  <span>{preset.name}</span>
+                </SelectItem>
+              );
+            })}
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+  );
+}
+
 // ── _ConfigTab ────────────────────────────────────────────────────────────────
 
 function _ConfigTab(): React.JSX.Element {
+  const state = useAppState();
   const [backends, setBackends] = useState<readonly BackendAvailabilityType[]>([]);
   const [loading, setLoading] = useState(true);
   const [keys, setKeys] = useState<Partial<Record<ProviderIdType, string>>>(() => { const result = ApiKeyStore.load(); return result; });
   const [activeId, setActiveId] = useState<ProviderIdType | 'none' | null>(() => { const result = ActiveBackend.load(); return result; });
-  const [ollamaModel, setOllamaModel] = useState<string>(() => { const result = OllamaModels.loadModel(); return result; });
+  const [ollamaModel, setOllamaModel] = useState<string>(() => { const result = PreferredModels.get('ollama'); return result; });
 
   const recheck = useCallback((): void => {
     setLoading(true);
@@ -142,7 +264,7 @@ function _ConfigTab(): React.JSX.Element {
   }
 
   function handleActiveChange(value: string): void {
-    if (value === '') {
+    if (value === 'auto') {
       setActiveId(null);
       return;
     }
@@ -156,102 +278,146 @@ function _ConfigTab(): React.JSX.Element {
     setActiveId(value);
   }
 
+  const llmBackendCommandRef = useRef(state.llmBackendCommand);
+  llmBackendCommandRef.current = state.llmBackendCommand;
+  const handleActiveChangeRef = useRef(handleActiveChange);
+  handleActiveChangeRef.current = handleActiveChange;
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
+
+  const llmBackendNonce = state.llmBackendCommand?.nonce;
+  useEffect(() => {
+    if (llmBackendNonce === undefined) { return; }
+    const command = llmBackendCommandRef.current;
+    if (command === null) { return; }
+    if (command.kind === 'set') {
+      handleActiveChangeRef.current(command.backend);
+    } else {
+      recheckRef.current();
+    }
+  }, [llmBackendNonce]);
+
   function handleOllamaModelChange(value: string): void {
     setOllamaModel(value);
-    OllamaModels.saveModel(value);
+    PreferredModels.set('ollama', value);
   }
 
-  const runnableBackends = backends.filter((b) => { const result = b.runnable; return result; });
+  function handleModelSelect(id: ProviderIdType, value: string): void {
+    PreferredModels.set(id, value);
+    handleKeyBlur();
+  }
 
-  const [backendsOpen, setBackendsOpen] = useState(true);
-  const [activeOpen, setActiveOpen] = useState(true);
-
-  const triggerClass = 'w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-raised)]';
+  const sortedBackends = _sortBackends(backends);
+  const runnableBackends = sortedBackends.filter((b) => { const result = b.runnable; return result; });
 
   return (
     <div className='flex flex-col'>
-      <Collapsible open={backendsOpen} onOpenChange={setBackendsOpen} className='border-b border-[var(--border-subtle)]'>
-        <CollapsibleTrigger className={triggerClass}>
-          Backends
-          <span className='text-[var(--foreground-faint)]'>{backendsOpen ? '−' : '+'}</span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className='flex flex-col gap-1 px-3 pb-3 pt-1'>
-            {loading ? (
-              <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse'>Checking backends…</p>
-            ) : (
-              <ul className='flex flex-col gap-1.5'>
-                {backends.map((b) => {return (
-                  <li key={b.id} className='flex flex-col gap-1'>
-                    <div className='flex items-center gap-2'>
-                      <span className='text-[12px] text-[var(--foreground)] font-medium flex-1'>{b.displayName}</span>
-                      <Badge className={_statusClass(b)}>{_statusLabel(b)}</Badge>
-                    </div>
-                    {b.needsAction === 'api-key' && (
-                      <label className='flex flex-col gap-0.5'>
-                        <span className='text-[10px] text-[var(--foreground-muted)]'>API key</span>
-                        <Input
-                          type='password'
-                          value={keys[b.id] ?? ''}
-                          onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
-                          onBlur={handleKeyBlur}
-                          className='h-6 text-[11px]'
-                        />
-                      </label>
-                    )}
-                    {b.id === 'ollama' && (
-                      <label className='flex flex-col gap-0.5'>
-                        <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
-                        <Input
-                          type='text'
-                          value={ollamaModel}
-                          onChange={(e) => { handleOllamaModelChange(e.target.value); }}
-                          onBlur={(e) => { handleOllamaModelChange(e.target.value); }}
-                          className='h-6 text-[11px] font-mono'
-                        />
-                      </label>
-                    )}
-                    {b.hint !== undefined && b.hint.length > 0 && (
-                      <span className='text-[10px] text-[var(--foreground-faint)]'>{b.hint}</span>
-                    )}
-                  </li>
-                );})}
-              </ul>
-            )}
-            <Button type='button' variant='outline' size='sm' onClick={recheck} className='mt-1 self-start h-6 text-[11px]'>
-              Re-check
-            </Button>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-
-      <Collapsible open={activeOpen} onOpenChange={setActiveOpen} className='border-b border-[var(--border-subtle)]'>
-        <CollapsibleTrigger className={triggerClass}>
-          Active Backend
-          <span className='text-[var(--foreground-faint)]'>{activeOpen ? '−' : '+'}</span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className='flex flex-col gap-1 px-3 pb-3 pt-1'>
-            <select
-              value={activeId ?? ''}
-              onChange={(e) => { handleActiveChange(e.target.value); }}
-              className='w-full h-7 rounded border border-[var(--border)] bg-[var(--surface-raised)] text-[12px] text-[var(--foreground)] px-2 focus:outline-none focus:border-[var(--primary)]'
-            >
-              <option value=''>Auto-pick (best available)</option>
+      <div className='shrink-0 flex flex-col gap-1 px-3 py-2 border-b border-[var(--border-subtle)]'>
+        <div className='flex items-center gap-1.5'>
+          <Select value={activeId ?? 'auto'} onValueChange={handleActiveChange}>
+            <SelectTrigger size='sm' className='flex-1 text-[11px]'>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='auto'>Auto-pick (best available)</SelectItem>
               {runnableBackends.map((b) => {return (
-                <option key={b.id} value={b.id}>{b.displayName}</option>
+                <SelectItem key={b.id} value={b.id}>{b.displayName}</SelectItem>
               );})}
-              <option value='none'>No LLM</option>
-            </select>
-            {activeId === null && (
-              <span className='text-[10px] text-[var(--foreground-faint)]'>No backend selected — best available will be used.</span>
-            )}
-            {activeId === 'none' && (
-              <span className='text-[10px] text-[var(--foreground-faint)]'>LLM disabled — Myrm will use fallback responses.</span>
-            )}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+              <SelectItem value='none'>No LLM</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            onClick={recheck}
+            aria-label='Re-check backends'
+            title='Re-check backends'
+            className='h-8 w-8 shrink-0'
+          >
+            <RefreshCwIcon className={loading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
+          </Button>
+        </div>
+        <span className='text-[10px] text-[var(--foreground-faint)]'>{_activeSummary(activeId, sortedBackends)}</span>
+      </div>
+
+      {loading ? (
+        <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse px-3 py-2'>Checking backends…</p>
+      ) : (
+        <div className='flex flex-col'>
+          {sortedBackends.map((b) => {return (
+            <Collapsible key={b.id} defaultOpen={b.id === activeId} className='border-b border-[var(--border-subtle)]'>
+              <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
+                <Button
+                  type='button'
+                  variant={b.id === activeId ? 'default' : 'outline'}
+                  size='icon'
+                  className='h-5 w-5 shrink-0'
+                  aria-label={`Use ${b.displayName} as the active backend`}
+                  aria-pressed={b.id === activeId}
+                  title={`Use ${b.displayName} as the active backend`}
+                  onClick={() => { handleActiveChange(b.id); }}
+                >
+                  {b.id === activeId ? <CheckIcon className='h-3 w-3' /> : null}
+                </Button>
+                <CollapsibleTrigger className='flex-1 flex items-center gap-2 text-left'>
+                  <span className='text-[12px] text-[var(--foreground)] font-medium flex-1'>{b.displayName}</span>
+                  <Badge className={_statusClass(b)}>{_statusLabel(b)}</Badge>
+                </CollapsibleTrigger>
+              </div>
+              <CollapsibleContent>
+                <div className='flex flex-col gap-1.5 px-3 pb-3 pt-1'>
+                  {b.needsAction === 'api-key' && (
+                    <label className='flex flex-col gap-0.5'>
+                      <span className='text-[10px] text-[var(--foreground-muted)]'>API key</span>
+                      <Input
+                        type='password'
+                        value={keys[b.id] ?? ''}
+                        onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
+                        onBlur={handleKeyBlur}
+                        className='h-6 text-[11px]'
+                      />
+                    </label>
+                  )}
+                  {b.models !== undefined && b.models.length > 0 && (
+                    <label className='flex flex-col gap-0.5'>
+                      <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                      <Select
+                        value={PreferredModels.get(b.id) !== '' ? PreferredModels.get(b.id) : (b.resolvedModel ?? '')}
+                        onValueChange={(value) => { handleModelSelect(b.id, value); }}
+                      >
+                        <SelectTrigger size='sm' className='h-6 text-[11px]'>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {b.models.map((m) => {return (
+                            <SelectItem key={m.name} value={m.name}>{m.name}</SelectItem>
+                          );})}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                  )}
+                  {(b.models === undefined || b.models.length === 0) && b.id === 'ollama' && (
+                    <label className='flex flex-col gap-0.5'>
+                      <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                      <Input
+                        type='text'
+                        value={ollamaModel}
+                        onChange={(e) => { handleOllamaModelChange(e.target.value); }}
+                        onBlur={(e) => { handleOllamaModelChange(e.target.value); }}
+                        className='h-6 text-[11px] font-mono'
+                      />
+                    </label>
+                  )}
+                  {b.hint !== undefined && b.hint.length > 0 && (
+                    <span className='text-[10px] text-[var(--foreground-faint)]'>{b.hint}</span>
+                  )}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          );})}
+        </div>
+      )}
     </div>
   );
 }
@@ -316,7 +482,7 @@ export function MyrmPanel(): React.JSX.Element {
       return result; }).join(', ');
     const turn: MyrmTurnType = {
       'role': 'assistant',
-      'text': `Your upload (${fileNames}) needs a vendor format. Open the Sources section in the left panel, select the correct vendor, and click Use to continue.`,
+      'text': `Your upload (${fileNames}) needs a vendor format. Open the Sources section in the left panel, select the correct vendor, and click Confirm to continue.`,
       'ts': Date.now()
     };
     setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
@@ -603,14 +769,17 @@ export function MyrmPanel(): React.JSX.Element {
     });
   }, [state.dataGaps.size]);
 
-  // 4i. Schema mapping proposal narration
+  // 4i. Schema mapping proposal narration — suppressed for uploads already nudged by the
+  // source-confirm effect above, so the same file never gets two back-to-back chat turns.
   useEffect((): void => {
     if (state.pendingSchemaMapping.size === 0) { return; }
     const allEntries = Array.from(state.pendingSchemaMapping.values());
     const freshEntries = allEntries.filter((m) => { return !nudgedSchemaMappingIdsRef.current.has(m.uploadId); });
     if (freshEntries.length === 0) { return; }
     freshEntries.forEach((m) => { nudgedSchemaMappingIdsRef.current.add(m.uploadId); });
-    const freshFileNames = freshEntries.map((m) => { const result = m.fileName;
+    const announceEntries = freshEntries.filter((m) => { return !nudgedUploadIdsRef.current.has(m.uploadId); });
+    if (announceEntries.length === 0) { return; }
+    const freshFileNames = announceEntries.map((m) => { const result = m.fileName;
       return result; });
     setEntries((existing) => {
       return [...existing, _narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Sources to review and confirm column mappings.`)];
@@ -694,6 +863,8 @@ export function MyrmPanel(): React.JSX.Element {
         'anomalies': state.anomalies,
         'config': state.config,
         'conversation': conversation,
+        'pendingSchemaMapping': state.pendingSchemaMapping,
+        'pendingSourceConfirm': state.pendingSourceConfirm,
         'pockets': Array.from(state.pockets.values()),
         'question': trimmed
       });
@@ -742,6 +913,7 @@ export function MyrmPanel(): React.JSX.Element {
   return (
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
       <h3 className='sr-only'>Ask Myrm</h3>
+      <_ThemeSwitcher dispatch={dispatch} theme={state.theme} />
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
         <TabsList className='shrink-0 w-full rounded-none border-b border-[var(--border)] bg-[var(--surface)] justify-start h-8 px-1 gap-0'>
           <TabsTrigger value='chat' className='text-[11px] px-3 h-full'>Chat</TabsTrigger>

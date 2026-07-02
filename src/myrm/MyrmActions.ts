@@ -16,6 +16,7 @@ import type { AppEventType } from '../app/machine/AppEvent.js';
 import type { Protocol } from '../app/worker/protocol.js';
 import type { FileFormat } from '../generators/types/FileFormat.js';
 import type { PlatformId } from '../generators/types/PlatformId.js';
+import type { ProviderIdType } from '../llm/providers/ProviderId.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
 import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
@@ -68,6 +69,14 @@ function isPlatformId(value: unknown): value is PlatformId.Type {
   return typeof value === 'string' && (PLATFORM_IDS as readonly string[]).includes(value);
 }
 
+const LLM_BACKEND_IDS: readonly ProviderIdType[] = [
+  'gemini-nano', 'gemini-api', 'web-llm', 'groq', 'cerebras', 'mistral', 'openrouter', 'anthropic', 'ollama'
+];
+
+function isLlmBackend(value: unknown): value is ProviderIdType | 'none' {
+  return value === 'none' || (typeof value === 'string' && (LLM_BACKEND_IDS as readonly string[]).includes(value));
+}
+
 /** Native file format for each platform generator. */
 const PLATFORM_FORMATS = new Map<PlatformId.Type, FileFormat.Type>([
   ['cake', 'csv'],
@@ -95,6 +104,11 @@ function isParamsRecord(value: unknown): value is Record<string, number | string
   );
 }
 
+function isMappingRecord(value: unknown): value is Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) { return false; }
+  return Object.values(value as Record<string, unknown>).every((v) => { return typeof v === 'string'; });
+}
+
 function isConfigPatch(value: unknown): value is LocalConfigPatch {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {return false;}
   const obj = value as Record<string, unknown>;
@@ -116,6 +130,22 @@ function isConfigPatch(value: unknown): value is LocalConfigPatch {
 }
 
 const dispatch: Record<string, HandlerFn> = {
+
+  'confirm-mapping': (args, _lookup, _makeId) => {
+    const uploadId = args['uploadId'];
+    if (typeof uploadId !== 'string' || uploadId.length === 0) { return []; }
+    const mapping = args['mapping'];
+    if (!isMappingRecord(mapping)) { return []; }
+    return [{ 'mapping': mapping, 'type': 'CONFIRM_MAPPING', 'uploadId': uploadId }];
+  },
+
+  'confirm-source': (args, _lookup, _makeId) => {
+    const uploadId = args['uploadId'];
+    const model = args['model'];
+    if (typeof uploadId !== 'string' || uploadId.length === 0) { return []; }
+    if (typeof model !== 'string' || model.length === 0) { return []; }
+    return [{ 'model': model, 'type': 'CONFIRM_SOURCE', 'uploadId': uploadId }];
+  },
 
   'export-download': (_args, _lookup, _makeId) => {return [{ 'type': 'GENERATE_DOWNLOAD' }];},
 
@@ -182,6 +212,8 @@ const dispatch: Record<string, HandlerFn> = {
     if (direction !== 'down' && direction !== 'left' && direction !== 'right' && direction !== 'up') {return [];}
     return [{ 'action': `pan-${direction}`, 'type': 'CAMERA_CONTROL' }];
   },
+
+  'recheck-llm-backends': (_args, _lookup, _makeId) => {return [{ 'type': 'RECHECK_LLM_BACKENDS' }];},
 
   'retune': (_args, _lookup, _makeId) => {return [{ 'type': 'RETUNE' }];},
 
@@ -266,6 +298,12 @@ const dispatch: Record<string, HandlerFn> = {
     const groupBy = args['groupBy'];
     if (!isStringArray(groupBy) || groupBy.length === 0) {return [];}
     return [{ 'groupBy': groupBy, 'type': 'SET_GROUP_BY' }];
+  },
+
+  'set-llm-backend': (args, _lookup, _makeId) => {
+    const backend = args['backend'];
+    if (!isLlmBackend(backend)) { return []; }
+    return [{ 'backend': backend, 'type': 'SET_LLM_BACKEND' }];
   },
 
   'set-map-mode': (args, _lookup, _makeId) => {

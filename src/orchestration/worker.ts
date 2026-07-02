@@ -44,7 +44,7 @@ import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
-import type { GroupNodeType } from '../drilldown/types/index.js';
+import type { DataRecordType, GroupNodeType } from '../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
 import type { DataGap } from '../schemas/analysis/DataGap.js';
 import type { TrafficJoinRecord } from '../schemas/analysis/TrafficJoinRecord.js';
@@ -70,6 +70,7 @@ import { BucketScore } from '../scoring/BucketScore.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
+import { CorefStage } from './CorefStage.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
 import { EmbedStage } from './EmbedStage.js';
 import { GraphQuery } from './GraphQuery.js';
@@ -293,6 +294,15 @@ let activeMetrics: GeoSegmentMetrics.FoldAccumulatorType = {};
  * and embed stages (Wave 2). Not written to the graph on the load path.
  */
 let activeSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
+
+/**
+ * Latest applied scoring config. Starts at `ConfigEntity.CONFIG_DEFAULTS` (the
+ * config every ingest uses, since `activeContainer` is always constructed
+ * without an override) and is overwritten by `Recalc.fromConfig` — the single
+ * path reached by `SetConfig.handle` and `Retune.handle` — so it always
+ * reflects the last-applied `tierThresholds`/`signals`/`sourceEval`.
+ */
+let activeConfig: ConfigEntity.Type = ConfigEntity.CONFIG_DEFAULTS;
 
 /**
  * MiniSearch keyword index — populated from vecStore items after each upload
@@ -565,40 +575,131 @@ function postAnomalies(ctx: WorkerContextType): void {
 
 // ── DrilldownGroupNode serialization ─────────────────────────────────────────
 
+/**
+ * Classifies raw records into `Protocol.DrilldownCountersType` deltas and sums
+ * them bottom-up while serializing the `GroupNodeType` tree. The classifier
+ * mirrors `ScoreRecordNode.computeDeltas` (click/lead/postback/approved/
+ * rejected/spend/revenue) for the subset of counters the drilldown tree
+ * needs — it is a standalone mirror rather than a shared import so the live
+ * scoring path is untouched.
+ */
 class DrilldownSerializer {
-  static countLeaves(node: GroupNodeType): number {
-    if (node.ungrouped !== null) {
-      return node.ungrouped.length;
-    }
-    if (node.grouped === null) {
+  private static readonly EMPTY_COUNTERS: Protocol.DrilldownCountersType = {
+    'approvedCount': 0,
+    'clickCount': 0,
+    'leadCount': 0,
+    'postbackCount': 0,
+    'rejectedCount': 0,
+    'revenue': 0,
+    'spend': 0,
+    'totalCount': 0
+  };
+
+  /** Classify one raw record into its counter deltas. */
+  private static classify(record: DataRecordType): Protocol.DrilldownCountersType {
+    const rawRecordType = record['recordType'];
+    const rawStatus = record['status'];
+    const rawClicks = record['clicks'];
+    const rawSpend = record['spend'];
+    const rawRevenue = record['revenue'];
+
+    const recordType = typeof rawRecordType === 'string' ? rawRecordType : null;
+    const status = typeof rawStatus === 'string' ? rawStatus : null;
+    const clicks = typeof rawClicks === 'number' && rawClicks > 0 ? rawClicks : 0;
+    const spend = typeof rawSpend === 'number' && rawSpend > 0 ? rawSpend : 0;
+    const revenue = typeof rawRevenue === 'number' && rawRevenue > 0 ? rawRevenue : 0;
+
+    const isPostbackFact = recordType === 'postback_fact';
+    const isQualityFact = recordType === 'quality_fact';
+    const isSpendFact = recordType === 'spend_fact';
+    const isApproved = status === 'approved';
+    const isRejected = status === 'rejected';
+
+    const clickDelta = (() => {
+      if (recordType === 'click_fact') { return 1; }
+      if (isSpendFact) { return clicks; }
       return 0;
-    }
-    let total = 0;
-    for (const child of node.grouped) {
-      total += DrilldownSerializer.countLeaves(child);
-    }
-    return total;
+    })();
+    const leadDelta = recordType === 'lead_fact' ? 1 : 0;
+    const postbackDelta = isPostbackFact ? 1 : 0;
+    const approvedDelta = (isPostbackFact || isQualityFact) && isApproved ? 1 : 0;
+    const rejectedDelta = (isPostbackFact || isQualityFact) && isRejected ? 1 : 0;
+    const spendDelta = isSpendFact ? spend : 0;
+    const revenueDelta = isPostbackFact ? revenue : 0;
+
+    return {
+      'approvedCount': approvedDelta,
+      'clickCount': clickDelta,
+      'leadCount': leadDelta,
+      'postbackCount': postbackDelta,
+      'rejectedCount': rejectedDelta,
+      'revenue': revenueDelta,
+      'spend': spendDelta,
+      'totalCount': 1
+    };
   }
 
+  private static sumCounters(
+    a: Protocol.DrilldownCountersType,
+    b: Protocol.DrilldownCountersType
+  ): Protocol.DrilldownCountersType {
+    return {
+      'approvedCount': a.approvedCount + b.approvedCount,
+      'clickCount': a.clickCount + b.clickCount,
+      'leadCount': a.leadCount + b.leadCount,
+      'postbackCount': a.postbackCount + b.postbackCount,
+      'rejectedCount': a.rejectedCount + b.rejectedCount,
+      'revenue': a.revenue + b.revenue,
+      'spend': a.spend + b.spend,
+      'totalCount': a.totalCount + b.totalCount
+    };
+  }
+
+  /** Classify and sum a leaf's raw record set; empty counters when null. */
+  private static classifyAll(records: DataRecordType[] | null): Protocol.DrilldownCountersType {
+    let counters = DrilldownSerializer.EMPTY_COUNTERS;
+    if (records === null) {
+      return counters;
+    }
+    for (const record of records) {
+      counters = DrilldownSerializer.sumCounters(counters, DrilldownSerializer.classify(record));
+    }
+    return counters;
+  }
+
+  /**
+   * Serializes a `GroupNodeType` subtree, computing `counters` bottom-up. A
+   * node's own `ungrouped` records (present at leaves, and — when
+   * `groupOutliers` is false — alongside `grouped` children at inner nodes
+   * carrying the unmatched residue) are classified directly; a node's
+   * `grouped` children are serialized first and their counters summed in.
+   * `recordCount` is derived from `counters.totalCount` so both figures stay
+   * consistent for every node shape, including nodes with both siblings set.
+   */
   static serialize(node: GroupNodeType): Protocol.DrilldownGroupNodeType {
-    const recordCount = DrilldownSerializer.countLeaves(node);
     let valueStr: null | string = null;
     if (node.value !== null) {
       valueStr = typeof node.value === 'string'
         ? node.value
         : JSON.stringify(node.value);
     }
+
+    let counters = DrilldownSerializer.classifyAll(node.ungrouped);
     let grouped: Protocol.DrilldownGroupNodeType[] | null = null;
     if (node.grouped !== null) {
       grouped = [];
       for (const child of node.grouped) {
-        grouped.push(DrilldownSerializer.serialize(child));
+        const serializedChild = DrilldownSerializer.serialize(child);
+        grouped.push(serializedChild);
+        counters = DrilldownSerializer.sumCounters(counters, serializedChild.counters);
       }
     }
+
     return {
+      'counters': counters,
       'grouped': grouped,
       'property': node.property,
-      'recordCount': recordCount,
+      'recordCount': counters.totalCount,
       'richValue': node.value,
       'value': valueStr
     };
@@ -742,6 +843,20 @@ class IngestAndPost {
     // Persist reify-level rejects to dead-letter graph.
     await RejectsGraph.write(reifyResult.rejects, reifyServices.graphStore);
 
+    // Stream reify-level rejects to the Rejects tab too (parity with load-stage
+    // rejects above) — never-drop-data must be visible, not just captured.
+    for (const reject of reifyResult.rejects) {
+      ctx.postMessage({
+        'row': {
+          'raw': reject.rawRow ?? {},
+          'reason': reject.reason,
+          'rowIndex': reject.rowIndex ?? 0,
+          'uploadId': reject.fileId
+        },
+        'type': 'reject:row'
+      } satisfies Protocol.RejectRowMsgType);
+    }
+
     logger.debug(Log.entry({
       'component': 'worker',
       'context': { 'entityCount': reifyResult.entityCount, 'quadCount': reifyResult.quadCount, 'rejectCount': reifyResult.rejectCount },
@@ -787,6 +902,35 @@ class IngestAndPost {
       'message': `embed-stage after vectors=${embedResult.vectorCount}`,
       'operation': 'embed-after'
     }));
+
+    // Deferred COREF stage: vector-cosine candidate search + owl:sameAs assertion
+    // over the records just embedded. Must run after EmbedStage — candidate
+    // lookup uses each record's already-stored vector (findCandidatesById), so
+    // it depends on the upsert above having completed. Must also run BEFORE
+    // embed:complete is posted below: embed:complete is the signal callers use
+    // to know the full deferred pipeline (load → reify → embed → coref) has
+    // settled, so a caller that tears down services (e.g. on `clear`) right
+    // after seeing it must not race a still-running coref query.
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'message': 'coref-stage begin',
+      'operation': 'coref-begin'
+    }));
+    const corefResult = await CorefStage.run({
+      'batchSize': stageConfig.batchSize,
+      'iris': embedResult.keywordDocs.map((doc) => { const result = doc.id;
+        return result; }),
+      'logger': logger,
+      'onProgress': () => {},
+      'services': embedServices
+    });
+    logger.debug(Log.entry({
+      'component': 'worker',
+      'context': { 'ambiguousCount': corefResult.ambiguousCount, 'sameAsCount': corefResult.sameAsCount },
+      'message': `coref-stage after sameAs=${corefResult.sameAsCount} ambiguous=${corefResult.ambiguousCount}`,
+      'operation': 'coref-after'
+    }));
+
     ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
     // Rebuild keyword index from the embed pass (more efficient than re-querying vecStore).
@@ -1026,7 +1170,7 @@ class Query {
       // For drilldown queries return an empty payload (not null) so the FSM can
       // resolve drilldownPocketId and stop showing "Loading drilldown…".
       const emptyPayload: Protocol.DrilldownPayloadType | null = msg.queryVariant === 'drilldown'
-        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'sampleIris': [] }
+        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'sampleIris': [] }
         : null;
       ctx.postMessage({
         'payload': emptyPayload,
@@ -1042,17 +1186,35 @@ class Query {
         bucket.dimensionKey.geohash
       );
       const tier = bucket.metrics.tier ?? 'uncertain';
-      const tierThresholds: Record<string, number> = {
-        'poison': 0,
-        'scale': 0.75,
-        'uncertain': 0.4,
-        'watchlist': 0.2
+      // The floor a tier is measured against, per scoreBandTier's banding:
+      // scale is at/above scaleFloor, watchlist at/above watchFloor, and both
+      // uncertain (at/above) and poison (below) are measured against
+      // poisonFloor — the real, user-tunable thresholds from activeConfig.
+      const tierFloor: Record<Protocol.LeadTierType, number> = {
+        'poison': activeConfig.tierThresholds.poisonFloor,
+        'scale': activeConfig.tierThresholds.scaleFloor,
+        'uncertain': activeConfig.tierThresholds.poisonFloor,
+        'watchlist': activeConfig.tierThresholds.watchFloor
       };
-      const thresholdCrossed = tierThresholds[tier] !== undefined
-        ? String(tierThresholds[tier])
-        : '0';
+      const thresholdCrossed = String(tierFloor[tier]);
+
+      // Duplicate count: identity-cluster size for the pocket's representative
+      // record, same pocket→entityIri resolution the trace-lineage capability
+      // uses (bucket.sampleIris[0]) and the same identity query LineageQuery
+      // already runs for the lineage panel.
+      let duplicateCount = 0;
+      const representativeIri = bucket.sampleIris[0];
+      if (representativeIri !== undefined) {
+        const services = ActiveServices.get();
+        if (services !== null) {
+          const lineageEntries = await LineageQuery.run(representativeIri, services.graphStore);
+          duplicateCount = lineageEntries.filter((e) => { return e.relation === 'identity'; }).length;
+        }
+      }
+
       const evidence: Protocol.EvidencePayloadType = {
         'confidence': bucket.metrics.trafficQuality ?? 0,
+        'duplicateCount': duplicateCount,
         'inputs': {
           'approvedLeadRate': bucket.metrics.approvedLeadRate,
           'clickCount': bucket.counters.clickCount,
@@ -1399,6 +1561,7 @@ class Recalc {
     if (!thresholdsValid(config.tierThresholds)) {
       return;
     }
+    activeConfig = config;
 
     const updated: Protocol.GeoSegmentMetricsType[] = [];
 

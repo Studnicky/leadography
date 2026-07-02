@@ -56,20 +56,29 @@ export class BackendMatrix {
     return model !== null ? { 'resolvedModel': model } : {};
   }
 
+  /** Returns `{ preferred: name }` only when a non-empty preferred model is set for `id`. */
+  static #preferredOpt(
+    preferredModels: Partial<Record<ProviderIdType, string>>,
+    id: ProviderIdType
+  ): { 'preferred': string } | undefined {
+    const preferred = preferredModels[id];
+    return preferred !== undefined && preferred.length > 0 ? { 'preferred': preferred } : undefined;
+  }
+
   static async detect(inputs: DetectionInputsInterface = {}): Promise<readonly BackendAvailabilityType[]> {
     const keys = inputs.apiKeys ?? {};
-    const preferredOllamaModel = inputs.preferredOllamaModel ?? '';
+    const preferredModels = inputs.preferredModels ?? {};
 
     return await Promise.all([
-      BackendMatrix.#detectGeminiNano(),
-      BackendMatrix.#detectWebLlm(),
-      BackendMatrix.#detectGroq(keys),
-      BackendMatrix.#detectCerebras(keys),
-      BackendMatrix.#detectGeminiApi(keys),
-      BackendMatrix.#detectAnthropic(keys),
-      BackendMatrix.#detectMistral(keys),
-      BackendMatrix.#detectOpenRouter(keys),
-      BackendMatrix.#detectOllama(keys, preferredOllamaModel)
+      BackendMatrix.#detectGeminiNano(preferredModels),
+      BackendMatrix.#detectWebLlm(preferredModels),
+      BackendMatrix.#detectGroq(keys, preferredModels),
+      BackendMatrix.#detectCerebras(keys, preferredModels),
+      BackendMatrix.#detectGeminiApi(keys, preferredModels),
+      BackendMatrix.#detectAnthropic(keys, preferredModels),
+      BackendMatrix.#detectMistral(keys, preferredModels),
+      BackendMatrix.#detectOpenRouter(keys, preferredModels),
+      BackendMatrix.#detectOllama(keys, preferredModels)
     ]);
   }
 
@@ -101,7 +110,7 @@ export class BackendMatrix {
     return BROWSER_VISIBLE.filter((id) => {return !(DESKTOP_ONLY as readonly string[]).includes(id);});
   }
 
-  static async #detectGeminiNano(): Promise<BackendAvailabilityType> {
+  static async #detectGeminiNano(preferredModels: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
     try {
       const nanoStatus = await GeminiNanoAdapter.detect();
 
@@ -126,10 +135,13 @@ export class BackendMatrix {
       }
 
       // nanoStatus === 'available'
-      const model = await new GeminiNanoAdapter().selectChatModel();
+      const adapter = new GeminiNanoAdapter();
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'gemini-nano');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Gemini Nano',
         'id': 'gemini-nano',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
@@ -145,16 +157,26 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectWebLlm(): Promise<BackendAvailabilityType> {
+  static async #detectWebLlm(preferredModels: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
     try {
       const adapter = new WebLlmAdapter();
       const available = await adapter.probe();
-      const model = available ? await adapter.selectChatModel() : null;
+      if (!available) {
+        return {
+          'displayName': 'WebLLM (in-browser)',
+          'id': 'web-llm',
+          'needsAction': null,
+          'runnable': false
+        };
+      }
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'web-llm');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'WebLLM (in-browser)',
         'id': 'web-llm',
+        'models': [...models],
         'needsAction': null,
-        'runnable': available,
+        'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
@@ -167,7 +189,10 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectGroq(keys: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
+  static async #detectGroq(
+    keys: Partial<Record<ProviderIdType, string>>,
+    preferredModels: Partial<Record<ProviderIdType, string>>
+  ): Promise<BackendAvailabilityType> {
     if (!hasKey(keys, 'groq')) {
       return {
         'displayName': 'Groq',
@@ -179,10 +204,12 @@ export class BackendMatrix {
     }
     try {
       const adapter = OpenAiCompatibleAdapter.groq(keys.groq!);
-      const model = await adapter.selectChatModel();
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'groq');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Groq',
         'id': 'groq',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
@@ -192,7 +219,10 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectCerebras(keys: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
+  static async #detectCerebras(
+    keys: Partial<Record<ProviderIdType, string>>,
+    preferredModels: Partial<Record<ProviderIdType, string>>
+  ): Promise<BackendAvailabilityType> {
     if (!hasKey(keys, 'cerebras')) {
       return {
         'displayName': 'Cerebras',
@@ -204,10 +234,12 @@ export class BackendMatrix {
     }
     try {
       const adapter = OpenAiCompatibleAdapter.cerebras(keys.cerebras!);
-      const model = await adapter.selectChatModel();
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'cerebras');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Cerebras',
         'id': 'cerebras',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
@@ -217,7 +249,10 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectGeminiApi(keys: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
+  static async #detectGeminiApi(
+    keys: Partial<Record<ProviderIdType, string>>,
+    preferredModels: Partial<Record<ProviderIdType, string>>
+  ): Promise<BackendAvailabilityType> {
     if (!hasKey(keys, 'gemini-api')) {
       return {
         'displayName': 'Gemini API',
@@ -229,10 +264,12 @@ export class BackendMatrix {
     }
     try {
       const adapter = new GeminiApiAdapter(keys['gemini-api']!);
-      const model = await adapter.selectChatModel();
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'gemini-api');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Gemini API',
         'id': 'gemini-api',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
@@ -242,7 +279,10 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectAnthropic(keys: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
+  static async #detectAnthropic(
+    keys: Partial<Record<ProviderIdType, string>>,
+    preferredModels: Partial<Record<ProviderIdType, string>>
+  ): Promise<BackendAvailabilityType> {
     if (!hasKey(keys, 'anthropic')) {
       return {
         'displayName': 'Anthropic',
@@ -255,12 +295,17 @@ export class BackendMatrix {
     try {
       const adapter = new AnthropicApiAdapter(keys.anthropic!);
       const available = await adapter.probe();
-      const model = available ? await adapter.selectChatModel() : null;
+      if (!available) {
+        return { 'displayName': 'Anthropic', 'id': 'anthropic', 'needsAction': null, 'runnable': false };
+      }
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'anthropic');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Anthropic',
         'id': 'anthropic',
+        'models': [...models],
         'needsAction': null,
-        'runnable': available && model !== null,
+        'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
@@ -268,7 +313,10 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectMistral(keys: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
+  static async #detectMistral(
+    keys: Partial<Record<ProviderIdType, string>>,
+    preferredModels: Partial<Record<ProviderIdType, string>>
+  ): Promise<BackendAvailabilityType> {
     if (!hasKey(keys, 'mistral')) {
       return {
         'displayName': 'Mistral',
@@ -280,10 +328,12 @@ export class BackendMatrix {
     }
     try {
       const adapter = OpenAiCompatibleAdapter.mistral(keys.mistral!);
-      const model = await adapter.selectChatModel();
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'mistral');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Mistral',
         'id': 'mistral',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
@@ -293,7 +343,10 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectOpenRouter(keys: Partial<Record<ProviderIdType, string>>): Promise<BackendAvailabilityType> {
+  static async #detectOpenRouter(
+    keys: Partial<Record<ProviderIdType, string>>,
+    preferredModels: Partial<Record<ProviderIdType, string>>
+  ): Promise<BackendAvailabilityType> {
     if (!hasKey(keys, 'openrouter')) {
       return {
         'displayName': 'OpenRouter',
@@ -305,10 +358,12 @@ export class BackendMatrix {
     }
     try {
       const adapter = OpenAiCompatibleAdapter.openRouter(keys.openrouter!);
-      const model = await adapter.selectChatModel();
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'openrouter');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'OpenRouter',
         'id': 'openrouter',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
@@ -320,7 +375,7 @@ export class BackendMatrix {
 
   static async #detectOllama(
     keys: Partial<Record<ProviderIdType, string>>,
-    preferredModel: string
+    preferredModels: Partial<Record<ProviderIdType, string>>
   ): Promise<BackendAvailabilityType> {
     try {
       const reachable = await OllamaProbe.detect();
@@ -337,11 +392,12 @@ export class BackendMatrix {
       const adapterOpts =
         typeof ollamaKey === 'string' && ollamaKey.length > 0 ? { 'apiKey': ollamaKey } : {};
       const adapter = new OllamaApiAdapter(adapterOpts);
-      const selectOpts = preferredModel.length > 0 ? { 'preferred': preferredModel } : undefined;
-      const model = await adapter.selectChatModel(selectOpts);
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'ollama');
+      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
         'displayName': 'Ollama (local)',
         'id': 'ollama',
+        'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)

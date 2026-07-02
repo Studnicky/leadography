@@ -135,8 +135,8 @@ test('clearAll removes all StorageKeys', () => {
 test('StorageKeys registry has expected entries', () => {
   assert.ok('LLM_API_KEYS' in StorageKeys);
   assert.ok('LLM_BACKEND' in StorageKeys);
-  assert.ok('OLLAMA_MODEL' in StorageKeys);
+  assert.ok('LLM_PREFERRED_MODELS' in StorageKeys);
   assert.equal(StorageKeys.LLM_API_KEYS, 'leadography-llm-keys');
   assert.equal(StorageKeys.LLM_BACKEND, 'leadography-llm-backend');
-  assert.equal(StorageKeys.OLLAMA_MODEL, 'leadography-ollama-model');
+  assert.equal(StorageKeys.LLM_PREFERRED_MODELS, 'leadography-llm-preferred-models');
 });

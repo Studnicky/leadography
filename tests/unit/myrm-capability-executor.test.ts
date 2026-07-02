@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import type { SchemaMappingProposalType } from '../../src/app/machine/SchemaMappingProposalType.js';
+import type { SourceDetectionType } from '../../src/app/machine/SourceDetectionType.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { MyrmCapabilityExecutor } from '../../src/app/myrm/MyrmCapabilityExecutor.js';
@@ -30,11 +32,19 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protoco
   };
 }
 
-function makeState(pockets: Protocol.GeoSegmentMetricsType[]): MyrmState {
+function makeState(
+  pockets: Protocol.GeoSegmentMetricsType[],
+  overrides?: {
+    'pendingSchemaMapping'?: Map<string, SchemaMappingProposalType>;
+    'pendingSourceConfirm'?: Map<string, SourceDetectionType>;
+  }
+): MyrmState {
   return MyrmState.create({
     'anomalies': [],
     'config': ConfigEntity.CONFIG_DEFAULTS,
     'conversation': [],
+    'pendingSchemaMapping': overrides?.pendingSchemaMapping ?? new Map(),
+    'pendingSourceConfirm': overrides?.pendingSourceConfirm ?? new Map(),
     'pockets': pockets,
     'question': 'test question'
   });
@@ -159,12 +169,13 @@ describe('MyrmCapabilityExecutor provenance', () => {
     const state = makeState([]);
     const payload: Protocol.EvidencePayloadType = {
       'confidence': 0.876,
+      'duplicateCount': 0,
       'inputs': { 'platform': 'everflow, google' },
       'lat': 32.7767,
       'lng': -96.797,
       'pocketId': 'geo:us:tx:dallas',
       'sampleSize': 42,
-      'thresholdCrossed': 'scaleFloor',
+      'thresholdCrossed': '0.75',
       'tier': 'scale'
     };
     const deps = makeDeps({
@@ -179,5 +190,129 @@ describe('MyrmCapabilityExecutor provenance', () => {
     assert.ok(result.includes('sampleSize=42'));
     assert.ok(!result.includes('{'));
     assert.ok(!result.includes('JSON'));
+  });
+});
+
+describe('MyrmCapabilityExecutor confirm-source', () => {
+  it('resolves model from detectedModel when uploadId is given but model is omitted', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const pendingSourceConfirm = new Map<string, SourceDetectionType>([
+      ['upload-1', {
+        'autoProceeded': false,
+        'confidence': 0.92,
+        'detectedModel': 'everflow',
+        'fileName': 'clicks.csv',
+        'recordType': 'click',
+        'uploadId': 'upload-1'
+      }]
+    ]);
+    const state = makeState([], { pendingSourceConfirm });
+    const deps = makeDeps();
+
+    const result = await executor.execute('confirm-source', { 'uploadId': 'upload-1' }, state, deps);
+
+    assert.strictEqual(result, 'queued 1 app event(s): CONFIRM_SOURCE');
+    assert.deepStrictEqual(state.emittedEvents, [
+      { 'model': 'everflow', 'type': 'CONFIRM_SOURCE', 'uploadId': 'upload-1' }
+    ]);
+  });
+
+  it('defaults to the sole pending entry when uploadId is omitted', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const pendingSourceConfirm = new Map<string, SourceDetectionType>([
+      ['upload-1', {
+        'autoProceeded': false,
+        'confidence': 0.92,
+        'detectedModel': 'everflow',
+        'fileName': 'clicks.csv',
+        'recordType': 'click',
+        'uploadId': 'upload-1'
+      }]
+    ]);
+    const state = makeState([], { pendingSourceConfirm });
+    const deps = makeDeps();
+
+    const result = await executor.execute('confirm-source', {}, state, deps);
+
+    assert.strictEqual(result, 'queued 1 app event(s): CONFIRM_SOURCE');
+    assert.deepStrictEqual(state.emittedEvents, [
+      { 'model': 'everflow', 'type': 'CONFIRM_SOURCE', 'uploadId': 'upload-1' }
+    ]);
+  });
+
+  it('no-ops when there are no pending entries', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps();
+
+    const result = await executor.execute('confirm-source', {}, state, deps);
+
+    assert.strictEqual(result, 'no-op: invalid or missing args for confirm-source');
+    assert.deepStrictEqual(state.emittedEvents, []);
+  });
+
+  it('dispatches using explicit args even when nothing is pending', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps();
+
+    const result = await executor.execute('confirm-source', { 'model': 'meta', 'uploadId': 'upload-9' }, state, deps);
+
+    assert.strictEqual(result, 'queued 1 app event(s): CONFIRM_SOURCE');
+    assert.deepStrictEqual(state.emittedEvents, [
+      { 'model': 'meta', 'type': 'CONFIRM_SOURCE', 'uploadId': 'upload-9' }
+    ]);
+  });
+});
+
+describe('MyrmCapabilityExecutor confirm-mapping', () => {
+  it('resolves the suggested mapping from a pending schema mapping proposal, skipping unmapped columns', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const pendingSchemaMapping = new Map<string, SchemaMappingProposalType>([
+      ['upload-2', {
+        'columns': [
+          { 'column': 'clickId', 'confidence': 0.95, 'predicateIRI': 'urn:leadography:ontology:clickId' },
+          { 'column': 'notes', 'confidence': null, 'predicateIRI': null }
+        ],
+        'fileName': 'clicks.csv',
+        'fingerprintGuess': null,
+        'inducedSchemaId': 'schema-1',
+        'uploadId': 'upload-2'
+      }]
+    ]);
+    const state = makeState([], { pendingSchemaMapping });
+    const deps = makeDeps();
+
+    const result = await executor.execute('confirm-mapping', {}, state, deps);
+
+    assert.strictEqual(result, 'queued 1 app event(s): CONFIRM_MAPPING');
+    assert.deepStrictEqual(state.emittedEvents, [
+      { 'mapping': { 'clickId': 'urn:leadography:ontology:clickId' }, 'type': 'CONFIRM_MAPPING', 'uploadId': 'upload-2' }
+    ]);
+  });
+
+  it('no-ops when there are no pending entries', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps();
+
+    const result = await executor.execute('confirm-mapping', {}, state, deps);
+
+    assert.strictEqual(result, 'no-op: invalid or missing args for confirm-mapping');
+    assert.deepStrictEqual(state.emittedEvents, []);
+  });
+
+  it('dispatches using explicit args even when nothing is pending', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps();
+    const mapping = { 'clickId': 'urn:leadography:ontology:clickId' };
+
+    const result = await executor.execute('confirm-mapping', { 'mapping': mapping, 'uploadId': 'upload-9' }, state, deps);
+
+    assert.strictEqual(result, 'queued 1 app event(s): CONFIRM_MAPPING');
+    assert.deepStrictEqual(state.emittedEvents, [
+      { 'mapping': mapping, 'type': 'CONFIRM_MAPPING', 'uploadId': 'upload-9' }
+    ]);
   });
 });

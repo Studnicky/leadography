@@ -20,6 +20,21 @@ type MultiSelectProps = {
   readonly 'values': readonly string[];
 };
 
+const SUMMARY_THRESHOLD = 3;
+
+function _selectedLabels(options: readonly MultiSelectOption[], values: readonly string[]): string {
+  const labels = options
+    .filter((opt) => { const result = values.includes(opt.value); return result; })
+    .map((opt) => { const result = opt.label; return result; });
+  const result = labels.join(', ');
+  return result;
+}
+
+function _triggerSummary(labels: string, count: number): string {
+  const result = count >= SUMMARY_THRESHOLD ? `${count} selected` : labels;
+  return result;
+}
+
 export function MultiSelect({
   disabled = false,
   onChange,
@@ -27,10 +42,8 @@ export function MultiSelect({
   placeholder = 'Select…',
   values
 }: MultiSelectProps): React.JSX.Element {
-  const selectedLabels = options
-    .filter((opt) => { const result = values.includes(opt.value); return result; })
-    .map((opt) => { const result = opt.label; return result; })
-    .join(', ');
+  const selectedLabels = _selectedLabels(options, values);
+  const triggerSummary = _triggerSummary(selectedLabels, values.length);
 
   function handleCheckedChange(value: string, checked: boolean): void {
     if (checked) {
@@ -43,24 +56,33 @@ export function MultiSelect({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
-        <div
+        <button
+          type='button'
+          data-slot='multi-select-trigger'
           className={cn(
-            'w-full h-8 rounded-md border border-input bg-transparent px-2 pr-8 text-[11px] text-[var(--foreground)] flex items-center justify-between cursor-pointer',
-            disabled && 'pointer-events-none opacity-50'
+            'flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] shadow-xs outline-none transition-[color,box-shadow] dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50'
           )}
         >
           <span
             className={cn(
-              'truncate',
+              'min-w-0 truncate',
               values.length === 0 && 'text-muted-foreground'
             )}
           >
-            {values.length === 0 ? placeholder : selectedLabels}
+            {values.length === 0 ? placeholder : triggerSummary}
           </span>
-          <ChevronDownIcon className="size-3 text-muted-foreground" />
-        </div>
+          <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-64 overflow-y-auto">
+        {values.length > 0 && (
+          <div
+            data-slot='multi-select-summary'
+            className="mb-1 border-b px-2 py-1.5 text-[11px] text-muted-foreground"
+          >
+            {selectedLabels}
+          </div>
+        )}
         {options.map((opt) => {return (
           <DropdownMenuCheckboxItem
             key={opt.value}
@@ -68,6 +90,7 @@ export function MultiSelect({
             onCheckedChange={(checked) => {
               handleCheckedChange(opt.value, checked);
             }}
+            onSelect={(e) => { e.preventDefault(); }}
           >
             {opt.label}
           </DropdownMenuCheckboxItem>

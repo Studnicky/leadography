@@ -101,7 +101,6 @@ export function SourceConfirmPanel(): React.JSX.Element | null {
 
   return (
     <section aria-label='Source Confirmation' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
-      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Confirm Source</h3>
       <ul className="space-y-2 p-0">
         {Array.from(state.pendingSourceConfirm.values()).map(detection => {return (
           <DetectionRow key={detection.uploadId} detection={detection} />

@@ -44,22 +44,27 @@ export function TimelinePanel(): React.JSX.Element {
   const { range } = timeline;
   const isPlaying = playState === 'playing';
   const dateLabel = new Date(playCursorMs).toLocaleString();
+  const transportLabel = isPlaying ? 'Pause timeline' : 'Play timeline';
 
   return (
     <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
       <Button
+        aria-label={transportLabel}
         className='h-6 w-6'
         onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
         size='icon'
+        title={transportLabel}
         type='button'
         variant='ghost'
       >
         {isPlaying ? '⏸' : '▶'}
       </Button>
       <Button
+        aria-label='Stop timeline'
         className='h-6 w-6'
         onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}
         size='icon'
+        title='Stop timeline'
         type='button'
         variant='ghost'
       >

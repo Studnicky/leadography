@@ -108,6 +108,9 @@ export type AppEventType =
   // ── Theme events ───────────────────────────────────────────────────────────
   | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
   | { 'palette': PaletteArtifactType; 'type': 'PALETTE_DERIVED'; }
+  // ── LLM backend events ──────────────────────────────────────────────────────
+  | { 'backend': string; 'type': 'SET_LLM_BACKEND'; }
+  | { 'type': 'RECHECK_LLM_BACKENDS'; }
   // ── UI events ──────────────────────────────────────────────────────────────
   | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
   | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }

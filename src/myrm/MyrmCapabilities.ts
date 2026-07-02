@@ -757,6 +757,65 @@ export namespace MyrmCapabilities {
       'type': 'command'
     },
 
+    // ── Source / schema confirmation commands ────────────────────────────────
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:confirm-source',
+        'additionalProperties': false,
+        'description': 'Args for the confirm-source command capability. All fields optional — defaults resolve from pending state.',
+        'examples': [
+          {},
+          { 'uploadId': 'upload-1' },
+          { 'model': 'everflow', 'uploadId': 'upload-1' }
+        ],
+        'properties': {
+          'model': {
+            'description': 'Vendor/model to confirm for the upload. Defaults to the detected model from the pending source-confirmation entry when omitted.',
+            'type': 'string'
+          },
+          'uploadId': {
+            'description': 'The upload identifier awaiting source confirmation. Defaults to the single pending upload (or the first, if several) when omitted.',
+            'type': 'string'
+          }
+        },
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to accept the detected source/vendor for an upload still awaiting confirmation. Omit uploadId/model to accept the detected values for the pending upload automatically. Dispatches CONFIRM_SOURCE.',
+      'name': 'confirm-source',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:confirm-mapping',
+        'additionalProperties': false,
+        'description': 'Args for the confirm-mapping command capability. All fields optional — defaults resolve from pending state.',
+        'examples': [
+          {},
+          { 'uploadId': 'upload-1' },
+          { 'mapping': { 'clickId': 'urn:leadography:ontology:clickId' }, 'uploadId': 'upload-1' }
+        ],
+        'properties': {
+          'mapping': {
+            'additionalProperties': { 'type': 'string' },
+            'description': 'Column name to predicate IRI mapping. Defaults to the suggested mapping from the pending schema-mapping proposal when omitted.',
+            'type': 'object'
+          },
+          'uploadId': {
+            'description': 'The upload identifier awaiting schema mapping confirmation. Defaults to the single pending upload (or the first, if several) when omitted.',
+            'type': 'string'
+          }
+        },
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to accept the suggested column mapping for an upload still awaiting confirmation. Omit uploadId/mapping to accept the suggested mapping for the pending upload automatically. Dispatches CONFIRM_MAPPING.',
+      'name': 'confirm-mapping',
+      'type': 'command'
+    },
+
     {
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:generate-demo',
@@ -904,6 +963,48 @@ export namespace MyrmCapabilities {
       },
       'description': 'Use when the user wants to change any generation config knob — seed, geo clustering, approval rates, payout/revenue ranges, empty-field rate, gzip, target countries, or record count — without triggering generation. Dispatches GEN_CONFIG_CHANGE with only the supplied fields; all others remain unchanged. Supply only the knobs you want to set; omit the rest. After setting config, the user can say "generate" to trigger ingestion.',
       'name': 'set-gen-config',
+      'type': 'command'
+    },
+
+    // ── LLM backend commands ────────────────────────────────────────────────
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-llm-backend',
+        'additionalProperties': false,
+        'description': 'Args for the set-llm-backend command capability.',
+        'examples': [
+          { 'backend': 'ollama' },
+          { 'backend': 'anthropic' },
+          { 'backend': 'none' }
+        ],
+        'properties': {
+          'backend': {
+            'description': 'The LLM backend to activate. Valid values: gemini-nano, gemini-api, web-llm, groq, cerebras, mistral, openrouter, anthropic, ollama, or none to disable the LLM.',
+            'enum': ['gemini-nano', 'gemini-api', 'web-llm', 'groq', 'cerebras', 'mistral', 'openrouter', 'anthropic', 'ollama', 'none'],
+            'type': 'string'
+          }
+        },
+        'required': ['backend'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to switch the active LLM backend used for Myrm\'s own reasoning (e.g. "use ollama", "switch to anthropic", "turn off the LLM"). Dispatches SET_LLM_BACKEND. Does not configure API keys — those remain a manual step in the Config tab.',
+      'name': 'set-llm-backend',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:recheck-llm-backends',
+        'additionalProperties': false,
+        'description': 'Args for the recheck-llm-backends command capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to re-probe which LLM backends are currently available/runnable (e.g. after installing Ollama or entering an API key). Dispatches RECHECK_LLM_BACKENDS so the Config tab re-checks backend status.',
+      'name': 'recheck-llm-backends',
       'type': 'command'
     }
 

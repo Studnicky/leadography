@@ -61,6 +61,7 @@ class InitialState {
       'insightCatalog': [],
       'insightPendingPreset': null,
       'insightResult': null,
+      'llmBackendCommand': null,
       'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
       'mapReady': false,
@@ -357,18 +358,23 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'insightCatalog': event.presets }
   };},
 
-  'INSIGHT_RESULT': (state, event) => {return {
-    'effects': [],
-    'state': {
-      ...state,
-      'insightPendingPreset': null,
-      'insightResult': {
-        'columns': event.columns,
-        'preset': state.insightPendingPreset ?? '',
-        'rows': event.rows
+  'INSIGHT_RESULT': (state, event) => {
+    const presetLabel = state.insightCatalog.find((p) => { return p.id === state.insightPendingPreset; })?.label
+      ?? state.insightPendingPreset
+      ?? '';
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'insightPendingPreset': null,
+        'insightResult': {
+          'columns': event.columns,
+          'preset': presetLabel,
+          'rows': event.rows
+        }
       }
-    }
-  };},
+    };
+  },
 
   'LOAD_COMPLETE': (state) => {return {
     'effects': [],
@@ -430,6 +436,14 @@ const REDUCERS: ReducerMapType = {
   'PLAY': (state) => {return {
     'effects': [],
     'state': { ...state, 'playState': 'playing' }
+  };},
+
+  'RECHECK_LLM_BACKENDS': (state) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'llmBackendCommand': { 'kind': 'recheck', 'nonce': (state.llmBackendCommand?.nonce ?? 0) + 1 }
+    }
   };},
 
   'REIFY_COMPLETE': (state) => {return {
@@ -598,6 +612,14 @@ const REDUCERS: ReducerMapType = {
   'SET_GROUP_BY': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'groupBy': event.groupBy }
+  };},
+
+  'SET_LLM_BACKEND': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'llmBackendCommand': { 'backend': event.backend, 'kind': 'set', 'nonce': (state.llmBackendCommand?.nonce ?? 0) + 1 }
+    }
   };},
 
   'SET_MAP_MODE': (state, event) => {return {

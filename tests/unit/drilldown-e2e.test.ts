@@ -951,6 +951,7 @@ describe('AppMachine — drilldown FSM event flow', () => {
         'leadCount': 2,
         'postbackCount': 1,
         'rejectedCount': 0,
+        'revenue': 120,
         'spend': 50,
         'totalCount': 8
       },

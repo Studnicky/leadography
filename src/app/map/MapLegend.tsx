@@ -10,7 +10,7 @@
  * @module
  */
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 
 import { Legend } from '../vocab/Legend.js';
 import { TierVocab } from '../vocab/TierVocab.js';
@@ -22,13 +22,20 @@ type LegendItemShape = {
   readonly 'symbol'?: React.ReactNode;
 };
 
+// Gap kept between the toggle and the panel, and as breathing room off the
+// viewport edge when the panel's height is clamped to available space.
+const PANEL_GAP_PX = 4;
+const PANEL_MAX_HEIGHT_VH_RATIO = 0.7;
+
 const PANEL_STYLE: React.CSSProperties = {
   'background': 'color-mix(in srgb, var(--background) 90%, transparent)',
   'border': '1px solid var(--border)',
   'borderRadius': '6px',
-  'maxHeight': '70vh',
+  'bottom': `calc(100% + ${PANEL_GAP_PX}px)`,
+  'left': 0,
   'overflowY': 'auto',
   'padding': '10px',
+  'position': 'absolute',
   'width': '192px'
 };
 
@@ -46,7 +53,6 @@ const TOGGLE_STYLE: React.CSSProperties = {
   'color': 'var(--foreground)',
   'cursor': 'pointer',
   'fontSize': '11px',
-  'marginBottom': '4px',
   'padding': '3px 8px'
 };
 
@@ -68,6 +74,11 @@ const HEATMAP_SYMBOL: React.ReactNode = (
 );
 
 const FAINT_SWATCH = 'rgba(200,200,200,0.28)';
+
+// Tier rows use the same colored-dot + label idiom as real clickable filter
+// controls elsewhere in the app; pin the cursor to signal this section is a
+// static reference key, not an interactive toggle.
+const TIER_LEGEND_STYLE: React.CSSProperties = { 'cursor': 'default' };
 
 const ENCODING_ITEMS: readonly LegendItemShape[] = [
   {
@@ -113,16 +124,54 @@ const ENCODING_ITEMS: readonly LegendItemShape[] = [
 /** Collapsible legend overlay for the deck.gl map canvas (2D and 3D modes). */
 export function MapLegend(): React.JSX.Element {
   const [open, setOpen] = useState(true);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const [panelMaxHeightPx, setPanelMaxHeightPx] = useState(
+    () => { return window.innerHeight * PANEL_MAX_HEIGHT_VH_RATIO; }
+  );
+
+  // The panel is anchored above the toggle (not the viewport), so its
+  // available height must be measured from the toggle's actual on-screen
+  // position rather than a fixed vh unit — the map canvas that hosts this
+  // overlay can be shorter than the full viewport, which decouples `vh`
+  // from the space really available above the anchor.
+  useLayoutEffect(() => {
+    if (toggleRef.current === null) {
+      return undefined;
+    }
+
+    function measure(): void {
+      const toggleEl = toggleRef.current;
+      if (toggleEl === null) {
+        return;
+      }
+      const availableAbovePx = toggleEl.getBoundingClientRect().top - PANEL_GAP_PX;
+      const capPx = window.innerHeight * PANEL_MAX_HEIGHT_VH_RATIO;
+      setPanelMaxHeightPx(Math.max(0, Math.min(availableAbovePx, capPx)));
+    }
+
+    measure();
+
+    const resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(overlayRef.current?.parentElement ?? document.body);
+    window.addEventListener('resize', measure);
+
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
 
   const tierItems = TierVocab.all().map((t) => {
     return { 'label': t.label, 'meaning': t.meaning, 'swatch': t.rgba };
   });
 
   return (
-    <div style={OVERLAY_STYLE}>
+    <div ref={overlayRef} style={OVERLAY_STYLE}>
       <button
         aria-label={open ? 'Hide map legend' : 'Show map legend'}
         onClick={() => { setOpen((v) => { return !v; }); }}
+        ref={toggleRef}
         style={TOGGLE_STYLE}
         title={open ? 'Hide map legend' : 'Show map legend'}
         type='button'
@@ -130,8 +179,10 @@ export function MapLegend(): React.JSX.Element {
         {'Legend'}
       </button>
       {open && (
-        <div style={PANEL_STYLE}>
-          <Legend items={tierItems} title='Pocket Tiers' />
+        <div style={{ ...PANEL_STYLE, 'maxHeight': panelMaxHeightPx }}>
+          <div style={TIER_LEGEND_STYLE}>
+            <Legend items={tierItems} title='Pocket Tiers' />
+          </div>
           <hr style={{ 'borderColor': 'var(--border)', 'margin': '8px 0' }} />
           <Legend items={ENCODING_ITEMS} title='Visual Encodings' />
         </div>

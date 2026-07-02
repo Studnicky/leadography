@@ -14,8 +14,10 @@ export const StorageKeys = {
   'LLM_API_KEYS': 'leadography-llm-keys',
   /** User-chosen LLM provider, or "none" to disable. */
   'LLM_BACKEND': 'leadography-llm-backend',
-  /** User's preferred Ollama model name. */
-  'OLLAMA_MODEL': 'leadography-ollama-model',
+  /** Per-provider preferred model name map. */
+  'LLM_PREFERRED_MODELS': 'leadography-llm-preferred-models',
   /** Myrm-driven onboarding state: { complete: boolean, step: number }. */
-  'ONBOARDING': 'leadography-onboarding'
+  'ONBOARDING': 'leadography-onboarding',
+  /** User's chosen theme: { mode, schema, seed }, for cross-reload persistence. */
+  'THEME': 'leadography-theme'
 } as const;

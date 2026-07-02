@@ -24,6 +24,8 @@ import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { MyrmStep } from '../../myrm/MyrmStep.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
+import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { Protocol } from '../worker/protocol.js';
 
@@ -36,6 +38,8 @@ type RunInputType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
+  readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
+  readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
   readonly 'question': string;
 };
@@ -89,6 +93,8 @@ export class MyrmAgent {
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'pendingSchemaMapping': new Map(),
+        'pendingSourceConfirm': new Map(),
         'pockets': [],
         'question': ''
       });

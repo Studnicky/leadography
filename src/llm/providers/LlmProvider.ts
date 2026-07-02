@@ -15,14 +15,14 @@ import type { BackendAvailabilityType, LlmWorkerConfigType } from './ProviderId.
 import { ActiveBackend } from './ActiveBackend.js';
 import { ApiKeyStore } from './ApiKeyStore.js';
 import { BackendMatrix } from './BackendMatrix.js';
-import { OllamaModels } from './OllamaModels.js';
+import { PreferredModels } from './PreferredModels.js';
 import { ProviderInstantiator } from './ProviderInstantiator.js';
 
 export class LlmProvider {
   static async resolve(): Promise<LlmClientInterface | null> {
     const keys = ApiKeyStore.load();
-    const preferredOllamaModel = OllamaModels.loadModel();
-    const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredOllamaModel': preferredOllamaModel });
+    const preferredModels = PreferredModels.load();
+    const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredModels': preferredModels });
     const activeId = ActiveBackend.load();
 
     if (activeId === 'none') { return null; }
@@ -56,8 +56,8 @@ export class LlmProvider {
    */
   static async resolveConfig(): Promise<LlmWorkerConfigType | null> {
     const keys = ApiKeyStore.load();
-    const preferredOllamaModel = OllamaModels.loadModel();
-    const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredOllamaModel': preferredOllamaModel });
+    const preferredModels = PreferredModels.load();
+    const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredModels': preferredModels });
     const activeId = ActiveBackend.load();
 
     if (activeId === 'none') { return null; }
@@ -81,7 +81,7 @@ export class LlmProvider {
 
   static async status(): Promise<readonly BackendAvailabilityType[]> {
     const keys = ApiKeyStore.load();
-    const preferredOllamaModel = OllamaModels.loadModel();
-    return await BackendMatrix.detect({ 'apiKeys': keys, 'preferredOllamaModel': preferredOllamaModel });
+    const preferredModels = PreferredModels.load();
+    return await BackendMatrix.detect({ 'apiKeys': keys, 'preferredModels': preferredModels });
   }
 }

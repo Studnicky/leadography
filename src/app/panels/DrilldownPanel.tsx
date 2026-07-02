@@ -75,6 +75,12 @@ class DrilldownMetrics {
     return counters.approvedCount / counters.leadCount;
   }
 
+  /** Margin: (revenue − spend) / revenue as a fraction. Null when revenue is not computable. */
+  static margin(counters: CountersType): null | number {
+    if (counters.revenue <= 0) { return null; }
+    return (counters.revenue - counters.spend) / counters.revenue;
+  }
+
   /** Format a dollar amount compactly. */
   static formatCurrency(value: number): string {
     const result = value.toLocaleString('en-US', { 'currency': 'USD', 'maximumFractionDigits': 2, 'minimumFractionDigits': 2, 'style': 'currency' });
@@ -111,6 +117,7 @@ type SignalMetricsPropsType = {
 function SignalMetrics({ counters }: SignalMetricsPropsType): React.JSX.Element {
   const cpl = DrilldownMetrics.cpl(counters);
   const approvedRate = DrilldownMetrics.approvedRate(counters);
+  const margin = DrilldownMetrics.margin(counters);
 
   return (
     <div
@@ -134,7 +141,7 @@ function SignalMetrics({ counters }: SignalMetricsPropsType): React.JSX.Element 
       <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
       <MetricCell
         label="Margin"
-        value={null}
+        value={margin !== null ? DrilldownMetrics.formatRate(margin) : null}
       />
     </div>
   );
@@ -215,6 +222,9 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
   const sharePercent = rootCount > 0
     ? `${((node.recordCount / rootCount) * 100).toFixed(1)}%`
     : null;
+  const cpl = DrilldownMetrics.cpl(node.counters);
+  const approvedRate = DrilldownMetrics.approvedRate(node.counters);
+  const margin = DrilldownMetrics.margin(node.counters);
 
   if (depth === 0 && node.property === null) {
     return (
@@ -267,6 +277,26 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
         <td className='py-1 text-right pl-2'>
           <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
             {sharePercent ?? <span>&mdash;</span>}
+          </span>
+        </td>
+        <td className='py-1 text-right pl-2'>
+          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+            {cpl !== null ? DrilldownMetrics.formatCurrency(cpl) : <span>&mdash;</span>}
+          </span>
+        </td>
+        <td className='py-1 text-right pl-2'>
+          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+            {node.counters.spend > 0 ? DrilldownMetrics.formatCurrency(node.counters.spend) : <span>&mdash;</span>}
+          </span>
+        </td>
+        <td className='py-1 text-right pl-2'>
+          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+            {approvedRate !== null ? DrilldownMetrics.formatRate(approvedRate) : <span>&mdash;</span>}
+          </span>
+        </td>
+        <td className='py-1 text-right pl-2'>
+          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+            {margin !== null ? DrilldownMetrics.formatRate(margin) : <span>&mdash;</span>}
           </span>
         </td>
       </tr>
@@ -329,6 +359,10 @@ export function DrilldownPanel(): React.JSX.Element {
                 <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1'>Group</th>
                 <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right'>Records</th>
                 <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Share</th>
+                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>CPL</th>
+                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Spend</th>
+                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Appr %</th>
+                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Margin</th>
               </tr>
             </thead>
             <tbody>

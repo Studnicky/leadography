@@ -1,6 +1,7 @@
 /**
  * camera-control-fsm.test.ts — FSM plumbing tests for Myrm-driven camera control
- * (CAMERA_CONTROL, FOCUS_POCKET) and their Myrm capability handlers.
+ * (CAMERA_CONTROL, FOCUS_POCKET), LLM backend selection (SET_LLM_BACKEND,
+ * RECHECK_LLM_BACKENDS), and their Myrm capability handlers.
  *
  * Drives the real AppMachine and MyrmActions (no mocks).
  *
@@ -70,6 +71,66 @@ test('FOCUS_POCKET sets state.graphFocusRequest with incrementing nonce', () => 
   assert.deepEqual(second.state.graphFocusRequest, { 'nonce': 2, 'pocketId': 'geo:us:ca:la' });
 });
 
+// ── RECHECK_LLM_BACKENDS reducer ─────────────────────────────────────────────
+
+test('RECHECK_LLM_BACKENDS sets state.llmBackendCommand with nonce=1 on first dispatch', () => {
+  const machine = new AppMachine();
+  const initial = machine.getInitialState();
+  assert.equal(initial.llmBackendCommand, null);
+
+  const { state } = machine.reduce(initial, { 'type': 'RECHECK_LLM_BACKENDS' });
+
+  assert.deepEqual(state.llmBackendCommand, { 'kind': 'recheck', 'nonce': 1 });
+});
+
+test('RECHECK_LLM_BACKENDS nonce increments on repeated dispatch, keeping kind recheck', () => {
+  const machine = new AppMachine();
+  const initial = machine.getInitialState();
+
+  const first = machine.reduce(initial, { 'type': 'RECHECK_LLM_BACKENDS' });
+  const second = machine.reduce(first.state, { 'type': 'RECHECK_LLM_BACKENDS' });
+
+  assert.deepEqual(first.state.llmBackendCommand, { 'kind': 'recheck', 'nonce': 1 });
+  assert.deepEqual(second.state.llmBackendCommand, { 'kind': 'recheck', 'nonce': 2 });
+});
+
+// ── SET_LLM_BACKEND reducer ───────────────────────────────────────────────────
+
+test('SET_LLM_BACKEND sets state.llmBackendCommand with nonce=1 on first dispatch', () => {
+  const machine = new AppMachine();
+  const initial = machine.getInitialState();
+
+  const { state } = machine.reduce(initial, { 'backend': 'ollama', 'type': 'SET_LLM_BACKEND' });
+
+  assert.deepEqual(state.llmBackendCommand, { 'backend': 'ollama', 'kind': 'set', 'nonce': 1 });
+});
+
+test('SET_LLM_BACKEND nonce increments and backend updates on repeated dispatch', () => {
+  const machine = new AppMachine();
+  const initial = machine.getInitialState();
+
+  const first = machine.reduce(initial, { 'backend': 'ollama', 'type': 'SET_LLM_BACKEND' });
+  const second = machine.reduce(first.state, { 'backend': 'anthropic', 'type': 'SET_LLM_BACKEND' });
+
+  assert.deepEqual(first.state.llmBackendCommand, { 'backend': 'ollama', 'kind': 'set', 'nonce': 1 });
+  assert.deepEqual(second.state.llmBackendCommand, { 'backend': 'anthropic', 'kind': 'set', 'nonce': 2 });
+});
+
+test('SET_LLM_BACKEND and RECHECK_LLM_BACKENDS share the same nonce counter', () => {
+  const machine = new AppMachine();
+  const initial = machine.getInitialState();
+
+  const first = machine.reduce(initial, { 'backend': 'ollama', 'type': 'SET_LLM_BACKEND' });
+  const second = machine.reduce(first.state, { 'type': 'RECHECK_LLM_BACKENDS' });
+  const third = machine.reduce(second.state, { 'backend': 'anthropic', 'type': 'SET_LLM_BACKEND' });
+
+  assert.equal(first.state.llmBackendCommand?.nonce, 1);
+  assert.equal(second.state.llmBackendCommand?.nonce, 2);
+  assert.equal(third.state.llmBackendCommand?.nonce, 3);
+  assert.deepEqual(second.state.llmBackendCommand, { 'kind': 'recheck', 'nonce': 2 });
+  assert.deepEqual(third.state.llmBackendCommand, { 'backend': 'anthropic', 'kind': 'set', 'nonce': 3 });
+});
+
 // ── MyrmActions capability handlers ──────────────────────────────────────────
 
 test('pan-view produces the correct CAMERA_CONTROL event per direction', () => {
@@ -126,4 +187,30 @@ test('focus-pocket with invalid or missing args produces []', () => {
   assert.deepEqual(MyrmActions.toEvents('focus-pocket', {}, noopLookup, makeId), []);
   assert.deepEqual(MyrmActions.toEvents('focus-pocket', { 'pocketId': 42 }, noopLookup, makeId), []);
   assert.deepEqual(MyrmActions.toEvents('focus-pocket', { 'pocketId': '' }, noopLookup, makeId), []);
+});
+
+// ── set-llm-backend / recheck-llm-backends capability handlers ──────────────
+
+test('set-llm-backend produces a SET_LLM_BACKEND event for each valid backend id', () => {
+  assert.deepEqual(
+    MyrmActions.toEvents('set-llm-backend', { 'backend': 'ollama' }, noopLookup, makeId),
+    [{ 'backend': 'ollama', 'type': 'SET_LLM_BACKEND' }]
+  );
+  assert.deepEqual(
+    MyrmActions.toEvents('set-llm-backend', { 'backend': 'anthropic' }, noopLookup, makeId),
+    [{ 'backend': 'anthropic', 'type': 'SET_LLM_BACKEND' }]
+  );
+  assert.deepEqual(
+    MyrmActions.toEvents('set-llm-backend', { 'backend': 'none' }, noopLookup, makeId),
+    [{ 'backend': 'none', 'type': 'SET_LLM_BACKEND' }]
+  );
+});
+
+test('set-llm-backend with an invalid or missing backend produces []', () => {
+  assert.deepEqual(MyrmActions.toEvents('set-llm-backend', { 'backend': 'chatgpt' }, noopLookup, makeId), []);
+  assert.deepEqual(MyrmActions.toEvents('set-llm-backend', {}, noopLookup, makeId), []);
+});
+
+test('recheck-llm-backends produces a RECHECK_LLM_BACKENDS event unconditionally', () => {
+  assert.deepEqual(MyrmActions.toEvents('recheck-llm-backends', {}, noopLookup, makeId), [{ 'type': 'RECHECK_LLM_BACKENDS' }]);
 });

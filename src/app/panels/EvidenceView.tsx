@@ -11,6 +11,8 @@
 
 import React from 'react';
 
+import type { Protocol } from '../worker/protocol.js';
+
 import { useAppState } from '../react/useAppState.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
@@ -56,6 +58,34 @@ class Metric {
     if (format === 'currency') { return `$${value.toFixed(2)}`; }
     // percent
     return `${(value * 100).toFixed(1)}%`;
+  }
+}
+
+// ── Threshold sentence ───────────────────────────────────────────────────────
+
+/**
+ * The tier whose floor bounds `tier`, per `scoreBandTier`'s banding: scale is
+ * measured against its own floor, watchlist against its own floor, and both
+ * uncertain and poison are measured against the poison floor (uncertain sits
+ * at/above it, poison sits below it).
+ */
+const TIER_FLOOR_OWNER: ReadonlyMap<Protocol.LeadTierType, Protocol.LeadTierType> = new Map([
+  ['poison', 'poison'],
+  ['scale', 'scale'],
+  ['uncertain', 'poison'],
+  ['watchlist', 'watchlist']
+]);
+
+/** Builds the "Score X% — {direction} the {floor} floor of Y%" evidence sentence. */
+class ThresholdSentence {
+  /** 'below' for poison (score fell short of its floor); otherwise 'at or above'. */
+  static direction(tier: Protocol.LeadTierType): string {
+    return tier === 'poison' ? 'below' : 'at or above';
+  }
+
+  /** The tier whose floor is the relevant boundary for `tier`. */
+  static floorOwner(tier: Protocol.LeadTierType): Protocol.LeadTierType {
+    return TIER_FLOOR_OWNER.get(tier) ?? tier;
   }
 }
 
@@ -158,14 +188,23 @@ export function EvidenceView(): React.JSX.Element {
             </dd>
             <dt>Score vs floor</dt>
             <dd>
-              {(ev.evidence.confidence * 100).toFixed(0)}% vs{' '}
-              <TermHint term={ev.evidence.tier}>
-                {TierVocab.get(ev.evidence.tier).label}
+              Score {(ev.evidence.confidence * 100).toFixed(0)}%
+              {' — '}{ThresholdSentence.direction(ev.evidence.tier)} the{' '}
+              <TermHint term={ThresholdSentence.floorOwner(ev.evidence.tier)}>
+                {TierVocab.get(ThresholdSentence.floorOwner(ev.evidence.tier)).label}
               </TermHint>
-              {' '}floor {ev.evidence.thresholdCrossed}
+              {' '}floor of {(Number(ev.evidence.thresholdCrossed) * 100).toFixed(0)}%
             </dd>
             <dt>Sample</dt>
             <dd>{ev.evidence.sampleSize.toLocaleString()} records</dd>
+            {ev.evidence.duplicateCount > 0 && (
+              <>
+                <dt>Duplicates</dt>
+                <dd>
+                  {ev.evidence.duplicateCount.toLocaleString()} possible duplicate{ev.evidence.duplicateCount === 1 ? '' : 's'}
+                </dd>
+              </>
+            )}
           </dl>
           <InputsBreakdown inputs={ev.evidence.inputs} />
           {narrative !== null && (

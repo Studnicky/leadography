@@ -25,8 +25,6 @@ export function UploadPanel(): React.JSX.Element {
 
   return (
     <section aria-label='Upload' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
-      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Upload</h3>
-
       <div
         role='button'
         tabIndex={0}

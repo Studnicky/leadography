@@ -83,6 +83,8 @@ export type AppStateType = {
   'insightPendingPreset': string | null;
   'insightResult': InsightResultType | null;
 
+  'llmBackendCommand': { 'backend': string; 'kind': 'set'; 'nonce': number } | { 'kind': 'recheck'; 'nonce': number } | null;
+
   /** PocketIds whose totalCount is below the minimum confidence sample. */
   'lowSamplePocketIds': Set<string>;
   'mapMode': MapModeType;

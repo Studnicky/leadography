@@ -90,7 +90,9 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
   constructor(services: DagServices.Interface) {
     super();
     this.#services = services;
-    this.#candidateIndex = new EntityCandidateIndex(services.embedder, services.vecStore);
+    this.#candidateIndex = new EntityCandidateIndex(services.embedder, services.vecStore, {
+      'collection': services.config.vectorCollection
+    });
   }
 
   get outputSchema(): Record<Output, { 'type': 'object' }> {
@@ -171,25 +173,11 @@ export class ReifyEntitiesNode extends ScalarNode<GraphioRowState, Output> {
       requiredFields[key] = canonicalRecord[key];
     }
 
-    try {
-      state.recordIri = this.#services.iriMint.forRecord({
-        'recordType': recordType,
-        'requiredFields': requiredFields,
-        'sourceLocator': { 'sourceFileId': fileId, 'sourceRowNumber': rowIndex }
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      state.rejects.push({
-        'detectedModel': detectedModel,
-        'fileId': fileId,
-        'rawRow': rawRow,
-        'reason': `IRI minting failed in graphio reify: ${message}`,
-        'rowIndex': rowIndex,
-        'stage': 'reify',
-        'timestamp': Date.now()
-      });
-      return NodeOutputBuilder.of('rejected');
-    }
+    state.recordIri = this.#services.iriMint.forRecord({
+      'recordType': recordType,
+      'requiredFields': requiredFields,
+      'sourceLocator': { 'sourceFileId': fileId, 'sourceRowNumber': rowIndex }
+    });
 
     // SECONDARY: vector cosine candidates for alias linking
     try {

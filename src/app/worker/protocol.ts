@@ -105,6 +105,8 @@ export namespace Protocol {
   /** Evidence block for a selected pocket (cold-path query result). */
   export type EvidencePayloadType = {
     'confidence': number;
+    /** Count of owl:sameAs co-references found for the pocket's representative record. */
+    'duplicateCount': number;
     'inputs': Record<string, unknown>;
     'lat': number;
     'lng': number;
@@ -115,13 +117,32 @@ export namespace Protocol {
   };
 
   /**
+   * Additive counter set shared by the pocket-level drilldown payload and
+   * every node in the drilldown tree — click/lead/postback/approve/reject/
+   * spend/revenue totals for the records under that scope.
+   */
+  export type DrilldownCountersType = {
+    'approvedCount': number;
+    'clickCount': number;
+    'leadCount': number;
+    'postbackCount': number;
+    'rejectedCount': number;
+    'revenue': number;
+    'spend': number;
+    'totalCount': number;
+  };
+
+  /**
    * Serialisable node in the DrillDown tree returned for a drilldown query.
    * `value` is a human-readable string label. `richValue` carries the structured
    * group value for type-aware panel rendering (date range, CIDR, numeric range,
    * semver, sequential, or alphabetic). `recordCount` is the total leaf records
-   * under this node's subtree.
+   * under this node's subtree. `counters` is the same subtree's records
+   * classified and summed bottom-up, so CPL/spend/approved-rate/margin are
+   * computable at every level of the tree, not just the pocket-level aggregate.
    */
   export type DrilldownGroupNodeType = {
+    'counters': DrilldownCountersType;
     'grouped': DrilldownGroupNodeType[] | null;
     'property': null | string;
     'recordCount': number;
@@ -132,15 +153,7 @@ export namespace Protocol {
 
   /** Drilldown payload: sample IRIs, counters, and hierarchical group tree. */
   export type DrilldownPayloadType = {
-    'counters': {
-      'approvedCount': number;
-      'clickCount': number;
-      'leadCount': number;
-      'postbackCount': number;
-      'rejectedCount': number;
-      'spend': number;
-      'totalCount': number;
-    };
+    'counters': DrilldownCountersType;
     /** Root of the DrillDown tree; null when no records are available. */
     'groupRoot': DrilldownGroupNodeType | null;
     'pocketId': string;

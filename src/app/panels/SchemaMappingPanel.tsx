@@ -14,6 +14,11 @@ import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { Select } from '../ui/Select.js';
+import { SelectContent } from '../ui/SelectContent.js';
+import { SelectItem } from '../ui/SelectItem.js';
+import { SelectTrigger } from '../ui/SelectTrigger.js';
+import { SelectValue } from '../ui/SelectValue.js';
 import { Humanize } from '../vocab/Humanize.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -51,6 +56,9 @@ const PREDICATE_OPTIONS: string[] = [
   LeadographyIris.fbclidPred
 ];
 
+/** Sentinel value for the "skip this column" option — Radix Select forbids an empty-string item value. */
+const SKIP_VALUE = '__skip__';
+
 /** Derive a human-readable label for a predicate IRI's final `:`-segment. */
 function _predicateLabel(iri: string): string {
   const segments = iri.split(':');
@@ -71,7 +79,7 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
 
   const initial: Record<string, string> = {};
   for (const col of proposal.columns) {
-    initial[col.column] = col.predicateIRI ?? '';
+    initial[col.column] = col.predicateIRI ?? SKIP_VALUE;
   }
   const [mapping, setMapping] = useState<Record<string, string>>(initial);
 
@@ -86,7 +94,7 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
   function handleConfirm(): void {
     const confirmed: Record<string, string> = {};
     for (const [col, iri] of Object.entries(mapping)) {
-      if (iri !== '') {
+      if (iri !== SKIP_VALUE) {
         confirmed[col] = iri;
       }
     }
@@ -116,17 +124,21 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
             <tr key={col.column} className="border-t border-[var(--border-subtle)]">
               <td className="py-1 pr-2 text-[var(--foreground)] font-mono align-middle">{col.column}</td>
               <td className="py-1 pr-2 align-middle">
-                <select
-                  className="w-full h-7 rounded border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
-                  value={mapping[col.column] ?? ''}
-                  onChange={e => { handleChange(col.column, e.target.value); }}
+                <Select
+                  value={mapping[col.column] ?? SKIP_VALUE}
+                  onValueChange={v => { handleChange(col.column, v); }}
                 >
-                  <option value=''>— skip —</option>
-                  {PREDICATE_OPTIONS.map(opt => {return (
-                    <option key={opt} title={opt} value={opt}>{_predicateLabel(opt)}</option>
-                  );})}
-                </select>
-                {mapping[col.column] !== '' ? (
+                  <SelectTrigger size="sm" className="w-full min-w-32 text-[11px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SKIP_VALUE}>— skip —</SelectItem>
+                    {PREDICATE_OPTIONS.map(opt => {return (
+                      <SelectItem key={opt} title={opt} value={opt}>{_predicateLabel(opt)}</SelectItem>
+                    );})}
+                  </SelectContent>
+                </Select>
+                {mapping[col.column] !== SKIP_VALUE ? (
                   <div className="text-[9px] text-[var(--foreground-faint)] font-mono mt-0.5 truncate">
                     {mapping[col.column]}
                   </div>
@@ -157,7 +169,6 @@ export function SchemaMappingPanel(): React.JSX.Element | null {
 
   return (
     <section aria-label='Schema Mapping' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
-      <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Map Columns to Predicates</h3>
       {Array.from(state.pendingSchemaMapping.values()).map(proposal => {return (
         <ProposalForm key={proposal.uploadId} proposal={proposal} />
       );})}

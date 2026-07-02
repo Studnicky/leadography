@@ -5,6 +5,8 @@
  * @module
  */
 
+import type { LlmModelType } from '@studnicky/dagonizer/entities';
+
 export type ProviderIdType =
   | 'gemini-nano'
   | 'gemini-api'
@@ -20,6 +22,7 @@ export type BackendAvailabilityType = {
   'displayName': string;
   'hint'?: string;
   'id': ProviderIdType;
+  'models'?: LlmModelType[];
   'needsAction': 'download' | 'api-key' | null;
   'resolvedModel'?: string;
   'runnable': boolean;
@@ -27,7 +30,7 @@ export type BackendAvailabilityType = {
 
 export interface DetectionInputsInterface {
   readonly 'apiKeys'?: Partial<Record<ProviderIdType, string>>;
-  readonly 'preferredOllamaModel'?: string;
+  readonly 'preferredModels'?: Partial<Record<ProviderIdType, string>>;
 }
 
 export type PickBestOptionsType = {

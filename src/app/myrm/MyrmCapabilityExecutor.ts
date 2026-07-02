@@ -47,6 +47,59 @@ function isParamsRecord(value: unknown): value is Record<string, number | string
   });
 }
 
+/** Resolves confirm-source args from pending state — defaults uploadId and model when omitted. */
+class ConfirmSourceArgs {
+  static resolve(args: Record<string, unknown>, state: MyrmState): Record<string, unknown> {
+    const resolved: Record<string, unknown> = { ...args };
+    let uploadId = typeof args['uploadId'] === 'string' ? args['uploadId'] : undefined;
+    let entry = uploadId !== undefined ? state.pendingSourceConfirm.get(uploadId) : undefined;
+    if (entry === undefined && uploadId === undefined) {
+      const first = state.pendingSourceConfirm.values().next();
+      if (first.done !== true) {
+        entry = first.value;
+        uploadId = entry.uploadId;
+      }
+    }
+    if (uploadId !== undefined) { resolved['uploadId'] = uploadId; }
+    if (typeof resolved['model'] !== 'string' && entry !== undefined) {
+      resolved['model'] = entry.detectedModel;
+    }
+    return resolved;
+  }
+}
+
+/** Resolves confirm-mapping args from pending state — defaults uploadId and mapping when omitted. */
+class ConfirmMappingArgs {
+  static resolve(args: Record<string, unknown>, state: MyrmState): Record<string, unknown> {
+    const resolved: Record<string, unknown> = { ...args };
+    let uploadId = typeof args['uploadId'] === 'string' ? args['uploadId'] : undefined;
+    let entry = uploadId !== undefined ? state.pendingSchemaMapping.get(uploadId) : undefined;
+    if (entry === undefined && uploadId === undefined) {
+      const first = state.pendingSchemaMapping.values().next();
+      if (first.done !== true) {
+        entry = first.value;
+        uploadId = entry.uploadId;
+      }
+    }
+    if (uploadId !== undefined) { resolved['uploadId'] = uploadId; }
+    const hasMapping = typeof resolved['mapping'] === 'object' && resolved['mapping'] !== null && !Array.isArray(resolved['mapping']);
+    if (!hasMapping && entry !== undefined) {
+      const suggested: Record<string, string> = {};
+      for (const col of entry.columns) {
+        if (col.predicateIRI !== null) { suggested[col.column] = col.predicateIRI; }
+      }
+      resolved['mapping'] = suggested;
+    }
+    return resolved;
+  }
+}
+
+/** Dispatch map from command capability name to its pending-state args resolver. */
+const confirmArgsResolvers: Record<string, (args: Record<string, unknown>, state: MyrmState) => Record<string, unknown>> = {
+  'confirm-mapping': ConfirmMappingArgs.resolve,
+  'confirm-source': ConfirmSourceArgs.resolve
+};
+
 const queryHandlers: Record<string, HandlerFnType> = {
 
   'describe-schema': (_args, _state, _deps): Promise<string> => {
@@ -327,7 +380,9 @@ export class MyrmCapabilityExecutor {
 
     // Command capabilities — delegate to MyrmActions.toEvents.
     try {
-      const events = MyrmActions.toEvents(capability, args, deps.lookup, deps.makeQueryId);
+      const resolveArgs = confirmArgsResolvers[capability];
+      const resolvedArgs = resolveArgs !== undefined ? resolveArgs(args, state) : args;
+      const events = MyrmActions.toEvents(capability, resolvedArgs, deps.lookup, deps.makeQueryId);
       if (events.length === 0) {
         const known = MyrmCapabilities.byName(capability);
         if (known === undefined) {

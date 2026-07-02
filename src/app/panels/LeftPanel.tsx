@@ -22,8 +22,18 @@ import { Checkbox } from '../ui/checkbox.js';
 import { Collapsible } from '../ui/Collapsible.js';
 import { CollapsibleContent } from '../ui/CollapsibleContent.js';
 import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
+import { DualSlider } from '../ui/DualSlider.js';
 import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
+import { ScrollArea } from '../ui/ScrollArea.js';
+import { Select } from '../ui/Select.js';
+import { SelectContent } from '../ui/SelectContent.js';
+import { SelectItem } from '../ui/SelectItem.js';
+import { SelectTrigger } from '../ui/SelectTrigger.js';
+import { SelectValue } from '../ui/SelectValue.js';
+import { Tooltip } from '../ui/Tooltip.js';
+import { TooltipContent } from '../ui/TooltipContent.js';
+import { TooltipTrigger } from '../ui/TooltipTrigger.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { DemoDataPanel } from './DemoDataPanel.js';
 import { SchemaMappingPanel } from './SchemaMappingPanel.js';
@@ -62,15 +72,6 @@ const FIELD_LABEL_OVERRIDES: Record<string, string> = {
   'sourceEval.spikeContaminationSlope': 'Spike penalty steepness'
 };
 
-const THEME_SEED_PRESETS: readonly string[] = [
-  '#7FE7D8',
-  '#9B7FE7',
-  '#E7C77F',
-  '#E77F9B',
-  '#7FA8E7',
-  '#7FE79B'
-];
-
 const FIELD_HELP_OVERRIDES: Record<string, string> = {
   'sourceEval.baselineMax': 'How many past readings to remember per source before the oldest ones age out.',
   'sourceEval.bucketCount': 'How many time slices make up the full observation window.',
@@ -81,6 +82,10 @@ const FIELD_HELP_OVERRIDES: Record<string, string> = {
   'sourceEval.spikeContaminationMax': "The biggest single penalty a traffic spike can apply to a source's score.",
   'sourceEval.spikeContaminationSlope': 'How quickly the penalty grows as a spike gets more severe.'
 };
+
+// Fields whose UX role is a rate/threshold/sensitivity control even though their
+// numeric ceiling exceeds 1 — control-type follows role, not raw bounds.
+const RATE_FIELD_PATHS = new Set<string>(['sourceEval.driftSigma']);
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
@@ -157,9 +162,29 @@ function _buildSetConfig(
   };
 }
 
+function _buildDualSetConfig(
+  groupKey: string,
+  minFieldKey: string,
+  maxFieldKey: string,
+  minValue: number,
+  maxValue: number
+): Extract<AppEventType, { 'type': 'SET_CONFIG' }> {
+  const fieldPatch: Record<string, number> = {};
+  fieldPatch[minFieldKey] = minValue;
+  fieldPatch[maxFieldKey] = maxValue;
+  const configPatch: Record<string, Record<string, number>> = {};
+  configPatch[groupKey] = fieldPatch;
+  return { 'config': configPatch, 'type': 'SET_CONFIG' };
+}
+
 function _numStep(ctrl: Extract<SchemaIntrospect.ControlType, { 'type': 'number' }>): number {
   if (ctrl.step !== undefined) { return ctrl.step; }
   return ctrl.max !== undefined && ctrl.max <= 1 ? 0.01 : 1;
+}
+
+function _isRateField(path: string, ctrl: Extract<SchemaIntrospect.ControlType, { 'type': 'number' }>): boolean {
+  if (RATE_FIELD_PATHS.has(path)) { return true; }
+  return ctrl.max !== undefined && ctrl.max <= 1;
 }
 
 function _renderField(
@@ -185,7 +210,7 @@ function _renderField(
 
   if (ctrl.type === 'number') {
     const step = _numStep(ctrl);
-    const useSlider = ctrl.max !== undefined && ctrl.max <= 1;
+    const isRate = _isRateField(field.path, ctrl);
     return (
       <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
         <div className="flex items-center justify-between">
@@ -194,19 +219,27 @@ function _renderField(
             {field.path === 'sourceEval.bucketMs' ? Humanize.duration(value as number) : (value as number).toFixed(step < 1 ? 2 : 0)}
           </span>
         </div>
-        <input
-          max={ctrl.max}
-          min={ctrl.min}
-          step={step}
-          type={useSlider ? 'range' : 'number'}
-          value={value as number}
-          className={
-            useSlider
-              ? 'w-full accent-[var(--primary)]'
-              : 'w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring'
-          }
-          onChange={(e) => { dispatch(_buildSetConfig(field.path, Number(e.target.value), config)); }}
-        />
+        {isRate ? (
+          <input
+            max={ctrl.max}
+            min={ctrl.min}
+            step={step}
+            type='range'
+            value={value as number}
+            className='w-full accent-[var(--primary)]'
+            onChange={(e) => { dispatch(_buildSetConfig(field.path, Number(e.target.value), config)); }}
+          />
+        ) : (
+          <Input
+            type='number'
+            max={ctrl.max}
+            min={ctrl.min}
+            step={step}
+            value={value as number}
+            className='w-full h-7 text-[11px]'
+            onChange={(e) => { dispatch(_buildSetConfig(field.path, Number(e.target.value), config)); }}
+          />
+        )}
       </div>
     );
   }
@@ -215,13 +248,14 @@ function _renderField(
     return (
       <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
         <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
-        <select
-          className="w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
-          value={value as string}
-          onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, config)); }}
-        >
-          {ctrl.options.map((opt) => { return <option key={opt} value={opt}>{opt}</option>; })}
-        </select>
+        <Select value={value as string} onValueChange={(v) => { dispatch(_buildSetConfig(field.path, v, config)); }}>
+          <SelectTrigger size='sm' className='w-full text-[11px]'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ctrl.options.map((opt) => { return <SelectItem key={opt} value={opt}>{opt}</SelectItem>; })}
+          </SelectContent>
+        </Select>
       </div>
     );
   }
@@ -267,6 +301,53 @@ function _renderSubGrouped(
   });
 }
 
+// ── Dual-slider (true min/max range pair) fields ──────────────────────────────
+
+function _renderDualSliderField(
+  groupKey: string,
+  minField: SchemaIntrospect.FieldDescriptorType,
+  maxField: SchemaIntrospect.FieldDescriptorType,
+  config: ConfigEntity.Type,
+  dispatch: (event: AppEventType) => void,
+  sectionLabel: string
+): React.JSX.Element {
+  const minCtrl = minField.control;
+  const maxCtrl = maxField.control;
+  const minBound = minCtrl.type === 'number' ? (minCtrl.min ?? 0) : 0;
+  const maxBound = maxCtrl.type === 'number' ? (maxCtrl.max ?? 1) : 1;
+  const step = minCtrl.type === 'number' ? _numStep(minCtrl) : 1;
+  const minValue = _getConfigValue(config, minField.path) as number;
+  const maxValue = _getConfigValue(config, maxField.path) as number;
+  const minKey = minField.path.split('.').at(-1) ?? '';
+  const maxKey = maxField.path.split('.').at(-1) ?? '';
+  const format = (v: number): string => { return step < 1 ? v.toFixed(2) : v.toLocaleString(); };
+
+  return (
+    <div className='space-y-1 py-1.5'>
+      <div className='flex items-center justify-between'>
+        <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>{sectionLabel}</Label>
+        <span className='font-mono text-[11px] text-[var(--foreground)]'>{format(minValue)}{' – '}{format(maxValue)}</span>
+      </div>
+      <DualSlider
+        min={minBound}
+        max={maxBound}
+        step={step}
+        value={[minValue, maxValue]}
+        thumbLabels={[minField.label, maxField.label]}
+        onValueChange={(next) => {
+          const nextMin = next[0] ?? minValue;
+          const nextMax = next[1] ?? maxValue;
+          dispatch(_buildDualSetConfig(groupKey, minKey, maxKey, nextMin, nextMax));
+        }}
+      />
+      <div className='flex items-center justify-between text-[10px] text-[var(--foreground-faint)]'>
+        <span title={minField.description}>{minField.label}</span>
+        <span title={maxField.description}>{maxField.label}</span>
+      </div>
+    </div>
+  );
+}
+
 // ── AccordionSection ──────────────────────────────────────────────────────────
 
 function _AccordionSection({ children, defaultOpen = false, helpContext, label }: {
@@ -276,77 +357,32 @@ function _AccordionSection({ children, defaultOpen = false, helpContext, label }
   'label': string;
 }): React.JSX.Element {
   const [open, setOpen] = useState(defaultOpen);
-  const dispatch = useDispatch();
   return (
     <Collapsible open={open} onOpenChange={setOpen} className='border-b border-[var(--border-subtle)]'>
-      <CollapsibleTrigger className='w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-raised)]'>
-        <span className='flex items-center gap-1.5'>
-          {label}
-          {helpContext !== undefined && (
-            <button
+      <div className='w-full flex items-center hover:bg-[var(--surface-raised)]'>
+        <CollapsibleTrigger className='flex-1 flex items-center justify-between px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] hover:text-[var(--foreground)] text-left'>
+          <span>{label}</span>
+          <span className='text-[var(--foreground-faint)]'>{open ? '−' : '+'}</span>
+        </CollapsibleTrigger>
+        {helpContext !== undefined && (
+          <Tooltip>
+            <TooltipTrigger
               type='button'
-              aria-label='Explain this section'
-              className='text-[var(--foreground-faint)] hover:text-[var(--primary)] transition-colors'
-              onClick={(e) => { e.stopPropagation(); dispatch({ 'context': helpContext, 'type': 'MYRM_EXPLAIN' }); }}
+              aria-label={`Explain ${label}`}
+              className='h-6 w-6 mr-1.5 shrink-0 inline-flex items-center justify-center rounded-md text-[var(--foreground-faint)] hover:bg-[var(--surface-raised)] hover:text-[var(--primary)] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
             >
               <HelpCircle className='size-3.5' />
-            </button>
-          )}
-        </span>
-        <span className='text-[var(--foreground-faint)]'>{open ? '−' : '+'}</span>
-      </CollapsibleTrigger>
+            </TooltipTrigger>
+            <TooltipContent side='right' className='max-w-64 text-left text-[11px]'>
+              {helpContext}
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
       <CollapsibleContent>
         {children}
       </CollapsibleContent>
     </Collapsible>
-  );
-}
-
-// ── ThemeSwitcher ─────────────────────────────────────────────────────────────
-
-function _ThemeSwitcher({ dispatch, theme }: {
-  'dispatch': (event: AppEventType) => void;
-  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
-}): React.JSX.Element {
-  return (
-    <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
-      <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Theme</Label>
-      <div className='flex gap-2 mt-1.5'>
-        <Button
-          type='button'
-          size='sm'
-          variant={theme.mode === 'dark' ? 'default' : 'outline'}
-          className='flex-1'
-          onClick={() => { dispatch({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' }); }}
-        >
-          Dark
-        </Button>
-        <Button
-          type='button'
-          size='sm'
-          variant={theme.mode === 'light' ? 'default' : 'outline'}
-          className='flex-1'
-          onClick={() => { dispatch({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' }); }}
-        >
-          Light
-        </Button>
-      </div>
-      <div className='flex items-center gap-1.5 mt-2'>
-        {THEME_SEED_PRESETS.map((hex) => {
-          const active = theme.seed === hex;
-          return (
-            <button
-              key={hex}
-              type='button'
-              aria-label={`Set theme seed color ${hex}`}
-              style={{ 'backgroundColor': hex }}
-              className={`w-5 h-5 rounded-full border ${active ? 'ring-2 ring-[var(--primary)] border-transparent' : 'border-[var(--border-subtle)]'}`}
-              onClick={() => { dispatch({ 'mode': theme.mode, 'schema': theme.schema, 'seed': hex, 'type': 'SET_THEME' }); }}
-            />
-          );
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -364,7 +400,7 @@ export function LeftPanel(): React.JSX.Element {
   return (
     <div className='flex flex-col h-full'>
       <StageStatus />
-      <div className='flex-1 overflow-y-auto'>
+      <ScrollArea className='flex-1 min-h-0'>
 
         {/* Upload */}
         <_AccordionSection
@@ -381,58 +417,96 @@ export function LeftPanel(): React.JSX.Element {
         <_AccordionSection
           label='Demo Data'
           defaultOpen={true}
-          helpContext='Generate synthetic lead traffic data from real advertising platform schemas. Configure platforms, row count, gzip compression, and target country distribution, then ingest or download.'
+          helpContext='Generate synthetic lead traffic data from real advertising platform schemas. Configure platforms, row count, gzip compression, target country distribution, and advanced sampling knobs (seed, geo clustering, approval rates, payout/revenue ranges), then ingest or download. All settings are FSM-bound and can be set by Myrm.'
         >
           <DemoDataPanel />
+          <_AccordionSection
+            label='Blank Fill'
+            helpContext='Blank-fill rate controls what percentage of optional fields the demo data generator leaves empty, simulating real-world data gaps.'
+          >
+            <div className='px-3 py-2.5'>
+              <div className='flex items-center justify-between mb-1'>
+                <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Blank fill</Label>
+                <span className='font-mono text-[11px] text-[var(--foreground)]'>{blankFillRate === null ? '10%' : `${Math.round(blankFillRate * 100)}%`}</span>
+              </div>
+              <input
+                type='range' min={0} max={90} step={1}
+                value={Math.round((blankFillRate ?? 0.1) * 100)}
+                className='w-full accent-[var(--primary)]'
+                onChange={e => { dispatch({ 'genConfig': { 'blankFillRate': Number(e.target.value) / 100 }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+              />
+            </div>
+          </_AccordionSection>
         </_AccordionSection>
 
-        {/* Config group accordions */}
-        {CONFIG_GROUPS.map((group) => {
-          const hasSubGroups = group.fields.length > 0
-            && group.fields.every((f) => { return f.path.split('.').length === 3; });
+        {/* Tuning — scoring/performance/quality settings, separate from data-generation above */}
+        <_AccordionSection
+          label='Tuning'
+          helpContext='Scoring, performance, and quality-detection settings that tune how the pipeline evaluates data already ingested — separate from the Demo Data settings above, which shape what synthetic data looks like.'
+        >
+          {CONFIG_GROUPS.map((group) => {
+            const hasSubGroups = group.fields.length > 0
+              && group.fields.every((f) => { return f.path.split('.').length === 3; });
 
-          if (group.group === 'signals') {
+            if (group.group === 'identity') {
+              const fields = _applyLabelOverrides(group.fields);
+              const minField = fields.find((f) => { return f.path === 'identity.corefAmbiguousMin'; });
+              const maxField = fields.find((f) => { return f.path === 'identity.corefAutoThreshold'; });
+              return (
+                <_AccordionSection
+                  key={group.group}
+                  label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
+                  helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
+                >
+                  <div className='px-3 py-2.5'>
+                    {minField !== undefined && maxField !== undefined
+                      && _renderDualSliderField('identity', minField, maxField, state.config, dispatch, 'Match confidence band')}
+                  </div>
+                </_AccordionSection>
+              );
+            }
+
+            if (group.group === 'performance') {
+              const fields = _applyLabelOverrides(group.fields);
+              const batchMinField = fields.find((f) => { return f.path === 'performance.batchSizeMin'; });
+              const batchMaxField = fields.find((f) => { return f.path === 'performance.batchSizeMax'; });
+              const clampMinField = fields.find((f) => { return f.path === 'performance.recordClampMin'; });
+              const clampMaxField = fields.find((f) => { return f.path === 'performance.recordClampMax'; });
+              const vectorStoreField = fields.find((f) => { return f.path === 'performance.vectorStore'; });
+              return (
+                <_AccordionSection
+                  key={group.group}
+                  label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
+                  helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
+                >
+                  <div className='px-3 py-2.5'>
+                    {batchMinField !== undefined && batchMaxField !== undefined
+                      && _renderDualSliderField('performance', batchMinField, batchMaxField, state.config, dispatch, 'Batch size')}
+                    {clampMinField !== undefined && clampMaxField !== undefined
+                      && _renderDualSliderField('performance', clampMinField, clampMaxField, state.config, dispatch, 'Retention cap')}
+                    {vectorStoreField !== undefined && _renderField(vectorStoreField, state.config, dispatch)}
+                  </div>
+                </_AccordionSection>
+              );
+            }
+
             return (
               <_AccordionSection
                 key={group.group}
-                label='Signals & Blank Fill'
-                helpContext='Signal weights control how each data dimension (daypart, device, geo, traffic, etc.) contributes to the pocket score. Blank-fill rate controls what percentage of optional fields the demo data generator leaves empty.'
+                label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
+                helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
               >
                 <div className='px-3 py-2.5'>
-                  {_renderSubGrouped(_applyLabelOverrides(group.fields), state.config, dispatch)}
-                  <div className='mt-3 pt-2 border-t border-[var(--border-subtle)]'>
-                    <div className='flex items-center justify-between mb-1'>
-                      <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Blank fill</Label>
-                      <span className='font-mono text-[11px] text-[var(--foreground)]'>{blankFillRate === null ? '10%' : `${Math.round(blankFillRate * 100)}%`}</span>
-                    </div>
-                    <input
-                      type='range' min={0} max={90} step={1}
-                      value={Math.round((blankFillRate ?? 0.1) * 100)}
-                      className='w-full accent-[var(--primary)]'
-                      onChange={e => { dispatch({ 'genConfig': { 'blankFillRate': Number(e.target.value) / 100 }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-                    />
-                  </div>
+                  {hasSubGroups
+                    ? _renderSubGrouped(_applyLabelOverrides(group.fields), state.config, dispatch)
+                    : _applyLabelOverrides(group.fields).map((f) => { const result = _renderField(f, state.config, dispatch);
+                      return result; })
+                  }
                 </div>
               </_AccordionSection>
             );
-          }
-
-          return (
-            <_AccordionSection
-              key={group.group}
-              label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
-              helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
-            >
-              <div className='px-3 py-2.5'>
-                {hasSubGroups
-                  ? _renderSubGrouped(_applyLabelOverrides(group.fields), state.config, dispatch)
-                  : _applyLabelOverrides(group.fields).map((f) => { const result = _renderField(f, state.config, dispatch);
-                    return result; })
-                }
-              </div>
-            </_AccordionSection>
-          );
-        })}
+          })}
+        </_AccordionSection>
 
         {/* Apply / Reset */}
         <div className='px-3 py-2.5 border-b border-[var(--border-subtle)] flex gap-2'>
@@ -481,13 +555,11 @@ export function LeftPanel(): React.JSX.Element {
             />
           </div>
           <p className='text-[10px] text-[var(--foreground-faint)] mt-1'>
-            Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The &ldquo;Retention cap lower/upper bound&rdquo; fields in Performance above set the slider range and suggestion bounds.
+            Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The &ldquo;Retention cap&rdquo; slider in Tuning → Performance above sets the slider range and suggestion bounds.
           </p>
         </div>
 
-        <_ThemeSwitcher dispatch={dispatch} theme={state.theme} />
-
-      </div>
+      </ScrollArea>
 
       {/* Sticky footer — clear data */}
       <div className='border-t border-[var(--border)] px-3 py-2.5 flex-shrink-0'>

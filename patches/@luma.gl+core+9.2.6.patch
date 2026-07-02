@@ -1,0 +1,43 @@
+diff --git a/node_modules/@luma.gl/core/dist/adapter/canvas-context.js b/node_modules/@luma.gl/core/dist/adapter/canvas-context.js
+index d4436e1..5a5216a 100644
+--- a/node_modules/@luma.gl/core/dist/adapter/canvas-context.js
++++ b/node_modules/@luma.gl/core/dist/adapter/canvas-context.js
+@@ -166,7 +166,18 @@ export class CanvasContext {
+     }
+     /** Returns the biggest allowed framebuffer size. @todo Allow the application to limit this? */
+     getMaxDrawingBufferSize() {
+-        const maxTextureDimension = this.device.limits.maxTextureDimension2D;
++        // PATCHED (leadography/patches/@luma.gl+core): `_handleResize` (wired to a
++        // ResizeObserver in the constructor, before `this.device` is fully attached
++        // by the WebGLCanvasContext subclass) can fire before `device.limits` is
++        // populated by the async WebGL context/feature-detection setup. The library
++        // already defers `_observeDevicePixelRatio` for the same reason (see the
++        // setTimeout above) but missed this call site. No clamp is meaningful before
++        // the device is ready — the next real resize (or the observer's own initial
++        // fire) re-triggers once it is, so returning "no limit" here is safe.
++        const maxTextureDimension = this.device.limits?.maxTextureDimension2D;
++        if (maxTextureDimension === undefined) {
++            return [Infinity, Infinity];
++        }
+         return [maxTextureDimension, maxTextureDimension];
+     }
+     /** Update the canvas drawing buffer size. Called automatically if props.autoResize is true. */
+diff --git a/node_modules/@luma.gl/core/dist/index.cjs b/node_modules/@luma.gl/core/dist/index.cjs
+index 9bc8cf9..6449610 100644
+--- a/node_modules/@luma.gl/core/dist/index.cjs
++++ b/node_modules/@luma.gl/core/dist/index.cjs
+@@ -1423,7 +1423,13 @@ var _CanvasContext = class {
+   }
+   /** Returns the biggest allowed framebuffer size. @todo Allow the application to limit this? */
+   getMaxDrawingBufferSize() {
+-    const maxTextureDimension = this.device.limits.maxTextureDimension2D;
++    // PATCHED (leadography/patches/@luma.gl+core): see dist/adapter/canvas-context.js
++    // for the full explanation — `_handleResize` can fire before `device.limits` is
++    // populated; returning "no limit" until it is is safe (the next resize re-triggers).
++    const maxTextureDimension = this.device.limits?.maxTextureDimension2D;
++    if (maxTextureDimension === undefined) {
++      return [Infinity, Infinity];
++    }
+     return [maxTextureDimension, maxTextureDimension];
+   }
+   /** Update the canvas drawing buffer size. Called automatically if props.autoResize is true. */

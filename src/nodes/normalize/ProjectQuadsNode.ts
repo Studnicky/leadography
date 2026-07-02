@@ -167,35 +167,13 @@ export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
     const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
     const iriFor = IriFor.build(requiredKeys, recordType, this.#iriMint);
 
-    let recordIri: string | undefined;
-    let quads: ReturnType<typeof LeadographyRegistry.toQuads>;
-
-    try {
-      recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
-      if (recordIri === undefined || recordIri === '') {
-        const reject: RejectCapture.Type = {
-          'detectedModel': state.detectedModel,
-          'fileId': state.fileId,
-          'rawRow': state.rawRow,
-          'reason': `IRI minting returned falsy for recordType=${recordType}`,
-          'rowIndex': state.rowIndex,
-          'stage': 'reify',
-          'timestamp': Date.now()
-        };
-        state.rejects.push(reject);
-        return NodeOutputBuilder.of('rejected');
-      }
-      quads = LeadographyRegistry.toQuads(schema, canonical, {
-        'graphIri': LeadographyIris.dataGraph,
-        'iriFor': iriFor
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+    const recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
+    if (recordIri === undefined || recordIri === '') {
       const reject: RejectCapture.Type = {
         'detectedModel': state.detectedModel,
         'fileId': state.fileId,
         'rawRow': state.rawRow,
-        'reason': `project-quads reify failed: ${message}`,
+        'reason': `IRI minting returned falsy for recordType=${recordType}`,
         'rowIndex': state.rowIndex,
         'stage': 'reify',
         'timestamp': Date.now()
@@ -203,6 +181,11 @@ export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
       state.rejects.push(reject);
       return NodeOutputBuilder.of('rejected');
     }
+
+    const quads = LeadographyRegistry.toQuads(schema, canonical, {
+      'graphIri': LeadographyIris.dataGraph,
+      'iriFor': iriFor
+    });
 
     state.quads = quads;
     state.recordIri = recordIri;

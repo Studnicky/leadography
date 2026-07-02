@@ -23,11 +23,14 @@ import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js';
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
+import { ThemePreference } from '../../storage/ThemePreference.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
 import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
+import { PALETTE_PRESETS } from '../theme/PalettePresets.js';
+import { RoleSchemaRegistry } from '../theme/RoleSchemaRegistry.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
@@ -224,11 +227,14 @@ export class AppRuntime {
     // Request the insight catalog on startup (direct worker send, not an FSM event)
     this._worker.send({ 'queryId': `catalog-${Date.now()}`, 'type': 'insight:list' });
 
-    // Derive the initial palette from default theme settings
+    // Derive the initial palette from the user's persisted theme choice,
+    // falling back to the default preset when nothing has been saved yet.
+    const persistedTheme = ThemePreference.load();
+    const startupPreset  = PALETTE_PRESETS[0];
     void this._bus.publish('event', {
-      'mode': 'dark',
-      'schema': undefined,
-      'seed': '#7FE7D8',
+      'mode': persistedTheme?.mode ?? 'dark',
+      'schema': persistedTheme?.schema ?? startupPreset.schema,
+      'seed': persistedTheme?.seed ?? startupPreset.seed,
       'type': 'SET_THEME'
     });
 
@@ -286,11 +292,12 @@ export class AppRuntime {
         await this._bus.publish('event', { 'narrative': output.narrative, 'type': 'NARRATIVE_RESULT' });
       },
       'derivePalette': async (effect) => {
+        const roleSchema = RoleSchemaRegistry[effect.schema] ?? leadographyRoleSchema;
         const engineState = await iridisEngine.run({
           'colors': [effect.seed],
           'contrast': { 'level': effect.mode === 'dark' ? 'AAA' : 'AA' },
           'metadata': { 'cssVarPrefix': '--' },
-          'roles': leadographyRoleSchema
+          'roles': roleSchema
         });
         const palette = buildPaletteArtifact(engineState);
         await this._bus.publish('event', { 'palette': palette, 'type': 'PALETTE_DERIVED' });
