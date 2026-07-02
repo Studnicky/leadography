@@ -111,21 +111,26 @@ test('StorageKeys.THEME is registered with the expected value', () => {
 
 // ── Migration tests ───────────────────────────────────────────────────────────
 
-test('load tops up a legacy single-seed shape to the 4-seed minimum, keeping the stored seed first', () => {
+test('load carries a legacy single-seed shape through unchanged (already at the 1-seed minimum)', () => {
   mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'schema': 'leadography', 'seed': '#123456' }));
   const loaded = ThemePreference.load();
   assert.ok(loaded !== null);
-  assert.equal(loaded.seeds.length, ColorSeed.MIN_SEEDS);
-  assert.equal(loaded.seeds[0], '#123456');
+  assert.deepEqual(loaded.seeds, ['#123456']);
 });
 
-test('load tops up a seeds array shorter than the minimum, keeping the stored seeds first', () => {
+test('load leaves a short seeds array (below the old 4-seed minimum, above the current 1-seed minimum) untouched', () => {
   mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'light', 'schema': 'leadography', 'seeds': ['#123456', '#654321'] }));
   const loaded = ThemePreference.load();
   assert.ok(loaded !== null);
+  assert.deepEqual(loaded.seeds, ['#123456', '#654321']);
+});
+
+test('load tops up an empty stored seeds array to a single default seed', () => {
+  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'schema': 'leadography', 'seeds': [] }));
+  const loaded = ThemePreference.load();
+  assert.ok(loaded !== null);
   assert.equal(loaded.seeds.length, ColorSeed.MIN_SEEDS);
-  assert.equal(loaded.seeds[0], '#123456');
-  assert.equal(loaded.seeds[1], '#654321');
+  assert.deepEqual(loaded.seeds, [ColorSeed.DEFAULT_SEEDS[0]]);
 });
 
 test('load leaves a seeds array already at or above the minimum untouched', () => {
