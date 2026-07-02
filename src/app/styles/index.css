@@ -196,3 +196,16 @@ footer section {
   gap: 8px;
   padding: 12px 14px;
 }
+
+/* Feedback cue for ColorSeedPicker: a brief shake when a dot at the minimum
+ * selection is clicked and the click is a no-op (min-1 rule). A keyframe
+ * animation, so it cannot be expressed as an inline Tailwind utility. */
+@keyframes seed-dot-shake {
+  0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+  25% { transform: translate(-50%, -50%) rotate(-8deg); }
+  75% { transform: translate(-50%, -50%) rotate(8deg); }
+}
+
+.seed-dot-shake {
+  animation: seed-dot-shake 0.24s ease-in-out;
+}
