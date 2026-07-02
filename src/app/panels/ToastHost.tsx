@@ -94,7 +94,7 @@ export function ToastHost(): React.JSX.Element {
             <Button
               type='button'
               variant='ghost'
-              className={['flex-1 justify-start h-auto p-0 text-left hover:bg-transparent', isNavigable ? 'cursor-pointer' : 'cursor-default'].join(' ')}
+              className={['flex-1 justify-start h-auto p-0 min-w-0 whitespace-normal break-words text-left hover:bg-transparent', isNavigable ? 'cursor-pointer' : 'cursor-default'].join(' ')}
               onClick={() => { handleToastClick(toast); }}
             >
               {toast.message}

@@ -93,15 +93,15 @@ function _AnalysisSection({ analysis, highlightPocketId, rows }: AnalysisSection
 
   return (
     <div>
-      <h3 className='text-[12px] font-semibold text-[var(--foreground)] mb-1'>
+      <h3 className='type-section mb-1'>
         {ANALYSIS_LABELS[analysis]}
-        <span className='ml-2 text-[var(--foreground-muted)] font-normal'>({rows.length} rows)</span>
+        <span className='ml-2 type-label font-normal'>({rows.length} rows)</span>
       </h3>
-      <p className='text-[11px] text-[var(--foreground-muted)] mb-2'>
+      <p className='type-label mb-2'>
         {ANALYSIS_DESCRIPTIONS[analysis]}
       </p>
       {rows.length === 0 ? (
-        <p className='text-[var(--foreground-muted)] text-[12px]'>No results.</p>
+        <p className='type-label'>No results.</p>
       ) : (
         <>
           {analysis === 'landing' && <ExperimentsChart rows={rows} />}
@@ -111,7 +111,7 @@ function _AnalysisSection({ analysis, highlightPocketId, rows }: AnalysisSection
                 <tr className='border-b border-[var(--border-subtle)]'>
                   {columns.map((col) => {
                     return (
-                      <th key={col} className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 pr-3 whitespace-nowrap'>
+                      <th key={col} className='type-section pb-1 pr-3 whitespace-nowrap'>
                         {Humanize.label(col)}
                       </th>
                     );
@@ -130,7 +130,7 @@ function _AnalysisSection({ analysis, highlightPocketId, rows }: AnalysisSection
                       {columns.map((col) => {
                         const val = row[col];
                         return (
-                          <td key={col} className='text-[12px] text-[var(--foreground-muted)] py-1 pr-3 font-mono whitespace-nowrap'>
+                          <td key={col} className='type-value py-1 pr-3 min-w-0 break-words'>
                             {val === null ? '—' : String(val)}
                           </td>
                         );
@@ -142,7 +142,7 @@ function _AnalysisSection({ analysis, highlightPocketId, rows }: AnalysisSection
             </table>
           </div>
           <div className='flex items-center gap-2 mt-1'>
-            <span className='text-[11px] text-[var(--foreground-muted)]'>
+            <span className='type-label'>
               Showing {visibleRows.length.toLocaleString()} of {rows.length.toLocaleString()} rows
             </span>
             {hasMore && (
@@ -152,7 +152,7 @@ function _AnalysisSection({ analysis, highlightPocketId, rows }: AnalysisSection
                 size='sm'
                 onClick={() => { setVisibleCount((current) => { const result = ExperimentsWindow.nextCount(current, rows.length);
                   return result; }); }}
-                className='h-auto text-[11px] px-2 py-0.5 rounded border border-[var(--border)] text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors'
+                className='h-auto type-label px-2 py-0.5 rounded border border-[var(--border)] hover:text-[var(--foreground)]! transition-colors'
               >
                 Show more
               </Button>
@@ -216,7 +216,7 @@ export function ExperimentsPanel(): React.JSX.Element {
 
   return (
     <section aria-label='Experiments' className='p-3 h-full overflow-y-auto'>
-      <h2 className='text-[13px] font-semibold text-[var(--foreground)] mb-3'>Experiments</h2>
+      <h2 className='type-section mb-3'>Experiments</h2>
 
       <div className='flex flex-wrap items-center gap-2 mb-3'>
         {ANALYSIS_ORDER.map((analysis) => {
@@ -228,7 +228,7 @@ export function ExperimentsPanel(): React.JSX.Element {
               size='sm'
               disabled={experimentPending !== null}
               onClick={() => { runExperiment(analysis); }}
-              className='h-auto text-[11px] px-2 py-1 rounded border border-[var(--border)] text-[var(--foreground-muted)] hover:text-[var(--foreground)] disabled:opacity-40 transition-colors'
+              className='h-auto type-label px-2 py-1 rounded border border-[var(--border)] hover:text-[var(--foreground)]! disabled:opacity-40 transition-colors'
             >
               Run {ANALYSIS_LABELS[analysis]}
             </Button>
@@ -238,7 +238,7 @@ export function ExperimentsPanel(): React.JSX.Element {
           <Spinner label={`Running ${ANALYSIS_LABELS[experimentPending]}…`} />
         )}
         {experimentStatus.status === 'error' && (
-          <span className='text-[11px] text-[var(--severity-critical)]'>Experiment failed: {experimentStatus.message}</span>
+          <span className='type-label text-[var(--severity-critical)]!'>Experiment failed: {experimentStatus.message}</span>
         )}
         {hasAnyResult && (
           <Button
@@ -246,7 +246,7 @@ export function ExperimentsPanel(): React.JSX.Element {
             variant='outline'
             size='sm'
             onClick={() => { setDismissed(true); }}
-            className='h-auto text-[11px] px-2 py-1 rounded border border-[var(--border)] text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors ml-auto'
+            className='h-auto type-label px-2 py-1 rounded border border-[var(--border)] hover:text-[var(--foreground)]! transition-colors ml-auto'
           >
             Clear results
           </Button>

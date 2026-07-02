@@ -201,7 +201,7 @@ function _ThemeAccordion({ dispatch, theme }: {
     <Collapsible className='border-b border-[var(--border-subtle)] shrink-0'>
       <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
         <CollapsibleTrigger className='flex-1 text-left'>
-          <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold cursor-pointer'>Theme</Label>
+          <Label className='type-section cursor-pointer'>Theme</Label>
         </CollapsibleTrigger>
         <SunIcon className='size-3.5 text-[var(--foreground-muted)]' />
         <Switch
@@ -319,7 +319,7 @@ function _ConfigTab(): React.JSX.Element {
     <div className='flex flex-col'>
       <div className='shrink-0 flex flex-col gap-2 px-3 py-2 border-b border-[var(--border-subtle)]'>
         <div className='flex items-center gap-1.5'>
-          <Label className='flex-1 text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>
+          <Label className='type-section flex-1'>
             <TermHint term='llm'>LLM</TermHint> backend
           </Label>
           <Button
@@ -335,7 +335,7 @@ function _ConfigTab(): React.JSX.Element {
           </Button>
         </div>
         <div className='flex items-center gap-2 px-0.5'>
-          <Label htmlFor='myrm-no-llm-toggle' className='flex-1 text-[11px] text-[var(--foreground-muted)]'>
+          <Label htmlFor='myrm-no-llm-toggle' className='type-label flex-1'>
             No LLM — use fallback responses only
           </Label>
           <Switch
@@ -345,7 +345,7 @@ function _ConfigTab(): React.JSX.Element {
             onCheckedChange={handleNoLlmToggle}
           />
         </div>
-        <span className='text-[10px] text-[var(--foreground-faint)]'>{_activeSummary(activeId, sortedBackends)}</span>
+        <span className='type-hint'>{_activeSummary(activeId, sortedBackends)}</span>
       </div>
 
       <div className={loading ? 'flex flex-col opacity-50 pointer-events-none' : 'flex flex-col'}>
@@ -354,7 +354,7 @@ function _ConfigTab(): React.JSX.Element {
             <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
               <_StatusIcon backend={b} />
               <CollapsibleTrigger className='flex-1 text-left'>
-                <span className='text-[12px] text-[var(--foreground)] font-medium'>{b.displayName}</span>
+                <span className='type-value'>{b.displayName}</span>
               </CollapsibleTrigger>
               <Switch
                 aria-label={`Use ${b.displayName} as the active backend`}
@@ -367,24 +367,24 @@ function _ConfigTab(): React.JSX.Element {
               <div className='flex flex-col gap-1.5 px-3 pb-3 pt-1'>
                 {b.needsAction === 'api-key' && (
                   <label className='flex flex-col gap-0.5'>
-                    <span className='text-[10px] text-[var(--foreground-muted)]'>API key</span>
+                    <span className='type-section'>API key</span>
                     <Input
                       type='password'
                       value={keys[b.id] ?? ''}
                       onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
                       onBlur={handleKeyBlur}
-                      className='h-6 text-[11px]'
+                      className='h-6 type-value'
                     />
                   </label>
                 )}
                 {b.models !== undefined && b.models.length > 0 && (
                   <label className='flex flex-col gap-0.5'>
-                    <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                    <span className='type-section'>Model</span>
                     <Select
                       value={PreferredModels.get(b.id) !== '' ? PreferredModels.get(b.id) : (b.resolvedModel ?? '')}
                       onValueChange={(value) => { handleModelSelect(b.id, value); }}
                     >
-                      <SelectTrigger size='sm' className='h-6 text-[11px]'>
+                      <SelectTrigger size='sm' className='h-6 type-value'>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -397,18 +397,18 @@ function _ConfigTab(): React.JSX.Element {
                 )}
                 {(b.models === undefined || b.models.length === 0) && b.id === 'ollama' && (
                   <label className='flex flex-col gap-0.5'>
-                    <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                    <span className='type-section'>Model</span>
                     <Input
                       type='text'
                       value={ollamaModel}
                       onChange={(e) => { handleOllamaModelChange(e.target.value); }}
                       onBlur={(e) => { handleOllamaModelChange(e.target.value); }}
-                      className='h-6 text-[11px] font-mono'
+                      className='h-6 type-value'
                     />
                   </label>
                 )}
                 {b.hint !== undefined && b.hint.length > 0 && (
-                  <span className='text-[10px] text-[var(--foreground-faint)]'>{b.hint}</span>
+                  <span className='type-hint'>{b.hint}</span>
                 )}
               </div>
             </CollapsibleContent>
@@ -958,9 +958,11 @@ export function MyrmPanel(): React.JSX.Element {
       <_ThemeAccordion dispatch={dispatch} theme={state.theme} />
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
         <TabsList className='shrink-0 w-full rounded-none border-b border-[var(--border)] bg-[var(--surface)] justify-start h-8 px-1 gap-0'>
-          <TabsTrigger value='chat' className='text-[11px] px-3 h-full'>Chat</TabsTrigger>
-          <TabsTrigger value='reasoning' className='text-[11px] px-3 h-full'>Reasoning</TabsTrigger>
-          <TabsTrigger value='config' className='text-[11px] px-3 h-full'>Config</TabsTrigger>
+          {/* Active-tab color carries `!` so it beats .type-section's unlayered
+           * muted color, matching BottomTabBar's active-tab convention. */}
+          <TabsTrigger value='chat' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Chat</TabsTrigger>
+          <TabsTrigger value='reasoning' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Reasoning</TabsTrigger>
+          <TabsTrigger value='config' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Config</TabsTrigger>
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>
@@ -972,11 +974,11 @@ export function MyrmPanel(): React.JSX.Element {
           {/* Onboarding step controls — visible only during the guided tour */}
           {onboardingActive && (
             <div className='mx-3 mb-2 px-3 py-2 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1.5'>
-              <p className='text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] font-semibold'>
+              <p className='type-section'>
                 {'Guided tour — step '}{onboardingStep + 1}{' of '}{OnboardingScript.steps.length}
               </p>
               {onboardingWaiting && (
-                <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse'>
+                <p className='type-label animate-pulse'>
                   Generating demo data… the map will fill in shortly.
                 </p>
               )}
@@ -1037,17 +1039,17 @@ export function MyrmPanel(): React.JSX.Element {
           </form>
 
           {isDegraded && (
-            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)] text-[11px] shrink-0'>
+            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)]! type-label shrink-0'>
               No <TermHint term='llm'>LLM</TermHint> connected. Configure one in Config tab.
             </div>
           )}
 
           {pending && (
-            <p className='text-[11px] text-[var(--foreground-muted)] px-3 pt-1 animate-pulse shrink-0'>Myrm is thinking…</p>
+            <p className='type-label px-3 pt-1 animate-pulse shrink-0'>Myrm is thinking…</p>
           )}
 
           {error !== null && (
-            <p role='alert' className='px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)] text-[11px] rounded mx-3 mt-1 shrink-0'>
+            <p role='alert' className='px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)]! type-label rounded mx-3 mt-1 shrink-0'>
               {error}
             </p>
           )}
@@ -1057,7 +1059,7 @@ export function MyrmPanel(): React.JSX.Element {
               type='button'
               variant='link'
               onClick={handleClearChat}
-              className='h-auto p-0 text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] hover:no-underline transition-colors'
+              className='h-auto p-0 type-hint text-[var(--foreground-faint)]! hover:text-[var(--foreground-muted)]! hover:no-underline transition-colors'
             >
               Clear chat
             </Button>
@@ -1070,7 +1072,7 @@ export function MyrmPanel(): React.JSX.Element {
               const isUser = entry.turn.role === 'user';
               return (
                 <li key={String(origIdx)} className={isUser ? 'ml-8' : 'mr-8'}>
-                  <div className='text-[10px] uppercase tracking-wider text-[var(--foreground-muted)] mb-0.5 font-bold'>
+                  <div className='type-section mb-0.5'>
                     {isUser ? 'You' : 'Myrm'}
                   </div>
                   <div className={
@@ -1092,14 +1094,14 @@ export function MyrmPanel(): React.JSX.Element {
               {lastAssistantEntry.transcript.map((entry, i) => {
                 const step = entry.step;
                 return (
-                  <div key={String(i)} className='text-[11px] text-[var(--foreground-muted)]'>
+                  <div key={String(i)} className='type-label'>
                     <p>{step.thought}</p>
                     {step.step.type === 'action' && (
                       <>
-                        <p className='text-[var(--foreground-faint)]'>{'→ '}{Humanize.label(step.step.capability)}</p>
-                        <p className='text-[var(--foreground-faint)] pl-3'>{_formatArgs(step.step.args)}</p>
+                        <p className='type-hint'>{'→ '}{Humanize.label(step.step.capability)}</p>
+                        <p className='type-hint pl-3'>{_formatArgs(step.step.args)}</p>
                         {entry.observation !== null && (
-                          <p className='text-[var(--foreground-faint)] pl-3'>{entry.observation}</p>
+                          <p className='type-hint pl-3'>{entry.observation}</p>
                         )}
                       </>
                     )}
@@ -1108,7 +1110,7 @@ export function MyrmPanel(): React.JSX.Element {
               })}
             </div>
           ) : (
-            <p className='text-[11px] text-[var(--foreground-muted)]'>No reasoning to show. Ask Myrm a question.</p>
+            <p className='type-label'>No reasoning to show. Ask Myrm a question.</p>
           )}
         </TabsContent>
 

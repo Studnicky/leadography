@@ -74,11 +74,11 @@ export function UploadPanel(): React.JSX.Element {
         <p className="text-[12px] text-[var(--foreground)] mb-0.5">
           {isDragging ? 'Drop file' : 'Drop a vendor export or click to browse'}
         </p>
-        <p className="text-[11px] text-[var(--foreground-muted)]">CSV · JSON · NDJSON · .gz — repeated uploads accumulate</p>
+        <p className="type-label">CSV · JSON · NDJSON · .gz — repeated uploads accumulate</p>
       </div>
 
       {cap > 0 && (
-        <p className="font-mono text-[11px] text-[var(--foreground-muted)] mt-1.5">
+        <p className="type-value mt-1.5">
           {recordCount.toLocaleString()} / {cap.toLocaleString()} cap
         </p>
       )}
@@ -86,7 +86,7 @@ export function UploadPanel(): React.JSX.Element {
       {ingestProgress.size > 0 && (
         <ul className="mt-1.5 space-y-0.5 list-none p-0">
           {Array.from(ingestProgress.values()).map(u => {return (
-            <li key={u.uploadId} className="font-mono text-[11px] text-[var(--foreground-muted)]">
+            <li key={u.uploadId} className="type-value">
               {u.uploadId.slice(-12)} — {u.acceptedCount.toLocaleString()} accepted · {u.rejectCount.toLocaleString()} rejected
             </li>
           );})}

@@ -61,13 +61,13 @@ function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Elemen
         dispatch({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
       }}
     >
-      <span className="font-mono text-[11px] text-[var(--foreground-muted)]">{pocket.h3Cell}</span>
-      <span className="text-[11px] text-[var(--foreground-muted)]">{pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}</span>
+      <span className="type-value">{pocket.h3Cell}</span>
+      <span className="type-label">{pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}</span>
       <div className="flex items-center justify-between">
         <Badge className={tierBadgeClass(pocket.tier)}>{tierEntry.label}</Badge>
         <div className="flex flex-col items-end gap-0">
-          <span className="text-[11px] font-mono text-right text-[var(--foreground)]">{pocket.count.toLocaleString()} leads</span>
-          <span className="text-[10px] font-mono text-right text-[var(--foreground-muted)]">score {(pocket.score * 100).toFixed(0)}%</span>
+          <span className="type-value text-right">{pocket.count.toLocaleString()} leads</span>
+          <span className="type-value text-right">score {(pocket.score * 100).toFixed(0)}%</span>
         </div>
       </div>
     </li>
@@ -100,7 +100,7 @@ export function PocketsPanel(): React.JSX.Element {
               <Badge className={tierBadgeClass(tier)}>
                 {label} · {tierCounts[tier]}
               </Badge>
-              <span className="text-[9px] text-[var(--foreground-muted)] leading-tight">{action}</span>
+              <span className="type-hint leading-tight">{action}</span>
             </div>
           );})}
         </div>

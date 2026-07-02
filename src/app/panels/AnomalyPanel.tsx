@@ -26,15 +26,15 @@ import { BottomPanelLayout } from './BottomPanelLayout.js';
 const SEVERITY_ORDER: readonly Anomaly.Type['severity'][] = ['critical', 'high', 'medium'];
 
 const SEVERITY_TEXT_CLASS: Record<Anomaly.Type['severity'], string> = {
-  'critical': 'text-[var(--severity-critical)]',
-  'high': 'text-[var(--severity-high)]',
-  'medium': 'text-[var(--severity-medium)]'
+  'critical': 'text-[var(--severity-critical)]!',
+  'high': 'text-[var(--severity-high)]!',
+  'medium': 'text-[var(--severity-medium)]!'
 };
 
 const SEVERITY_BADGE_CLASS: Record<Anomaly.Type['severity'], string> = {
-  'critical': 'font-mono text-[10px] text-[var(--severity-critical)] border-[var(--severity-critical)]/30',
-  'high': 'font-mono text-[10px] text-[var(--severity-high)] border-[var(--severity-high)]/30',
-  'medium': 'font-mono text-[10px] text-[var(--severity-medium)] border-[var(--severity-medium)]/30'
+  'critical': 'type-value text-[var(--severity-critical)]! border-[var(--severity-critical)]/30',
+  'high': 'type-value text-[var(--severity-high)]! border-[var(--severity-high)]/30',
+  'medium': 'type-value text-[var(--severity-medium)]! border-[var(--severity-medium)]/30'
 };
 
 // ── SeveritySummary — the left utility bar (mirrors RejectPanel's ── ────────
@@ -51,7 +51,7 @@ function SeveritySummary({ activeFilter, counts, onSelect }: SeveritySummaryProp
   return (
     <div className='rounded border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-2'>
       <div className='flex items-center justify-between mb-1.5'>
-        <h3 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide'>By severity</h3>
+        <h3 className='type-section'>By severity</h3>
         {activeFilter !== null && (
           <Button type='button' variant='link' onClick={() => { onSelect(activeFilter); }} className='h-auto p-0 text-[10px]'>
             Clear filter
@@ -73,7 +73,7 @@ function SeveritySummary({ activeFilter, counts, onSelect }: SeveritySummaryProp
                   isActive ? 'bg-[var(--primary)]/15 hover:bg-[var(--primary)]/15' : 'hover:bg-[var(--border-subtle)]'
                 ].join(' ')}
               >
-                <span className={`text-[12px] capitalize ${SEVERITY_TEXT_CLASS[severity]}`}>{severity}</span>
+                <span className={`type-label capitalize ${SEVERITY_TEXT_CLASS[severity]}`}>{severity}</span>
                 <Badge variant='outline' className={SEVERITY_BADGE_CLASS[severity]}>{counts[severity]}</Badge>
               </Button>
             </li>
@@ -112,7 +112,7 @@ function AnomalyRow({ anomaly, dispatch, pocket }: AnomalyRowProps): React.JSX.E
             type='button'
             variant='link'
             onClick={handleSelectPocket}
-            className='h-auto p-0 font-mono font-semibold text-[var(--foreground)] hover:text-[var(--primary)]'
+            className='h-auto p-0 type-value font-semibold hover:text-[var(--primary)]!'
             title='Select pocket and fly to on map'
           >
             {anomaly.pocketId}
@@ -122,14 +122,14 @@ function AnomalyRow({ anomaly, dispatch, pocket }: AnomalyRowProps): React.JSX.E
           type='button'
           variant='link'
           onClick={handleExplain}
-          className='h-auto p-0 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--primary)] hover:no-underline shrink-0'
+          className='h-auto p-0 type-label hover:text-[var(--primary)]! hover:no-underline shrink-0'
           title='Ask Myrm to explain this anomaly'
         >
           Explain
         </Button>
       </div>
-      <span className='text-[var(--foreground-muted)]'>{Humanize.label(anomaly.metric)} ({anomaly.category})</span>
-      <div className='text-[var(--foreground-muted)] text-[11px] mt-0.5'>{anomaly.reason}</div>
+      <span className='type-label'>{Humanize.label(anomaly.metric)} ({anomaly.category})</span>
+      <div className='type-label mt-0.5'>{anomaly.reason}</div>
     </li>
   );
 }
@@ -163,11 +163,11 @@ export function AnomalyPanel(): React.JSX.Element {
 
   const header = (
     <div className='flex flex-col gap-1'>
-      <h2 className='text-[13px] font-semibold text-[var(--foreground)] flex items-center gap-2'>
+      <h2 className='type-section flex items-center gap-2'>
         Anomalies
-        <Badge variant='outline' className='font-mono text-[11px]'>{anomalies.length}</Badge>
+        <Badge variant='outline' className='type-value'>{anomalies.length}</Badge>
       </h2>
-      <p className='text-[var(--foreground-muted)] text-[11px]'>
+      <p className='type-label'>
         Flagged by <TermHint term='z-score' /> analysis — pockets whose metric deviates from the session cohort.
       </p>
     </div>
@@ -177,7 +177,7 @@ export function AnomalyPanel(): React.JSX.Element {
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='text-[11px] text-[var(--foreground-muted)]'>No anomalies to group by yet.</span>}
+        utility={<span className='type-label'>No anomalies to group by yet.</span>}
         table={
           <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
             No anomalies detected.

@@ -11,6 +11,7 @@ import { MapOverlayControl } from '../map/MapOverlayControl.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { DualSlider } from '../ui/DualSlider.js';
 
 class DaypartLabel {
   static format(hour: number): string {
@@ -25,25 +26,28 @@ export function DaypartScrubber(): React.JSX.Element {
 
   return (
     <MapOverlayControl position='left'>
-      <label htmlFor='daypart-range' className='text-[11px] font-mono text-[var(--foreground)] min-w-[80px]'>
+      <span id='daypart-range-label' className='type-value min-w-[80px]'>
         {selected === null ? 'All hours' : DaypartLabel.format(selected)}
-      </label>
-      <input
-        id='daypart-range'
-        className='w-32 accent-[var(--primary)]'
+      </span>
+      <DualSlider
+        aria-labelledby='daypart-range-label'
+        className='w-32'
         max={23}
         min={0}
-        onChange={(e) => {
-          dispatch({ 'daypart': Number(e.target.value), 'type': 'SET_DAYPART' });
+        onValueChange={(values) => {
+          const [hour] = values;
+          if (hour !== undefined) {
+            dispatch({ 'daypart': hour, 'type': 'SET_DAYPART' });
+          }
         }}
         step={1}
-        type='range'
-        value={selected ?? 0}
+        thumbLabels={['Local hour']}
+        value={[selected ?? 0]}
       />
       {selected !== null && (
         <Button
           variant='ghost'
-          className='h-auto p-0 text-[11px] font-mono text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-transparent transition-colors'
+          className='h-auto p-0 type-value hover:text-[var(--foreground)]! hover:bg-transparent transition-colors'
           onClick={() => { dispatch({ 'daypart': null, 'type': 'SET_DAYPART' }); }}
           type='button'
         >

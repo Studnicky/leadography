@@ -136,7 +136,7 @@ function ReasonSummary({ activeFilter, groups, onSelect, total }: ReasonSummaryP
   return (
     <div className='mb-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-2'>
       <div className='flex items-center justify-between mb-1.5'>
-        <h3 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide'>
+        <h3 className='type-section'>
           By reason — {total.toLocaleString()} total
         </h3>
         {activeFilter !== undefined && (
@@ -166,7 +166,7 @@ function ReasonSummary({ activeFilter, groups, onSelect, total }: ReasonSummaryP
                 ].join(' ')}
               >
                 <span className='text-[12px] text-[var(--foreground)] min-w-0 break-words'>{g.label}</span>
-                <Badge variant='outline' className='font-mono text-[10px] shrink-0'>
+                <Badge variant='outline' className='type-value shrink-0'>
                   {g.count.toLocaleString()}
                 </Badge>
               </Button>
@@ -192,18 +192,18 @@ function RejectEntry({ row }: RejectEntryPropsType): React.JSX.Element {
         <p className='text-[12px] font-medium text-[var(--foreground)]'>
           Row #{row.rowIndex}
         </p>
-        <p className='text-[10px] text-[var(--foreground-faint)] font-mono shrink-0'>{row.uploadId}</p>
+        <p className='type-value text-[var(--foreground-faint)]! shrink-0'>{row.uploadId}</p>
       </div>
-      <p className='text-[11px] text-[var(--foreground-muted)] mb-1'>{row.reason}</p>
+      <p className='type-label mb-1'>{row.reason}</p>
       {fields.length > 0 && (
         <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5'>
           {fields.map(f => {
             return (
               <Fragment key={f.key}>
-                <dt className='text-[10px] text-[var(--foreground-faint)]'>
+                <dt className='type-hint'>
                   {Humanize.label(f.key)}
                 </dt>
-                <dd className='text-[10px] text-[var(--foreground-muted)] font-mono min-w-0 break-words'>
+                <dd className='type-value min-w-0 break-words'>
                   {f.value}
                 </dd>
               </Fragment>
@@ -256,14 +256,14 @@ export function RejectPanel(): React.JSX.Element {
 
   const header = (
     <div className='flex flex-col gap-1'>
-      <h2 className='text-[13px] font-semibold text-[var(--foreground)] flex items-center gap-2'>
+      <h2 className='type-section flex items-center gap-2'>
         Rejected
-        <Badge variant='outline' className='font-mono text-[11px]'>
+        <Badge variant='outline' className='type-value'>
           {total.toLocaleString()}
         </Badge>
       </h2>
       {atCap && (
-        <p className='text-[11px] text-[var(--foreground-muted)]'>
+        <p className='type-label'>
           Showing the {REJECTS_WINDOW_CAP.toLocaleString()} most recently rejected rows — earlier rejects have aged out of this window.
         </p>
       )}
@@ -274,7 +274,7 @@ export function RejectPanel(): React.JSX.Element {
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='text-[11px] text-[var(--foreground-muted)]'>No reasons to group by yet.</span>}
+        utility={<span className='type-label'>No reasons to group by yet.</span>}
         table={
           <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
             No rejected rows.
@@ -292,7 +292,7 @@ export function RejectPanel(): React.JSX.Element {
       }
       table={
         <>
-          <div className='flex items-center justify-between text-[11px] text-[var(--foreground-muted)] mb-2'>
+          <div className='flex items-center justify-between type-label mb-2'>
             <span>
               {activeReasonFilter === undefined
                 ? `${total.toLocaleString()} retained`

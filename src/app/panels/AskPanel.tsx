@@ -98,7 +98,7 @@ export function AskPanel(): React.JSX.Element {
 
   return (
     <BottomPanelLayout
-      header={<h3 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)]">Ask</h3>}
+      header={<h3 className="type-section">Ask</h3>}
       utility={
         <div className="flex flex-col gap-3">
           <form
@@ -120,12 +120,12 @@ export function AskPanel(): React.JSX.Element {
           </form>
           {state.askStatus.status === 'loading' && <Spinner label="Searching…" />}
           {state.askStatus.status === 'error' && (
-            <p className="text-[11px] text-[var(--severity-critical)]">Search failed: {state.askStatus.message}</p>
+            <p className="type-label text-[var(--severity-critical)]!">Search failed: {state.askStatus.message}</p>
           )}
 
           {state.insightCatalog.length > 0 && (
             <section aria-label="Insight presets" className="border-t border-[var(--border-subtle)] pt-2">
-              <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] pb-1">Insights</h4>
+              <h4 className="type-section pb-1">Insights</h4>
               <div className="flex flex-col gap-1 items-start">
                 {state.insightCatalog.map(preset => {return (
                   <Button
@@ -153,10 +153,10 @@ export function AskPanel(): React.JSX.Element {
           {state.askHits.length > 0 && (
             <ul aria-label="Semantic results" className="divide-y divide-[var(--border-subtle)]">
               {state.askHits.map(hit => {return (
-                <li key={hit.id} className="py-1.5 text-[11px]">
-                  <span>{hit.id} — score: <span className="font-mono text-[var(--foreground-muted)]">{hit.score.toFixed(3)}</span></span>
+                <li key={hit.id} className="py-1.5 type-label">
+                  <span>{hit.id} — score: <span className="type-value">{hit.score.toFixed(3)}</span></span>
                   {hit.embeddingText !== undefined && (
-                    <p className="text-[11px] text-[var(--foreground-muted)] mt-0.5 line-clamp-2">{hit.embeddingText}</p>
+                    <p className="type-label mt-0.5 line-clamp-2">{hit.embeddingText}</p>
                   )}
                 </li>
               );})}
@@ -164,20 +164,20 @@ export function AskPanel(): React.JSX.Element {
           )}
 
           {state.insightStatus.status === 'error' && (
-            <p className="text-[11px] text-[var(--severity-critical)]">Insight failed: {state.insightStatus.message}</p>
+            <p className="type-label text-[var(--severity-critical)]!">Insight failed: {state.insightStatus.message}</p>
           )}
 
           {state.insightResult !== null && (
             <section aria-label="Insight results">
-              <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] pb-1">{state.insightResult.preset}</h4>
+              <h4 className="type-section pb-1">{state.insightResult.preset}</h4>
               {state.insightResult.ready
                 ? <InsightTable columns={state.insightResult.columns} rows={state.insightResult.rows} />
-                : <p className="text-[11px] text-[var(--foreground-muted)] py-1">Graph index still building — reify/embed haven&apos;t finished this ingest yet. Try this preset again in a moment.</p>}
+                : <p className="type-label py-1">Graph index still building — reify/embed haven&apos;t finished this ingest yet. Try this preset again in a moment.</p>}
             </section>
           )}
 
           {state.askHits.length === 0 && state.insightResult === null && (
-            <p className="text-[13px] text-[var(--foreground-muted)] flex items-center justify-center h-full">
+            <p className="type-label flex items-center justify-center h-full">
               Ask a question or run an insight preset to see results here.
             </p>
           )}

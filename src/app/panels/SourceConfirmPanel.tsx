@@ -35,7 +35,7 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
 
   if (detection.autoProceeded) {
     return (
-      <li className="text-[12px] text-[var(--foreground-muted)] py-0.5 list-none">
+      <li className="type-label py-0.5 list-none">
         {label}
       </li>
     );

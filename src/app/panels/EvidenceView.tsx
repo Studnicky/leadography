@@ -111,8 +111,8 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
     if (val === null || val === undefined || val === '') { return []; }
     return [
       <React.Fragment key={key}>
-        <dt><TermHint term={key}>{label}</TermHint></dt>
-        <dd>{String(val)}</dd>
+        <dt className='type-label'><TermHint term={key}>{label}</TermHint></dt>
+        <dd className='type-value'>{String(val)}</dd>
       </React.Fragment>
     ];
   });
@@ -123,8 +123,8 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
     const formatted = Metric.format(inputs[key], desc.format);
     return [
       <React.Fragment key={key}>
-        <dt><TermHint term={key}>{desc.label}</TermHint></dt>
-        <dd>{formatted}</dd>
+        <dt className='type-label'><TermHint term={key}>{desc.label}</TermHint></dt>
+        <dd className='type-value'>{formatted}</dd>
       </React.Fragment>
     ];
   });
@@ -138,8 +138,8 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
       const display = typeof val === 'object' ? JSON.stringify(val) : String(val);
       return [
         <React.Fragment key={k}>
-          <dt><TermHint term={k}>{Humanize.label(k)}</TermHint></dt>
-          <dd>{display}</dd>
+          <dt className='type-label'><TermHint term={k}>{Humanize.label(k)}</TermHint></dt>
+          <dd className='type-value'>{display}</dd>
         </React.Fragment>
       ];
     });
@@ -153,13 +153,13 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
     <>
       {hasDimensions && (
         <section aria-label="Pocket context">
-          <h5>Context</h5>
+          <h5 className='type-section'>Context</h5>
           <dl>{dimensionRows}</dl>
         </section>
       )}
       {hasMetrics && (
         <section aria-label="Signal breakdown">
-          <h5>Signals</h5>
+          <h5 className='type-section'>Signals</h5>
           <dl>{metricRows}{unknownRows}</dl>
         </section>
       )}
@@ -180,20 +180,20 @@ export function EvidenceView(): React.JSX.Element {
 
   return (
     <section aria-label="Evidence">
-      <h4>Evidence</h4>
+      <h4 className='type-section'>Evidence</h4>
       {ev.status === 'loading' && <Spinner label="Loading evidence…" />}
       {ev.status === 'error' && <p className='text-[var(--severity-critical)]'>Evidence failed: {ev.message}</p>}
       {ev.status === 'loaded' && (
         <>
           <dl>
-            <dt>Tier</dt>
+            <dt className='type-label'>Tier</dt>
             <dd>
               <TermHint term={ev.evidence.tier}>
                 {TierVocab.get(ev.evidence.tier).label}
               </TermHint>
               {' — '}{TierVocab.get(ev.evidence.tier).action}
             </dd>
-            <dt>Score vs floor</dt>
+            <dt className='type-label'>Score vs floor</dt>
             <dd>
               Score {(ev.evidence.confidence * 100).toFixed(0)}%
               {' — '}{ThresholdSentence.direction(ev.evidence.tier)} the{' '}
@@ -202,12 +202,12 @@ export function EvidenceView(): React.JSX.Element {
               </TermHint>
               {' '}floor of {(Number(ev.evidence.thresholdCrossed) * 100).toFixed(0)}%
             </dd>
-            <dt>Sample</dt>
-            <dd>{ev.evidence.sampleSize.toLocaleString()} records</dd>
+            <dt className='type-label'>Sample</dt>
+            <dd className='type-value'>{ev.evidence.sampleSize.toLocaleString()} records</dd>
             {ev.evidence.duplicateCount > 0 && (
               <>
-                <dt>Duplicates</dt>
-                <dd>
+                <dt className='type-label'>Duplicates</dt>
+                <dd className='type-value'>
                   {ev.evidence.duplicateCount.toLocaleString()} possible duplicate{ev.evidence.duplicateCount === 1 ? '' : 's'}
                 </dd>
               </>
@@ -234,13 +234,13 @@ export function EvidenceView(): React.JSX.Element {
           <InputsBreakdown inputs={ev.evidence.inputs} />
           {narrative !== null && (
             <section aria-label="Narrative">
-              <h5>Narrative</h5>
+              <h5 className='type-section'>Narrative</h5>
               <p>{narrative}</p>
             </section>
           )}
           {narrative === null && (
             <section aria-label="Narrative">
-              <h5>Narrative</h5>
+              <h5 className='type-section'>Narrative</h5>
               <p>Composing…</p>
             </section>
           )}
