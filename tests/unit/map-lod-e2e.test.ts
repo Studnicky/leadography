@@ -1,0 +1,147 @@
+/**
+ * map-lod-e2e.test.ts — coverage for the two map features added on top of
+ * the F-LOD-1 pocket LOD ladder:
+ *
+ *   1. The record-level LOD tier (`records:viewport` / `ViewportRecordsCap`) —
+ *      individual records for the pockets visible at high zoom, windowed and
+ *      cap-honest.
+ *   2. Campaign-association arcs (`arcs:associations`) — pocket-pair arcs
+ *      driven by shared campaign click traffic, replacing the prior pure
+ *      spatial-proximity arcs.
+ *
+ * `ViewportRecordsCap` is pure and unit-tested directly (no ingest needed).
+ * `records:viewport` and `arcs:associations` are driven through the REAL
+ * worker.ts wiring via the in-process harness (a real ingest, then real
+ * query messages) — no mocks, no stubs.
+ *
+ * The everflow+meta / seed=424242 / count=300 fixture below is the SAME
+ * known-good cross-platform-campaign pairing `cross-upload-attribution-e2e.test.ts`
+ * (F-LIVE-1) already proves produces nonzero attributed spend across more
+ * than one geo cell for a shared campaignId — exactly the condition
+ * `arcs:associations` needs to produce a real, non-empty association set.
+ *
+ * Run: npx tsx --test tests/unit/map-lod-e2e.test.ts
+ */
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import type { Protocol } from '../../src/app/worker/protocol.js';
+
+import { ViewportRecordsCap } from '../../src/orchestration/ViewportRecordsCap.js';
+import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
+
+// ── ViewportRecordsCap — cap-honesty contract, pure, no ingest needed ────────
+
+function makeSyntheticPoint(id: string): Protocol.RecordPointType {
+  return {
+    'campaign': null,
+    'id': id,
+    'lat': 0,
+    'lng': 0,
+    'occurredAtUtc': null,
+    'source': null,
+    'tier': 'uncertain'
+  };
+}
+
+test('ViewportRecordsCap.apply returns every point uncapped when under the cap', () => {
+  const points = Array.from({ 'length': 42 }, (_, i) => { return makeSyntheticPoint(`r-${i}`); });
+  const windowed = ViewportRecordsCap.apply(points);
+  assert.equal(windowed.total, 42);
+  assert.equal(windowed.returned, 42);
+  assert.equal(windowed.points.length, 42);
+});
+
+test('ViewportRecordsCap.apply windows to the cap and reports the full total honestly', () => {
+  const points = Array.from({ 'length': 5_137 }, (_, i) => { return makeSyntheticPoint(`r-${i}`); });
+  const windowed = ViewportRecordsCap.apply(points);
+  assert.equal(windowed.total, 5_137, 'total must reflect the FULL uncapped match count, never silently dropped');
+  assert.equal(windowed.returned, 5_000, 'returned must be windowed to the cap');
+  assert.ok(windowed.returned < windowed.total, 'a capped response must be honestly distinguishable from a complete one');
+  assert.equal(windowed.points.length, 5_000);
+});
+
+// ── records:viewport — real ingest → real graph decode ───────────────────────
+
+test('records:viewport returns the individual records for a real geohash pocket, uncapped and honest', async () => {
+  const transport = await buildInProcessTransport();
+  await sendClear(transport);
+  const queryClient = buildQueryClient(transport);
+
+  const pockets = await ingestBundleWithPockets(transport, { 'count': 150, 'seed': 20260702 });
+  const geoPocket = pockets.find((p) => { return p.count > 0 && p.h3Cell !== '000'; });
+  assert.ok(geoPocket !== undefined, 'ingest must produce at least one real (non-sentinel) geo pocket');
+  const pocket = geoPocket!;
+
+  const result = await queryClient.viewportRecords({ 'pocketIds': [pocket.pocketId] });
+
+  assert.ok(result.total > 0, 'a non-empty pocket must reconstruct at least one individual record from the graph');
+  assert.ok(result.total <= pocket.count, "reconstructed record count must never exceed the pocket's own fold count");
+  assert.equal(result.returned, result.points.length);
+  assert.equal(result.returned, result.total, 'a small ingest must stay under the cap — returned must equal total');
+
+  const seenIds = new Set<string>();
+  for (const point of result.points) {
+    assert.ok(!seenIds.has(point.id), 'every returned record id must be unique');
+    seenIds.add(point.id);
+    assert.equal(point.tier, pocket.tier, "every record inherits its owning pocket's tier");
+    assert.ok(Number.isFinite(point.lat) && Number.isFinite(point.lng), 'every returned record must carry a real finite coordinate');
+  }
+});
+
+test('records:viewport for an unknown pocketId returns an honest empty result, not an error', async () => {
+  const transport = await buildInProcessTransport();
+  await sendClear(transport);
+  const queryClient = buildQueryClient(transport);
+  await ingestBundleWithPockets(transport, { 'count': 30, 'seed': 777 });
+
+  const result = await queryClient.viewportRecords({ 'pocketIds': ['not-a-real-pocket-id'] });
+  assert.equal(result.total, 0);
+  assert.equal(result.returned, 0);
+  assert.deepEqual(result.points, []);
+});
+
+// ── arcs:associations — real ingest with a spend+click platform pair ────────
+
+test('arcs:associations returns pocket-pair arcs consistent with generated campaigns', async () => {
+  const transport = await buildInProcessTransport();
+  await sendClear(transport);
+  const queryClient = buildQueryClient(transport);
+
+  // everflow (affiliate clicks, real geo) + meta (ad spend, campaign/day-level) —
+  // the same seed=424242/count=300 pairing cross-upload-attribution-e2e.test.ts
+  // (F-LIVE-1) already proves produces nonzero attributed spend split across
+  // more than one geo cell for a shared campaignId.
+  const pockets = await ingestBundleWithPockets(transport, { 'count': 300, 'seed': 424242 });
+  const realPocketIds = new Set(pockets.map((p) => { const result = p.pocketId; return result; }));
+
+  const result = await queryClient.arcAssociations();
+
+  assert.ok(
+    result.associations.length > 0,
+    'the everflow+meta shared-campaign fixture must produce at least one real association arc'
+  );
+
+  const seenPairs = new Set<string>();
+  for (const assoc of result.associations) {
+    assert.notEqual(assoc.aPocketId, assoc.bPocketId, 'an association never joins a pocket to itself');
+    assert.ok(assoc.weight > 0, 'an association weight must be a positive shared-click count');
+    assert.ok(realPocketIds.has(assoc.aPocketId), 'aPocketId must be a real pocket from this session');
+    assert.ok(realPocketIds.has(assoc.bPocketId), 'bPocketId must be a real pocket from this session');
+    const pairKey = assoc.aPocketId < assoc.bPocketId
+      ? `${assoc.aPocketId}|${assoc.bPocketId}`
+      : `${assoc.bPocketId}|${assoc.aPocketId}`;
+    assert.ok(!seenPairs.has(pairKey), 'each pocket pair must appear at most once, weight already summed across shared campaigns');
+    seenPairs.add(pairKey);
+  }
+});
+
+test('arcs:associations renders empty (not a fabricated proximity fallback) with no ingest at all', async () => {
+  const transport = await buildInProcessTransport();
+  await sendClear(transport);
+  const queryClient = buildQueryClient(transport);
+
+  const result = await queryClient.arcAssociations();
+  assert.deepEqual(result.associations, [], 'a freshly-cleared session with no data must report zero associations, never a fabricated link');
+});

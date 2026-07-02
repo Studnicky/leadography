@@ -5,8 +5,8 @@
  * `SET_TIER_FILTER` to show/hide that tier's pockets on the map; the
  * bottom-tab pocket counts are unaffected, they read the unfiltered data)
  * and "Encodings" (every other visual encoding across the 2D (MapView) and
- * 3D (_GlobeView) map modes: node size, arc proximity, trips flow, heatmap
- * density, drilldown scope, and inferred-geo faintness).
+ * 3D (_GlobeView) map modes: node size, campaign-association arcs, trips
+ * flow, heatmap density, drilldown scope, and inferred-geo faintness).
  *
  * Positioned top-left, the map stage's only empty corner (2D/3D/Graph mode
  * switcher and D-pad occupy the top-right, the daypart scrubber the
@@ -183,7 +183,7 @@ const ENCODING_ITEMS: readonly LegendItemShape[] = [
   },
   {
     'label': 'Arc',
-    'meaning': 'Spatial proximity — not traffic flow',
+    'meaning': 'Campaign association — pockets joined by shared campaign',
     'symbol': (
       <span style={{ 'color': 'var(--foreground-muted)', 'fontSize': '13px', 'lineHeight': '1' }}>
         {'⌒'}
