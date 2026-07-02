@@ -7,44 +7,25 @@
  * @module
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+
+import { useState } from 'react';
 
 import { Button } from '../ui/button.js';
+import { Collapsible } from '../ui/Collapsible.js';
+import { CollapsibleContent } from '../ui/CollapsibleContent.js';
+import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
 import { Legend } from '../vocab/Legend.js';
 import { OntologyPalette } from '../vocab/OntologyPalette.js';
 import { TierVocab } from '../vocab/TierVocab.js';
 
-const PANEL_STYLE: React.CSSProperties = {
-  'background': 'color-mix(in srgb, var(--background) 90%, transparent)',
-  'border': '1px solid var(--border)',
-  'borderRadius': '6px',
-  'maxHeight': '70vh',
-  'overflowY': 'auto',
-  'padding': '10px',
-  'width': '180px'
+const PANEL_BACKGROUND_STYLE: React.CSSProperties = {
+  'background': 'color-mix(in srgb, var(--background) 90%, transparent)'
 };
 
-const OVERLAY_STYLE: React.CSSProperties = {
-  'left': '12px',
-  'position': 'absolute',
-  'top': '12px',
-  'zIndex': 10
+const TOGGLE_BACKGROUND_STYLE: React.CSSProperties = {
+  'background': 'color-mix(in srgb, var(--background) 85%, transparent)'
 };
-
-const TOGGLE_STYLE: React.CSSProperties = {
-  'background': 'color-mix(in srgb, var(--background) 85%, transparent)',
-  'border': '1px solid var(--border)',
-  'borderRadius': '4px',
-  'color': 'var(--foreground)',
-  'cursor': 'pointer',
-  'fontSize': '11px',
-  'marginBottom': '4px',
-  'padding': '3px 8px'
-};
-
-// This class only strips Button's own height/padding/hover-background defaults
-// so TOGGLE_STYLE's own sizing/appearance survives the swap unchanged.
-const _TOGGLE_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
 
 const EDGE_ITEMS: readonly { 'label': string; 'meaning': string }[] = [
   { 'label': 'identity',    'meaning': 'Same entity across sources' },
@@ -82,32 +63,34 @@ export function GraphLegend({ palette = null }: GraphLegendProps): React.JSX.Ele
     return {
       'label': e.label,
       'meaning': e.meaning,
-      'symbol': <span style={{ 'color': 'var(--foreground-muted)', 'fontSize': '14px', 'lineHeight': '1' }}>–</span>
+      'symbol': <span className='text-sm leading-none text-muted-foreground'>–</span>
     };
   });
 
   return (
-    <div style={OVERLAY_STYLE}>
-      <Button
-        aria-label={open ? 'Hide legend' : 'Show legend'}
-        className={_TOGGLE_BUTTON_CLASS}
-        onClick={() => { setOpen((v) => { return !v; }); }}
-        style={TOGGLE_STYLE}
-        title={open ? 'Hide legend' : 'Show legend'}
-        type='button'
-        variant='ghost'
+    <Collapsible className='absolute left-3 top-3 z-10' onOpenChange={setOpen} open={open}>
+      <CollapsibleTrigger asChild>
+        <Button
+          aria-label={open ? 'Hide legend' : 'Show legend'}
+          className='h-auto w-auto rounded px-2 py-0.5 type-section hover:bg-transparent'
+          style={TOGGLE_BACKGROUND_STYLE}
+          title={open ? 'Hide legend' : 'Show legend'}
+          type='button'
+          variant='ghost'
+        >
+          Legend
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent
+        className='mt-1 w-[min(180px,calc(100vw-24px))] max-h-[70vh] overflow-y-auto rounded-md border border-border p-2.5'
+        style={PANEL_BACKGROUND_STYLE}
       >
-        Legend
-      </Button>
-      {open && (
-        <div style={PANEL_STYLE}>
-          <Legend title='Pocket Tiers' items={tierItems} />
-          <hr style={{ 'borderColor': 'var(--border)', 'margin': '8px 0' }} />
-          <Legend title='Node Types' items={nodeItems} />
-          <hr style={{ 'borderColor': 'var(--border)', 'margin': '8px 0' }} />
-          <Legend title='Edge Types' items={edgeItems} />
-        </div>
-      )}
-    </div>
+        <Legend title='Pocket Tiers' items={tierItems} />
+        <hr className='my-2 border-border' />
+        <Legend title='Node Types' items={nodeItems} />
+        <hr className='my-2 border-border' />
+        <Legend title='Edge Types' items={edgeItems} />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

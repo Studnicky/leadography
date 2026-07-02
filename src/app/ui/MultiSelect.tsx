@@ -63,14 +63,15 @@ export function MultiSelect({
           type='button'
           variant='outline'
           className={cn(
-            'w-full cursor-pointer justify-between gap-2 border-input bg-transparent px-2 text-[11px] font-normal text-[var(--foreground)] hover:bg-transparent hover:text-[var(--foreground)] dark:bg-input/30 dark:hover:bg-input/50'
+            'w-full cursor-pointer justify-between gap-2 border-input bg-transparent px-2 font-normal hover:bg-transparent dark:bg-input/30 dark:hover:bg-input/50'
           )}
         >
           <span
             className={cn(
-              'min-w-0 truncate',
-              values.length === 0 && 'text-muted-foreground'
+              'min-w-0 truncate type-label',
+              values.length > 0 && '!text-foreground'
             )}
+            title={values.length === 0 ? undefined : triggerSummary}
           >
             {values.length === 0 ? placeholder : triggerSummary}
           </span>
@@ -80,7 +81,8 @@ export function MultiSelect({
       <DropdownMenuContent className="p-0">
         <div
           data-slot='multi-select-summary'
-          className="min-h-7 border-b px-2 py-1.5 text-[11px] text-muted-foreground flex items-center"
+          className="min-h-7 border-b px-2 py-1.5 flex items-center min-w-0 break-words type-label"
+          title={values.length > 0 ? selectedLabels : undefined}
         >
           {values.length > 0 ? selectedLabels : 'None selected'}
         </div>

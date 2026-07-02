@@ -1,4 +1,6 @@
-import React, { useMemo } from 'react';
+import type React from 'react';
+
+import { useMemo } from 'react';
 
 import type { ModelPointMetaType } from '../../interfaces/ModelPointMetaType.js';
 import type { GraphModel } from './GraphModel.js';
@@ -16,84 +18,8 @@ type GraphInspectorProps = {
   'onClose': () => void;
 };
 
-const PANEL_STYLE: React.CSSProperties = {
-  'background': 'color-mix(in srgb, var(--background) 90%, transparent)',
-  'border': '1px solid var(--border)',
-  'borderRadius': 8,
-  'bottom': 12,
-  'boxSizing': 'border-box',
-  'color': 'var(--foreground)',
-  'fontFamily': 'inherit',
-  'fontSize': 12,
-  'left': 12,
-  'maxHeight': 360,
-  'maxWidth': 280,
-  'overflowY': 'auto',
-  'padding': 12,
-  'position': 'absolute',
-  'zIndex': 10
-};
-
-const HEADER_STYLE: React.CSSProperties = {
-  'alignItems': 'flex-start',
-  'display': 'flex',
-  'justifyContent': 'space-between',
-  'marginBottom': 8
-};
-
-const TYPE_LABEL_STYLE: React.CSSProperties = {
-  'color': 'var(--foreground-muted)',
-  'fontSize': 10,
-  'letterSpacing': 0.5,
-  'textTransform': 'uppercase'
-};
-
-const NODE_LABEL_STYLE: React.CSSProperties = {
-  'fontWeight': 600,
-  'marginTop': 2,
-  'wordBreak': 'break-all'
-};
-
-const CLOSE_STYLE: React.CSSProperties = {
-  'background': 'none',
-  'border': 'none',
-  'color': 'var(--foreground-muted)',
-  'cursor': 'pointer',
-  'fontSize': 14,
-  'lineHeight': 1,
-  'padding': '0 0 0 8px'
-};
-
-// This class only strips Button's own height/padding/hover-background defaults
-// so CLOSE_STYLE's own compact sizing survives the swap unchanged.
-const _CLOSE_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
-
-const SECTION_TITLE_STYLE: React.CSSProperties = {
-  'borderTop': '1px solid var(--border-subtle)',
-  'color': 'var(--foreground-faint)',
-  'fontSize': 10,
-  'letterSpacing': 0.5,
-  'marginTop': 10,
-  'paddingTop': 8,
-  'textTransform': 'uppercase'
-};
-
-const ROW_STYLE: React.CSSProperties = {
-  'display': 'flex',
-  'gap': 8,
-  'justifyContent': 'space-between',
-  'marginTop': 4
-};
-
-const KEY_STYLE: React.CSSProperties = {
-  'color': 'var(--foreground-faint)',
-  'flexShrink': 0
-};
-
-const VALUE_STYLE: React.CSSProperties = {
-  'color': 'var(--foreground)',
-  'textAlign': 'right',
-  'wordBreak': 'break-all'
+const PANEL_BACKGROUND_STYLE: React.CSSProperties = {
+  'background': 'color-mix(in srgb, var(--background) 90%, transparent)'
 };
 
 export function GraphInspector({ model, node, onClose }: GraphInspectorProps): React.JSX.Element {
@@ -121,22 +47,33 @@ export function GraphInspector({ model, node, onClose }: GraphInspectorProps): R
     : [];
 
   return (
-    <div style={PANEL_STYLE}>
-      <div style={HEADER_STYLE}>
-        <div>
-          <div style={TYPE_LABEL_STYLE}>{typeLabel}</div>
-          <div style={NODE_LABEL_STYLE}>{node.label}</div>
+    <div
+      className='absolute bottom-3 left-3 z-10 box-border max-h-[360px] w-[min(280px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-border p-3 text-foreground'
+      style={PANEL_BACKGROUND_STYLE}
+    >
+      <div className='flex items-start justify-between gap-2'>
+        <div className='min-w-0'>
+          <div className='type-section'>{typeLabel}</div>
+          <div className='mt-0.5 break-words type-value'>{node.label}</div>
         </div>
-        <Button aria-label='Close' className={_CLOSE_BUTTON_CLASS} style={CLOSE_STYLE} onClick={onClose} type='button' variant='ghost'>×</Button>
+        <Button
+          aria-label='Close'
+          className='h-auto w-auto shrink-0 p-0 text-sm leading-none text-muted-foreground hover:bg-transparent'
+          onClick={onClose}
+          type='button'
+          variant='ghost'
+        >
+          ×
+        </Button>
       </div>
 
       {properties.length > 0 && (
         <>
-          <div style={SECTION_TITLE_STYLE}>Properties</div>
+          <div className='mt-2.5 type-section border-t border-[var(--border-subtle)] pt-2'>Properties</div>
           {properties.map(([key, value]) => {return (
-            <div key={key} style={ROW_STYLE}>
-              <span style={KEY_STYLE}>{Humanize.label(key)}</span>
-              <span style={VALUE_STYLE}>{String(value)}</span>
+            <div className='mt-1 flex items-start justify-between gap-2' key={key}>
+              <span className='shrink-0 type-label'>{Humanize.label(key)}</span>
+              <span className='min-w-0 break-words text-right type-value'>{String(value)}</span>
             </div>
           );})}
         </>
@@ -144,14 +81,14 @@ export function GraphInspector({ model, node, onClose }: GraphInspectorProps): R
 
       {incidentEdges.length > 0 && (
         <>
-          <div style={SECTION_TITLE_STYLE}>Connections</div>
+          <div className='mt-2.5 type-section border-t border-[var(--border-subtle)] pt-2'>Connections</div>
           {incidentEdges.map((edge, i) => {
             const neighborIri = edge.src === node.iri ? edge.dst : edge.src;
             const neighborLabel = nodeIndex.get(neighborIri) ?? neighborIri;
             return (
-              <div key={i} style={ROW_STYLE}>
-                <span style={KEY_STYLE}>{edge.predicateLabel}</span>
-                <span style={VALUE_STYLE}>{neighborLabel}</span>
+              <div className='mt-1 flex items-start justify-between gap-2' key={i}>
+                <span className='shrink-0 type-label'>{edge.predicateLabel}</span>
+                <span className='min-w-0 break-words text-right type-value'>{neighborLabel}</span>
               </div>
             );
           })}

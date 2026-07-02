@@ -18,6 +18,7 @@ import type React from 'react';
 import { PlusIcon, XIcon } from 'lucide-react';
 
 import { Button } from '../ui/button.js';
+import { Input } from '../ui/input.js';
 import { ColorSeed } from './ColorSeed.js';
 
 type ColorSeedPickerProps = {
@@ -25,20 +26,26 @@ type ColorSeedPickerProps = {
   readonly 'seeds': readonly string[];
 };
 
+// This class strips Input's own text-field height/width/padding/shadow
+// defaults so the native OS color swatch renders as a compact size-6 square
+// instead of a full-width text field.
+const _SWATCH_INPUT_CLASS =
+  'size-6 shrink-0 cursor-pointer rounded-md border border-[var(--border-subtle)] bg-transparent p-0 shadow-none';
+
 export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): React.JSX.Element {
   return (
     <div className='flex flex-col gap-1.5'>
       {seeds.map((seed, index) => {
         return (
           <div className='flex items-center gap-1.5' key={String(index)}>
-            <input
+            <Input
               aria-label={`Seed color ${index + 1}`}
-              className='size-6 shrink-0 cursor-pointer rounded-md border border-[var(--border-subtle)] bg-transparent p-0'
+              className={_SWATCH_INPUT_CLASS}
               onChange={(e) => { onChange(ColorSeed.replaced(seeds, index, e.target.value)); }}
               type='color'
               value={seed}
             />
-            <span className='flex-1 text-[11px] font-mono text-[var(--foreground-muted)]'>{seed}</span>
+            <span className='min-w-0 flex-1 break-words type-value'>{seed}</span>
             <Button
               aria-label={`Remove seed color ${index + 1}`}
               className='size-6 shrink-0'
@@ -54,7 +61,7 @@ export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): Reac
         );
       })}
       <Button
-        className='mt-0.5 text-[11px]'
+        className='mt-0.5'
         disabled={!ColorSeed.canAdd(seeds)}
         onClick={() => { onChange(ColorSeed.added(seeds)); }}
         size='sm'

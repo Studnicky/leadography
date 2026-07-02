@@ -17,7 +17,7 @@ type SpinnerProps = {
 export function Spinner({ className, label, ...props }: SpinnerProps): React.JSX.Element {
   return (
     <div
-      className={cn('flex items-center gap-2 text-[11px] text-[var(--foreground-muted)]', className)}
+      className={cn('flex items-center gap-2 type-label', className)}
       role='status'
       {...props}
     >
