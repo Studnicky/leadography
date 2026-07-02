@@ -9,7 +9,7 @@
 
 import { useContext, useSyncExternalStore } from 'react';
 
-import type { AppStateType } from '../machine/AppState.js';
+import type { AppStateType } from '../machine/AppStateType.js';
 
 import { AppRuntimeContext } from './AppRuntimeContext.js';
 

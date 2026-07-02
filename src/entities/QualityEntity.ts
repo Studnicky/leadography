@@ -23,16 +23,14 @@ import {
   SourceBlock,
   TemporalBlock
 } from '../schemas/blocks.js';
-import {
-  BooleanFlagPrimitive,
-  EmailPrimitive,
-  LifecycleStagePrimitive,
-  NotesPrimitive,
-  PhonePrimitive,
-  RefundValuePrimitive,
-  SaleValuePrimitive,
-  StatusPrimitive
-} from '../schemas/primitives.js';
+import { BooleanFlagPrimitive } from '../schemas/BooleanFlagPrimitive.js';
+import { EmailPrimitive } from '../schemas/EmailPrimitive.js';
+import { LifecycleStagePrimitive } from '../schemas/LifecycleStagePrimitive.js';
+import { NotesPrimitive } from '../schemas/NotesPrimitive.js';
+import { PhonePrimitive } from '../schemas/PhonePrimitive.js';
+import { RefundValuePrimitive } from '../schemas/RefundValuePrimitive.js';
+import { SaleValuePrimitive } from '../schemas/SaleValuePrimitive.js';
+import { StatusPrimitive } from '../schemas/StatusPrimitive.js';
 
 const QualitySpecific = {
   'properties': {

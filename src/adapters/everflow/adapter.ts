@@ -87,12 +87,14 @@ const orNull = (s: string | null | undefined): string | null => {
   return s;
 };
 
-/** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
-const parseCoord = (s: number | string | null | undefined): number | null => {
-  if (s === undefined || s === null || s === '') { return null; }
-  const n = typeof s === 'number' ? s : Number(String(s).trim());
-  return Number.isFinite(n) ? n : null;
-};
+class Coord {
+  /** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
+  static parse(s: number | string | null | undefined): number | null {
+    if (s === undefined || s === null || s === '') { return null; }
+    const n = typeof s === 'number' ? s : Number(String(s).trim());
+    return Number.isFinite(n) ? n : null;
+  }
+}
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -183,11 +185,11 @@ export namespace Adapter {
             'fbclid': null,
             'gclid': null,
             'ip': orNull(row['IP']),
-            'latitude': parseCoord(row['Latitude']),
+            'latitude': Coord.parse(row['Latitude']),
             'leadId': null,
             'localHour': null,
             'localWeekday': null,
-            'longitude': parseCoord(row['Longitude']),
+            'longitude': Coord.parse(row['Longitude']),
             'margin': null,
             'msclkid': null,
             'occurredAt': occurredAt,
@@ -239,11 +241,11 @@ export namespace Adapter {
           'fbclid': null,
           'gclid': null,
           'ip': orNull(row['IP']),
-          'latitude': parseCoord(row['Latitude']),
+          'latitude': Coord.parse(row['Latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': parseCoord(row['Longitude']),
+          'longitude': Coord.parse(row['Longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,

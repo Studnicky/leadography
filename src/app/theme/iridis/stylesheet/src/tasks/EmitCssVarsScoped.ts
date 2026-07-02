@@ -1,27 +1,29 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../../core/src/index.ts';
-import type { CssVarsScopedOutputInterface } from '../types/index.ts';
+import type { CssVarsScopedOutputInterfaceType } from '../types/index.ts';
 
 import { toCssVarName } from '../../../core/src/index.ts';
 import { serializeP3 } from '../util/serializeP3.ts';
 
-function buildScopedCategoryBlock(
-  category:    string,
-  roles:       Record<string, ColorRecordInterface>,
-  prefix:      string,
-  scopePrefix: string
-): string {
-  const decls = Object.entries(roles).map(([role, record]) => {
-    const varName = toCssVarName(role, prefix);
-    return `  ${varName}: ${record.hex};`;
-  });
-  const selector = `[data-${scopePrefix}='${category}']`;
-  return `${selector} {\n${decls.join('\n')}\n}`;
+class ScopedCategoryBlock {
+  static build(
+    category:    string,
+    roles:       Record<string, ColorRecordInterfaceType>,
+    prefix:      string,
+    scopePrefix: string
+  ): string {
+    const decls = Object.entries(roles).map(([role, record]) => {
+      const varName = toCssVarName(role, prefix);
+      return `  ${varName}: ${record.hex};`;
+    });
+    const selector = `[data-${scopePrefix}='${category}']`;
+    return `${selector} {\n${decls.join('\n')}\n}`;
+  }
 }
 
 /**
@@ -39,22 +41,24 @@ function buildScopedCategoryBlock(
  * Returns an empty string when no role in the category has `displayP3`
  * populated so the caller can omit the block entirely.
  */
-function buildScopedWideGamutBlock(
-  category:    string,
-  roles:       Record<string, ColorRecordInterface>,
-  prefix:      string,
-  scopePrefix: string
-): string {
-  const p3Decls: string[] = [];
-  for (const [role, record] of Object.entries(roles)) {
-    if (record.displayP3) {
-      const varName = toCssVarName(role, prefix);
-      p3Decls.push(`  ${varName}: ${serializeP3(record.displayP3)};`);
+class ScopedWideGamutBlock {
+  static build(
+    category:    string,
+    roles:       Record<string, ColorRecordInterfaceType>,
+    prefix:      string,
+    scopePrefix: string
+  ): string {
+    const p3Decls: string[] = [];
+    for (const [role, record] of Object.entries(roles)) {
+      if (record.displayP3 !== undefined) {
+        const varName = toCssVarName(role, prefix);
+        p3Decls.push(`  ${varName}: ${serializeP3(record.displayP3)};`);
+      }
     }
+    if (p3Decls.length === 0) {return '';}
+    const selector = `[data-${scopePrefix}='${category}']`;
+    return `@supports (color: color(display-p3 0 0 0)) {\n  ${selector} {\n${p3Decls.map((d) => { const result = `  ${d}`; return result; }).join('\n')}\n  }\n}`;
   }
-  if (p3Decls.length === 0) {return '';}
-  const selector = `[data-${scopePrefix}='${category}']`;
-  return `@supports (color: color(display-p3 0 0 0)) {\n  ${selector} {\n${p3Decls.map((d) => { const result = `  ${d}`; return result; }).join('\n')}\n  }\n}`;
 }
 
 /**
@@ -70,10 +74,10 @@ function buildScopedWideGamutBlock(
  * the cascade naturally resolves the P3 override above the sRGB base when
  * supported. Categories with no P3 records emit no `@supports` block.
  */
-export class EmitCssVarsScoped implements TaskInterface {
+class EmitCssVarsScoped implements TaskInterface {
   readonly 'name' = 'emit:cssVarsScoped';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Emit per-category scoped CSS custom property blocks for Vue/Capacitor use cases',
     'name':        'emit:cssVarsScoped',
     'reads':       ['roles', 'variants', 'metadata'],
@@ -88,16 +92,16 @@ export class EmitCssVarsScoped implements TaskInterface {
     const wideGamut: Record<string, string> = {};
 
     // Root roles go under 'default'.
-    blocks['default']    = buildScopedCategoryBlock('default', state.roles, prefix, scopePrefix);
-    const defaultP3      = buildScopedWideGamutBlock('default', state.roles, prefix, scopePrefix);
+    blocks['default']    = ScopedCategoryBlock.build('default', state.roles, prefix, scopePrefix);
+    const defaultP3      = ScopedWideGamutBlock.build('default', state.roles, prefix, scopePrefix);
     if (defaultP3.length > 0) {
       wideGamut['default'] = defaultP3;
     }
 
     // Each variant key becomes a scoped block (and possibly a P3 sibling).
     for (const [variantName, variantRoles] of Object.entries(state.variants)) {
-      blocks[variantName] = buildScopedCategoryBlock(variantName, variantRoles, prefix, scopePrefix);
-      const variantP3     = buildScopedWideGamutBlock(variantName, variantRoles, prefix, scopePrefix);
+      blocks[variantName] = ScopedCategoryBlock.build(variantName, variantRoles, prefix, scopePrefix);
+      const variantP3     = ScopedWideGamutBlock.build(variantName, variantRoles, prefix, scopePrefix);
       if (variantP3.length > 0) {
         wideGamut[variantName] = variantP3;
       }
@@ -109,11 +113,11 @@ export class EmitCssVarsScoped implements TaskInterface {
     for (const category of Object.keys(blocks)) {
       parts.push(blocks[category]!);
       const p3 = wideGamut[category];
-      if (p3) {parts.push(p3);}
+      if (p3 !== undefined) {parts.push(p3);}
     }
     const full = parts.join('\n\n');
 
-    const output: CssVarsScopedOutputInterface = {
+    const output: CssVarsScopedOutputInterfaceType = {
       'blocks':    blocks,
       'full':      full,
       'wideGamut': wideGamut

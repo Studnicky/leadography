@@ -7,7 +7,7 @@
  * @module
  */
 
-import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
+import type { StoreListenerType } from '../../storage/StoreListenerType.js';
 import type { ProviderIdType } from './ProviderId.js';
 
 import { PersistedStore } from '../../storage/PersistedStore.js';
@@ -55,10 +55,8 @@ export class ApiKeyStore {
     _store.clear();
   }
 
-  static subscribe(listener: StoreListener<Partial<Record<ProviderIdType, string>>>): () => void {
+  static subscribe(listener: StoreListenerType<Partial<Record<ProviderIdType, string>>>): () => void {
     const result = _store.subscribe(listener);
     return result;
   }
 }
-
-export type { StoreEvent, StoreListener };

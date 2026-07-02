@@ -1,6 +1,6 @@
 /**
  * FieldSchemas — named JSON-Schema objects for recurring clamped demo-range
- * fields, composed from the canonical primitives in src/schemas/primitives.ts.
+ * fields, composed from the canonical primitives in src/schemas/.
  *
  * Each schema is an allOf composition: the canonical primitive (stripped of
  * its $id to avoid json-schema-faker ref resolution) provides the base type
@@ -15,14 +15,12 @@
 
 import type { JsonSchemaType } from '../../coinsort/types/JsonSchemaInterface.js';
 
-import {
-  ClicksPrimitive,
-  CountPrimitive,
-  ImpressionsPrimitive,
-  PayoutPrimitive,
-  RevenuePrimitive,
-  SpendPrimitive
-} from '../../schemas/primitives.js';
+import { ClicksPrimitive } from '../../schemas/ClicksPrimitive.js';
+import { CountPrimitive } from '../../schemas/CountPrimitive.js';
+import { ImpressionsPrimitive } from '../../schemas/ImpressionsPrimitive.js';
+import { PayoutPrimitive } from '../../schemas/PayoutPrimitive.js';
+import { RevenuePrimitive } from '../../schemas/RevenuePrimitive.js';
+import { SpendPrimitive } from '../../schemas/SpendPrimitive.js';
 
 // ── Private helpers ──────────────────────────────────────────────────────────
 

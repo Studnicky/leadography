@@ -23,7 +23,7 @@ export namespace CountryCode {
    * or null when the value is absent, empty, or not a real country code.
    */
   export function normalize(raw: string | null | undefined): string | null {
-    if (raw == null || raw.length === 0) { return null; }
+    if (raw === null || raw === undefined || raw.length === 0) { return null; }
     const upper = raw.trim().toUpperCase();
     return isValid(upper) ? upper : null;
   }

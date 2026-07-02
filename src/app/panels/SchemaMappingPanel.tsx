@@ -8,7 +8,7 @@
 
 import { useState } from 'react';
 
-import type { SchemaMappingProposalType } from '../machine/AppState.js';
+import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 import { useAppState } from '../react/useAppState.js';

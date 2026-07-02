@@ -15,7 +15,7 @@ import { ConsoleTransport, Logger } from '@studnicky/logger';
 
 import type { AppEffectType } from '../machine/AppEffect.js';
 import type { AppEventType } from '../machine/AppEvent.js';
-import type { AppStateType } from '../machine/AppState.js';
+import type { AppStateType } from '../machine/AppStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { Generators } from '../../generators/index.js';
@@ -25,9 +25,9 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
+import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
-import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';

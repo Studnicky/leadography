@@ -12,13 +12,11 @@ import type { FromSchema } from '../schemas/FromSchema.js';
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
-import {
-  AccountIdPrimitive,
-  CampaignNamePrimitive,
-  IdPrimitive,
-  PlatformPrimitive,
-  StatusPrimitive
-} from '../schemas/primitives.js';
+import { AccountIdPrimitive } from '../schemas/AccountIdPrimitive.js';
+import { CampaignNamePrimitive } from '../schemas/CampaignNamePrimitive.js';
+import { IdPrimitive } from '../schemas/IdPrimitive.js';
+import { PlatformPrimitive } from '../schemas/PlatformPrimitive.js';
+import { StatusPrimitive } from '../schemas/StatusPrimitive.js';
 
 export namespace CampaignEntity {
 

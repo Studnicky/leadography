@@ -1,14 +1,14 @@
-import type { ColorRecordInterface } from '../types/index.ts';
+import type { ColorRecordInterfaceType } from '../types/index.ts';
 
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 import { deltaE2000 } from './DeltaE2000.ts';
 
 type ClusterInterface = {
-  'centroid':  ColorRecordInterface;
+  'centroid':  ColorRecordInterfaceType;
   'weight':    number;
 };
 
-function recordWeight(record: ColorRecordInterface): number {
+function recordWeight(record: ColorRecordInterfaceType): number {
   const w = record.hints?.weight;
   return typeof w === 'number' && w > 0 ? w : 1;
 }
@@ -19,31 +19,33 @@ function recordWeight(record: ColorRecordInterface): number {
  * chroma+hue) so hue wrap-around is handled by the projection rather
  * than by a circular-mean correction.
  */
-function mergeCentroids(a: ClusterInterface, b: ClusterInterface): ClusterInterface {
-  // Treat zero-weight inputs as weight=1 so the weighted average stays
-  // defined. A zero-weight cluster is degenerate (the upstream task
-  // should not produce one), but guarding here keeps a single bad input
-  // from NaN-poisoning every subsequent merge.
-  const wa = a.weight > 0 ? a.weight : 1;
-  const wb = b.weight > 0 ? b.weight : 1;
-  const tot = wa + wb;
-  const aRad = (a.centroid.oklch.h * Math.PI) / 180;
-  const bRad = (b.centroid.oklch.h * Math.PI) / 180;
-  const aA = a.centroid.oklch.c * Math.cos(aRad);
-  const aB = a.centroid.oklch.c * Math.sin(aRad);
-  const bA = b.centroid.oklch.c * Math.cos(bRad);
-  const bB = b.centroid.oklch.c * Math.sin(bRad);
-  const L = (a.centroid.oklch.l * wa + b.centroid.oklch.l * wb) / tot;
-  const aMean = (aA * wa + bA * wb) / tot;
-  const bMean = (aB * wa + bB * wb) / tot;
-  const C = Math.sqrt(aMean * aMean + bMean * bMean);
-  let H = (Math.atan2(bMean, aMean) * 180) / Math.PI;
-  if (H < 0) {H += 360;}
-  const alpha = (a.centroid.alpha * wa + b.centroid.alpha * wb) / tot;
-  return {
-    'centroid': colorRecordFactory.fromOklch(L, C, H, alpha, 'oklch', { 'weight': tot }),
-    'weight':   tot
-  };
+class Centroids {
+  static merge(a: ClusterInterface, b: ClusterInterface): ClusterInterface {
+    // Treat zero-weight inputs as weight=1 so the weighted average stays
+    // defined. A zero-weight cluster is degenerate (the upstream task
+    // should not produce one), but guarding here keeps a single bad input
+    // from NaN-poisoning every subsequent merge.
+    const wa = a.weight > 0 ? a.weight : 1;
+    const wb = b.weight > 0 ? b.weight : 1;
+    const tot = wa + wb;
+    const aRad = (a.centroid.oklch.h * Math.PI) / 180;
+    const bRad = (b.centroid.oklch.h * Math.PI) / 180;
+    const aA = a.centroid.oklch.c * Math.cos(aRad);
+    const aB = a.centroid.oklch.c * Math.sin(aRad);
+    const bA = b.centroid.oklch.c * Math.cos(bRad);
+    const bB = b.centroid.oklch.c * Math.sin(bRad);
+    const L = (a.centroid.oklch.l * wa + b.centroid.oklch.l * wb) / tot;
+    const aMean = (aA * wa + bA * wb) / tot;
+    const bMean = (aB * wa + bB * wb) / tot;
+    const C = Math.sqrt(aMean * aMean + bMean * bMean);
+    let H = (Math.atan2(bMean, aMean) * 180) / Math.PI;
+    if (H < 0) {H += 360;}
+    const alpha = (a.centroid.alpha * wa + b.centroid.alpha * wb) / tot;
+    return {
+      'centroid': colorRecordFactory.fromOklch(L, C, H, { 'alpha': alpha, 'hints': { 'weight': tot }, 'sourceFormat': 'oklch' }),
+      'weight':   tot
+    };
+  }
 }
 
 /**
@@ -61,10 +63,10 @@ function mergeCentroids(a: ClusterInterface, b: ClusterInterface): ClusterInterf
  * Calling against raw pixel arrays will be slow; feed it the output
  * of `gallery:histogram` instead.
  */
-export class ClusterDeltaEMerge {
+class ClusterDeltaEMerge {
   readonly 'name' = 'clusterDeltaEMerge';
 
-  apply(colors: readonly ColorRecordInterface[], k: number): ColorRecordInterface[] {
+  apply(colors: readonly ColorRecordInterfaceType[], k: number): ColorRecordInterfaceType[] {
     if (colors.length === 0) {return [];}
     if (k < 1) {
       throw new Error('ClusterDeltaEMerge.apply: k must be a positive number');
@@ -75,13 +77,13 @@ export class ClusterDeltaEMerge {
          a weight is already declared (preserves `displayP3` + every hint
          the upstream task attached); otherwise reallocate via the factory
          (the only sanctioned allocation point; spread-append would
-         break the monomorphic hidden class per ColorRecordInterface
+         break the monomorphic hidden class per ColorRecordInterfaceType
          docs) while merging existing hint keys (`role`, `intent`, etc.)
          with the stamped `weight: 1`. */
       return colors.map((c) => {
         if (typeof c.hints?.weight === 'number' && c.hints.weight > 0) {return c;}
         const hints = { ...(c.hints ?? {}), 'weight': 1 };
-        return colorRecordFactory.fromOklch(c.oklch.l, c.oklch.c, c.oklch.h, c.alpha, c.sourceFormat, hints);
+        return colorRecordFactory.fromOklch(c.oklch.l, c.oklch.c, c.oklch.h, { 'alpha': c.alpha, 'hints': hints, 'sourceFormat': c.sourceFormat });
       });
     }
 
@@ -126,7 +128,7 @@ export class ClusterDeltaEMerge {
       const a = clusters[bestI];
       const b = clusters[bestJ];
       if (a === undefined || b === undefined) {break;}
-      const merged = mergeCentroids(a, b);
+      const merged = Centroids.merge(a, b);
       clusters = [
         ...clusters.slice(0, bestI),
         merged,

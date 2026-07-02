@@ -18,7 +18,8 @@ import type { FromSchema } from '../schemas/FromSchema.js';
 import { Hash64 } from '../graph/Hash64.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
-import { IriPrimitive, LabelPrimitive } from '../schemas/primitives.js';
+import { IriPrimitive } from '../schemas/IriPrimitive.js';
+import { LabelPrimitive } from '../schemas/LabelPrimitive.js';
 
 // ---------------------------------------------------------------------------
 // Module-private namespace constants

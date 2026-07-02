@@ -1,8 +1,8 @@
-import type { ColorRecordInterface } from './Color.ts';
+import type { ColorRecordInterfaceType } from './Color.ts';
 import type {
   ContrastAlgorithmType,
-  ContrastPairInterface,
-  RoleSchemaInterface
+  ContrastPairInterfaceType,
+  RoleSchemaInterfaceType
 } from './Role.ts';
 import type { RuntimeOptionsInterface } from './Runtime.ts';
 
@@ -11,8 +11,8 @@ export interface InputInterface {
   readonly 'colors':    readonly unknown[];
   readonly 'contrast'?: {
     readonly 'algorithm'?: ContrastAlgorithmType;
-    readonly 'extra'?:     readonly ContrastPairInterface[];
-    readonly 'level'?:     'AA' | 'AAA' | string;
+    readonly 'extra'?:     readonly ContrastPairInterfaceType[];
+    readonly 'level'?:     'AA' | 'AAA';
   };
   /**
    * Selective emit filter: names of output slots to produce. Reserved for
@@ -24,12 +24,12 @@ export interface InputInterface {
   readonly 'emit'?:      readonly string[];
   readonly 'maxColors'?: number;
   readonly 'metadata'?:  Record<string, unknown>;
-  readonly 'roles'?:    RoleSchemaInterface;
+  readonly 'roles'?:    RoleSchemaInterfaceType;
   readonly 'runtime'?:   RuntimeOptionsInterface;
 }
 
 /** Shape of a single contrast report entry (written by enforce:contrast). */
-export type ContrastReportEntryInterface = {
+export type ContrastReportEntryInterfaceType = {
   'adjusted':   boolean;
   'algorithm':  string;
   'background': string;
@@ -40,18 +40,18 @@ export type ContrastReportEntryInterface = {
 };
 
 /** Shape of a single variant configuration entry (read by derive:variant). */
-export type VariantConfigInterface = {
+export type VariantConfigInterfaceType = {
   'invertLightness':  boolean;
   'lightnessOffset'?: number;
   'name':             string;
 };
 
 export interface PaletteStateInterface {
-  'colors':            ColorRecordInterface[];
+  'colors':            ColorRecordInterfaceType[];
   readonly 'input':    InputInterface;
   'metadata':          Record<string, unknown>;
   'outputs':           Record<string, unknown>;
-  'roles':             Record<string, ColorRecordInterface>;
+  'roles':             Record<string, ColorRecordInterfaceType>;
   readonly 'runtime':  RuntimeOptionsInterface;
-  'variants':          Record<string, Record<string, ColorRecordInterface>>;
+  'variants':          Record<string, Record<string, ColorRecordInterfaceType>>;
 }

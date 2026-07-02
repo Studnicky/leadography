@@ -2,7 +2,7 @@ import type { ColorIntentType } from './Color.ts';
 
 export type ContrastAlgorithmType = 'wcag21' | 'apca';
 
-export type RoleDefinitionInterface = {
+export type RoleDefinitionInterfaceType = {
   'chromaRange'?:    [number, number];
   'derivedFrom'?:   string;
   'description'?:   string;
@@ -32,16 +32,16 @@ export type RoleDefinitionInterface = {
   'required'?:      boolean;
 };
 
-export type ContrastPairInterface = {
+export type ContrastPairInterfaceType = {
   'algorithm'?: ContrastAlgorithmType;
   'background': string;
   'foreground': string;
   'minRatio':   number;
 };
 
-export type RoleSchemaInterface = {
-  'contrastPairs'?: ContrastPairInterface[];
+export type RoleSchemaInterfaceType = {
+  'contrastPairs'?: ContrastPairInterfaceType[];
   'description'?:   string;
   'name':           string;
-  'roles':          RoleDefinitionInterface[];
+  'roles':          RoleDefinitionInterfaceType[];
 };

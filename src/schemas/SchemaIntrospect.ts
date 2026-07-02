@@ -8,8 +8,8 @@
  * @module
  */
 
+import { AllPrimitives } from './AllPrimitives.js';
 import { ConfigEntity } from './config/ConfigEntity.js';
-import { AllPrimitives } from './primitives.js';
 
 // ── Primitive lookup ─────────────────────────────────────────────────────────
 

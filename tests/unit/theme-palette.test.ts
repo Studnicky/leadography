@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildPaletteArtifact } from '../../src/app/theme/paletteArtifact.js';
+import { buildPaletteArtifact } from '../../src/app/theme/BuildPaletteArtifact.js';
 import { iridisEngine } from '../../src/app/theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../../src/app/theme/leadographyRoleSchema.js';
 import { AppMachine } from '../../src/app/machine/AppMachine.js';

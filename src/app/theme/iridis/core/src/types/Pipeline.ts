@@ -19,17 +19,17 @@ export interface PipelineContextInterface {
   readonly 'tasks':     TaskRegistryInterface;
 }
 
-export type TaskManifestInterface = {
+export type TaskManifestInterfaceType = Readonly<{
   'description'?:   string;
   'name':           string;
   'phase'?:         LifecyclePhaseType;
   'reads'?:         string[];
   'requires'?:      string[];
   'writes'?:        string[];
-};
+}>;
 
 export interface TaskInterface {
-  readonly 'manifest'?: TaskManifestInterface;
+  readonly 'manifest'?: TaskManifestInterfaceType;
   readonly 'name':      string;
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): Promise<void> | void;
 }

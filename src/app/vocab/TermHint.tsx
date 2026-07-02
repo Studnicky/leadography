@@ -11,7 +11,9 @@
 
 import React from 'react';
 
-import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
+import { Tooltip } from '../ui/Tooltip.js';
+import { TooltipContent } from '../ui/TooltipContent.js';
+import { TooltipTrigger } from '../ui/TooltipTrigger.js';
 import { Glossary } from './Glossary.js';
 
 type TermHintProps = {

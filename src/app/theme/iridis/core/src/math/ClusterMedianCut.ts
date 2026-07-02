@@ -1,12 +1,12 @@
-import type { ColorRecordInterface } from '../types/index.ts';
+import type { ColorRecordInterfaceType } from '../types/index.ts';
 
 import { colorRecordFactory } from './ColorRecordFactory.ts';
 
 type BucketInterface = {
-  'colors': ColorRecordInterface[];
+  'colors': ColorRecordInterfaceType[];
 };
 
-function bucketMedian(bucket: BucketInterface): ColorRecordInterface {
+function bucketMedian(bucket: BucketInterface): ColorRecordInterfaceType {
   const n = bucket.colors.length;
   if (n === 0) {
     return colorRecordFactory.fromOklch(0.5, 0, 0);
@@ -20,10 +20,10 @@ function bucketMedian(bucket: BucketInterface): ColorRecordInterface {
     sumH += col.oklch.h;
     sumAlpha += col.alpha;
   }
-  return colorRecordFactory.fromOklch(sumL / n, sumC / n, sumH / n, sumAlpha / n);
+  return colorRecordFactory.fromOklch(sumL / n, sumC / n, sumH / n, { 'alpha': sumAlpha / n });
 }
 
-function rangeOf(colors: ColorRecordInterface[], channel: 'l' | 'c' | 'h'): number {
+function rangeOf(colors: ColorRecordInterfaceType[], channel: 'l' | 'c' | 'h'): number {
   if (colors.length === 0) {return 0;}
   let max = -Infinity; let min = Infinity;
   for (let i = 0; i < colors.length; i++) {
@@ -34,29 +34,31 @@ function rangeOf(colors: ColorRecordInterface[], channel: 'l' | 'c' | 'h'): numb
   return max - min;
 }
 
-function splitBucket(bucket: BucketInterface): [BucketInterface, BucketInterface] {
-  const colors = bucket.colors;
-  const lRange = rangeOf(colors, 'l');
-  const cRange = rangeOf(colors, 'c');
-  const hRange = rangeOf(colors, 'h') / 360;
+class Bucket {
+  static split(bucket: BucketInterface): [BucketInterface, BucketInterface] {
+    const colors = bucket.colors;
+    const lRange = rangeOf(colors, 'l');
+    const cRange = rangeOf(colors, 'c');
+    const hRange = rangeOf(colors, 'h') / 360;
 
-  let channel: 'l' | 'c' | 'h' = 'l';
-  if (cRange > lRange && cRange > hRange) {channel = 'c';}
-  else if (hRange > lRange) {channel = 'h';}
+    let channel: 'l' | 'c' | 'h' = 'l';
+    if (cRange > lRange && cRange > hRange) {channel = 'c';}
+    else if (hRange > lRange) {channel = 'h';}
 
-  const sorted = [...colors].sort((a, b) => {return a.oklch[channel] - b.oklch[channel];});
-  const mid = Math.floor(sorted.length / 2);
+    const sorted = [...colors].sort((a, b) => {return a.oklch[channel] - b.oklch[channel];});
+    const mid = Math.floor(sorted.length / 2);
 
-  return [
-    { 'colors': sorted.slice(0, mid) },
-    { 'colors': sorted.slice(mid) }
-  ];
+    return [
+      { 'colors': sorted.slice(0, mid) },
+      { 'colors': sorted.slice(mid) }
+    ];
+  }
 }
 
-export class ClusterMedianCut {
+class ClusterMedianCut {
   readonly 'name' = 'clusterMedianCut';
 
-  apply(colors: readonly ColorRecordInterface[], k: number): ColorRecordInterface[] {
+  apply(colors: readonly ColorRecordInterfaceType[], k: number): ColorRecordInterfaceType[] {
     if (colors.length === 0) {return [];}
     if (k < 1) {
       throw new Error('ClusterMedianCut.apply: k must be a positive number');
@@ -78,7 +80,7 @@ export class ClusterMedianCut {
       const target = buckets[maxIdx];
       if (target === undefined || target.colors.length <= 1) {break;}
 
-      const [left, right] = splitBucket(target);
+      const [left, right] = Bucket.split(target);
       buckets = [
         ...buckets.slice(0, maxIdx),
         left,

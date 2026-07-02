@@ -7,7 +7,7 @@ import type {
 } from '@tanstack/react-table';
 
 import type { AppEventType } from '../machine/AppEvent.js';
-import type { TableViewStateType } from '../machine/AppState.js';
+import type { TableViewStateType } from '../machine/TableViewStateType.js';
 
 type DispatchFn = (event: AppEventType) => void;
 

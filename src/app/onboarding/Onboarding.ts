@@ -15,17 +15,12 @@
  * @module
  */
 
-import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
+import type { StoreEventType } from '../../storage/StoreEventType.js';
+import type { StoreListenerType } from '../../storage/StoreListenerType.js';
+import type { OnboardingStateType } from './OnboardingStateType.js';
 
 import { PersistedStore } from '../../storage/PersistedStore.js';
 import { StorageKeys } from '../../storage/StorageKeys.js';
-
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-export type OnboardingStateType = {
-  'complete': boolean;
-  'step': number;
-};
 
 // ── Module-level singleton store ──────────────────────────────────────────────
 
@@ -80,15 +75,15 @@ export namespace Onboarding {
    * Subscribe to onboarding state changes.
    * Returns an unsubscribe function — call it to stop receiving events.
    */
-  export function subscribe(listener: StoreListener<OnboardingStateType>): () => void {
+  export function subscribe(listener: StoreListenerType<OnboardingStateType>): () => void {
     const result = _store.subscribe(listener);
     return result;
   }
 
   /**
-   * Expose the raw StoreEvent type for typed listener signatures.
+   * Expose the raw StoreEventType for typed listener signatures.
    * Re-exported so callers do not need to import from PersistedStore directly.
    */
-  export type EventType = StoreEvent<OnboardingStateType>;
+  export type EventType = StoreEventType<OnboardingStateType>;
 
 }

@@ -68,8 +68,7 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
       this.#llm,
       prompt,
       MyrmStep.Schema,
-      ctx.signal,
-      MyrmPrompts.systemPrompt()
+      { 'signal': ctx.signal, 'systemPrompt': MyrmPrompts.systemPrompt() }
     );
 
     if (step === null) {

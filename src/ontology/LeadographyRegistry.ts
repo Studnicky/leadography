@@ -19,8 +19,8 @@ import { LeadEntity } from '../entities/LeadEntity.js';
 import { PostbackEntity } from '../entities/PostbackEntity.js';
 import { QualityEntity } from '../entities/QualityEntity.js';
 import { SpendEntity } from '../entities/SpendEntity.js';
+import { AllPrimitives } from '../schemas/AllPrimitives.js';
 import { AllBlocks } from '../schemas/blocks.js';
-import { AllPrimitives } from '../schemas/primitives.js';
 import { RegistryRef } from './RegistryRef.js';
 
 const registry = JsonTology.create({

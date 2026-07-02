@@ -1,4 +1,4 @@
-import type { ColorRecordInterface } from '../../../core/src/index.ts';
+import type { ColorRecordInterfaceType } from '../../../core/src/index.ts';
 
 /**
  * Serialise a Display-P3 channel triple into CSS Color 4
@@ -10,8 +10,8 @@ import type { ColorRecordInterface } from '../../../core/src/index.ts';
  * Returns an empty string when `p3` is `undefined` so call sites can
  * fall back to the sRGB hex without an extra branch.
  */
-export function serializeP3(p3: ColorRecordInterface['displayP3']): string {
-  if (!p3) {return '';}
+export function serializeP3(p3: ColorRecordInterfaceType['displayP3']): string {
+  if (p3 === undefined) {return '';}
   const r = p3.r.toFixed(4);
   const g = p3.g.toFixed(4);
   const b = p3.b.toFixed(4);

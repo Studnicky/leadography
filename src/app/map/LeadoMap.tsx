@@ -4,7 +4,7 @@ import { _GlobeView, FlyToInterpolator, MapView } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
@@ -154,7 +154,7 @@ export function LeadoMap(): React.JSX.Element {
     });
   }, [is3D]);
 
-  const palette: PaletteArtifact['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
+  const palette: PaletteArtifactType['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
   const layers = useMemo(
     () => { const result = LeadoLayerFactory.build({
       'animTimeMs': animTimeMs,

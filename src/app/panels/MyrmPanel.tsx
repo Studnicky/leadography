@@ -34,9 +34,14 @@ import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
+import { Collapsible } from '../ui/Collapsible.js';
+import { CollapsibleContent } from '../ui/CollapsibleContent.js';
+import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
 import { Input } from '../ui/input.js';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
+import { Tabs } from '../ui/Tabs.js';
+import { TabsContent } from '../ui/TabsContent.js';
+import { TabsList } from '../ui/TabsList.js';
+import { TabsTrigger } from '../ui/TabsTrigger.js';
 
 // ── Module-level constants ────────────────────────────────────────────────────
 
@@ -670,8 +675,7 @@ export function MyrmPanel(): React.JSX.Element {
           llmRef.current,
           MyrmPrompts.summarizeConversation(toSummarize.map((e) => { const result = e.turn;
             return result; })),
-          undefined,
-          MyrmPrompts.systemPrompt()
+          { 'systemPrompt': MyrmPrompts.systemPrompt() }
         );
         const summaryEntry: ChatEntryType = {
           'transcript': [],

@@ -1,4 +1,4 @@
-import type { OklchInterface } from '../types/index.ts';
+import type { GamutMapResultInterfaceType } from './GamutMapResultInterfaceType.ts';
 
 /**
  * CSS Color Module Level 4 §13.2.2 gamut-mapping algorithm: reduces
@@ -24,10 +24,10 @@ import type { OklchInterface } from '../types/index.ts';
  * Each iteration does one OKLab→linear-sRGB matmul (10 multiplies + 6
  * adds + 3 cubes). Acceptable for the factory hot path.
  */
-export class GamutMapSrgb {
+class GamutMapSrgb {
   readonly 'name' = 'gamutMapSrgb';
 
-  apply(l: number, c: number, h: number): GamutMapResultInterface {
+  apply(l: number, c: number, h: number): GamutMapResultInterfaceType {
     if (inSrgbGamut(l, c, h)) {
       return { 'c': c, 'h': h, 'inGamut': true, 'l': l };
     }
@@ -56,15 +56,10 @@ export class GamutMapSrgb {
   }
 }
 
-export type GamutMapResultInterface = OklchInterface & {
-  /** `true` when the input OKLCH was already inside sRGB (no chroma reduction applied). */
-  'inGamut': boolean;
-};
-
 /**
  * UNCLAMPED OKLCH → linear sRGB check. A channel outside `[0, 1]`
  * indicates the point is outside the sRGB gamut. Encapsulated here so
- * the gamut-map binary search doesn't allocate `RgbInterface` records.
+ * the gamut-map binary search doesn't allocate `RgbInterfaceType` records.
  */
 function inSrgbGamut(l: number, c: number, h: number): boolean {
   const hRad = (h * Math.PI) / 180;

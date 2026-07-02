@@ -13,9 +13,9 @@ import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
-import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
-import type { TableViewStateType } from './AppState.js';
+import type { TableViewStateType } from './TableViewStateType.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -107,7 +107,7 @@ export type AppEventType =
   | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
   // ── Theme events ───────────────────────────────────────────────────────────
   | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
-  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
+  | { 'palette': PaletteArtifactType; 'type': 'PALETTE_DERIVED'; }
   // ── UI events ──────────────────────────────────────────────────────────────
   | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
   | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }

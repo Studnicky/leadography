@@ -1,9 +1,9 @@
-export type ValidationErrorInterface = {
+export type ValidationErrorInterfaceType = {
   'message': string;
   'path':    string;
 };
 
-export type ValidationResultInterface = {
-  'errors': ValidationErrorInterface[];
+export type ValidationResultInterfaceType = {
+  'errors': ValidationErrorInterfaceType[];
   'valid':  boolean;
 };

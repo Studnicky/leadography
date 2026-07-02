@@ -11,7 +11,7 @@
 
 import { useEffect } from 'react';
 
-import type { ToastType } from '../machine/AppState.js';
+import type { ToastType } from '../machine/ToastType.js';
 
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';

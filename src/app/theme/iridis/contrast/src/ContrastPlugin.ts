@@ -79,7 +79,7 @@ const wcagMetadataSchema = {
   'type': 'object'
 } as const;
 
-export class ContrastPlugin implements PluginInterface {
+class ContrastPlugin implements PluginInterface {
   readonly 'name'    = 'contrast';
 
   readonly 'version' = '0.1.0';

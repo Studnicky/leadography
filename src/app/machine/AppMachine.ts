@@ -16,7 +16,11 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewStateType, ToastType } from './AppState.js';
+import type { AppStateType } from './AppStateType.js';
+import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
+import type { SourceDetectionType } from './SourceDetectionType.js';
+import type { TableViewStateType } from './TableViewStateType.js';
+import type { ToastType } from './ToastType.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';

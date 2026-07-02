@@ -1,20 +1,20 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { clamp01 } from '../../math/Clamp01.ts';
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
-type HslInput = {
+type HslInput = Readonly<{
   'a'?: number;
   'h': number;
   'l': number;
   's': number;
-};
+}>;
 
 function isHslInput(v: unknown): v is HslInput {
   if (typeof v !== 'object' || v === null) {return false;}
@@ -27,6 +27,18 @@ function isHslInput(v: unknown): v is HslInput {
 }
 
 /**
+ * Attempts to parse a single color record, returning `null` on failure.
+ * Extracted so the run() loop contains no try/catch (V8 optimization).
+ */
+function tryParseHslEntry(task: IntakeHsl, raw: unknown): ColorRecordInterfaceType | null {
+  try {
+    return task.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Intake task that converts `{h, s, l, a?}` objects into `ColorRecord`s.
  * Auto-detects whether saturation/lightness are 0..1 or 0..100 by the
  * max-value heuristic, so both CSS-style and float literals work
@@ -34,10 +46,10 @@ function isHslInput(v: unknown): v is HslInput {
  * to [0, 360) before conversion. Non-HSL input throws when using the
  * strict `intake:hsl` task. Use `intake:any` for tolerant dispatch.
  */
-export class IntakeHsl implements TaskInterface {
+class IntakeHsl implements TaskInterface {
   readonly 'name' = 'intake:hsl';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Parses {h,s,l,a?} (h: deg, s/l: 0..1 or 0..100) into ColorRecord entries. Throws on non-HSL input.',
     'name':        'intake:hsl',
     'reads':       ['input.colors'],
@@ -49,7 +61,7 @@ export class IntakeHsl implements TaskInterface {
    * valid `{h,s,l}` object or carries keys from a different format (r/c).
    * Used by IntakeAny for format dispatch (via try/catch).
    */
-  parse(raw: unknown): ColorRecordInterface {
+  parse(raw: unknown): ColorRecordInterfaceType {
     if (!isHslInput(raw)) {
       throw new Error(`intake:hsl — expected {h,s,l} object, got ${typeof raw}`);
     }
@@ -60,16 +72,14 @@ export class IntakeHsl implements TaskInterface {
     const sat = s > 1 ? s / 100 : s;
     const lig = l > 1 ? l / 100 : l;
 
-    return colorRecordFactory.fromHsl(h, sat, lig, clamp01.apply(alpha), 'hsl');
+    return colorRecordFactory.fromHsl(h, sat, lig, { 'alpha': clamp01.apply(alpha), 'sourceFormat': 'hsl' });
   }
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
     for (let i = 0; i < state.input.colors.length; i++) {
       const raw = state.input.colors[i];
-      let record: ColorRecordInterface;
-      try {
-        record = this.parse(raw);
-      } catch {
+      const record = tryParseHslEntry(this, raw);
+      if (record === null) {
         throw new Error(
           `intake:hsl — entry at index ${i} is not an HSL object. ` +
           'Expected {h, s, l, a?} with h in degrees, s/l in 0..1 or 0..100. ' +

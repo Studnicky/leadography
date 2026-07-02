@@ -15,6 +15,7 @@ import type { FromSchema } from '../schemas/FromSchema.js';
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
+import { AffiliateIdPrimitive } from '../schemas/AffiliateIdPrimitive.js';
 import {
   GeoBlock,
   GeoPointBlock,
@@ -22,17 +23,14 @@ import {
   SourceBlock,
   TemporalBlock
 } from '../schemas/blocks.js';
-import {
-  AffiliateIdPrimitive,
-  ConversionIdPrimitive,
-  CurrencyPrimitive,
-  EventNamePrimitive,
-  MarginPrimitive,
-  PayoutPrimitive,
-  RevenuePrimitive,
-  StatusPrimitive,
-  TimestampPrimitive
-} from '../schemas/primitives.js';
+import { ConversionIdPrimitive } from '../schemas/ConversionIdPrimitive.js';
+import { CurrencyPrimitive } from '../schemas/CurrencyPrimitive.js';
+import { EventNamePrimitive } from '../schemas/EventNamePrimitive.js';
+import { MarginPrimitive } from '../schemas/MarginPrimitive.js';
+import { PayoutPrimitive } from '../schemas/PayoutPrimitive.js';
+import { RevenuePrimitive } from '../schemas/RevenuePrimitive.js';
+import { StatusPrimitive } from '../schemas/StatusPrimitive.js';
+import { TimestampPrimitive } from '../schemas/TimestampPrimitive.js';
 
 const PostbackSpecific = {
   'properties': {

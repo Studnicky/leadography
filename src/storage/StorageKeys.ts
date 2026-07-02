@@ -19,5 +19,3 @@ export const StorageKeys = {
   /** Myrm-driven onboarding state: { complete: boolean, step: number }. */
   'ONBOARDING': 'leadography-onboarding'
 } as const;
-
-export type StorageKeyType = (typeof StorageKeys)[keyof typeof StorageKeys];

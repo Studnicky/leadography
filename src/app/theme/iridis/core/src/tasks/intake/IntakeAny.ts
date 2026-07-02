@@ -1,18 +1,20 @@
 import type {
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
-import { intakeHex }                              from './IntakeHex.ts';
-import { intakeHsl }                              from './IntakeHsl.ts';
-import { intakeImagePixels, isImagePixelInput }   from './IntakeImagePixels.ts';
-import { intakeLab }                              from './IntakeLab.ts';
-import { intakeNamed }                            from './IntakeNamed.ts';
-import { intakeOklch }                            from './IntakeOklch.ts';
-import { intakeP3 }                               from './IntakeP3.ts';
-import { intakeRgb }                              from './IntakeRgb.ts';
+import { intakeHex }         from './IntakeHex.ts';
+import { intakeHsl }         from './IntakeHsl.ts';
+import { intakeImagePixels } from './IntakeImagePixels.ts';
+import { intakeLab }         from './IntakeLab.ts';
+import { intakeNamed }       from './IntakeNamed.ts';
+import { intakeOklch }       from './IntakeOklch.ts';
+import { intakeP3 }          from './IntakeP3.ts';
+import { intakeRgb }         from './IntakeRgb.ts';
+import { isImagePixelInput } from './isImagePixelInput.ts';
 
 /**
  * Non-image delegates tried in order for every scalar entry.
@@ -30,6 +32,22 @@ const SCALAR_DELEGATES = [
 ] as const;
 
 /**
+ * Attempts a single delegate's `parse`, returning `null` on mismatch instead
+ * of throwing. Extracted so the dispatch loop contains no try/catch (V8
+ * optimization).
+ */
+function tryDelegateParse(
+  delegate: { 'parse': (raw: unknown) => ColorRecordInterfaceType },
+  raw: unknown
+): ColorRecordInterfaceType | null {
+  try {
+    return delegate.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The default intake task. Iterates `state.input.colors` per entry and
  * tries each format-specific delegate's `parse` in order via try/catch.
  * The first delegate whose `parse` succeeds wins and the result is pushed.
@@ -43,10 +61,10 @@ const SCALAR_DELEGATES = [
  * Order matters for ambiguous strings: IntakeHex is tried before
  * IntakeNamed so hex strings are not mistaken for named colors.
  */
-export class IntakeAny implements TaskInterface {
+class IntakeAny implements TaskInterface {
   readonly 'name' = 'intake:any';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Recommended default intake task. Dispatches each entry to the first matching format delegate. Throws if no delegate matches.',
     'name':        'intake:any',
     'reads':       ['input.colors'],
@@ -66,19 +84,19 @@ export class IntakeAny implements TaskInterface {
       // Scalar entries: try each delegate until one parse() succeeds.
       let matched = false;
       for (const delegate of SCALAR_DELEGATES) {
-        try {
-          const record = delegate.parse(raw);
-          state.colors.push(record);
-          matched = true;
-          ctx.logger.debug('IntakeAny', 'run', 'Dispatched entry', {
-            'delegate': delegate.name,
-            'hex':      record.hex,
-            'index':    i
-          });
-          break;
-        } catch {
+        const record = tryDelegateParse(delegate, raw);
+        if (record === null) {
           // format mismatch — try next delegate
+          continue;
         }
+        state.colors.push(record);
+        matched = true;
+        ctx.logger.debug('IntakeAny', 'run', 'Dispatched entry', {
+          'delegate': delegate.name,
+          'hex':      record.hex,
+          'index':    i
+        });
+        break;
       }
 
       if (!matched) {

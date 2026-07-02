@@ -1,4 +1,4 @@
-export type CssVarsOutputInterface = {
+export type CssVarsOutputInterfaceType = {
   'darkScheme':   string;
   'forcedColors': string;
   'full':         string;
@@ -8,7 +8,7 @@ export type CssVarsOutputInterface = {
   'wideGamut':    string;
 };
 
-export type CssVarsScopedOutputInterface = {
+export type CssVarsScopedOutputInterfaceType = {
   'blocks':    Record<string, string>;
   'full':      string;
   'wideGamut': Record<string, string>;

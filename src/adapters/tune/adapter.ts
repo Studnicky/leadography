@@ -84,12 +84,14 @@ const orNull = (s: string | undefined): string | null => {
   return s;
 };
 
-/** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
-const parseCoord = (v: number | string | null | undefined): number | null => {
-  if (v === undefined || v === null || v === '') { return null; }
-  const n = typeof v === 'number' ? v : Number(String(v).trim());
-  return Number.isFinite(n) ? n : null;
-};
+class Coord {
+  /** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
+  static parse(v: number | string | null | undefined): number | null {
+    if (v === undefined || v === null || v === '') { return null; }
+    const n = typeof v === 'number' ? v : Number(String(v).trim());
+    return Number.isFinite(n) ? n : null;
+  }
+}
 
 // ── Field map ────────────────────────────────────────────────────────────────
 // Natural sort order: 'Stat.aff_sub2' precedes 'Stat.aff_sub' in perfectionist natural sort.
@@ -172,11 +174,11 @@ export namespace Adapter {
           'fbclid': null,
           'gclid': null,
           'ip': orNull(row['Stat.ip']),
-          'latitude': parseCoord(row['Stat.latitude']),
+          'latitude': Coord.parse(row['Stat.latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': parseCoord(row['Stat.longitude']),
+          'longitude': Coord.parse(row['Stat.longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,

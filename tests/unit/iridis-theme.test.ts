@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 
 import { iridisEngine }        from '../../src/app/theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../../src/app/theme/leadographyRoleSchema.js';
-import { buildPaletteArtifact } from '../../src/app/theme/paletteArtifact.js';
-import type { ContrastReportEntryInterface } from '../../src/app/theme/iridis/core/src/types/index.js';
+import { buildPaletteArtifact } from '../../src/app/theme/BuildPaletteArtifact.js';
+import type { ContrastReportEntryInterfaceType } from '../../src/app/theme/iridis/core/src/types/index.js';
 
 describe('iridis-theme', () => {
   test('builds palette artifact from seed #7FE7D8 in dark mode', async () => {
@@ -43,7 +43,7 @@ describe('iridis-theme', () => {
       `Expected core:contrastReport to be an array, got: ${typeof report}`,
     );
 
-    const entries = report as ContrastReportEntryInterface[];
+    const entries = report as ContrastReportEntryInterfaceType[];
     const fgBgPair = entries.find(
       (e) => e.foreground === 'foreground' && e.background === 'background',
     );

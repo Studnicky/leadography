@@ -74,12 +74,14 @@ const orNull = (s: string | undefined): string | null => {
   return s;
 };
 
-/** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
-const parseCoord = (v: number | string | null | undefined): number | null => {
-  if (v === undefined || v === null || v === '') { return null; }
-  const n = typeof v === 'number' ? v : Number(String(v).trim());
-  return Number.isFinite(n) ? n : null;
-};
+class Coord {
+  /** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
+  static parse(v: number | string | null | undefined): number | null {
+    if (v === undefined || v === null || v === '') { return null; }
+    const n = typeof v === 'number' ? v : Number(String(v).trim());
+    return Number.isFinite(n) ? n : null;
+  }
+}
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -162,11 +164,11 @@ export namespace Adapter {
           'fbclid': null,
           'gclid': null,
           'ip': orNull(row['ip']),
-          'latitude': parseCoord(row['latitude']),
+          'latitude': Coord.parse(row['latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': parseCoord(row['longitude']),
+          'longitude': Coord.parse(row['longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,

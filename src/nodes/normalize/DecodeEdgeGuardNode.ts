@@ -37,10 +37,10 @@ import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
-import { JunkNull } from '../../entities/JunkNull.js';
 import { EntityDefaults } from '../../ontology/EntityDefaults.js';
 import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
+import { JunkNull } from './JunkNull.js';
 
 type Output = 'ok' | 'rejected';
 
@@ -151,7 +151,7 @@ export class DecodeEdgeGuardNode extends ScalarNode<NormalizeFlowState, Output> 
       const validationErrors = LeadographyRegistry.validate(schema, record);
       if (!validationErrors.ok) {
         const reason = validationErrors.items
-          .map((e) => { const result = `${e.path ? `${e.path  }: ` : ''}${e.message}`; return result; })
+          .map((e) => { const result = `${e.path.length > 0 ? `${e.path}: ` : ''}${e.message}`; return result; })
           .join('; ');
         const rejectReason = `schema validation failed at load: ${reason}`;
         state.decodeOutcome = { 'ok': false, 'reason': rejectReason };

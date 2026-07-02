@@ -105,7 +105,7 @@ export namespace EvaluateBucket {
     // signals. During fold-time partial evaluations attributedSpend is absent
     // and counters.spend is used unchanged (backward-compatible).
 
-    const effectiveSpend = attributedSpend !== undefined ? attributedSpend : counters.spend;
+    const effectiveSpend = attributedSpend ?? counters.spend;
 
     // ── CPL ────────────────────────────────────────────────────────────────────
 
