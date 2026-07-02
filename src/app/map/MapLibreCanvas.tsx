@@ -28,6 +28,7 @@ import { useEffect, useRef } from 'react';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 
 import { BasemapStyleTheme } from './BasemapStyleTheme.js';
+import { PoleWrap } from './PoleWrap.js';
 
 const BASEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const CAMERA_EPSILON = 1e-6;
@@ -82,6 +83,10 @@ export function MapLibreCanvas(props: {
   // changed because the map just moved" from "the parent wants to move the
   // map" and only call easeTo for the latter, avoiding a feedback loop.
   const lastCameraRef = useRef<CameraType | null>(null);
+  // Guards the pole-flip (vertical infinite scroll, see PoleWrap's module
+  // doc) so a single crossing only flips once, not once per 'move' event
+  // while the camera lingers pinned at the ceiling/floor.
+  const poleFlippedRef = useRef(false);
 
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -100,6 +105,12 @@ export function MapLibreCanvas(props: {
       'attributionControl': { 'compact': true },
       'center': [initialCamera.longitude, initialCamera.latitude],
       'container': container,
+      // Horizontal infinite scroll: MapLibre repeats the world map at low
+      // zoom so panning east/west never runs out of map — explicit here
+      // (matches the library default) so it reads as the deliberate
+      // horizontal half of "infinite scroll" alongside the vertical
+      // pole-wrap handled in the 'move' listener below.
+      'renderWorldCopies': true,
       'style': BASEMAP_STYLE_URL,
       'zoom': initialCamera.zoom
     });
@@ -125,8 +136,34 @@ export function MapLibreCanvas(props: {
       propsRef.current.onLoad();
     });
 
+    // Vertical infinite scroll (2D VERTICAL INFINITE SCROLL): Web Mercator has
+    // no periodic latitude axis — the projection's scale diverges at the
+    // poles, so MapLibre (like every Mercator renderer) clamps the camera to
+    // PoleWrap.LAT_LIMIT. Rather than let a further upward/downward pan just
+    // stick at that ceiling/floor, once the reported center pins there this
+    // jumps the camera to the opposite meridian at the same distance back
+    // from the boundary (PoleWrap.flip) — the same operation as walking over
+    // the pole and continuing on the far side. This one hook covers every
+    // camera driver uniformly (native drag, D-pad pan, FLY_TO, the 2D/3D
+    // reframe) since they all funnel through this single 'move' event.
+    // Honest limitation: the flip is a discrete meridian jump, not a
+    // continuously interpolated wrap — a literal seamless crossing is not
+    // renderable in a flat Mercator projection, so this is the smoothest
+    // achievable behavior at the pole itself, not a gapless one.
     map.on('move', () => {
       const center = map.getCenter();
+      if (PoleWrap.isPinned(center.lat) && !poleFlippedRef.current) {
+        poleFlippedRef.current = true;
+        const flipped = PoleWrap.flip(center.lat, center.lng);
+        // jumpTo re-fires 'move' synchronously — the re-entrant call below
+        // (now unpinned) reports the flipped camera; this invocation returns
+        // without reporting the stale, still-pinned one.
+        map.jumpTo({ 'center': [flipped.lng, flipped.lat] });
+        return;
+      }
+      if (!PoleWrap.isPinned(center.lat)) {
+        poleFlippedRef.current = false;
+      }
       const camera: CameraType = {
         'bearing': map.getBearing(),
         'latitude': center.lat,
