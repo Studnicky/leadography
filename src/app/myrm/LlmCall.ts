@@ -4,8 +4,12 @@
  * `LlmCall.structured` is the single chat+decode primitive used by the
  * Myrm ReAct step node. It builds a ChatRequestType with structured-output
  * enforcement, calls llm.chat(), extracts text content from the response
- * discriminated union, and JSON-parses into T.
- * Returns null on empty content or parse failure — never throws on bad LLM output.
+ * discriminated union, and JSON-parses into T. When a `validate` type-guard
+ * is supplied, the parsed value is also checked against it — a syntactically
+ * valid but degenerate/malformed shape (e.g. missing the required union
+ * discriminant) is treated the same as a parse failure.
+ * Returns null on empty content, parse failure, or validation failure —
+ * never throws on bad LLM output.
  *
  * @module
  */
@@ -48,16 +52,18 @@ export namespace LlmCall {
    * @param llm - The LLM client to call.
    * @param prompt - The user-turn prompt text.
    * @param schema - A JSON Schema object with a `$id` field.
-   * @param opts - Optional signal for cancellation and systemPrompt prepended as the first message.
-   * @returns The parsed T, or null if the response is empty or not valid JSON.
+   * @param opts - Optional signal for cancellation, systemPrompt prepended as the first message,
+   *   and a validate type-guard checked against the parsed JSON before it is trusted as T.
+   * @returns The parsed (and, when `validate` is supplied, shape-checked) T, or null if the
+   *   response is empty, not valid JSON, or fails validation.
    */
   export async function structured<T>(
     llm: LlmClientInterface,
     prompt: string,
     schema: Record<string, unknown> & { readonly '$id': string },
-    opts?: { readonly 'signal'?: AbortSignal; readonly 'systemPrompt'?: string }
+    opts?: { readonly 'signal'?: AbortSignal; readonly 'systemPrompt'?: string; readonly 'validate'?: (value: unknown) => value is T }
   ): Promise<T | null> {
-    const { signal, systemPrompt } = opts ?? {};
+    const { signal, systemPrompt, validate } = opts ?? {};
     const messages: PartialChatRequestType['messages'] = [
       ...(systemPrompt !== undefined ? [{ 'content': systemPrompt, 'role': 'system' as const }] : []),
       { 'content': prompt, 'role': 'user' as const }
@@ -81,11 +87,18 @@ export namespace LlmCall {
       return null;
     }
 
+    let parsed: unknown;
     try {
-      return JSON.parse(content) as T;
+      parsed = JSON.parse(content);
     } catch {
       return null;
     }
+
+    if (validate !== undefined && !validate(parsed)) {
+      return null;
+    }
+
+    return parsed as T;
   }
 
   /**

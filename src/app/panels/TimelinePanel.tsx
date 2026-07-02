@@ -4,17 +4,28 @@ import type React from 'react';
  * TimelinePanel — YouTube-style transport for the absolute-time playback timeline.
  * @module
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
-import { useAppState } from '../react/useAppState.js';
+import { MapOverlayControl } from '../map/MapOverlayControl.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { Spinner } from '../ui/Spinner.js';
+import { TimelineChart } from './TimelineChart.js';
 
 export function TimelinePanel(): React.JSX.Element {
   const pendingPlayRef = useRef(false);
-  const state = useAppState();
+  const { playCursorMs, playState, timeline, timelineStatus } = useAppSelector(
+    (s) => {return { 'playCursorMs': s.playCursorMs, 'playState': s.playState, 'timeline': s.timeline, 'timelineStatus': s.timelineStatus };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
-  const { playCursorMs, playState, timeline } = state;
+
+  // Timeline buckets only change when a fresh REQUEST_TIMELINE result lands,
+  // not on every SEEK — memoized so the chart doesn't re-derive its series
+  // ~5x/sec during playback (F-PERF-3).
+  const buckets = useMemo(() => { return timeline?.buckets ?? []; }, [timeline]);
 
   useEffect(() => {
     if (timeline !== null && pendingPlayRef.current) {
@@ -23,21 +34,37 @@ export function TimelinePanel(): React.JSX.Element {
     }
   }, [timeline, dispatch]);
 
+  if (timelineStatus.status === 'loading') {
+    return (
+      <MapOverlayControl position='center'>
+        <Spinner className='h-full items-center justify-center' label="Loading timeline…" />
+      </MapOverlayControl>
+    );
+  }
+
+  if (timelineStatus.status === 'error') {
+    return (
+      <MapOverlayControl position='center'>
+        <p className='text-[11px] text-[var(--severity-critical)]'>Timeline failed: {timelineStatus.message}</p>
+      </MapOverlayControl>
+    );
+  }
+
   if (timeline === null) {
     return (
-      <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
+      <MapOverlayControl position='center'>
         <Button
+          className='h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap text-[var(--foreground)]'
           onClick={() => {
             pendingPlayRef.current = true;
             dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
           }}
-          size='sm'
           type='button'
-          variant='outline'
+          variant='ghost'
         >
           Load timeline
         </Button>
-      </div>
+      </MapOverlayControl>
     );
   }
 
@@ -47,40 +74,50 @@ export function TimelinePanel(): React.JSX.Element {
   const transportLabel = isPlaying ? 'Pause timeline' : 'Play timeline';
 
   return (
-    <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
-      <Button
-        aria-label={transportLabel}
-        className='h-6 w-6'
-        onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
-        size='icon'
-        title={transportLabel}
-        type='button'
-        variant='ghost'
-      >
-        {isPlaying ? '⏸' : '▶'}
-      </Button>
-      <Button
-        aria-label='Stop timeline'
-        className='h-6 w-6'
-        onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}
-        size='icon'
-        title='Stop timeline'
-        type='button'
-        variant='ghost'
-      >
-        ⏹
-      </Button>
-      <input
-        className='w-32 accent-[var(--primary)]'
-        max={range.maxMs}
-        min={range.minMs}
-        onChange={(e) => {
-          dispatch({ 'cursorMs': Number(e.target.value), 'type': 'SEEK' });
-        }}
-        type='range'
-        value={playCursorMs}
-      />
-      <span className='text-[10px] font-mono text-[var(--foreground-muted)] ml-1 whitespace-nowrap'>{dateLabel}</span>
+    <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-stretch gap-1 w-80'>
+      <div className='rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'>
+        <TimelineChart
+          buckets={buckets}
+          onSeek={(tMs) => { dispatch({ 'cursorMs': tMs, 'type': 'SEEK' }); }}
+          playCursorMs={playCursorMs}
+        />
+      </div>
+      <div className='flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
+        <Button
+          aria-label={transportLabel}
+          className='h-6 w-6'
+          onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
+          size='icon'
+          title={transportLabel}
+          type='button'
+          variant='ghost'
+        >
+          {isPlaying ? '⏸' : '▶'}
+        </Button>
+        <Button
+          aria-label='Stop timeline'
+          className='h-6 w-6'
+          onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}
+          size='icon'
+          title='Stop timeline'
+          type='button'
+          variant='ghost'
+        >
+          ⏹
+        </Button>
+        <input
+          aria-label='Timeline playback position'
+          className='w-32 accent-[var(--primary)]'
+          max={range.maxMs}
+          min={range.minMs}
+          onChange={(e) => {
+            dispatch({ 'cursorMs': Number(e.target.value), 'type': 'SEEK' });
+          }}
+          type='range'
+          value={playCursorMs}
+        />
+        <span className='text-[10px] font-mono text-[var(--foreground-muted)] ml-1 whitespace-nowrap'>{dateLabel}</span>
+      </div>
     </div>
   );
 }

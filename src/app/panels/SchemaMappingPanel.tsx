@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
-import { useAppState } from '../react/useAppState.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Select } from '../ui/Select.js';
@@ -20,6 +20,8 @@ import { SelectItem } from '../ui/SelectItem.js';
 import { SelectTrigger } from '../ui/SelectTrigger.js';
 import { SelectValue } from '../ui/SelectValue.js';
 import { Humanize } from '../vocab/Humanize.js';
+import { MappingSkipCheck } from './MappingSkipCheck.js';
+import { VendorVocabulary } from './VendorVocabulary.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -72,9 +74,11 @@ function _predicateLabel(iri: string): string {
 
 type ProposalFormProps = {
   'proposal': SchemaMappingProposalType;
+  /** The vendor currently selected in SourceConfirmPanel for this upload, if any — that panel is the single source of truth; this falls back to the induction pass's own guess only when no live selection exists. */
+  'vendorSelection': string | undefined;
 };
 
-function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
+function ProposalForm({ proposal, vendorSelection }: ProposalFormProps): React.JSX.Element {
   const dispatch = useDispatch();
 
   const initial: Record<string, string> = {};
@@ -82,6 +86,15 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
     initial[col.column] = col.predicateIRI ?? SKIP_VALUE;
   }
   const [mapping, setMapping] = useState<Record<string, string>>(initial);
+
+  const allSkipped = MappingSkipCheck.allSkipped(
+    proposal.columns.map(col => { const result = col.column;
+      return result; }),
+    mapping,
+    SKIP_VALUE
+  );
+
+  const bestVendorMatch = vendorSelection ?? proposal.fingerprintGuess;
 
   function handleChange(column: string, predicateIRI: string): void {
     setMapping(prev => {
@@ -92,6 +105,7 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
   }
 
   function handleConfirm(): void {
+    if (allSkipped) { return; }
     const confirmed: Record<string, string> = {};
     for (const [col, iri] of Object.entries(mapping)) {
       if (iri !== SKIP_VALUE) {
@@ -101,14 +115,18 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
     dispatch({ 'mapping': confirmed, 'type': 'CONFIRM_MAPPING', 'uploadId': proposal.uploadId });
   }
 
+  function handleRemove(): void {
+    dispatch({ 'fileName': proposal.fileName, 'type': 'REJECT_MAPPING', 'uploadId': proposal.uploadId });
+  }
+
   return (
     <div className="bg-[var(--surface-raised)] rounded p-2 mb-2 space-y-2">
       <p className="text-[11px] text-[var(--foreground)]">
         <span className="text-[var(--foreground-muted)]">File:</span> {proposal.fileName}
       </p>
-      {proposal.fingerprintGuess !== null && (
+      {bestVendorMatch !== null && (
         <p className="text-[11px] text-[var(--foreground-muted)]">
-          Best vendor match: <span className="text-[var(--foreground)]">{proposal.fingerprintGuess}</span>
+          Best vendor match: <span className="text-[var(--foreground)]">{VendorVocabulary.label(bestVendorMatch)}</span>
         </p>
       )}
       <table className="w-full text-[11px] border-collapse">
@@ -151,7 +169,15 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
           );})}
         </tbody>
       </table>
-      <Button type='button' size="sm" className="w-full" onClick={handleConfirm}>
+      {allSkipped && (
+        <div role='alert' className="px-2 py-1.5 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)] text-[11px] space-y-1.5">
+          <p>Every column is set to Skip — map at least one column, or remove the file.</p>
+          <Button type='button' size='sm' variant='outline' onClick={handleRemove}>
+            Remove file
+          </Button>
+        </div>
+      )}
+      <Button type='button' size="sm" className="w-full" disabled={allSkipped} onClick={handleConfirm}>
         Confirm Mapping
       </Button>
     </div>
@@ -160,17 +186,22 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
-export function SchemaMappingPanel(): React.JSX.Element | null {
-  const state = useAppState();
+type SchemaMappingPanelProps = {
+  /** Vendor selections lifted from SourceConfirmPanel, keyed by uploadId — the single source of truth for "best vendor match" when a source-confirm row is live for the same upload. */
+  'vendorSelections': Readonly<Record<string, string>>;
+};
 
-  if (state.pendingSchemaMapping.size === 0) {
+export function SchemaMappingPanel({ vendorSelections }: SchemaMappingPanelProps): React.JSX.Element | null {
+  const pendingSchemaMapping = useAppSelector((s) => { const result = s.pendingSchemaMapping; return result; });
+
+  if (pendingSchemaMapping.size === 0) {
     return null;
   }
 
   return (
     <section aria-label='Schema Mapping' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
-      {Array.from(state.pendingSchemaMapping.values()).map(proposal => {return (
-        <ProposalForm key={proposal.uploadId} proposal={proposal} />
+      {Array.from(pendingSchemaMapping.values()).map(proposal => {return (
+        <ProposalForm key={proposal.uploadId} proposal={proposal} vendorSelection={vendorSelections[proposal.uploadId]} />
       );})}
     </section>
   );

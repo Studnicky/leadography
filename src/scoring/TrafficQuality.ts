@@ -6,6 +6,12 @@
  *
  * Formula:
  *
+ *   No enabled, non-null positive signal (validity, monetization,
+ *   platformTruth, cadence) exists → 'uncertain', score 0 (insufficient
+ *   evidence, not a scored worst case).
+ *
+ *   Otherwise:
+ *
  *   Positive signals (validity, monetization, platformTruth, cadence):
  *     base = Σ(signal × weight) / Σ(weight)  over enabled, non-null signals
  *
@@ -105,6 +111,12 @@ export namespace TrafficQuality {
    * denominator counts only enabled non-null positive signals, so disabling
    * a signal does not dilute others.
    *
+   * When every positive signal (validity, monetization, platformTruth,
+   * cadence) is disabled or null, there is no evidence to score the bucket
+   * against — not evidence that it scored the worst possible value. Such a
+   * bucket classifies as `'uncertain'` rather than falling through to a
+   * poison-range score built entirely from a defaulted base of 0.
+   *
    * @param opts - signal values, per-signal config, and optional threshold overrides
    * @returns composite score in [0, 1] and four-tier classification
    */
@@ -123,7 +135,12 @@ export namespace TrafficQuality {
         positiveTotalWeight += cfg.weight;
       }
     }
-    const base = positiveTotalWeight > 0 ? positiveWeightedSum / positiveTotalWeight : 0;
+
+    if (positiveTotalWeight === 0) {
+      return { 'score': 0, 'tier': 'uncertain' };
+    }
+
+    const base = positiveWeightedSum / positiveTotalWeight;
 
     const PENALTY_KEYS = ['contamination', 'suppression', 'delayedValue'] as const;
     let penalty = 0;

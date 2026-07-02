@@ -51,10 +51,13 @@ function makeState(
 }
 
 type LineageCallType = { 'entityIri': string };
+type QueryGraphCallType = Omit<Protocol.QueryGraphQueryMsgType, 'queryId' | 'type'>;
 
 function makeDeps(overrides?: {
   'lineageResult'?: Protocol.LineageResultMsgType;
   'onLineage'?: (args: LineageCallType) => void;
+  'onQueryGraph'?: (args: QueryGraphCallType) => void;
+  'queryGraphResult'?: Protocol.QueryGraphResultMsgType;
   'queryResult'?: Protocol.QueryResultMsgType;
 }): {
   'llm': { 'chat': () => Promise<never> };
@@ -67,6 +70,7 @@ function makeDeps(overrides?: {
     'insightList': () => Promise<never>;
     'lineage': (args: LineageCallType) => Promise<Protocol.LineageResultMsgType>;
     'query': () => Promise<Protocol.QueryResultMsgType>;
+    'queryGraph': (args: QueryGraphCallType) => Promise<Protocol.QueryGraphResultMsgType>;
     'semantic': () => Promise<never>;
   };
 } {
@@ -79,6 +83,12 @@ function makeDeps(overrides?: {
     'payload': null,
     'queryId': 'q1',
     'type': 'query:result'
+  };
+  const queryGraphResult: Protocol.QueryGraphResultMsgType = overrides?.queryGraphResult ?? {
+    'columns': [],
+    'queryId': 'q1',
+    'rows': [],
+    'type': 'query-graph:result'
   };
   return {
     'llm': { 'chat': () => { return Promise.reject(new Error('not implemented')); } },
@@ -94,6 +104,10 @@ function makeDeps(overrides?: {
         return Promise.resolve(lineageResult);
       },
       'query': () => { return Promise.resolve(queryResult); },
+      'queryGraph': (args: QueryGraphCallType) => {
+        overrides?.onQueryGraph?.(args);
+        return Promise.resolve(queryGraphResult);
+      },
       'semantic': () => { return Promise.reject(new Error('not implemented')); }
     }
   };
@@ -314,5 +328,93 @@ describe('MyrmCapabilityExecutor confirm-mapping', () => {
     assert.deepStrictEqual(state.emittedEvents, [
       { 'mapping': mapping, 'type': 'CONFIRM_MAPPING', 'uploadId': 'upload-9' }
     ]);
+  });
+});
+
+describe('MyrmCapabilityExecutor query-graph', () => {
+  it('forwards entityType/filters/groupBy/limit to queryClient.queryGraph and formats the result', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    let captured: QueryGraphCallType | null = null;
+    const deps = makeDeps({
+      'onQueryGraph': (args) => { captured = args; },
+      'queryGraphResult': {
+        'columns': ['record', 'platform'],
+        'queryId': 'q1',
+        'rows': [{ 'platform': 'everflow', 'record': 'urn:leadography:record:click:abc' }],
+        'type': 'query-graph:result'
+      }
+    });
+
+    const result = await executor.execute(
+      'query-graph',
+      {
+        'entityType': 'click_fact',
+        'filters': [{ 'operator': 'eq', 'predicate': 'urn:leadography:predicate:platform', 'value': 'everflow' }],
+        'limit': 25
+      },
+      state,
+      deps
+    );
+
+    assert.deepStrictEqual(captured, {
+      'entityType': 'click_fact',
+      'filters': [{ 'operator': 'eq', 'predicate': 'urn:leadography:predicate:platform', 'value': 'everflow' }],
+      'limit': 25
+    });
+    assert.match(result, /query-graph click_fact \(2 cols, 1 rows\)/);
+    assert.match(result, /record \| platform/);
+    assert.match(result, /everflow \| urn:leadography:record:click:abc/);
+  });
+
+  it('omits groupBy/limit from the forwarded args when not supplied, rather than passing undefined', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    let captured: QueryGraphCallType | null = null;
+    const deps = makeDeps({ 'onQueryGraph': (args) => { captured = args; } });
+
+    await executor.execute('query-graph', { 'entityType': 'lead_fact', 'filters': [] }, state, deps);
+
+    assert.ok(captured !== null);
+    assert.deepStrictEqual(captured, { 'entityType': 'lead_fact', 'filters': [] });
+    assert.ok(!('groupBy' in (captured as object)));
+    assert.ok(!('limit' in (captured as object)));
+  });
+
+  it('drops malformed filter entries instead of forwarding them or throwing', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    let captured: QueryGraphCallType | null = null;
+    const deps = makeDeps({ 'onQueryGraph': (args) => { captured = args; } });
+
+    await executor.execute(
+      'query-graph',
+      {
+        'entityType': 'spend_fact',
+        'filters': [
+          { 'operator': 'eq', 'predicate': 'urn:leadography:predicate:campaignId', 'value': 'c1' },
+          { 'operator': 'bogus', 'predicate': 'urn:leadography:predicate:campaignId', 'value': 'c2' },
+          { 'predicate': 'missing-operator' },
+          'not-an-object'
+        ]
+      },
+      state,
+      deps
+    );
+
+    assert.ok(captured !== null);
+    assert.deepStrictEqual((captured as QueryGraphCallType).filters, [
+      { 'operator': 'eq', 'predicate': 'urn:leadography:predicate:campaignId', 'value': 'c1' }
+    ]);
+  });
+
+  it('returns a missing-arg message when entityType is absent', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps();
+
+    const result = await executor.execute('query-graph', { 'filters': [] }, state, deps);
+
+    assert.strictEqual(result, 'query-graph: missing entityType arg');
   });
 });

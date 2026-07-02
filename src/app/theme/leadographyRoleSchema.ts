@@ -2,19 +2,51 @@ import type { RoleSchemaInterfaceType } from './iridis/core/src/types/index.ts';
 
 export const leadographyRoleSchema: RoleSchemaInterfaceType = {
   'contrastPairs': [
-    { 'algorithm': 'wcag21',                 'background': 'background',          'foreground': 'foreground', 'minRatio': 7.0 },
-    { 'algorithm': 'wcag21',         'background': 'primary',             'foreground': 'primary-foreground', 'minRatio': 4.5 },
-    { 'algorithm': 'wcag21',       'background': 'secondary',           'foreground': 'secondary-foreground', 'minRatio': 4.5 },
-    { 'algorithm': 'wcag21',          'background': 'accent',              'foreground': 'accent-foreground', 'minRatio': 4.5 },
-    { 'algorithm': 'wcag21',           'background': 'background',          'foreground': 'muted-foreground', 'minRatio': 3.0 },
-    { 'algorithm': 'wcag21',            'background': 'card',                'foreground': 'card-foreground', 'minRatio': 4.5 },
-    { 'algorithm': 'wcag21',         'background': 'popover',             'foreground': 'popover-foreground', 'minRatio': 4.5 },
-    { 'algorithm': 'wcag21',         'background': 'sidebar-background',  'foreground': 'sidebar-foreground', 'minRatio': 4.5 },
-    { 'algorithm': 'wcag21',                    'background': 'background',          'foreground': 'chart-1', 'minRatio': 3.0 },
-    { 'algorithm': 'wcag21',                    'background': 'background',          'foreground': 'chart-2', 'minRatio': 3.0 },
-    { 'algorithm': 'wcag21',                    'background': 'background',          'foreground': 'chart-3', 'minRatio': 3.0 },
-    { 'algorithm': 'wcag21',                    'background': 'background',          'foreground': 'chart-4', 'minRatio': 3.0 },
-    { 'algorithm': 'wcag21',                    'background': 'background',          'foreground': 'chart-5', 'minRatio': 3.0 }
+    // ── Chrome text pairs (F-U-6: AAA/7:1 everywhere, not just AA) ───────────
+    { 'algorithm': 'wcag21', 'background': 'background',         'foreground': 'foreground',           'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'primary',            'foreground': 'primary-foreground',   'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'secondary',          'foreground': 'secondary-foreground', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'accent',             'foreground': 'accent-foreground',    'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'card',               'foreground': 'card-foreground',      'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'popover',            'foreground': 'popover-foreground',   'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'sidebar-background', 'foreground': 'sidebar-foreground',   'minRatio': 7.0 },
+    // muted/faint text renders on any of the three chrome surfaces (main
+    // background, card/popover-level surface, and the raised/elevated
+    // surface) — declared background-first since it's always the more
+    // extreme endpoint of the surface family in both framings, which keeps
+    // EnforceContrast's sequential nudging safe (see RoleSchemaFallback.merge
+    // JSDoc for the ordering rationale).
+    { 'algorithm': 'wcag21', 'background': 'background',     'foreground': 'muted-foreground', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',        'foreground': 'muted-foreground', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface-raised', 'foreground': 'muted-foreground', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background',     'foreground': 'foreground-faint', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',        'foreground': 'foreground-faint', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface-raised', 'foreground': 'foreground-faint', 'minRatio': 7.0 },
+    // `primary` also renders as inline/hover text (AnomalyPanel, TripsToggle,
+    // BottomTabBar active tab), not just as a filled button background.
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'primary', 'minRatio': 7.0 },
+    // ── Severity/tier text pairs (badges, alert rows, legend labels) ─────────
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'tier-poison',        'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'tier-poison',        'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'tier-scale',         'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'tier-scale',         'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'tier-uncertain',     'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'tier-uncertain',     'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'tier-watchlist',     'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'tier-watchlist',     'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'severity-critical', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'severity-critical', 'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'severity-high',      'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'severity-high',      'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'severity-medium',   'minRatio': 7.0 },
+    { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'severity-medium',   'minRatio': 7.0 },
+    // Chart marks are graphical fills, not text glyphs — kept at the
+    // UI-component floor (3:1), not the text floor.
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'chart-1', 'minRatio': 3.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'chart-2', 'minRatio': 3.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'chart-3', 'minRatio': 3.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'chart-4', 'minRatio': 3.0 },
+    { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'chart-5', 'minRatio': 3.0 }
   ],
   'description': 'Full role taxonomy for Leadography: shadcn chrome tokens, tier depth, chart categorical, and map/heat ramps.',
   'name': 'leadography',
@@ -23,7 +55,7 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     {
       'chromaRange':    [0, 0.02],
       'intent': 'background',
-      'lightnessRange': [0.04, 0.10],
+      'lightnessRange': [0.15, 0.19],
       'name': 'background',
       'required': true
     },
@@ -37,7 +69,7 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     {
       'derivedFrom':    'background',
       'intent': 'background',
-      'lightnessRange': [0.07, 0.14],
+      'lightnessRange': [0.19, 0.23],
       'name': 'card'
     },
     {
@@ -49,7 +81,7 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     {
       'derivedFrom':    'background',
       'intent': 'background',
-      'lightnessRange': [0.08, 0.15],
+      'lightnessRange': [0.20, 0.24],
       'name': 'popover'
     },
     {
@@ -59,13 +91,28 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'name': 'popover-foreground'
     },
     {
-      'chromaRange':    [0.10, 0.25],
+      // F-U-6: brighter and less saturated than before. WCAG contrast has a
+      // hard mathematical ceiling set by the BACKGROUND's own luminance — a
+      // mid-lightness, highly saturated accent caps out well below 7:1 for
+      // ANY foreground color (even pure black), regardless of how far
+      // EnforceContrast nudges primary-foreground. Pushing primary toward
+      // the bright end (and trimming peak chroma) keeps it a real accent
+      // hue while guaranteeing near-black primary-foreground text can
+      // actually reach AAA against it.
+      'chromaRange':    [0.08, 0.14],
       'intent': 'accent',
-      'lightnessRange': [0.55, 0.72],
+      'lightnessRange': [0.72, 0.84],
       'name': 'primary',
       'required': true
     },
     {
+      // Explicit near-neutral chroma (not inherited from primary's own
+      // high-saturation chromaRange): a highly chromatic color pinned to a
+      // very low (or, mirrored, very high) lightness hits sRGB gamut limits
+      // that cap achievable contrast well below 7:1 no matter how far
+      // EnforceContrast nudges L — onAccent text needs to be near-black/
+      // near-white, not a saturated version of the accent hue.
+      'chromaRange':    [0, 0.02],
       'derivedFrom':    'primary',
       'intent': 'onAccent',
       'lightnessRange': [0.04, 0.16],
@@ -87,24 +134,32 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     {
       'chromaRange':    [0, 0.03],
       'intent': 'background',
-      'lightnessRange': [0.14, 0.22],
+      'lightnessRange': [0.23, 0.29],
       'name': 'muted',
       'required': true
     },
     {
       'derivedFrom':    'muted',
       'intent': 'muted',
-      'lightnessRange': [0.55, 0.70],
+      'lightnessRange': [0.70, 0.80],
       'name': 'muted-foreground'
     },
     {
-      'chromaRange':    [0.08, 0.18],
+      // F-U-6: same reasoning as primary's, mirrored — a mid-lightness
+      // accent caps achievable contrast for near-white text well below
+      // 7:1 regardless of nudging, so accent moves toward the dark end
+      // (and trims peak chroma) to guarantee accent-foreground can
+      // actually reach AAA against it.
+      'chromaRange':    [0.08, 0.14],
       'intent': 'accent',
-      'lightnessRange': [0.38, 0.52],
+      'lightnessRange': [0.16, 0.26],
       'name': 'accent',
       'required': true
     },
     {
+      // See primary-foreground's comment: near-neutral chroma so the L-only
+      // contrast nudge isn't gamut-capped by accent's own high saturation.
+      'chromaRange':    [0, 0.02],
       'derivedFrom':    'accent',
       'intent': 'onAccent',
       'lightnessRange': [0.88, 0.98],
@@ -122,14 +177,14 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'chromaRange':    [0, 0.02],
       'derivedFrom':    'muted',
       'intent': 'muted',
-      'lightnessRange': [0.20, 0.30],
+      'lightnessRange': [0.30, 0.36],
       'name': 'border'
     },
     {
       'chromaRange':    [0, 0.02],
       'derivedFrom':    'muted',
       'intent': 'muted',
-      'lightnessRange': [0.20, 0.30],
+      'lightnessRange': [0.30, 0.36],
       'name': 'input'
     },
     {
@@ -138,11 +193,52 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'lightnessRange': [0.60, 0.76],
       'name': 'ring'
     },
+    // ── Surface/text depth aliases ───────────────────────────────────────────
+    // These names match the app's pre-existing static CSS custom properties
+    // (src/app/styles/index.css's :root block) exactly, so the runtime
+    // palette-derivation pipeline overrides the same tokens every component
+    // already consumes, instead of writing to a parallel, unread set of names.
+    {
+      'derivedFrom':    'background',
+      'intent': 'background',
+      'lightnessRange': [0.20, 0.24],
+      'name': 'surface'
+    },
+    {
+      'derivedFrom':    'background',
+      'intent': 'background',
+      'lightnessRange': [0.24, 0.28],
+      'name': 'surface-raised'
+    },
+    {
+      'derivedFrom':    'border',
+      'intent': 'muted',
+      'lightnessRange': [0.26, 0.30],
+      'name': 'border-subtle'
+    },
+    {
+      'derivedFrom': 'muted-foreground',
+      'intent': 'muted',
+      'name': 'foreground-muted'
+    },
+    {
+      'derivedFrom':    'foreground',
+      'intent': 'text',
+      'lightnessRange': [0.57, 0.67],
+      'name': 'foreground-faint'
+    },
+    {
+      'chromaRange':    [0.06, 0.16],
+      'derivedFrom':    'primary',
+      'intent': 'accent',
+      'lightnessRange': [0.48, 0.58],
+      'name': 'primary-dim'
+    },
     // ── Sidebar chrome ───────────────────────────────────────────────────────
     {
       'derivedFrom':    'background',
       'intent': 'background',
-      'lightnessRange': [0.05, 0.12],
+      'lightnessRange': [0.14, 0.18],
       'name': 'sidebar-background'
     },
     {
@@ -190,9 +286,13 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'required': true
     },
     {
+      // F-U-6: explicit, lower chroma than -strong's own — full saturation
+      // pinned at this lightness can gamut-cap achievable AAA text contrast
+      // (same reasoning as primary-foreground/accent-foreground above).
+      'chromaRange':    [0.05, 0.10],
       'derivedFrom':    'tier-poison-strong',
       'intent': 'critical',
-      'lightnessRange': [0.50, 0.62],
+      'lightnessRange': [0.63, 0.73],
       'name': 'tier-poison-base'
     },
     {
@@ -209,6 +309,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'lightnessRange': [0.20, 0.32],
       'name': 'tier-poison-faint'
     },
+    {
+      'derivedFrom': 'tier-poison-base',
+      'intent': 'critical',
+      'name': 'tier-poison'
+    },
     // ── Tier depth: scale (green, hueOffset 145) ─────────────────────────────
     {
       'chromaRange': [0.16, 0.26],
@@ -218,9 +323,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'required': true
     },
     {
+      // See tier-poison-base's comment.
+      'chromaRange':    [0.05, 0.10],
       'derivedFrom':    'tier-scale-strong',
       'intent': 'positive',
-      'lightnessRange': [0.50, 0.62],
+      'lightnessRange': [0.63, 0.73],
       'name': 'tier-scale-base'
     },
     {
@@ -237,6 +344,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'lightnessRange': [0.20, 0.32],
       'name': 'tier-scale-faint'
     },
+    {
+      'derivedFrom': 'tier-scale-base',
+      'intent': 'positive',
+      'name': 'tier-scale'
+    },
     // ── Tier depth: uncertain (amber/yellow, hueOffset 60) ───────────────────
     {
       'chromaRange': [0.12, 0.22],
@@ -246,9 +358,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'required': true
     },
     {
+      // See tier-poison-base's comment.
+      'chromaRange':    [0.05, 0.10],
       'derivedFrom':    'tier-uncertain-strong',
       'intent': 'muted',
-      'lightnessRange': [0.50, 0.62],
+      'lightnessRange': [0.63, 0.73],
       'name': 'tier-uncertain-base'
     },
     {
@@ -265,6 +379,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'lightnessRange': [0.20, 0.32],
       'name': 'tier-uncertain-faint'
     },
+    {
+      'derivedFrom': 'tier-uncertain-base',
+      'intent': 'muted',
+      'name': 'tier-uncertain'
+    },
     // ── Tier depth: watchlist (purple, hueOffset 270) ────────────────────────
     {
       'chromaRange': [0.10, 0.20],
@@ -274,9 +393,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'required': true
     },
     {
+      // See tier-poison-base's comment.
+      'chromaRange':    [0.05, 0.10],
       'derivedFrom':    'tier-watchlist-strong',
       'intent': 'muted',
-      'lightnessRange': [0.50, 0.62],
+      'lightnessRange': [0.63, 0.73],
       'name': 'tier-watchlist-base'
     },
     {
@@ -292,6 +413,29 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'intent': 'muted',
       'lightnessRange': [0.20, 0.32],
       'name': 'tier-watchlist-faint'
+    },
+    {
+      'derivedFrom': 'tier-watchlist-base',
+      'intent': 'muted',
+      'name': 'tier-watchlist'
+    },
+    // ── Severity aliases (Data Gaps / anomaly badges) ────────────────────────
+    // Mirror the app's pre-existing static --severity-* tokens 1:1 onto the
+    // tier-family colors they were always numerically identical to.
+    {
+      'derivedFrom': 'tier-poison',
+      'intent': 'critical',
+      'name': 'severity-critical'
+    },
+    {
+      'derivedFrom': 'tier-uncertain',
+      'intent': 'muted',
+      'name': 'severity-high'
+    },
+    {
+      'derivedFrom': 'tier-watchlist',
+      'intent': 'muted',
+      'name': 'severity-medium'
     },
     // ── Chart categorical (5 roles, evenly spaced hue) ───────────────────────
     {
@@ -324,26 +468,38 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'intent': 'accent',
       'name': 'chart-5'
     },
+    {
+      'derivedFrom': 'chart-1',
+      'hueOffset':   36,
+      'intent': 'accent',
+      'name': 'chart-6'
+    },
+    {
+      'derivedFrom': 'chart-1',
+      'hueOffset':   324,
+      'intent': 'accent',
+      'name': 'chart-7'
+    },
     // ── Map + heat ramps ─────────────────────────────────────────────────────
     {
       'chromaRange':    [0.02, 0.08],
       'derivedFrom':    'background',
       'hueOffset':      220,
       'intent': 'background',
-      'lightnessRange': [0.06, 0.12],
+      'lightnessRange': [0.20, 0.26],
       'name': 'map-ocean'
     },
     {
       'chromaRange':    [0.01, 0.04],
       'derivedFrom':    'background',
       'intent': 'background',
-      'lightnessRange': [0.10, 0.16],
+      'lightnessRange': [0.28, 0.34],
       'name': 'map-land'
     },
     {
       'derivedFrom':    'border',
       'intent': 'muted',
-      'lightnessRange': [0.22, 0.32],
+      'lightnessRange': [0.40, 0.46],
       'name': 'map-land-line'
     },
     {

@@ -86,6 +86,7 @@ test('insightList + first preset query after ingest — real query path', { 'tim
   assert.ok(Array.isArray(result.columns), 'result.columns must be an array');
   assert.ok(Array.isArray(result.rows), 'result.rows must be an array');
   // Rows may be empty for some presets — that is valid worker behaviour.
+  assert.equal(result.ready, true, 'ready must be true once ingest (including reify/embed) has fully completed');
 });
 
 // ── Section 2: Parameterized question scenarios (real Ollama) ─────────────────
@@ -110,6 +111,8 @@ test(
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'pendingSchemaMapping': new Map(),
+        'pendingSourceConfirm': new Map(),
         'pockets': pockets,
         'question': question
       });
@@ -146,6 +149,8 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
       'pockets': pockets,
       'question':
         'Walk me through every pocket in exhaustive detail: its score, tier, device type, daypart, source, and all evidence. Then give me a ranked summary table.'
@@ -173,6 +178,8 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
       'pockets': [],
       'question': 'Is there any data loaded?'
     });
@@ -263,6 +270,8 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
       'pockets': pockets,
       'question': 'Why was some of my data rejected? Explain the bad data.'
     });
@@ -943,7 +952,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'set-theme',
     'args': { 'mode': 'dark', 'seed': 'ocean' },
-    'label': 'set-theme dark with seed → SET_THEME (mode=dark, seed=ocean)',
+    'label': 'set-theme dark with seed → SET_THEME (mode=dark, seeds=[ocean])',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
@@ -952,13 +961,13 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[0] must be SET_THEME');
       }
       assert.equal(e0.mode, 'dark');
-      assert.equal(e0.seed, 'ocean');
+      assert.deepEqual(e0.seeds, ['ocean']);
     }
   },
   {
     'capability': 'set-theme',
     'args': { 'mode': 'light' },
-    'label': 'set-theme light without seed → SET_THEME (mode=light, seed=default)',
+    'label': 'set-theme light without seed → SET_THEME (mode=light, seeds=[default])',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
@@ -967,7 +976,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[0] must be SET_THEME');
       }
       assert.equal(e0.mode, 'light');
-      assert.equal(e0.seed, 'default');
+      assert.deepEqual(e0.seeds, ['default']);
     }
   },
   {

@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 
 import { useStageController } from '../stage/useStageController.js';
+import { Button } from '../ui/button.js';
 
 const PAN_STEP = 100;
 const ZOOM_IN = 2;
@@ -32,6 +33,11 @@ const BTN_STYLE: React.CSSProperties = {
   'lineHeight': 1
 };
 
+// Each D-pad button's appearance comes entirely from BTN_STYLE above; this
+// class only strips Button's own height/padding/hover-background defaults so
+// the specialized 32×32 grid-cell layout survives the swap.
+const _DPAD_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
+
 export function Dpad(): React.JSX.Element {
   const stageController = useStageController();
 
@@ -45,15 +51,15 @@ export function Dpad(): React.JSX.Element {
 
   return (
     <div aria-label='Map navigation controls' role='group' style={CONTAINER_STYLE}>
-      <button aria-label='Zoom in' onClick={() => { call((c) => { c.zoomBy(ZOOM_IN); }); }} style={BTN_STYLE} title='Zoom in' type='button'>+</button>
-      <button aria-label='Pan up' onClick={() => { call((c) => { c.pan(0, -PAN_STEP); }); }} style={BTN_STYLE} title='Pan up' type='button'>↑</button>
-      <button aria-label='Zoom out' onClick={() => { call((c) => { c.zoomBy(ZOOM_OUT); }); }} style={BTN_STYLE} title='Zoom out' type='button'>−</button>
-      <button aria-label='Pan left' onClick={() => { call((c) => { c.pan(-PAN_STEP, 0); }); }} style={BTN_STYLE} title='Pan left' type='button'>←</button>
-      <button aria-label='Center on data' onClick={() => { call((c) => { c.center(); }); }} style={BTN_STYLE} title='Center on data' type='button'>⊙</button>
-      <button aria-label='Pan right' onClick={() => { call((c) => { c.pan(PAN_STEP, 0); }); }} style={BTN_STYLE} title='Pan right' type='button'>→</button>
+      <Button aria-label='Zoom in' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.zoomBy(ZOOM_IN); }); }} style={BTN_STYLE} title='Zoom in' type='button'>+</Button>
+      <Button aria-label='Pan up' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(0, -PAN_STEP); }); }} style={BTN_STYLE} title='Pan up' type='button'>↑</Button>
+      <Button aria-label='Zoom out' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.zoomBy(ZOOM_OUT); }); }} style={BTN_STYLE} title='Zoom out' type='button'>−</Button>
+      <Button aria-label='Pan left' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(-PAN_STEP, 0); }); }} style={BTN_STYLE} title='Pan left' type='button'>←</Button>
+      <Button aria-label='Center on data' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.center(); }); }} style={BTN_STYLE} title='Center on data' type='button'>⊙</Button>
+      <Button aria-label='Pan right' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(PAN_STEP, 0); }); }} style={BTN_STYLE} title='Pan right' type='button'>→</Button>
       <div />
-      <button aria-label='Pan down' onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }} style={BTN_STYLE} title='Pan down' type='button'>↓</button>
-      <button aria-label='Fit all data' onClick={() => { call((c) => { c.fit(); }); }} style={BTN_STYLE} title='Fit all data' type='button'>⊞</button>
+      <Button aria-label='Pan down' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }} style={BTN_STYLE} title='Pan down' type='button'>↓</Button>
+      <Button aria-label='Fit all data' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.fit(); }); }} style={BTN_STYLE} title='Fit all data' type='button'>⊞</Button>
     </div>
   );
 }

@@ -65,4 +65,30 @@ export namespace SpendAttribution {
     return attributed;
   }
 
+  /**
+   * Merges a source campaign accumulator into a target, additively.
+   *
+   * Ad-spend files (Google/Meta) and affiliate-click files (Everflow/RedTrack)
+   * for the same campaign frequently arrive as separate accumulators — either
+   * from separate files within one `runIngest()` call, or from separate
+   * upload messages accumulated across calls by a persistent caller. Either
+   * way, `attribute()` above only produces a nonzero result once both sides
+   * of a campaign have been merged into the same accumulator.
+   */
+  export function mergeAccumulators(
+    target: GeoSegmentMetrics.CampaignAccumulatorsType,
+    source: GeoSegmentMetrics.CampaignAccumulatorsType
+  ): void {
+    for (const [campaignId, spend] of Object.entries(source.campaignSpend)) {
+      target.campaignSpend[campaignId] = (target.campaignSpend[campaignId] ?? 0) + spend;
+    }
+    for (const [bucketKey, clickMap] of Object.entries(source.campaignCellClicks)) {
+      const existing = target.campaignCellClicks[bucketKey] ?? {};
+      for (const [campaignId, clicks] of Object.entries(clickMap)) {
+        existing[campaignId] = (existing[campaignId] ?? 0) + clicks;
+      }
+      target.campaignCellClicks[bucketKey] = existing;
+    }
+  }
+
 }

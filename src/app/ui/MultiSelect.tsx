@@ -2,6 +2,7 @@ import { ChevronDownIcon } from 'lucide-react';
 import * as React from 'react';
 
 import { cn } from '../lib/cn.js';
+import { Button } from './button.js';
 import { DropdownMenu } from './DropdownMenu.js';
 import { DropdownMenuCheckboxItem } from './DropdownMenuCheckboxItem.js';
 import { DropdownMenuContent } from './DropdownMenuContent.js';
@@ -56,11 +57,13 @@ export function MultiSelect({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
-        <button
-          type='button'
+        <Button
           data-slot='multi-select-trigger'
+          size='sm'
+          type='button'
+          variant='outline'
           className={cn(
-            'flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] shadow-xs outline-none transition-[color,box-shadow] dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50'
+            'w-full cursor-pointer justify-between gap-2 border-input bg-transparent px-2 text-[11px] font-normal text-[var(--foreground)] hover:bg-transparent hover:text-[var(--foreground)] dark:bg-input/30 dark:hover:bg-input/50'
           )}
         >
           <span
@@ -72,29 +75,29 @@ export function MultiSelect({
             {values.length === 0 ? placeholder : triggerSummary}
           </span>
           <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
-        </button>
+        </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="max-h-64 overflow-y-auto">
-        {values.length > 0 && (
-          <div
-            data-slot='multi-select-summary'
-            className="mb-1 border-b px-2 py-1.5 text-[11px] text-muted-foreground"
-          >
-            {selectedLabels}
-          </div>
-        )}
-        {options.map((opt) => {return (
-          <DropdownMenuCheckboxItem
-            key={opt.value}
-            checked={values.includes(opt.value)}
-            onCheckedChange={(checked) => {
-              handleCheckedChange(opt.value, checked);
-            }}
-            onSelect={(e) => { e.preventDefault(); }}
-          >
-            {opt.label}
-          </DropdownMenuCheckboxItem>
-        );})}
+      <DropdownMenuContent className="p-0">
+        <div
+          data-slot='multi-select-summary'
+          className="min-h-7 border-b px-2 py-1.5 text-[11px] text-muted-foreground flex items-center"
+        >
+          {values.length > 0 ? selectedLabels : 'None selected'}
+        </div>
+        <div className="max-h-64 overflow-y-auto p-1">
+          {options.map((opt) => {return (
+            <DropdownMenuCheckboxItem
+              key={opt.value}
+              checked={values.includes(opt.value)}
+              onCheckedChange={(checked) => {
+                handleCheckedChange(opt.value, checked);
+              }}
+              onSelect={(e) => { e.preventDefault(); }}
+            >
+              {opt.label}
+            </DropdownMenuCheckboxItem>
+          );})}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   );

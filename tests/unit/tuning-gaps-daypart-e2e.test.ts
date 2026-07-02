@@ -485,8 +485,34 @@ for (const sr of scenarioResults) {
 for (const sr of scenarioResults) {
   for (const tm of TIER_MUTATIONS) {
     test(`live re-tuning — threshold ${tm.label} re-bands tier [${sr.label}]`, () => {
-      const entry = Object.entries(sr.metrics).find(([, b]) => b.metrics.trafficQuality !== null);
-      assert.ok(entry !== undefined, `scenario ${sr.label}: must contain ≥1 scored bucket`);
+      // A bucket with genuine positive-axis evidence (validity, monetization,
+      // platformTruth, or cadence) as recomputed the same way `baseline`/
+      // `extreme` below recompute it (CONFIG_DEFAULTS signals, no attributed
+      // spend) — not one where every positive signal is null/disabled, since
+      // TrafficQuality.composite exempts that case from threshold-based
+      // grading entirely (F-S-11: no evidence classifies as 'uncertain'
+      // regardless of the configured thresholds). Probing with a fresh
+      // `EvaluateBucket.evaluate` call (rather than trusting the bucket's
+      // stored `metrics.signals`) matters because the stored metrics were
+      // computed post-attribution, with a nonzero `attributedSpend` this test
+      // never supplies.
+      const entry = Object.entries(sr.metrics).find(([, b]) => {
+        if (b.metrics.trafficQuality === null) {
+          return false;
+        }
+        const probe = EvaluateBucket.evaluate({
+          'clickSeries': b.clickSeries,
+          'counters': b.counters,
+          'cplSeries': b.cplSeries,
+          'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+          'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+          'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds
+        });
+        const s = probe.signals;
+        return s !== null
+          && (s.validity !== null || s.monetization !== null || s.platformTruth !== null || s.cadence !== null);
+      });
+      assert.ok(entry !== undefined, `scenario ${sr.label}: must contain ≥1 scored bucket with genuine positive-signal evidence`);
       const [, bucket] = entry;
 
       const baseline = EvaluateBucket.evaluate({

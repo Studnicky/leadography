@@ -18,13 +18,13 @@ const ACRONYMS: ReadonlySet<string> = new Set<string>([
 ]);
 
 /**
- * Split a camelCase or snake_case key into lowercase word tokens.
+ * Split a camelCase, snake_case, or kebab-case key into lowercase word tokens.
  * Consecutive uppercase letters are treated as a single token so that
  * acronym-prefix keys (e.g. "roasThreshold") tokenize cleanly.
  */
 function tokenize(key: string): string[] {
   const result = key
-    .replace(/_/g, ' ')
+    .replace(/[_-]/g, ' ')
     .replace(/([A-Z])/g, ' $1')
     .trim()
     .split(/\s+/)

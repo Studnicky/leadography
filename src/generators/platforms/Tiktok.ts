@@ -13,7 +13,9 @@
  *
  * Required columns (never emptied):
  *   Date, Campaign ID, Ad group ID, Ad ID, Cost,
- *   CTR (%) / Cost per conversion / CPM (detectionSchema.required).
+ *   CTR (%) / Cost per conversion / CPM (detectionSchema.required),
+ *   Conversions (carries reportedConversions — the "platform metrics lie"
+ *   planted finding's evidence column; never dropped or garbled into absence).
  *
  * Optional columns (emptied at per-run emptiness rate):
  *   Country, Region, City, Device, Placement type.
@@ -235,6 +237,10 @@ export namespace Tiktok {
           row['Cost per conversion'] = parseFloat(rowCostPerConv.toFixed(2));
           row['CPM'] = parseFloat(cpm.toFixed(2));
 
+          // Conversions is REQUIRED (the "platform metrics lie" planted
+          // finding's evidence column): plain assignment, no drop, no garble.
+          row['Conversions'] = rowConversions;
+
           // ── Dimension labels — low-probability chaos drop ─────────────────
           row['Campaign name'] = Chaos.maybeDrop({
             'probability': chaosP * 0.08,
@@ -262,10 +268,6 @@ export namespace Tiktok {
             : rowClicks;
 
           row['CPC'] = parseFloat(cpc.toFixed(2));
-
-          row['Conversions'] = rng.bool({ 'probability': chaosP * 0.10 })
-            ? Chaos.garbleNumber({ 'rng': rng, 'value': rowConversions })
-            : rowConversions;
 
           // ── OPTIONAL — geo / device / placement (per-run emptiness rate) ──
           row['Country'] = Chaos.maybeDrop({

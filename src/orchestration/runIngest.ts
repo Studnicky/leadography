@@ -49,6 +49,15 @@ import { StageConfig } from './StageConfig.js';
 // ── Return type (unexported — callers use ReturnType<typeof runIngest>) ───────
 
 type RunIngestResultType = {
+  /**
+   * Merged campaign-level spend/click accumulators from every source in this
+   * call. A caller that persists state across multiple `runIngest()`
+   * invocations (e.g. one call per uploaded file) needs this to merge across
+   * calls too — attribution only produces a nonzero result once an ad-spend
+   * accumulator and an affiliate-click accumulator for the same campaign have
+   * been combined, which may span calls, not just sources within one call.
+   */
+  'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
   /** Graph store from the services instance; may be empty in load-only mode. */
   'graphStore': TieredGraphStore;
   /** Merged geo-segment fold accumulator from all ingested files. */
@@ -94,6 +103,12 @@ export async function runIngest(
     'services'?: DagServices.Interface;
     /** Abort signal forwarded to the DAG executor for cooperative cancellation. */
     'signal'?: AbortSignal;
+    /**
+     * Forwarded to `IngestDag.build()` — only `baselineMax` is threaded live
+     * into `SegmentFoldGather` (F-X-30); every other field is informational
+     * here and currently unused by the DAG build.
+     */
+    'sourceEval'?: ConfigEntity.Type['sourceEval'];
     /** One or more source file descriptors to ingest. */
     'sources': SourcePayload.Type[];
     /**
@@ -107,7 +122,15 @@ export async function runIngest(
 ): Promise<RunIngestResultType> {
   const services = options.services ?? Services.build();
   const config = options.stageConfig ?? StageConfig.resolve();
-  const dagOpts: { 'forcedModel'?: string; 'graph': boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig': StageConfig.ResolvedType; 'timing'?: TimingInterface } = {
+  const dagOpts: {
+    'forcedModel'?: string;
+    'graph': boolean;
+    'llmClient'?: LlmClientInterface;
+    'logger'?: Logger;
+    'sourceEval'?: ConfigEntity.Type['sourceEval'];
+    'stageConfig': StageConfig.ResolvedType;
+    'timing'?: TimingInterface;
+  } = {
     'graph': options.graph !== false,
     'stageConfig': config
   };
@@ -119,6 +142,9 @@ export async function runIngest(
   }
   if (options.logger !== undefined) {
     dagOpts.logger = options.logger;
+  }
+  if (options.sourceEval !== undefined) {
+    dagOpts.sourceEval = options.sourceEval;
   }
   if (options.timing !== undefined) {
     dagOpts.timing = options.timing;
@@ -232,18 +258,7 @@ export async function runIngest(
     // campaign spend (ad platform files) and click distribution (affiliate
     // platform files) arrive in separate files; the cross-file join is
     // deferred to the post-merge attribution pass below.
-    const fileCampaignAcc = state.campaignAccumulators;
-    for (const [campaignId, spend] of Object.entries(fileCampaignAcc.campaignSpend)) {
-      globalCampaignAcc.campaignSpend[campaignId] =
-        (globalCampaignAcc.campaignSpend[campaignId] ?? 0) + spend;
-    }
-    for (const [bucketKey, clickMap] of Object.entries(fileCampaignAcc.campaignCellClicks)) {
-      const existing = globalCampaignAcc.campaignCellClicks[bucketKey] ?? {};
-      for (const [campaignId, clicks] of Object.entries(clickMap)) {
-        existing[campaignId] = (existing[campaignId] ?? 0) + clicks;
-      }
-      globalCampaignAcc.campaignCellClicks[bucketKey] = existing;
-    }
+    SpendAttribution.mergeAccumulators(globalCampaignAcc, state.campaignAccumulators);
   }
 
   // ── Post-merge spend attribution ─────────────────────────────────────────────
@@ -272,6 +287,7 @@ export async function runIngest(
   await RejectsGraph.write(allRejects, services.graphStore);
 
   return {
+    'campaignAccumulators': globalCampaignAcc,
     'graphStore': services.graphStore,
     'metrics': metrics,
     'rejects': allRejects,

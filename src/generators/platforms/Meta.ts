@@ -8,13 +8,15 @@
  * Column set (real Meta Ads Manager headers):
  *   REQUIRED  — Reporting starts, Reporting ends, Campaign name, Campaign ID,
  *               Ad set name, Ad set ID, Ad name, Ad ID, Account name,
- *               Amount spent (USD), Link clicks, Result indicator.
+ *               Amount spent (USD), Link clicks, Result indicator, Results.
  *   OPTIONAL  — Impressions, Reach, Frequency, CTR (link click-through rate),
- *               CPC (cost per link click) (USD), Results,
+ *               CPC (cost per link click) (USD),
  *               Country, Region, DMA region, Placement, Impression device.
  *
  * Finding 3 is reflected: the lying campaign carries inflated Results values
- * that downstream CRM will largely disqualify.
+ * that downstream CRM will largely disqualify. Results carries
+ * reportedConversions — this planted finding's evidence column — so it is
+ * REQUIRED (never dropped or garbled into absence) on every row, every seed.
  *
  * @module
  */
@@ -294,6 +296,7 @@ export namespace Meta {
               ? Chaos.garbleNumber({ 'rng': rng, 'value': rowLinkClicks })
               : rowLinkClicks;
             row['Result indicator'] = RESULT_INDICATOR;
+            row['Results'] = rowResults;
 
             // ── OPTIONAL columns (emptied at per-run emptyRate) ───────────────
             row['Impressions'] = Chaos.maybeDrop({
@@ -321,14 +324,6 @@ export namespace Meta {
               'rng': rng,
               'value': parseFloat(cpc.toFixed(2))
             });
-            row['Results'] = Chaos.maybeDrop({
-              'probability': emptyRate,
-              'rng': rng,
-              'value': rng.bool({ 'probability': chaosP * 0.10 })
-                ? Chaos.garbleNumber({ 'rng': rng, 'value': rowResults })
-                : rowResults
-            });
-
             // Geo breakdown columns — OPTIONAL
             row['Country'] = Chaos.maybeDrop({
               'probability': emptyRate,

@@ -738,11 +738,22 @@ describe('DrilldownQuery — SPARQL execution against reified graphStore', () =>
       assert.ok(sparql.length > 0, `[${scenario.label}]: DrilldownQuery.build must return a non-empty string`);
       assert.ok(sparql.includes('SELECT'), `[${scenario.label}]: generated query must be a SPARQL SELECT statement`);
 
-      // The geohash literal must appear in the query (injection-safe embedding).
-      assert.ok(
-        sparql.includes(dk.geohash),
-        `[${scenario.label}]: geohash literal "${dk.geohash}" must appear in the generated SPARQL`
-      );
+      // The geohash literal must appear in the query (injection-safe embedding) —
+      // EXCEPT for the '000' unresolved-geo sentinel (F-U-11), which no record
+      // ever carries as a literal quad value (EnrichGeoNode leaves geohash null
+      // when coordinates never resolved) — that branch queries for an absent
+      // geohash triple (OPTIONAL + FILTER(!BOUND(...))) instead of a literal match.
+      if (dk.geohash === '000') {
+        assert.ok(
+          sparql.includes('FILTER(!BOUND(?geohash))'),
+          `[${scenario.label}]: the '000' sentinel bucket must query for an absent geohash triple, not the literal "000"`
+        );
+      } else {
+        assert.ok(
+          sparql.includes(dk.geohash),
+          `[${scenario.label}]: geohash literal "${dk.geohash}" must appear in the generated SPARQL`
+        );
+      }
 
       // Execute against the reified graphStore — the query machinery must succeed.
       const result = await graphStore.sparqlSelect(sparql);
@@ -944,6 +955,15 @@ describe('AppMachine — drilldown FSM event flow', () => {
     const machine = new AppMachine();
     const state0 = machine.getInitialState();
 
+    // F-S-10: DRILLDOWN_RESULT only applies when its queryId matches the most
+    // recently issued RUN_DRILLDOWN — dispatch that first to record it as pending.
+    const pending = machine.reduce(state0, {
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'pocketId': POCKET_ID,
+      'queryId': 'q-test-dd',
+      'type': 'RUN_DRILLDOWN'
+    }).state;
+
     const payload = {
       'counters': {
         'approvedCount': 1,
@@ -957,10 +977,11 @@ describe('AppMachine — drilldown FSM event flow', () => {
       },
       'groupRoot': null,
       'pocketId': POCKET_ID,
+      'retainedCount': 0,
       'sampleIris': []
     };
 
-    const { state: state1, effects } = machine.reduce(state0, {
+    const { state: state1, effects } = machine.reduce(pending, {
       'payload': payload,
       'queryId': 'q-test-dd',
       'type': 'DRILLDOWN_RESULT'
@@ -979,16 +1000,23 @@ describe('AppMachine — drilldown FSM event flow', () => {
     const machine = new AppMachine();
     const state0 = machine.getInitialState();
 
-    const { state: state1, effects } = machine.reduce(state0, {
+    const pending = machine.reduce(state0, {
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'pocketId': POCKET_ID,
+      'queryId': 'q-test-dd',
+      'type': 'RUN_DRILLDOWN'
+    }).state;
+
+    const { state: state1, effects } = machine.reduce(pending, {
       'payload': null,
       'queryId': 'q-test-dd',
       'type': 'DRILLDOWN_RESULT'
     });
 
     assert.equal(effects.length, 0, 'DRILLDOWN_RESULT(null) must emit no effects');
-    assert.equal(state1.drilldownPocketId, state0.drilldownPocketId,
+    assert.equal(state1.drilldownPocketId, pending.drilldownPocketId,
       'DRILLDOWN_RESULT(null) must leave drilldownPocketId unchanged');
-    assert.equal(state1.drilldownTree, state0.drilldownTree,
+    assert.equal(state1.drilldownTree, pending.drilldownTree,
       'DRILLDOWN_RESULT(null) must leave drilldownTree unchanged');
   });
 });

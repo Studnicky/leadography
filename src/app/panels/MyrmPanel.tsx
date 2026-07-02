@@ -1,7 +1,7 @@
 /**
  * MyrmPanel — three-tab panel: Chat / Config / Reasoning.
  *
- * Chat: multi-turn conversation with the Myrm ant-seer agent.
+ * Chat: multi-turn conversation with the Myrm agent.
  * Config: inline LLM backend settings.
  * Reasoning: last assistant entry's step transcript.
  *
@@ -11,13 +11,15 @@
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type React from 'react';
 
-import { CheckIcon, RefreshCwIcon } from 'lucide-react';
+import { CheckCircle2Icon, MoonIcon, RefreshCwIcon, SunIcon, XCircleIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { BackendAvailabilityType, ProviderIdType } from '../../llm/providers/ProviderId.js';
-import type { MyrmStep } from '../../myrm/MyrmStep.js';
+import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { ProjectionStatusType } from '../machine/AppStateType.js';
+import type { ProjectionKeyType } from '../machine/ProjectionKeyType.js';
 
 import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
 import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
@@ -26,18 +28,20 @@ import { BackendMatrix } from '../../llm/providers/BackendMatrix.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { PreferredModels } from '../../llm/providers/PreferredModels.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
+import { ProjectionKey } from '../machine/ProjectionKey.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
 import { MyrmSprite } from '../myrm/MyrmSprite.js';
+import { ProjectionNarration } from '../myrm/ProjectionNarration.js';
 import { useMyrmMood } from '../myrm/useMyrmMood.js';
 import { Onboarding } from '../onboarding/Onboarding.js';
 import { OnboardingScript } from '../onboarding/OnboardingScript.js';
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
-import { PALETTE_PRESETS } from '../theme/PalettePresets.js';
-import { Badge } from '../ui/badge.js';
+import { ColorSeedPicker } from '../theme/ColorSeedPicker.js';
 import { Button } from '../ui/button.js';
 import { Collapsible } from '../ui/Collapsible.js';
 import { CollapsibleContent } from '../ui/CollapsibleContent.js';
@@ -49,15 +53,20 @@ import { SelectContent } from '../ui/SelectContent.js';
 import { SelectItem } from '../ui/SelectItem.js';
 import { SelectTrigger } from '../ui/SelectTrigger.js';
 import { SelectValue } from '../ui/SelectValue.js';
+import { Switch } from '../ui/switch.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
 import { TabsTrigger } from '../ui/TabsTrigger.js';
+import { Humanize } from '../vocab/Humanize.js';
+import { TermHint } from '../vocab/TermHint.js';
 
 // ── Module-level constants ────────────────────────────────────────────────────
 
 const MAX_CONVERSATION = 20;
 const SUMMARY_KEEP = 5;
+/** Fallback for a projection-status field that isn't present yet on a mid-session state (F-U-8). */
+const DEFAULT_PROJECTION_STATUS: ProjectionStatusType = { 'status': 'idle' };
 
 // ── Narration turn builder ────────────────────────────────────────────────────
 
@@ -68,13 +77,20 @@ function _narrTurn(text: string): { 'transcript': []; 'turn': MyrmTurnType } {
 // ── View model ────────────────────────────────────────────────────────────────
 
 type ChatEntryType = {
-  'transcript': MyrmStep.Type[];
+  'transcript': MyrmTranscriptEntryType[];
   'turn': MyrmTurnType;
 };
 
 // ── Capability → stepType mapping ────────────────────────────────────────────
 
 type StepTypeType = 'generating' | 'hits' | 'querying' | 'speaking' | 'thinking' | null;
+
+/** Format capability args as readable key=value pairs for the Reasoning tab — not a raw JSON dump. */
+function _formatArgs(args: Record<string, unknown>): string {
+  const entries = Object.entries(args);
+  if (entries.length === 0) { return '(no args)'; }
+  return entries.map(([k, v]) => { const result = `${k}=${JSON.stringify(v)}`; return result; }).join(', ');
+}
 
 function _capabilityToStepType(capability: string): StepTypeType {
   const queryMap: Record<string, StepTypeType> = {
@@ -94,9 +110,10 @@ function _capabilityToStepType(capability: string): StepTypeType {
 
 // ── Pipeline narration ────────────────────────────────────────────────────────
 
-type PhaseType = 'idle' | 'loading' | 'reifying' | 'embedding' | 'ready';
+type PhaseType = 'idle' | 'loading' | 'reifying' | 'embedding' | 'ready' | 'error';
 
 function _phaseNarration(from: PhaseType, to: PhaseType, embedTotal?: number): string | null {
+  if (to === 'error') { return 'Ingest hit an error — check the Rejects tab or console for details.'; }
   if (from === 'idle' && to === 'loading') { return 'Receiving data…'; }
   if (from === 'loading' && to === 'reifying') { return 'Parsing complete. Building the knowledge graph…'; }
   if (from === 'reifying' && to === 'embedding') {
@@ -116,10 +133,21 @@ function _statusLabel(b: BackendAvailabilityType): string {
   return b.hint ?? 'Unavailable';
 }
 
-function _statusClass(b: BackendAvailabilityType): string {
-  if (b.runnable) { return 'bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent'; }
-  if (b.needsAction !== undefined) { return 'bg-[var(--severity-medium)]/20 text-[var(--severity-medium)] border-transparent'; }
-  return 'bg-[var(--surface-raised)] text-[var(--foreground-muted)] border-transparent';
+/** Compact readiness indicator — a colored icon in place of a text status bubble. */
+function _StatusIcon({ backend }: { 'backend': BackendAvailabilityType }): React.JSX.Element {
+  if (backend.runnable) {
+    return (
+      <span role='img' aria-label={_statusLabel(backend)} title={_statusLabel(backend)} className='shrink-0 flex items-center'>
+        <CheckCircle2Icon className='h-3.5 w-3.5 text-[var(--tier-scale)]' />
+      </span>
+    );
+  }
+  const colorClass = backend.needsAction !== null ? 'text-[var(--severity-medium)]' : 'text-[var(--foreground-faint)]';
+  return (
+    <span role='img' aria-label={_statusLabel(backend)} title={_statusLabel(backend)} className='shrink-0 flex items-center'>
+      <XCircleIcon className={`h-3.5 w-3.5 ${colorClass}`} />
+    </span>
+  );
 }
 
 function _byDisplayName(a: BackendAvailabilityType, b: BackendAvailabilityType): number {
@@ -154,88 +182,54 @@ function _activeSummary(activeId: ProviderIdType | 'none' | null, sortedBackends
     : `Currently: ${active.displayName}`;
 }
 
-// ── ThemeSwitcher ─────────────────────────────────────────────────────────────
+// ── ThemeAccordion ────────────────────────────────────────────────────────────
 
-function _PaletteSwatch({ color }: { 'color': string }): React.JSX.Element {
-  return (
-    <span
-      aria-hidden='true'
-      style={{ 'backgroundColor': color }}
-      className='inline-block size-3 rounded-full border border-[var(--border-subtle)] shrink-0'
-    />
-  );
-}
+/** UI dispatch always uses the default 'leadography' schema — the schema picker was removed along with presets, though Myrm actions may still set a different schema directly. */
+const THEME_UI_SCHEMA = 'leadography';
 
-function _ThemeSwitcher({ dispatch, theme }: {
+function _ThemeAccordion({ dispatch, theme }: {
   'dispatch': (event: AppEventType) => void;
-  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': readonly string[] };
 }): React.JSX.Element {
-  const activePreset = PALETTE_PRESETS.find((preset) => { return preset.schema === theme.schema && preset.seed === theme.seed; }) ?? PALETTE_PRESETS[0];
+  function commit(mode: 'dark' | 'light', seeds: readonly string[]): void {
+    const seedsArray = [...seeds];
+    dispatch({ 'mode': mode, 'schema': THEME_UI_SCHEMA, 'seeds': seedsArray, 'type': 'SET_THEME' });
+    ThemePreference.save({ 'mode': mode, 'schema': THEME_UI_SCHEMA, 'seeds': seedsArray });
+  }
 
   return (
-    <div className='px-3 py-2.5 border-b border-[var(--border-subtle)] shrink-0'>
-      <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Theme</Label>
-      <div className='flex gap-2 mt-1.5'>
-        <Button
-          type='button'
-          size='sm'
-          variant={theme.mode === 'dark' ? 'default' : 'outline'}
-          className='flex-1'
-          onClick={() => {
-            dispatch({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' });
-            ThemePreference.save({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed });
-          }}
-        >
-          Dark
-        </Button>
-        <Button
-          type='button'
-          size='sm'
-          variant={theme.mode === 'light' ? 'default' : 'outline'}
-          className='flex-1'
-          onClick={() => {
-            dispatch({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' });
-            ThemePreference.save({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed });
-          }}
-        >
-          Light
-        </Button>
+    <Collapsible className='border-b border-[var(--border-subtle)] shrink-0'>
+      <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
+        <CollapsibleTrigger className='flex-1 text-left'>
+          <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold cursor-pointer'>Theme</Label>
+        </CollapsibleTrigger>
+        <SunIcon className='size-3.5 text-[var(--foreground-muted)]' />
+        <Switch
+          aria-label='Toggle light mode'
+          checked={theme.mode === 'light'}
+          onCheckedChange={(checked) => { commit(checked ? 'light' : 'dark', theme.seeds); }}
+        />
+        <MoonIcon className='size-3.5 text-[var(--foreground-muted)]' />
       </div>
-      <div className='mt-2'>
-        <Select
-          value={activePreset.id}
-          onValueChange={(id) => {
-            const preset = PALETTE_PRESETS.find((p) => { return p.id === id; }) ?? PALETTE_PRESETS[0];
-            dispatch({ 'mode': theme.mode, 'schema': preset.schema, 'seed': preset.seed, 'type': 'SET_THEME' });
-            ThemePreference.save({ 'mode': theme.mode, 'schema': preset.schema, 'seed': preset.seed });
-          }}
-        >
-          <SelectTrigger size='sm' className='w-full text-[11px]'>
-            <SelectValue>
-              <_PaletteSwatch color={activePreset.seed} />
-              <span>{activePreset.name}</span>
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {PALETTE_PRESETS.map((preset) => {
-              return (
-                <SelectItem key={preset.id} value={preset.id}>
-                  <_PaletteSwatch color={preset.seed} />
-                  <span>{preset.name}</span>
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
+      <CollapsibleContent>
+        <div className='px-3 pb-3 pt-1'>
+          <ColorSeedPicker
+            onChange={(seeds) => { commit(theme.mode, seeds); }}
+            seeds={theme.seeds}
+          />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
 // ── _ConfigTab ────────────────────────────────────────────────────────────────
 
 function _ConfigTab(): React.JSX.Element {
-  const state = useAppState();
+  const { llmBackendCommand } = useAppSelector(
+    (s) => {return { 'llmBackendCommand': s.llmBackendCommand };},
+    shallowEqual
+  );
   const [backends, setBackends] = useState<readonly BackendAvailabilityType[]>([]);
   const [loading, setLoading] = useState(true);
   const [keys, setKeys] = useState<Partial<Record<ProviderIdType, string>>>(() => { const result = ApiKeyStore.load(); return result; });
@@ -244,10 +238,10 @@ function _ConfigTab(): React.JSX.Element {
 
   const recheck = useCallback((): void => {
     setLoading(true);
-    void LlmProvider.status().then((result) => {
-      setBackends(result);
-      setLoading(false);
-    });
+    void LlmProvider.status()
+      .then((result) => { setBackends(result); })
+      .catch(() => { /* keep the prior list; the icon/color state already reflects last-known readiness */ })
+      .finally(() => { setLoading(false); });
   }, []);
 
   useEffect(() => { recheck(); }, [recheck]);
@@ -260,11 +254,14 @@ function _ConfigTab(): React.JSX.Element {
   }
 
   function handleKeyBlur(): void {
-    void LlmProvider.status().then(setBackends);
+    void LlmProvider.status()
+      .then((result) => { setBackends(result); })
+      .catch(() => { /* keep the prior list on failure */ });
   }
 
   function handleActiveChange(value: string): void {
     if (value === 'auto') {
+      ActiveBackend.clear();
       setActiveId(null);
       return;
     }
@@ -278,14 +275,23 @@ function _ConfigTab(): React.JSX.Element {
     setActiveId(value);
   }
 
-  const llmBackendCommandRef = useRef(state.llmBackendCommand);
-  llmBackendCommandRef.current = state.llmBackendCommand;
+  /** Backend toggles are mutually exclusive: turning one on turns the rest off; turning the active one off returns to auto-pick. */
+  function handleBackendToggle(id: ProviderIdType, checked: boolean): void {
+    handleActiveChange(checked ? id : 'auto');
+  }
+
+  function handleNoLlmToggle(checked: boolean): void {
+    handleActiveChange(checked ? 'none' : 'auto');
+  }
+
+  const llmBackendCommandRef = useRef(llmBackendCommand);
+  llmBackendCommandRef.current = llmBackendCommand;
   const handleActiveChangeRef = useRef(handleActiveChange);
   handleActiveChangeRef.current = handleActiveChange;
   const recheckRef = useRef(recheck);
   recheckRef.current = recheck;
 
-  const llmBackendNonce = state.llmBackendCommand?.nonce;
+  const llmBackendNonce = llmBackendCommand?.nonce;
   useEffect(() => {
     if (llmBackendNonce === undefined) { return; }
     const command = llmBackendCommandRef.current;
@@ -308,24 +314,14 @@ function _ConfigTab(): React.JSX.Element {
   }
 
   const sortedBackends = _sortBackends(backends);
-  const runnableBackends = sortedBackends.filter((b) => { const result = b.runnable; return result; });
 
   return (
     <div className='flex flex-col'>
-      <div className='shrink-0 flex flex-col gap-1 px-3 py-2 border-b border-[var(--border-subtle)]'>
+      <div className='shrink-0 flex flex-col gap-2 px-3 py-2 border-b border-[var(--border-subtle)]'>
         <div className='flex items-center gap-1.5'>
-          <Select value={activeId ?? 'auto'} onValueChange={handleActiveChange}>
-            <SelectTrigger size='sm' className='flex-1 text-[11px]'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='auto'>Auto-pick (best available)</SelectItem>
-              {runnableBackends.map((b) => {return (
-                <SelectItem key={b.id} value={b.id}>{b.displayName}</SelectItem>
-              );})}
-              <SelectItem value='none'>No LLM</SelectItem>
-            </SelectContent>
-          </Select>
+          <Label className='flex-1 text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>
+            <TermHint term='llm'>LLM</TermHint> backend
+          </Label>
           <Button
             type='button'
             variant='ghost'
@@ -338,86 +334,87 @@ function _ConfigTab(): React.JSX.Element {
             <RefreshCwIcon className={loading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
           </Button>
         </div>
+        <div className='flex items-center gap-2 px-0.5'>
+          <Label htmlFor='myrm-no-llm-toggle' className='flex-1 text-[11px] text-[var(--foreground-muted)]'>
+            No LLM — use fallback responses only
+          </Label>
+          <Switch
+            id='myrm-no-llm-toggle'
+            aria-label='Disable the LLM backend'
+            checked={activeId === 'none'}
+            onCheckedChange={handleNoLlmToggle}
+          />
+        </div>
         <span className='text-[10px] text-[var(--foreground-faint)]'>{_activeSummary(activeId, sortedBackends)}</span>
       </div>
 
-      {loading ? (
-        <p className='text-[11px] text-[var(--foreground-muted)] animate-pulse px-3 py-2'>Checking backends…</p>
-      ) : (
-        <div className='flex flex-col'>
-          {sortedBackends.map((b) => {return (
-            <Collapsible key={b.id} defaultOpen={b.id === activeId} className='border-b border-[var(--border-subtle)]'>
-              <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
-                <Button
-                  type='button'
-                  variant={b.id === activeId ? 'default' : 'outline'}
-                  size='icon'
-                  className='h-5 w-5 shrink-0'
-                  aria-label={`Use ${b.displayName} as the active backend`}
-                  aria-pressed={b.id === activeId}
-                  title={`Use ${b.displayName} as the active backend`}
-                  onClick={() => { handleActiveChange(b.id); }}
-                >
-                  {b.id === activeId ? <CheckIcon className='h-3 w-3' /> : null}
-                </Button>
-                <CollapsibleTrigger className='flex-1 flex items-center gap-2 text-left'>
-                  <span className='text-[12px] text-[var(--foreground)] font-medium flex-1'>{b.displayName}</span>
-                  <Badge className={_statusClass(b)}>{_statusLabel(b)}</Badge>
-                </CollapsibleTrigger>
+      <div className={loading ? 'flex flex-col opacity-50 pointer-events-none' : 'flex flex-col'}>
+        {sortedBackends.map((b) => {return (
+          <Collapsible key={b.id} defaultOpen={b.id === activeId} className='border-b border-[var(--border-subtle)]'>
+            <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
+              <_StatusIcon backend={b} />
+              <CollapsibleTrigger className='flex-1 text-left'>
+                <span className='text-[12px] text-[var(--foreground)] font-medium'>{b.displayName}</span>
+              </CollapsibleTrigger>
+              <Switch
+                aria-label={`Use ${b.displayName} as the active backend`}
+                checked={b.id === activeId}
+                disabled={!b.runnable || activeId === 'none'}
+                onCheckedChange={(checked) => { handleBackendToggle(b.id, checked); }}
+              />
+            </div>
+            <CollapsibleContent>
+              <div className='flex flex-col gap-1.5 px-3 pb-3 pt-1'>
+                {b.needsAction === 'api-key' && (
+                  <label className='flex flex-col gap-0.5'>
+                    <span className='text-[10px] text-[var(--foreground-muted)]'>API key</span>
+                    <Input
+                      type='password'
+                      value={keys[b.id] ?? ''}
+                      onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
+                      onBlur={handleKeyBlur}
+                      className='h-6 text-[11px]'
+                    />
+                  </label>
+                )}
+                {b.models !== undefined && b.models.length > 0 && (
+                  <label className='flex flex-col gap-0.5'>
+                    <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                    <Select
+                      value={PreferredModels.get(b.id) !== '' ? PreferredModels.get(b.id) : (b.resolvedModel ?? '')}
+                      onValueChange={(value) => { handleModelSelect(b.id, value); }}
+                    >
+                      <SelectTrigger size='sm' className='h-6 text-[11px]'>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {b.models.map((m) => {return (
+                          <SelectItem key={m.name} value={m.name}>{m.name}</SelectItem>
+                        );})}
+                      </SelectContent>
+                    </Select>
+                  </label>
+                )}
+                {(b.models === undefined || b.models.length === 0) && b.id === 'ollama' && (
+                  <label className='flex flex-col gap-0.5'>
+                    <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
+                    <Input
+                      type='text'
+                      value={ollamaModel}
+                      onChange={(e) => { handleOllamaModelChange(e.target.value); }}
+                      onBlur={(e) => { handleOllamaModelChange(e.target.value); }}
+                      className='h-6 text-[11px] font-mono'
+                    />
+                  </label>
+                )}
+                {b.hint !== undefined && b.hint.length > 0 && (
+                  <span className='text-[10px] text-[var(--foreground-faint)]'>{b.hint}</span>
+                )}
               </div>
-              <CollapsibleContent>
-                <div className='flex flex-col gap-1.5 px-3 pb-3 pt-1'>
-                  {b.needsAction === 'api-key' && (
-                    <label className='flex flex-col gap-0.5'>
-                      <span className='text-[10px] text-[var(--foreground-muted)]'>API key</span>
-                      <Input
-                        type='password'
-                        value={keys[b.id] ?? ''}
-                        onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
-                        onBlur={handleKeyBlur}
-                        className='h-6 text-[11px]'
-                      />
-                    </label>
-                  )}
-                  {b.models !== undefined && b.models.length > 0 && (
-                    <label className='flex flex-col gap-0.5'>
-                      <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
-                      <Select
-                        value={PreferredModels.get(b.id) !== '' ? PreferredModels.get(b.id) : (b.resolvedModel ?? '')}
-                        onValueChange={(value) => { handleModelSelect(b.id, value); }}
-                      >
-                        <SelectTrigger size='sm' className='h-6 text-[11px]'>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {b.models.map((m) => {return (
-                            <SelectItem key={m.name} value={m.name}>{m.name}</SelectItem>
-                          );})}
-                        </SelectContent>
-                      </Select>
-                    </label>
-                  )}
-                  {(b.models === undefined || b.models.length === 0) && b.id === 'ollama' && (
-                    <label className='flex flex-col gap-0.5'>
-                      <span className='text-[10px] text-[var(--foreground-muted)]'>Model</span>
-                      <Input
-                        type='text'
-                        value={ollamaModel}
-                        onChange={(e) => { handleOllamaModelChange(e.target.value); }}
-                        onBlur={(e) => { handleOllamaModelChange(e.target.value); }}
-                        className='h-6 text-[11px] font-mono'
-                      />
-                    </label>
-                  )}
-                  {b.hint !== undefined && b.hint.length > 0 && (
-                    <span className='text-[10px] text-[var(--foreground-faint)]'>{b.hint}</span>
-                  )}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          );})}
-        </div>
-      )}
+            </CollapsibleContent>
+          </Collapsible>
+        );})}
+      </div>
     </div>
   );
 }
@@ -425,7 +422,40 @@ function _ConfigTab(): React.JSX.Element {
 // ── MyrmPanel ─────────────────────────────────────────────────────────────────
 
 export function MyrmPanel(): React.JSX.Element {
-  const state = useAppState();
+  const state = useAppSelector(
+    (s) => {return {
+      'anomalies': s.anomalies,
+      'askHits': s.askHits,
+      'askStatus': s.askStatus,
+      'config': s.config,
+      'dataGaps': s.dataGaps,
+      'drilldownPocketId': s.drilldownPocketId,
+      'drilldownStatus': s.drilldownStatus,
+      'drilldownTree': s.drilldownTree,
+      'evidence': s.evidence,
+      'experimentPending': s.experimentPending,
+      'experimentResult': s.experimentResult,
+      'experimentStatus': s.experimentStatus,
+      'insightCatalog': s.insightCatalog,
+      'insightPendingPreset': s.insightPendingPreset,
+      'insightResult': s.insightResult,
+      'insightStatus': s.insightStatus,
+      'myrmContextTurns': s.myrmContextTurns,
+      'myrmExplainRequest': s.myrmExplainRequest,
+      'pendingSchemaMapping': s.pendingSchemaMapping,
+      'pendingSourceConfirm': s.pendingSourceConfirm,
+      'pockets': s.pockets,
+      'recordCount': s.recordCount,
+      'rejects': s.rejects,
+      'stage': s.stage,
+      'theme': s.theme,
+      'timeline': s.timeline,
+      'timelineStatus': s.timelineStatus,
+      'toasts': s.toasts,
+      'variant': s.variant
+    };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
   const agentRef = useRef<MyrmAgent | null>(null);
@@ -461,16 +491,15 @@ export function MyrmPanel(): React.JSX.Element {
   const prevAnomalyCountRef = useRef(0);
   const narredFirstRejectRef = useRef(false);
   const narredHighRejectRef = useRef(false);
-  const prevInsightKeyRef = useRef<string | null>(null);
-  const prevExperimentKeyRef = useRef<string | null>(null);
-  const prevDrilldownKeyRef = useRef<string | null>(null);
-  const prevAskHitsCountRef = useRef(0);
+  const prevProjectionStatusRef = useRef<Record<ProjectionKeyType, ProjectionStatusType['status']>>({
+    'ask': 'idle', 'drilldown': 'idle', 'evidence': 'idle', 'experiment': 'idle', 'insight': 'idle', 'timeline': 'idle'
+  });
   const prevDataGapsSizeRef = useRef(0);
   const nudgedSchemaMappingIdsRef = useRef<Set<string>>(new Set());
   const recordMilestonesHitRef = useRef<Set<number>>(new Set());
 
   // Source confirmation nudge — fires when pipeline is stuck waiting for the user to confirm source format.
-  // The Sources accordion is collapsed by default so users often miss the confirmation UI entirely.
+  // The Upload accordion is collapsed by default so users often miss the confirmation UI entirely.
   const nudgedUploadIdsRef = useRef<Set<string>>(new Set());
   useEffect((): void => {
     const unconfirmed = Array.from(state.pendingSourceConfirm.values()).filter((d) => { return !d.autoProceeded; });
@@ -482,7 +511,7 @@ export function MyrmPanel(): React.JSX.Element {
       return result; }).join(', ');
     const turn: MyrmTurnType = {
       'role': 'assistant',
-      'text': `Your upload (${fileNames}) needs a vendor format. Open the Sources section in the left panel, select the correct vendor, and click Confirm to continue.`,
+      'text': `Your upload (${fileNames}) needs a vendor format. Open the Upload section in the left panel, select the correct vendor, and click Confirm to continue.`,
       'ts': Date.now()
     };
     setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
@@ -617,7 +646,7 @@ export function MyrmPanel(): React.JSX.Element {
 
     let text: string;
     if (dataAbsent) {
-      text = 'Welcome. I\'m Myrm, your ant-seer. To begin, upload a vendor export — drop a CSV, JSON, or NDJSON onto the Upload panel, or pick a vendor under Demo Data and click Gen & Ingest.';
+      text = 'Welcome. I\'m Myrm — I listen to the things your data only murmurs. To begin, upload a vendor export — drop a CSV, JSON, or NDJSON onto the Upload panel, or pick a vendor under Demo Data and click Gen & Ingest.';
     } else if (isDegradedRef.current) {
       const n = state.pockets.size;
       text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} records. Open the Config tab to connect an LLM and unlock AI analysis. I can still answer basic questions right now.`;
@@ -716,48 +745,61 @@ export function MyrmPanel(): React.JSX.Element {
     }
   }, [state.rejects.length, state.recordCount]);
 
-  // 4d. Insight result narration
+  // 4d. Projection lifecycle narration (F-U-8) — one coherent dispatch path for
+  // every projection's started/ready/error transitions, via ProjectionNarration.
+  // Replaces four separate per-projection ready-only effects with one that also
+  // covers insight/experiment's start line and every projection's error line.
   useEffect((): void => {
-    if (state.insightResult === null) { return; }
-    const key = `${state.insightResult.preset}:${state.insightResult.rows.length}`;
-    if (key === prevInsightKeyRef.current) { return; }
-    prevInsightKeyRef.current = key;
-    setEntries((existing) => {
-      return [...existing, _narrTurn(`Insight ready: ${state.insightResult!.preset}. ${state.insightResult!.rows.length} rows returned.`)];
-    });
-  }, [state.insightResult]);
-
-  // 4e. Experiment result narration
-  useEffect((): void => {
-    if (state.experimentResult === null) { return; }
-    const key = `${state.experimentResult.analysis}:${state.experimentResult.rows.length}`;
-    if (key === prevExperimentKeyRef.current) { return; }
-    prevExperimentKeyRef.current = key;
-    setEntries((existing) => {
-      return [...existing, _narrTurn(`Experiment ${state.experimentResult!.analysis} complete — ${state.experimentResult!.rows.length.toLocaleString()} rows analyzed.`)];
-    });
-  }, [state.experimentResult]);
-
-  // 4f. Drilldown narration
-  useEffect((): void => {
-    if (state.drilldownTree === null || state.drilldownPocketId === null) { return; }
-    const key = `${state.drilldownPocketId}:${state.drilldownTree.recordCount}`;
-    if (key === prevDrilldownKeyRef.current) { return; }
-    prevDrilldownKeyRef.current = key;
-    setEntries((existing) => {
-      return [...existing, _narrTurn(`Drilldown ready — ${state.drilldownTree!.recordCount.toLocaleString()} records for pocket ${state.drilldownPocketId}.`)];
-    });
-  }, [state.drilldownTree, state.drilldownPocketId]);
-
-  // 4g. Semantic search narration
-  useEffect((): void => {
-    if (state.askHits.length === 0) { return; }
-    if (state.askHits.length === prevAskHitsCountRef.current) { return; }
-    prevAskHitsCountRef.current = state.askHits.length;
-    setEntries((existing) => {
-      return [...existing, _narrTurn(`Semantic search returned ${state.askHits.length} matching records.`)];
-    });
-  }, [state.askHits.length]);
+    // Defensive-by-shape (F-U-8): a mid-session state predating this
+    // migration (e.g. a stale module snapshot) could hand this effect a
+    // status field that isn't there yet — fall back to 'idle' rather than
+    // crash on a bare `.status` read.
+    const askStatus = state.askStatus ?? DEFAULT_PROJECTION_STATUS;
+    const drilldownStatus = state.drilldownStatus ?? DEFAULT_PROJECTION_STATUS;
+    const experimentStatus = state.experimentStatus ?? DEFAULT_PROJECTION_STATUS;
+    const insightStatus = state.insightStatus ?? DEFAULT_PROJECTION_STATUS;
+    const timelineStatus = state.timelineStatus ?? DEFAULT_PROJECTION_STATUS;
+    const evidenceState = state.evidence ?? { 'status': 'idle' as const };
+    const current: Record<ProjectionKeyType, ProjectionStatusType['status']> = {
+      'ask': askStatus.status,
+      'drilldown': drilldownStatus.status,
+      'evidence': evidenceState.status === 'loaded' ? 'ready' : evidenceState.status,
+      'experiment': experimentStatus.status,
+      'insight': insightStatus.status,
+      'timeline': timelineStatus.status
+    };
+    const errorMessage: Record<ProjectionKeyType, string | null> = {
+      'ask': askStatus.status === 'error' ? askStatus.message : null,
+      'drilldown': drilldownStatus.status === 'error' ? drilldownStatus.message : null,
+      'evidence': evidenceState.status === 'error' ? evidenceState.message : null,
+      'experiment': experimentStatus.status === 'error' ? experimentStatus.message : null,
+      'insight': insightStatus.status === 'error' ? insightStatus.message : null,
+      'timeline': timelineStatus.status === 'error' ? timelineStatus.message : null
+    };
+    const toNarrate: string[] = [];
+    for (const projection of Object.values(ProjectionKey)) {
+      const prev = prevProjectionStatusRef.current[projection];
+      const next = current[projection];
+      if (next === prev) { continue; }
+      prevProjectionStatusRef.current[projection] = next;
+      if (next === 'loading') {
+        const text = ProjectionNarration.forStart(projection, state);
+        if (text !== null) { toNarrate.push(text); }
+      } else if (next === 'ready' && prev === 'loading') {
+        const text = ProjectionNarration.forReady(projection, state);
+        if (text !== null) { toNarrate.push(text); }
+      } else if (next === 'error') {
+        const message = errorMessage[projection];
+        if (message !== null) { toNarrate.push(ProjectionNarration.forError(projection, message)); }
+      }
+    }
+    if (toNarrate.length > 0) {
+      setEntries((existing) => { return [...existing, ...toNarrate.map(_narrTurn)]; });
+    }
+  }, [
+    state.askStatus, state.drilldownStatus, state.evidence, state.experimentStatus,
+    state.insightStatus, state.timelineStatus, state
+  ]);
 
   // 4h. Data gap narration
   useEffect((): void => {
@@ -782,7 +824,7 @@ export function MyrmPanel(): React.JSX.Element {
     const freshFileNames = announceEntries.map((m) => { const result = m.fileName;
       return result; });
     setEntries((existing) => {
-      return [...existing, _narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Sources to review and confirm column mappings.`)];
+      return [...existing, _narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Upload to review and confirm column mappings.`)];
     });
   }, [state.pendingSchemaMapping]);
 
@@ -870,9 +912,9 @@ export function MyrmPanel(): React.JSX.Element {
       });
 
       // Derive stepType from the last action in the transcript
-      const lastActionStep = [...result.transcript].reverse().find((s) => {return s.action !== null;});
-      if (lastActionStep?.action !== null && lastActionStep?.action !== undefined) {
-        setStepType(_capabilityToStepType(lastActionStep.action.capability));
+      const lastActionEntry = [...result.transcript].reverse().find((e) => {return e.step.step.type === 'action';});
+      if (lastActionEntry?.step.step.type === 'action') {
+        setStepType(_capabilityToStepType(lastActionEntry.step.step.capability));
       }
 
       for (const event of result.events) {
@@ -912,13 +954,13 @@ export function MyrmPanel(): React.JSX.Element {
 
   return (
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
-      <h3 className='sr-only'>Ask Myrm</h3>
-      <_ThemeSwitcher dispatch={dispatch} theme={state.theme} />
+      <h2 className='sr-only'>Ask Myrm</h2>
+      <_ThemeAccordion dispatch={dispatch} theme={state.theme} />
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
         <TabsList className='shrink-0 w-full rounded-none border-b border-[var(--border)] bg-[var(--surface)] justify-start h-8 px-1 gap-0'>
           <TabsTrigger value='chat' className='text-[11px] px-3 h-full'>Chat</TabsTrigger>
-          <TabsTrigger value='config' className='text-[11px] px-3 h-full'>Config</TabsTrigger>
           <TabsTrigger value='reasoning' className='text-[11px] px-3 h-full'>Reasoning</TabsTrigger>
+          <TabsTrigger value='config' className='text-[11px] px-3 h-full'>Config</TabsTrigger>
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>
@@ -943,7 +985,7 @@ export function MyrmPanel(): React.JSX.Element {
                   type='button'
                   size='sm'
                   disabled={onboardingWaiting}
-                  className='flex-1 h-7 text-[11px]'
+                  className='flex-1'
                   onClick={(): void => {
                     const isLast = onboardingStep >= OnboardingScript.LAST_STEP_INDEX;
                     if (isLast) {
@@ -962,7 +1004,6 @@ export function MyrmPanel(): React.JSX.Element {
                   type='button'
                   size='sm'
                   variant='outline'
-                  className='h-7 text-[11px]'
                   onClick={(): void => {
                     Onboarding.complete();
                     setOnboardingActive(false);
@@ -992,12 +1033,12 @@ export function MyrmPanel(): React.JSX.Element {
               onFocus={() => { setIsListening(true); }}
               onBlur={() => { setIsListening(false); }}
             />
-            <Button type='submit' size='sm' disabled={input.trim() === '' || pending}>Send</Button>
+            <Button type='submit' size='sm' className='h-9' disabled={input.trim() === '' || pending}>Send</Button>
           </form>
 
           {isDegraded && (
-            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-amber-500/15 text-amber-500 text-[11px] shrink-0'>
-              No LLM connected. Configure one in Config tab.
+            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)] text-[11px] shrink-0'>
+              No <TermHint term='llm'>LLM</TermHint> connected. Configure one in Config tab.
             </div>
           )}
 
@@ -1012,13 +1053,14 @@ export function MyrmPanel(): React.JSX.Element {
           )}
 
           <div className='flex justify-end px-3 pt-1 shrink-0'>
-            <button
+            <Button
               type='button'
+              variant='link'
               onClick={handleClearChat}
-              className='text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] transition-colors'
+              className='h-auto p-0 text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] hover:no-underline transition-colors'
             >
               Clear chat
-            </button>
+            </Button>
           </div>
 
           {/* 3. Messages newest-first — scroll down for history */}
@@ -1044,25 +1086,34 @@ export function MyrmPanel(): React.JSX.Element {
           </ul>
         </TabsContent>
 
-        <TabsContent value='config' className='flex-1 overflow-y-auto m-0'>
-          <_ConfigTab />
-        </TabsContent>
-
         <TabsContent value='reasoning' className='flex-1 overflow-y-auto p-3 m-0'>
           {lastAssistantEntry !== undefined && lastAssistantEntry.transcript.length > 0 ? (
             <div className='flex flex-col gap-2'>
-              {lastAssistantEntry.transcript.map((step, i) => {return (
-                <div key={String(i)} className='text-[11px] text-[var(--foreground-muted)]'>
-                  <p>{step.thought}</p>
-                  {step.action !== null && (
-                    <p className='text-[var(--foreground-faint)]'>{'→ '}{step.action.capability}</p>
-                  )}
-                </div>
-              );})}
+              {lastAssistantEntry.transcript.map((entry, i) => {
+                const step = entry.step;
+                return (
+                  <div key={String(i)} className='text-[11px] text-[var(--foreground-muted)]'>
+                    <p>{step.thought}</p>
+                    {step.step.type === 'action' && (
+                      <>
+                        <p className='text-[var(--foreground-faint)]'>{'→ '}{Humanize.label(step.step.capability)}</p>
+                        <p className='text-[var(--foreground-faint)] pl-3'>{_formatArgs(step.step.args)}</p>
+                        {entry.observation !== null && (
+                          <p className='text-[var(--foreground-faint)] pl-3'>{entry.observation}</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <p className='text-[11px] text-[var(--foreground-muted)]'>No reasoning to show. Ask Myrm a question.</p>
           )}
+        </TabsContent>
+
+        <TabsContent value='config' className='flex-1 overflow-y-auto m-0'>
+          <_ConfigTab />
         </TabsContent>
       </Tabs>
     </section>

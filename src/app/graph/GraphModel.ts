@@ -3,10 +3,10 @@ import type { Protocol } from '../worker/protocol.js';
 type PocketNode = {
   'count': number;
   'iri': string;
-  'kind': 'pocket';
   'label': string;
   'lat': number;
   'lng': number;
+  'nodeType': 'pocket';
   'pocketId': string;
   'tier': Protocol.LeadTierType;
 };
@@ -14,8 +14,8 @@ type PocketNode = {
 type EntityNode = {
   'class': string;
   'iri': string;
-  'kind': 'entity';
   'label': string;
+  'nodeType': 'entity';
   'properties'?: Record<string, string | number | null>;
   'recordType'?: string;
 };
@@ -40,10 +40,10 @@ export class GraphModel {
       const node: PocketNode = {
         'count': p.count,
         'iri': p.pocketId,
-        'kind': 'pocket',
         'label': `${p.tier} · ${p.h3Cell.slice(0, 6)}`,
         'lat': p.lat,
         'lng': p.lng,
+        'nodeType': 'pocket',
         'pocketId': p.pocketId,
         'tier': p.tier
       };
@@ -58,8 +58,8 @@ export class GraphModel {
       const node: EntityNode = {
         'class': n.class,
         'iri': n.iri,
-        'kind': 'entity',
         'label': n.label,
+        'nodeType': 'entity',
         ...(n.recordType !== undefined ? { 'recordType': n.recordType } : {}),
         ...(n.properties !== undefined ? { 'properties': n.properties } : {})
       };

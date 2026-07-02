@@ -16,7 +16,7 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType } from './AppStateType.js';
+import type { AppStateType, ExperimentHistoryEntryType } from './AppStateType.js';
 import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
 import type { SourceDetectionType } from './SourceDetectionType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
@@ -24,6 +24,7 @@ import type { ToastType } from './ToastType.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import { ColorSeed } from '../theme/ColorSeed.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -34,6 +35,15 @@ const DEFAULT_TABLE_VIEW: TableViewStateType = {
   'sorting': []
 };
 
+// `RejectPanel` only ever renders the most recent 50 rejects — retaining far
+// more than that in state buys nothing and lets `rejects` grow unbounded
+// across a long, high-reject-rate ingest.
+const REJECTS_CAP = 500;
+
+// Experiment history (F-PERF-11) — newest-first, retains the most recent
+// this-many runs across all analysis types combined.
+const EXPERIMENT_HISTORY_CAP = 20;
+
 // ── Initial state factory ──────────────────────────────────────────────────
 
 class InitialState {
@@ -41,6 +51,7 @@ class InitialState {
     return {
       'anomalies': [],
       'askHits': [],
+      'askStatus': { 'status': 'idle' },
       'cameraCommand': null,
       'cameraTarget': null,
       'cap': 10_000,
@@ -49,11 +60,17 @@ class InitialState {
       'dataGlobalWarnings': [],
       'drilldownCounters': null,
       'drilldownMapScope': null,
+      'drilldownPendingQueryId': null,
       'drilldownPocketId': null,
+      'drilldownRetainedCount': null,
+      'drilldownStatus': { 'status': 'idle' },
       'drilldownTree': null,
       'evidence': { 'status': 'idle' },
+      'experimentHistory': [],
       'experimentPending': null,
+      'experimentPreselectPocketId': null,
       'experimentResult': null,
+      'experimentStatus': { 'status': 'idle' },
       'genConfig': GenConfigEntity.DEFAULTS,
       'graphFocusRequest': null,
       'groupBy': [],
@@ -61,6 +78,7 @@ class InitialState {
       'insightCatalog': [],
       'insightPendingPreset': null,
       'insightResult': null,
+      'insightStatus': { 'status': 'idle' },
       'llmBackendCommand': null,
       'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
@@ -80,19 +98,76 @@ class InitialState {
       'selectedPocketId': null,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'tableViews': {},
-      'theme': { 'mode': 'dark', 'schema': 'leadography', 'seed': '#7FE7D8' },
+      'theme': { 'mode': 'dark', 'schema': 'leadography', 'seeds': [...ColorSeed.DEFAULT_SEEDS] },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+      'tierFilter': { 'poison': true, 'scale': true, 'uncertain': true, 'watchlist': true },
       'timeline': null,
+      'timelineStatus': { 'status': 'idle' },
       'toasts': [],
       'toastSeq': 0,
       'trips': [],
       'tripsPending': false,
       'tripsVisible': false,
-      'ui': { 'bottomTab': 'drilldown', 'commandOpen': false, 'sidebarOpen': true },
+      'ui': { 'bottomTab': 'drilldown' },
       'variant': 'empty'
     };
   }
 }
+
+// ── QUERY_ERROR dispatch (F-U-8) ─────────────────────────────────────────────
+
+type QueryErrorEventType = Extract<AppEventType, { 'type': 'QUERY_ERROR' }>;
+type QueryErrorStepType = FsmStepType<AppStateType, AppEffectType>;
+
+/**
+ * One handler per projection, dispatched by `event.projection` (a Record
+ * lookup, not a switch, per this file's own dispatch-map convention) — each
+ * applies the same staleness guard every `*_RESULT` reducer already uses
+ * before flipping that projection's status to `error`.
+ */
+class QueryErrorReducer {
+  static ask(state: AppStateType, event: QueryErrorEventType): QueryErrorStepType {
+    if (state.askStatus.status !== 'loading' || state.askStatus.queryId !== event.queryId) { return { 'effects': [], 'state': state }; }
+    return { 'effects': [], 'state': { ...state, 'askStatus': { 'message': event.message, 'status': 'error' } } };
+  }
+
+  static drilldown(state: AppStateType, event: QueryErrorEventType): QueryErrorStepType {
+    if (state.drilldownStatus.status !== 'loading' || state.drilldownStatus.queryId !== event.queryId) { return { 'effects': [], 'state': state }; }
+    return { 'effects': [], 'state': { ...state, 'drilldownStatus': { 'message': event.message, 'status': 'error' } } };
+  }
+
+  static evidence(state: AppStateType, event: QueryErrorEventType): QueryErrorStepType {
+    if (state.evidence.status !== 'loading' || state.evidence.queryId !== event.queryId) { return { 'effects': [], 'state': state }; }
+    return { 'effects': [], 'state': { ...state, 'evidence': { 'message': event.message, 'status': 'error' } } };
+  }
+
+  static experiment(state: AppStateType, event: QueryErrorEventType): QueryErrorStepType {
+    if (state.experimentStatus.status !== 'loading' || state.experimentStatus.queryId !== event.queryId) { return { 'effects': [], 'state': state }; }
+    return { 'effects': [], 'state': { ...state, 'experimentPending': null, 'experimentStatus': { 'message': event.message, 'status': 'error' } } };
+  }
+
+  static insight(state: AppStateType, event: QueryErrorEventType): QueryErrorStepType {
+    if (state.insightStatus.status !== 'loading' || state.insightStatus.queryId !== event.queryId) { return { 'effects': [], 'state': state }; }
+    return { 'effects': [], 'state': { ...state, 'insightPendingPreset': null, 'insightStatus': { 'message': event.message, 'status': 'error' } } };
+  }
+
+  static timeline(state: AppStateType, event: QueryErrorEventType): QueryErrorStepType {
+    if (state.timelineStatus.status !== 'loading' || state.timelineStatus.queryId !== event.queryId) { return { 'effects': [], 'state': state }; }
+    return { 'effects': [], 'state': { ...state, 'timelineStatus': { 'message': event.message, 'status': 'error' } } };
+  }
+}
+
+const QUERY_ERROR_HANDLERS: Record<
+  QueryErrorEventType['projection'],
+  (state: AppStateType, event: QueryErrorEventType) => QueryErrorStepType
+> = {
+  'ask': QueryErrorReducer.ask,
+  'drilldown': QueryErrorReducer.drilldown,
+  'evidence': QueryErrorReducer.evidence,
+  'experiment': QueryErrorReducer.experiment,
+  'insight': QueryErrorReducer.insight,
+  'timeline': QueryErrorReducer.timeline
+};
 
 // ── Reducer dispatch map ───────────────────────────────────────────────────
 
@@ -114,11 +189,9 @@ const REDUCERS: ReducerMapType = {
     for (const p of nextPockets.values()) {
       recordCount += p.count;
     }
-    const nextVariant: AppStateType['variant'] =
-      state.variant === 'empty' && nextPockets.size > 0 ? 'ready' : state.variant;
     return {
       'effects': [],
-      'state': { ...state, 'pockets': nextPockets, 'recordCount': recordCount, 'variant': nextVariant }
+      'state': { ...state, 'pockets': nextPockets, 'recordCount': recordCount }
     };
   },
 
@@ -146,7 +219,10 @@ const REDUCERS: ReducerMapType = {
     const message: Protocol.SemanticQueryMsgType = topK !== undefined
       ? { 'queryId': event.queryId, 'queryText': event.queryText, 'topK': topK, 'type': 'semantic:query' }
       : { 'queryId': event.queryId, 'queryText': event.queryText, 'type': 'semantic:query' };
-    return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': { ...state, 'askStatus': { 'queryId': event.queryId, 'status': 'loading' } }
+    };
   },
 
   'CAMERA_CONTROL': (state, event) => {return {
@@ -189,7 +265,16 @@ const REDUCERS: ReducerMapType = {
 
   'CLOSE_DRILLDOWN': (state) => {return {
     'effects': [],
-    'state': { ...state, 'drilldownCounters': null, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
+    'state': {
+      ...state,
+      'drilldownCounters': null,
+      'drilldownMapScope': null,
+      'drilldownPendingQueryId': null,
+      'drilldownPocketId': null,
+      'drilldownRetainedCount': null,
+      'drilldownStatus': { 'status': 'idle' },
+      'drilldownTree': null
+    }
   };},
 
   'CONFIRM_MAPPING': (state, event) => {
@@ -249,23 +334,38 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'DRILLDOWN_RESULT': (state, event) => {
+    // F-S-10: RUN_DRILLDOWN can be dispatched again (a new pocket, a re-group)
+    // before an earlier query's worker response arrives. Drop any response
+    // whose queryId doesn't match the most recently issued one instead of
+    // letting an out-of-order stale result clobber newer drilldown state.
+    if (event.queryId !== state.drilldownPendingQueryId) {
+      return { 'effects': [], 'state': state };
+    }
     const payload = event.payload;
     if (payload === null) {
-      return { 'effects': [], 'state': state };
+      // F-U-8: a real (non-stale) result with no data still resolves the
+      // query — drilldownStatus must leave 'loading' so a spinner doesn't
+      // spin forever over a pocket that genuinely has no records.
+      return { 'effects': [], 'state': { ...state, 'drilldownStatus': { 'status': 'ready' } } };
     }
     return {
       'effects': [],
-      'state': { ...state, 'drilldownCounters': payload.counters, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
+      'state': {
+        ...state,
+        'drilldownCounters': payload.counters,
+        'drilldownMapScope': null,
+        'drilldownPocketId': payload.pocketId,
+        'drilldownRetainedCount': payload.retainedCount,
+        'drilldownStatus': { 'status': 'ready' },
+        'drilldownTree': payload.groupRoot
+      }
     };
   },
 
-  'EMBED_COMPLETE': (state) => {
-    const nextVariant: AppStateType['variant'] = state.variant === 'ingesting' ? 'ready' : state.variant;
-    return {
-      'effects': [],
-      'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' }, 'variant': nextVariant }
-    };
-  },
+  'EMBED_COMPLETE': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
+  };},
 
   'EMBED_PROGRESS': (state, event) => {return {
     'effects': [],
@@ -273,6 +373,14 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'EVIDENCE_RESULT': (state, event) => {
+    // F-S-10: same staleness guard as DRILLDOWN_RESULT — SELECT_POCKET can be
+    // dispatched again before an earlier query's worker response arrives, so
+    // a response that doesn't match the currently-loading queryId is dropped
+    // rather than clobbering newer evidence state.
+    const pendingQueryId = state.evidence.status === 'loading' ? state.evidence.queryId : null;
+    if (event.queryId !== pendingQueryId) {
+      return { 'effects': [], 'state': state };
+    }
     const payload = event.payload;
     if (payload === null) {
       return {
@@ -286,14 +394,28 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'EXPERIMENT_RESULT': (state, event) => {return {
-    'effects': [],
-    'state': {
-      ...state,
-      'experimentPending': null,
-      'experimentResult': { 'analysis': event.analysis, 'rows': event.rows }
+  'EXPERIMENT_RESULT': (state, event) => {
+    // F-U-8: same staleness guard as the other projections.
+    if (state.experimentStatus.status !== 'loading' || event.queryId !== state.experimentStatus.queryId) {
+      return { 'effects': [], 'state': state };
     }
-  };},
+    const entry: ExperimentHistoryEntryType = {
+      'analysis': event.analysis,
+      'id': crypto.randomUUID(),
+      'ranAt': Date.now(),
+      'rows': event.rows
+    };
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'experimentHistory': [entry, ...state.experimentHistory].slice(0, EXPERIMENT_HISTORY_CAP),
+        'experimentPending': null,
+        'experimentResult': { 'analysis': event.analysis, 'rows': event.rows },
+        'experimentStatus': { 'status': 'ready' }
+      }
+    };
+  },
 
   'FLY_TO': (state, event) => {return {
     'effects': [],
@@ -344,8 +466,25 @@ const REDUCERS: ReducerMapType = {
 
   'GENERATE_INGEST': (state) => {return {
     'effects': [{ 'genConfig': state.genConfig, 'variant': 'generateAndIngest' }],
-    'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
+    'state': { ...state, 'stage': { ...state.stage, 'phase': 'loading' } }
   };},
+
+  'INGEST_ERROR': (state, event) => {
+    const toast: ToastType = {
+      'id': state.toastSeq,
+      'message': `Ingest failed at ${event.stage} stage — ${event.message}`,
+      'severity': 'critical'
+    };
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'error', 'reifyProgress': null },
+        'toasts': [...state.toasts, toast],
+        'toastSeq': state.toastSeq + 1
+      }
+    };
+  },
 
   'INGEST_PROGRESS': (state, event) => {
     const nextProgress = new Map(state.ingestProgress);
@@ -359,6 +498,10 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'INSIGHT_RESULT': (state, event) => {
+    // F-U-8: same staleness guard as the other projections.
+    if (state.insightStatus.status !== 'loading' || event.queryId !== state.insightStatus.queryId) {
+      return { 'effects': [], 'state': state };
+    }
     const presetLabel = state.insightCatalog.find((p) => { return p.id === state.insightPendingPreset; })?.label
       ?? state.insightPendingPreset
       ?? '';
@@ -370,8 +513,10 @@ const REDUCERS: ReducerMapType = {
         'insightResult': {
           'columns': event.columns,
           'preset': presetLabel,
+          'ready': event.ready,
           'rows': event.rows
-        }
+        },
+        'insightStatus': { 'status': 'ready' }
       }
     };
   },
@@ -438,6 +583,14 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'playState': 'playing' }
   };},
 
+  // F-U-8: a projection's worker-side query threw. Dispatched by projection
+  // (QUERY_ERROR_HANDLERS, defined above) — each handler applies the same
+  // staleness guard every *_RESULT reducer already uses before flipping that
+  // projection's status to `error`, so an error from an already-superseded
+  // query can't clobber a newer one's state.
+  'QUERY_ERROR': (state, event) => { const result = QUERY_ERROR_HANDLERS[event.projection](state, event);
+    return result; },
+
   'RECHECK_LLM_BACKENDS': (state) => {return {
     'effects': [],
     'state': {
@@ -456,16 +609,34 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'stage': { ...state.stage, 'reifyProgress': { 'processed': event.processed, 'total': event.total } } }
   };},
 
+  // F-S-13: the operator declined every column mapping and chose "Remove
+  // file" instead — routes the upload through the dead-letter mechanism
+  // (worker's `reject-mapping` handler) rather than confirming an empty map.
+  'REJECT_MAPPING': (state, event) => {
+    const nextPending = new Map(state.pendingSchemaMapping);
+    nextPending.delete(event.uploadId);
+    const msg: Protocol.RejectMappingMsgType = {
+      'fileName': event.fileName,
+      'reason': 'all-columns-skipped',
+      'type': 'reject-mapping',
+      'uploadId': event.uploadId
+    };
+    return {
+      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
+      'state': { ...state, 'pendingSchemaMapping': nextPending }
+    };
+  },
+
   'REJECT_ROW': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'rejects': [...state.rejects, event.row] }
+    'state': { ...state, 'rejects': [...state.rejects, ...event.rows].slice(-REJECTS_CAP) }
   };},
 
   'REQUEST_TIMELINE': (state, event) => {
     const message: Protocol.TimelineQueryMsgType = { 'queryId': event.queryId, 'type': 'timeline:query' };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
-      'state': state
+      'state': { ...state, 'timelineStatus': { 'queryId': event.queryId, 'status': 'loading' } }
     };
   },
 
@@ -490,7 +661,14 @@ const REDUCERS: ReducerMapType = {
       'queryVariant': 'drilldown',
       'type': 'query'
     };
-    return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': {
+        ...state,
+        'drilldownPendingQueryId': event.queryId,
+        'drilldownStatus': { 'queryId': event.queryId, 'status': 'loading' }
+      }
+    };
   },
 
   'RUN_EXPERIMENT': (state, event) => {
@@ -502,7 +680,11 @@ const REDUCERS: ReducerMapType = {
     };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
-      'state': { ...state, 'experimentPending': event.analysis }
+      'state': {
+        ...state,
+        'experimentPending': event.analysis,
+        'experimentStatus': { 'queryId': event.queryId, 'status': 'loading' }
+      }
     };
   },
 
@@ -513,7 +695,11 @@ const REDUCERS: ReducerMapType = {
       : { 'preset': event.preset, 'queryId': event.queryId, 'type': 'insight:query' };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
-      'state': { ...state, 'insightPendingPreset': event.preset }
+      'state': {
+        ...state,
+        'insightPendingPreset': event.preset,
+        'insightStatus': { 'queryId': event.queryId, 'status': 'loading' }
+      }
     };
   },
 
@@ -551,24 +737,31 @@ const REDUCERS: ReducerMapType = {
     }
   };},
 
-  'SEMANTIC_RESULT': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'askHits': event.hits }
-  };},
+  'SEMANTIC_RESULT': (state, event) => {
+    // F-U-8: same staleness guard as DRILLDOWN_RESULT/EVIDENCE_RESULT — a
+    // result whose queryId doesn't match the currently-loading query is a
+    // stale, out-of-order worker response and is dropped.
+    if (state.askStatus.status !== 'loading' || event.queryId !== state.askStatus.queryId) {
+      return { 'effects': [], 'state': state };
+    }
+    return {
+      'effects': [],
+      'state': { ...state, 'askHits': event.hits, 'askStatus': { 'status': 'ready' } }
+    };
+  },
 
   'SET_BOTTOM_TAB': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'ui': { ...state.ui, 'bottomTab': event.tab } }
+    'state': {
+      ...state,
+      'experimentPreselectPocketId': event.preselectPocketId ?? null,
+      'ui': { ...state.ui, 'bottomTab': event.tab }
+    }
   };},
 
   'SET_CAP': (state, event) => {return {
     'effects': [{ 'message': { 'cap': event.cap, 'type': 'set-cap' }, 'variant': 'sendWorker' }],
     'state': { ...state, 'cap': event.cap }
-  };},
-
-  'SET_COMMAND_OPEN': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'ui': { ...state.ui, 'commandOpen': event.open } }
   };},
 
   'SET_CONFIG': (state, event) => {
@@ -627,16 +820,11 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'mapMode': event.mode }
   };},
 
-  'SET_SIDEBAR': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'ui': { ...state.ui, 'sidebarOpen': event.open } }
-  };},
-
   'SET_THEME': (state, event) => {
     const schema = event.schema ?? state.theme.schema;
-    const nextTheme = { 'mode': event.mode, 'schema': schema, 'seed': event.seed };
+    const nextTheme = { 'mode': event.mode, 'schema': schema, 'seeds': event.seeds };
     return {
-      'effects': [{ 'mode': event.mode, 'schema': schema, 'seed': event.seed, 'variant': 'derivePalette' as const }],
+      'effects': [{ 'mode': event.mode, 'schema': schema, 'seeds': event.seeds, 'variant': 'derivePalette' as const }],
       'state': { ...state, 'theme': nextTheme }
     };
   },
@@ -647,6 +835,21 @@ const REDUCERS: ReducerMapType = {
       ...state,
       'config': { ...state.config, 'tierThresholds': event.thresholds },
       'thresholds': event.thresholds
+    }
+  };},
+
+  'SET_TIER_FILTER': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      // Named keys only (no computed [event.tier] property) — keeps every
+      // tierFilter object the same monomorphic shape for V8.
+      'tierFilter': {
+        'poison': event.tier === 'poison' ? event.enabled : state.tierFilter.poison,
+        'scale': event.tier === 'scale' ? event.enabled : state.tierFilter.scale,
+        'uncertain': event.tier === 'uncertain' ? event.enabled : state.tierFilter.uncertain,
+        'watchlist': event.tier === 'watchlist' ? event.enabled : state.tierFilter.watchlist
+      }
     }
   };},
 
@@ -689,15 +892,27 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'TIMELINE_RESULT': (state, event) => {return {
-    'effects': [],
-    'state': {
-      ...state,
-      'playCursorMs': event.range.minMs,
-      'playState': 'paused',
-      'timeline': { 'buckets': event.buckets, 'range': event.range }
+  'TIMELINE_RESULT': (state, event) => {
+    // F-U-8 staleness guard for a user-initiated REQUEST_TIMELINE: while a
+    // fetch is in flight, only the matching queryId's response is accepted.
+    // A tuning-driven recalc (worker's RepostStaleProjections) pushes a
+    // timeline refresh unsolicited, once a timeline has already loaded —
+    // that arrives while status is 'ready' (no queryId to match against), so
+    // it's accepted unconditionally rather than dropped as stale.
+    if (state.timelineStatus.status === 'loading' && event.queryId !== state.timelineStatus.queryId) {
+      return { 'effects': [], 'state': state };
     }
-  };},
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'playCursorMs': event.range.minMs,
+        'playState': 'paused',
+        'timeline': { 'buckets': event.buckets, 'range': event.range },
+        'timelineStatus': { 'status': 'ready' }
+      }
+    };
+  },
 
   'TRIPS_RESULT': (state, event) => {return {
     'effects': [],
@@ -715,11 +930,27 @@ const REDUCERS: ReducerMapType = {
     });
     return {
       'effects': [{ 'message': { 'file': event.file, 'type': 'upload', 'uploadId': event.uploadId }, 'variant': 'sendWorker' }],
-      'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' }, 'variant': 'ingesting' }
+      'state': { ...state, 'ingestProgress': nextProgress, 'stage': { ...state.stage, 'phase': 'loading' } }
     };
   }
 
 };
+
+// ── Variant derivation (F-T-1) ──────────────────────────────────────────────
+// `variant` is a single derived view of `stage.phase` — computed centrally in
+// `reduce()` below rather than written independently by each reducer branch,
+// so the two can never disagree.
+
+class DeriveVariant {
+  static fromPhase(phase: AppStateType['stage']['phase']): AppStateType['variant'] {
+    if (phase === 'idle') { return 'empty'; }
+    // 'error' is a genuine terminal state (F-D-1): whatever pockets already
+    // streamed in before the failure stay interactive rather than the UI
+    // hanging on a stalled in-flight phase forever.
+    if (phase === 'ready' || phase === 'error') { return 'ready'; }
+    return 'ingesting';
+  }
+}
 
 // ── Machine ────────────────────────────────────────────────────────────────
 
@@ -733,13 +964,31 @@ export class AppMachine extends StateMachine<AppStateType, AppEventType, AppEffe
   }
 
   reduce(state: AppStateType, event: AppEventType): FsmStepType<AppStateType, AppEffectType> {
+    let result: FsmStepType<AppStateType, AppEffectType>;
     try {
-      const result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
-      return result;
+      result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
     } catch (err) {
-      globalThis.console.error('[AppMachine] reducer threw on', event.type, err);
-      return { 'effects': [], 'state': state };
+      // Every branch in REDUCERS is a pure, total function over its typed
+      // event — this only fires for a malformed event (an unrecognized
+      // `type`, or worker-origin data violating its contract at runtime).
+      // Surface it loudly instead of discarding it silently: a console error
+      // with the full event for diagnosis, and a toast so the failure is
+      // visible in the UI rather than presenting as an inexplicable no-op.
+      // The event is dropped rather than rethrown — the FSM interpreter's
+      // drain loop has no recovery path for a thrown transition.
+      const error = err instanceof Error ? err : new Error(String(err));
+      globalThis.console.error(`[AppMachine] reducer threw on '${event.type}'`, { 'event': event, 'stack': error.stack });
+      const toast: ToastType = {
+        'id': state.toastSeq,
+        'message': `Internal error processing '${event.type}' — see console`,
+        'severity': 'critical'
+      };
+      result = { 'effects': [], 'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 } };
     }
+    return {
+      'effects': result.effects,
+      'state': { ...result.state, 'variant': DeriveVariant.fromPhase(result.state.stage.phase) }
+    };
   }
 
 }

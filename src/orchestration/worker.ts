@@ -43,6 +43,7 @@ import { DataFactory, Store } from 'n3';
 import type { Protocol } from '../app/worker/protocol.js';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
+import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
 import type { DataRecordType, GroupNodeType } from '../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
@@ -67,12 +68,13 @@ import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { TrafficJoinProjector } from '../schemas/analysis/TrafficJoinProjector.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { BucketScore } from '../scoring/BucketScore.js';
+import { SpendAttribution } from '../scoring/SpendAttribution.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
+import { BusEmbedRunner } from './BusEmbedRunner.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
 import { CorefStage } from './CorefStage.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
-import { EmbedStage } from './EmbedStage.js';
 import { GraphQuery } from './GraphQuery.js';
 import { InducedAdapter } from './InducedAdapter.js';
 import { InductionPass } from './inductionPass.js';
@@ -81,6 +83,8 @@ import { Log } from './Log.js';
 import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
 import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore.js';
 import { WorkerPersistence } from './persistence/WorkerPersistence.js';
+import { postRejectRows } from './postRejectRows.js';
+import { QueryGraphHandler } from './QueryGraphHandler.js';
 import { RecordRegistry } from './RecordRegistry.js';
 import { ReifyStage } from './ReifyStage.js';
 import { RejectsQuery } from './rejectsQuery.js';
@@ -289,6 +293,20 @@ let activeContainer: ServiceContainer | null = null;
 let activeMetrics: GeoSegmentMetrics.FoldAccumulatorType = {};
 
 /**
+ * Campaign-level spend/click accumulator, persisted across uploads (F-LIVE-1).
+ * Each upload's own `runIngest()` call only ever sees that one file's data,
+ * so a single upload can never itself join an ad-spend campaign to its
+ * affiliate-click traffic when the two arrive in separate upload messages —
+ * only this cross-upload accumulator can. Merged into on every upload;
+ * `SpendReattribution.rescoreAll` (below) re-derives every bucket in
+ * `activeMetrics` against it after each merge.
+ */
+let activeCampaignAcc: GeoSegmentMetrics.CampaignAccumulatorsType = {
+  'campaignCellClicks': {},
+  'campaignSpend': {}
+};
+
+/**
  * Capped FIFO sample ring of decoded canonical records from all uploads.
  * Bounded to the resolved `recordClamp`. Retained for the deferred reify
  * and embed stages (Wave 2). Not written to the graph on the load path.
@@ -303,6 +321,22 @@ let activeSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
  * reflects the last-applied `tierThresholds`/`signals`/`sourceEval`.
  */
 let activeConfig: ConfigEntity.Type = ConfigEntity.CONFIG_DEFAULTS;
+
+/**
+ * The most recently issued `timeline:query` queryId, retained so a
+ * config-driven recalc (`Recalc.fromConfig`/`SetCap.handle`) can re-run and
+ * re-post the timeline projection — otherwise pull-based Timeline stays
+ * stale after a tuning change until the user manually reloads it. Null until
+ * the first `timeline:query` arrives; reset to null on `clear`.
+ */
+let lastTimelineQueryId: string | null = null;
+
+/**
+ * The most recently issued drilldown `query` message, retained for the same
+ * reason as `lastTimelineQueryId` — Drilldown is pull-based too. Null until
+ * the first drilldown query arrives; reset to null on `clear`.
+ */
+let lastDrilldownQuery: Protocol.DrilldownQueryMsgType | null = null;
 
 /**
  * MiniSearch keyword index — populated from vecStore items after each upload
@@ -474,18 +508,18 @@ class FoldAccumulator {
         existing.counters.totalCount += bucket.counters.totalCount;
         existing.counters.unsubscribeCount += bucket.counters.unsubscribeCount;
         existing.counters.validContactCount += bucket.counters.validContactCount;
-        // Attributed spend is additive across uploads, like counters.spend:
-        // each upload's runIngest attributes that upload's campaign traffic.
-        if (bucket.attributedSpend !== null) {
-          existing.attributedSpend = (existing.attributedSpend ?? 0) + bucket.attributedSpend;
-        }
+        // attributedSpend and metrics are intentionally NOT merged here.
+        // SpendReattribution.rescoreAll (called right after every
+        // FoldAccumulator.merge) recomputes both, for every bucket, from the
+        // full cross-upload campaign accumulator — attribution requires
+        // cross-platform data (an ad-spend file joined to an affiliate-click
+        // file) that may not both be present in either upload's own bucket
+        // alone (F-LIVE-1).
         const remaining = 20 - existing.sampleIris.length;
         if (remaining > 0) {
           existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
         }
         existing.updatedAt = Math.max(existing.updatedAt, bucket.updatedAt);
-        // Copy metric fields from the source bucket (more recent evaluation)
-        existing.metrics = { ...bucket.metrics };
         // Union platforms and facets (insertion-ordered, deduplicated)
         for (const p of bucket.platforms) {
           if (!existing.platforms.includes(p)) { existing.platforms.push(p); }
@@ -498,6 +532,50 @@ class FoldAccumulator {
         }
       }
     }
+  }
+}
+
+// ── Cross-upload spend re-attribution (F-LIVE-1) ─────────────────────────────
+
+class SpendReattribution {
+  /**
+   * Re-runs `SpendAttribution.attribute` + `BucketScore.derive` over every
+   * bucket in `metrics`, using `campaignAcc` and `config`.
+   *
+   * Attribution is a join across an ad-spend accumulator and an
+   * affiliate-click accumulator for the same campaign — the two frequently
+   * arrive in separate upload messages, so a bucket's attribution can only
+   * be resolved (or can change) once the persisted, cross-upload
+   * `campaignAcc` has both sides. That means every bucket, not just the
+   * ones the latest upload touched, must be re-derived on every call: an
+   * older bucket's attribution can still be affected by a later upload.
+   *
+   * Pure given its inputs — calling this twice with an unchanged `metrics`/
+   * `campaignAcc`/`config` produces byte-identical output and an empty
+   * `changed` list (idempotent).
+   *
+   * @returns pocketIds whose derived `metrics` actually changed this pass.
+   */
+  static rescoreAll(
+    metrics: GeoSegmentMetrics.FoldAccumulatorType,
+    campaignAcc: GeoSegmentMetrics.CampaignAccumulatorsType,
+    config: ConfigEntity.Type
+  ): string[] {
+    const changed: string[] = [];
+    for (const [pocketId, bucket] of Object.entries(metrics)) {
+      const before = safeStringify(bucket.metrics);
+      const attributed = SpendAttribution.attribute(campaignAcc, pocketId);
+      bucket.attributedSpend = attributed > 0 ? attributed : null;
+      bucket.metrics = BucketScore.derive(bucket, {
+        'signals': config.signals,
+        'sourceEval': config.sourceEval,
+        'tierThresholds': config.tierThresholds
+      });
+      if (safeStringify(bucket.metrics) !== before) {
+        changed.push(pocketId);
+      }
+    }
+    return changed;
   }
 }
 
@@ -533,12 +611,30 @@ async function refreshKeywordIndex(services: DagServices.Interface): Promise<voi
 }
 
 
-// ── Post the current full aggregate ──────────────────────────────────────────
+// ── Post the aggregate — full set, or only the given genuinely-changed buckets ──
 
-function postAggregateDelta(ctx: WorkerContextType): void {
+/**
+ * Posts `aggregate:delta`. With no `pocketIds`, posts every bucket (used after
+ * a cap change or a persisted-state restore, where any bucket could be
+ * affected). With `pocketIds`, posts only those buckets (F-PERF-4) — used
+ * after a single upload's fold merge, where the caller already knows exactly
+ * which bucket keys that upload touched; the reducer already merges per-pocket
+ * (`AGGREGATE_DELTA` sets each pocket individually into its Map), so a
+ * genuine delta is sufficient and multi-file bulk generation no longer
+ * re-clones the full accumulated pocket set once per file.
+ */
+function postAggregateDelta(ctx: WorkerContextType, pocketIds?: readonly string[]): void {
   const pockets: Protocol.GeoSegmentMetricsType[] = [];
-  for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
-    pockets.push(bucketToPocket(pocketId, bucket));
+  if (pocketIds === undefined) {
+    for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
+      pockets.push(bucketToPocket(pocketId, bucket));
+    }
+  } else {
+    for (const pocketId of pocketIds) {
+      const bucket = activeMetrics[pocketId];
+      if (bucket === undefined) { continue; }
+      pockets.push(bucketToPocket(pocketId, bucket));
+    }
   }
   ctx.postMessage({ 'pockets': pockets, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
 }
@@ -725,6 +821,44 @@ class IngestAndPost {
     'stageConfig': StageConfig.ResolvedType;
     'uploadId': string;
   }): Promise<void> {
+    const { ctx, uploadId } = opts;
+    let stage: Protocol.IngestErrorMsgType['stage'] = 'load';
+    try {
+      await IngestAndPost.#run(opts, (nextStage) => { stage = nextStage; });
+    } catch (err) {
+      // F-D-1: a mid-pipeline throw (e.g. CorefStage's candidate lookup against
+      // a store under load) used to leave the UI's progress indicator hanging
+      // forever with no explanation. Surface it as a real, visible error
+      // instead of a silent, unrecoverable stall.
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(Log.entry({
+        'component': 'worker',
+        'context': { 'error': error.message, 'stage': stage, 'uploadId': uploadId },
+        'message': `ingest failed at stage '${stage}' for uploadId=${uploadId}: ${error.message}`,
+        'operation': 'ingest-error'
+      }));
+      ctx.postMessage({
+        'message': error.message,
+        'stage': stage,
+        'type': 'ingest:error',
+        'uploadId': uploadId
+      } satisfies Protocol.IngestErrorMsgType);
+    }
+  }
+
+  static async #run(
+    opts: {
+      'checkpointStore': CheckpointStoreInterface;
+      'ctx': WorkerContextType;
+      'forcedModel'?: string;
+      'llmClient': LlmClientInterface;
+      'services': DagServices.Interface;
+      'source': SourcePayload.Type;
+      'stageConfig': StageConfig.ResolvedType;
+      'uploadId': string;
+    },
+    setStage: (stage: Protocol.IngestErrorMsgType['stage']) => void
+  ): Promise<void> {
     const { checkpointStore, ctx, forcedModel, llmClient, services, source, stageConfig, uploadId } = opts;
 
     // Run the LOAD-only path: no RDF quad projection, no graphio chain, no SPARQL.
@@ -740,13 +874,20 @@ class IngestAndPost {
       'llmClient': llmClient,
       'logger': logger,
       'services': services,
+      // F-X-30: baselineMax is the one sourceEval field threaded live from
+      // the current session's config — it drives the "Baseline history
+      // size" UI slider. Every other sourceEval field stays pinned to
+      // CONFIG_DEFAULTS at ingest time for reproducibility.
+      'sourceEval': activeConfig.sourceEval,
       'sources': [source],
       'stageConfig': stageConfig
     };
     if (forcedModel !== undefined) {
       ingestArgs.forcedModel = forcedModel;
     }
-    const { metrics, rejects, sampleRecords } = await runIngest(ingestArgs);
+    const loadStartMs = Date.now();
+    const { campaignAccumulators, metrics, rejects, sampleRecords } = await runIngest(ingestArgs);
+    const loadElapsedMs = Math.max(1, Date.now() - loadStartMs);
     logger.debug(Log.entry({
       'component': 'worker',
       'context': { 'uploadId': uploadId },
@@ -756,6 +897,15 @@ class IngestAndPost {
 
     // Merge this upload's fold deltas into the persistent accumulator.
     FoldAccumulator.merge(activeMetrics, metrics);
+
+    // F-LIVE-1: merge this upload's campaign accumulator into the persistent
+    // cross-upload one, then re-run attribution + scoring over every bucket.
+    // Cross-platform campaigns (an ad-spend file joined to an affiliate-click
+    // file) usually arrive as separate upload messages — this upload's own
+    // runIngest() call above never sees both sides, only the persisted
+    // activeCampaignAcc does.
+    SpendAttribution.mergeAccumulators(activeCampaignAcc, campaignAccumulators);
+    const rescoredPocketIds = SpendReattribution.rescoreAll(activeMetrics, activeCampaignAcc, activeConfig);
 
     // Merge the per-upload sample ring into the persistent ring (capped).
     for (const rec of sampleRecords) {
@@ -771,14 +921,33 @@ class IngestAndPost {
       0
     );
 
+    // Post ingest:progress (F-X-31) — per-upload accepted/rejected/throughput
+    // breakdown, distinct from load:progress's coarser phase signal below.
+    const rowsProcessed = recordCount + rejects.length;
+    ctx.postMessage({
+      'progress': {
+        'acceptedCount': recordCount,
+        'rejectCount': rejects.length,
+        'rowsProcessed': rowsProcessed,
+        'throughputRps': rowsProcessed / (loadElapsedMs / 1000),
+        'uploadId': uploadId
+      },
+      'type': 'ingest:progress'
+    } satisfies Protocol.IngestProgressMsgType);
+
     // Post load:progress — single snapshot for Wave 1.
     ctx.postMessage({
       'processed': recordCount,
       'type': 'load:progress'
     } satisfies Protocol.LoadProgressMsgType);
 
-    // Post the full aggregate (ensures UI is reconciled after fold merge).
-    postAggregateDelta(ctx);
+    // Post the buckets this upload actually touched (F-PERF-4), plus any
+    // bucket the cross-upload rescore pass above re-derived a genuinely
+    // different score for (F-LIVE-1) — the reducer merges per-pocket, so a
+    // genuine delta covering both sets is enough to reconcile the UI.
+    const touchedPocketIds = new Set(Object.keys(metrics));
+    for (const pocketId of rescoredPocketIds) { touchedPocketIds.add(pocketId); }
+    postAggregateDelta(ctx, [...touchedPocketIds]);
     postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
 
@@ -790,24 +959,17 @@ class IngestAndPost {
       'type': 'load:complete'
     } satisfies Protocol.LoadCompleteMsgType);
 
-    // Post individual reject rows.
-    for (const reject of rejects) {
-      ctx.postMessage({
-        'row': {
-          'raw': reject.rawRow ?? {},
-          'reason': reject.reason,
-          'rowIndex': reject.rowIndex ?? 0,
-          'uploadId': uploadId
-        },
-        'type': 'reject:row'
-      } satisfies Protocol.RejectRowMsgType);
-    }
+    // Post reject rows, batched (F-PERF-1).
+    postRejectRows(ctx, rejects, () => { const result = uploadId;
+      return result; });
 
     // Snapshot container reference — guard against clear arriving mid-flight.
     const container = activeContainer;
     if (container === null) {
       return;
     }
+
+    setStage('reify');
 
     // ── prepare:reify — dynamically imports TieredGraphStore + Comunica. ──
     // First time this runs (after load completes), Comunica is initialised.
@@ -845,17 +1007,8 @@ class IngestAndPost {
 
     // Stream reify-level rejects to the Rejects tab too (parity with load-stage
     // rejects above) — never-drop-data must be visible, not just captured.
-    for (const reject of reifyResult.rejects) {
-      ctx.postMessage({
-        'row': {
-          'raw': reject.rawRow ?? {},
-          'reason': reject.reason,
-          'rowIndex': reject.rowIndex ?? 0,
-          'uploadId': reject.fileId
-        },
-        'type': 'reject:row'
-      } satisfies Protocol.RejectRowMsgType);
-    }
+    postRejectRows(ctx, reifyResult.rejects, (reject) => { const result = reject.fileId;
+      return result; });
 
     logger.debug(Log.entry({
       'component': 'worker',
@@ -868,6 +1021,8 @@ class IngestAndPost {
       'quadCount': reifyResult.quadCount,
       'type': 'reify:complete'
     } satisfies Protocol.ReifyCompleteMsgType);
+
+    setStage('embed');
 
     // ── prepare:embed — dynamically imports InMemoryVecStore + embedder. ──
     // In browser mode this loads ONNX WASM and calls embedder.connect().
@@ -887,7 +1042,13 @@ class IngestAndPost {
       'operation': 'embed-begin'
     }));
     const embedServices = container.services();
-    const embedResult = await EmbedStage.run({
+    // F-X-32: bus-driven embed path (sprouted alongside EmbedStage but never
+    // swapped in). BusEmbedRunner publishes 'batch' on its own per-call bus
+    // and awaits its subscriber's own completion promise directly, so this
+    // is not merely a decoupled fire-and-forget — the awaited result below
+    // is identical in shape and timing guarantee to the direct EmbedStage
+    // call it replaces.
+    const embedResult = await BusEmbedRunner.run({
       'batchSize': stageConfig.batchSize,
       'logger': logger,
       'onProgress': ({ processed, total }) => {
@@ -902,6 +1063,8 @@ class IngestAndPost {
       'message': `embed-stage after vectors=${embedResult.vectorCount}`,
       'operation': 'embed-after'
     }));
+
+    setStage('coref');
 
     // Deferred COREF stage: vector-cosine candidate search + owl:sameAs assertion
     // over the records just embedded. Must run after EmbedStage — candidate
@@ -950,6 +1113,8 @@ class IngestAndPost {
 
     // Graph and vector stores remain alive for drilldown/ask queries.
     // disposeAll() is called only on clear (not between phases).
+
+    setStage('persist');
 
     // Persist durable state after each successful upload.
     if (persistenceStore !== null) {
@@ -1007,8 +1172,15 @@ class Upload {
       'uploadedAt': Date.now()
     };
 
-    // Run cheap sample-detect before committing to full ingest.
-    const detection = await SampleDetect.detect({ 'adapters': services.adapters, 'blob': msg.file });
+    // F-PERF-12: sample-detect and opening the checkpoint store are
+    // independent of each other's result — run them concurrently instead of
+    // waiting for detect before even starting the (later-needed) store open.
+    // Harmless to open unconditionally: if the file isn't auto-proceeded
+    // below, the opened store is simply never used again.
+    const [detection, checkpointStore] = await Promise.all([
+      SampleDetect.detect({ 'adapters': services.adapters, 'blob': msg.file }),
+      openCheckpointStore()
+    ]);
     const autoProceeded = detection.confidence >= services.config.llmConfidenceThreshold;
 
     ctx.postMessage({
@@ -1063,7 +1235,6 @@ class Upload {
     // thread. Degrades to NoopLlmClient when no config is present or when
     // instantiation throws (e.g. gemini-nano / web-llm require main-thread APIs).
     const llmClient = WorkerLlmFactory.create(activeLlmConfig);
-    const checkpointStore = await openCheckpointStore();
 
     await IngestAndPost.run({
       'checkpointStore': checkpointStore,
@@ -1163,6 +1334,54 @@ class ConfirmMapping {
   }
 }
 
+/**
+ * Handles the operator declining a schema-mapping proposal outright (F-S-13's
+ * "Remove file" action). The retained Blob for this upload is never ingested —
+ * instead the file is routed through the SAME dead-letter mechanism every
+ * other pipeline-stage reject uses (`RejectsGraph.write` + `postRejectRows`),
+ * so declining a mapping is visible in the Rejects tab rather than the file
+ * silently vanishing.
+ */
+class RejectMapping {
+  static async handle(msg: Protocol.RejectMappingMsgType, ctx: WorkerContextType): Promise<void> {
+    const pending = activePendingUploads.get(msg.uploadId);
+    if (pending === undefined) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'uploadId': msg.uploadId },
+        'message': `reject-mapping for unknown uploadId=${msg.uploadId}`,
+        'operation': 'reject-mapping-miss'
+      }));
+      return;
+    }
+    activePendingUploads.delete(msg.uploadId);
+
+    // A schema-mapping proposal only ever exists after Upload.handle's
+    // prepareLoad() has already run for this session, so activeContainer is
+    // guaranteed non-null here — but prepareReify() may not have run yet
+    // (the induction/pending-mapping branch returns before IngestAndPost.run
+    // ever calls it), so the graph store this write needs may not exist yet.
+    activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
+    await activeContainer.prepareLoad();
+    await activeContainer.prepareReify();
+    const services = activeContainer.services();
+
+    const reject: RejectCapture.Type = {
+      'detectedModel': null,
+      'fileId': msg.uploadId,
+      'rawRow': null,
+      'reason': msg.reason,
+      'rowIndex': null,
+      'stage': 'schema-mapping',
+      'timestamp': Date.now()
+    };
+
+    await RejectsGraph.write([reject], services.graphStore);
+    postRejectRows(ctx, [reject], () => { const result = msg.uploadId;
+      return result; });
+  }
+}
+
 class Query {
   static async handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): Promise<void> {
     const bucket = activeMetrics[msg.pocketId];
@@ -1170,7 +1389,7 @@ class Query {
       // For drilldown queries return an empty payload (not null) so the FSM can
       // resolve drilldownPocketId and stop showing "Loading drilldown…".
       const emptyPayload: Protocol.DrilldownPayloadType | null = msg.queryVariant === 'drilldown'
-        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'sampleIris': [] }
+        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'retainedCount': 0, 'sampleIris': [] }
         : null;
       ctx.postMessage({
         'payload': emptyPayload,
@@ -1247,11 +1466,12 @@ class Query {
     if (msg.queryVariant !== 'drilldown') {
       return;
     }
-    const { groupRoot, mapPoints } = await Query.drilldownFromGraph(msg, bucket);
+    const { groupRoot, mapPoints, retainedCount } = await Query.drilldownFromGraph(msg, bucket);
     const drilldown: Protocol.DrilldownPayloadType = {
       'counters': { ...bucket.counters },
       'groupRoot': groupRoot,
       'pocketId': msg.pocketId,
+      'retainedCount': retainedCount,
       'sampleIris': [...bucket.sampleIris]
     };
     ctx.postMessage({
@@ -1271,10 +1491,10 @@ class Query {
   private static async drilldownFromGraph(
     msg: Protocol.DrilldownQueryMsgType,
     bucket: GeoSegmentMetrics.Type
-  ): Promise<{ 'groupRoot': Protocol.DrilldownGroupNodeType | null; 'mapPoints': Protocol.MapPointType[] }> {
+  ): Promise<{ 'groupRoot': Protocol.DrilldownGroupNodeType | null; 'mapPoints': Protocol.MapPointType[]; 'retainedCount': number }> {
     const services = ActiveServices.get();
     if (services === null) {
-      return { 'groupRoot': null, 'mapPoints': [] };
+      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
     }
     const dk = bucket.dimensionKey;
 
@@ -1286,7 +1506,7 @@ class Query {
 
     const result = await services.graphStore.sparqlSelect(sparql);
     if (!result.success || result.data === null) {
-      return { 'groupRoot': null, 'mapPoints': [] };
+      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
     }
 
     // Collect candidate record IRIs from the geohash-narrowed SELECT.
@@ -1301,7 +1521,7 @@ class Query {
     }
 
     if (candidateIris.length === 0) {
-      return { 'groupRoot': null, 'mapPoints': [] };
+      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
     }
 
     // Data graph the ABox quads live in — used per-IRI to fetch each subject's quads.
@@ -1324,28 +1544,33 @@ class Query {
     }
 
     // Dimension-key filter on typed decoded values.
-    // Fold-internal sentinels ('000' for no-geo, 'ZZ' for no-country) map to
-    // null in the graph: no-geo records emit no geohash triple (decoded as null),
-    // no-country records emit no country triple (decoded as null).
+    // Fold-internal sentinels ('000' for no-geo, 'ZZ' for no-country) mean
+    // "absent" in the graph: no-geo records emit no geohash triple, no-country
+    // records emit no country triple. json-tology's `fromQuads` OMITS the key
+    // entirely for a nullable property with no matching quad (`undefined`,
+    // confirmed by direct decode inspection) rather than filling in an
+    // explicit `null` — so an absence check must accept BOTH `null` and
+    // `undefined` (F-U-11's sentinel-bucket fix), not just `null`.
+    const isAbsent = (value: unknown): boolean => { return value === null || value === undefined; };
     const records = allRecords.filter((record) => {
       if (dk.geohash === '000') {
-        if (record['geohash'] !== null) { return false; }
+        if (!isAbsent(record['geohash'])) { return false; }
       } else if (record['geohash'] !== dk.geohash) { return false; }
       if (dk.country === 'ZZ') {
-        if (record['country'] !== null) { return false; }
+        if (!isAbsent(record['country'])) { return false; }
       } else if (record['country'] !== dk.country) { return false; }
       if (dk.daypart === 0) {
         const lh = record['localHour'];
-        if (lh !== null && lh !== 0) { return false; }
+        if (!isAbsent(lh) && lh !== 0) { return false; }
       } else if (record['localHour'] !== dk.daypart) { return false; }
       if (dk.device === null) {
-        if (record['device'] !== null) { return false; }
+        if (!isAbsent(record['device'])) { return false; }
       } else if (record['device'] !== dk.device) { return false; }
       return true;
     });
 
     if (records.length === 0) {
-      return { 'groupRoot': null, 'mapPoints': [] };
+      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
     }
 
     // Build map points from decoded records. json-tology decodes latitude and
@@ -1361,7 +1586,44 @@ class Query {
 
     const tree = new DrillDown().group(records, msg.drilldownConfig);
 
-    return { 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints };
+    return { 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints, 'retainedCount': records.length };
+  }
+}
+
+// ── Shared projection error guard (F-U-8) ────────────────────────────────────
+
+class QueryErrorGuard {
+  /**
+   * Runs a projection query handler, catching a thrown exception and posting
+   * a `query:error` message instead of leaving the UI's loading state stuck
+   * with no explanation — the same pattern `IngestAndPost.run`'s try/catch
+   * established for ingest failures (F-D-1), generalized to every projection
+   * query (drilldown, evidence, insight, ask, timeline, experiment) through
+   * one shared call site rather than a per-handler copy.
+   */
+  static async run(
+    ctx: WorkerContextType,
+    queryId: string,
+    projection: Protocol.QueryErrorMsgType['projection'],
+    fn: () => Promise<void> | void
+  ): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(Log.entry({
+        'component': 'worker',
+        'context': { 'error': error.message, 'projection': projection, 'queryId': queryId },
+        'message': `${projection} query failed for queryId=${queryId}: ${error.message}`,
+        'operation': 'query-error'
+      }));
+      ctx.postMessage({
+        'message': error.message,
+        'projection': projection,
+        'queryId': queryId,
+        'type': 'query:error'
+      } satisfies Protocol.QueryErrorMsgType);
+    }
   }
 }
 
@@ -1411,9 +1673,16 @@ class InsightQuery {
   static async handle(msg: Protocol.InsightQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const services = ActiveServices.get();
     if (services === null) {
+      // The reify/embed phases haven't completed yet — pockets and the map
+      // are usually already visible at this point (they populate at
+      // load:complete, well before the graph index Insights queries), so a
+      // caller can easily hit this window. Reported as not-ready rather than
+      // a silent empty success so the UI can say so instead of showing a
+      // blank table indistinguishable from "no matching rows".
       ctx.postMessage({
         'columns': [],
         'queryId': msg.queryId,
+        'ready': false,
         'rows': [],
         'type': 'insight:result'
       } satisfies Protocol.InsightResultMsgType);
@@ -1440,9 +1709,53 @@ class InsightQuery {
     ctx.postMessage({
       'columns': columns,
       'queryId': msg.queryId,
+      'ready': true,
       'rows': rows,
       'type': 'insight:result'
     } satisfies Protocol.InsightResultMsgType);
+  }
+}
+
+class QueryGraphQuery {
+  static async handle(msg: Protocol.QueryGraphQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'columns': [],
+        'queryId': msg.queryId,
+        'rows': [],
+        'type': 'query-graph:result'
+      } satisfies Protocol.QueryGraphResultMsgType);
+      return;
+    }
+
+    let columns: string[] = [];
+    let rows: Protocol.InsightRowType[] = [];
+    try {
+      const runArgs: Parameters<typeof QueryGraphHandler.run>[0] = {
+        'entityType': msg.entityType,
+        'filters': msg.filters,
+        'graphStore': services.graphStore
+      };
+      if (msg.groupBy !== undefined) {
+        runArgs.groupBy = msg.groupBy;
+      }
+      if (msg.limit !== undefined) {
+        runArgs.limit = msg.limit;
+      }
+      const result = await QueryGraphHandler.run(runArgs);
+      columns = result.columns;
+      rows = result.rows;
+    } catch {
+      // Error response: return empty columns/rows
+    }
+
+    ctx.postMessage({
+      'columns': columns,
+      'queryId': msg.queryId,
+      'rows': rows,
+      'type': 'query-graph:result'
+    } satisfies Protocol.QueryGraphResultMsgType);
   }
 }
 
@@ -1487,8 +1800,11 @@ class Clear {
       activeContainer = null;
     }
     activeMetrics = {};
+    activeCampaignAcc = { 'campaignCellClicks': {}, 'campaignSpend': {} };
     activeSampleRecords = [];
     activePendingUploads.clear();
+    lastTimelineQueryId = null;
+    lastDrilldownQuery = null;
     registry.clear();
     keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
       'fields': ['text'],
@@ -1523,6 +1839,7 @@ class SetCap {
     postAggregateDelta(ctx);
     postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
+    RepostStaleProjections.run(ctx);
   }
 }
 
@@ -1603,6 +1920,7 @@ class Recalc {
     }
     postDataGaps(ctx, config.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
+    RepostStaleProjections.run(ctx);
   }
 }
 
@@ -1736,6 +2054,33 @@ class TimelineQueryHandler {
     }
     const result = await TimelineQuery.handle(services.graphStore, logger, msg.queryId);
     ctx.postMessage(result satisfies Protocol.TimelineResultMsgType);
+  }
+}
+
+/**
+ * Re-runs and re-posts the timeline and drilldown projections when they have
+ * previously been requested. `Recalc.fromConfig` and `SetCap.handle` already
+ * push fresh `aggregate:delta`/`data-gaps`/`anomalies` on every tuning
+ * change; Timeline and Drilldown are pull-based and would otherwise go stale
+ * until the user manually re-requests them. Called at the end of both — a
+ * no-op for whichever projection was never requested this session.
+ */
+class RepostStaleProjections {
+  static run(ctx: WorkerContextType): void {
+    if (lastTimelineQueryId !== null) {
+      const queryId = lastTimelineQueryId;
+      void QueryErrorGuard.run(ctx, queryId, 'timeline', () => {
+        const result = TimelineQueryHandler.handle({ 'queryId': queryId, 'type': 'timeline:query' }, ctx);
+        return result;
+      });
+    }
+    if (lastDrilldownQuery !== null) {
+      const query = lastDrilldownQuery;
+      void QueryErrorGuard.run(ctx, query.queryId, 'drilldown', () => {
+        const result = Query.handle(query, ctx);
+        return result;
+      });
+    }
   }
 }
 
@@ -1940,34 +2285,61 @@ class Hydrate {
     }));
     // Restore fold accumulator.
     activeMetrics = result.metrics;
-    // Restore graph + vec when there is content in the snapshot.
+    // Restore graph + vec when there is content in the snapshot. Wrapped in
+    // try/catch: a failure here (e.g. the embedder's WASM load) used to abort
+    // Hydrate.boot before it ever reached postAggregateDelta below, leaving a
+    // returning user's map/graph/pockets silently empty with no error and no
+    // fold-derived data even restored — the one durable signal (activeMetrics,
+    // set above) is preserved and posted regardless of what happens here.
     if (result.graphNQuads.length > 0) {
-      activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
-      await activeContainer.prepareLoad();
-      await activeContainer.prepareReify();
-      // Load N-Quads into graph store.
-      const graphStore = activeContainer.graphStoreInstance();
-      if (graphStore !== null) {
-        await graphStore.loadNQuads(result.graphNQuads);
-      }
-      // Prepare embed phase, then populate the live vec store from snapshot.
-      await activeContainer.prepareEmbed();
-      const liveVec = activeContainer.vecStoreInstance();
-      if (liveVec !== null) {
-        for (const [colName, colSnap] of Object.entries(result.vecSnapshot.collections)) {
-          await liveVec.createCollection(colName, colSnap.dimensions);
-          const embeddedItems = colSnap.items.map((snap) => {
-            return {
-              'id': snap.id,
-              'vector': new Float32Array(snap.vector),
-              ...(snap.text !== undefined ? { 'text': snap.text } : {}),
-              ...(snap.metadata !== undefined ? { 'metadata': snap.metadata } : {})
-            };
-          });
-          if (embeddedItems.length > 0) {
-            await liveVec.upsert(colName, embeddedItems);
+      try {
+        activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
+        await activeContainer.prepareLoad();
+        await activeContainer.prepareReify();
+        // Load N-Quads into graph store.
+        const graphStore = activeContainer.graphStoreInstance();
+        if (graphStore !== null) {
+          await graphStore.loadNQuads(result.graphNQuads);
+        }
+        // Prepare embed phase, then populate the live vec store from snapshot.
+        await activeContainer.prepareEmbed();
+        let vectorCount = 0;
+        const liveVec = activeContainer.vecStoreInstance();
+        if (liveVec !== null) {
+          for (const [colName, colSnap] of Object.entries(result.vecSnapshot.collections)) {
+            await liveVec.createCollection(colName, colSnap.dimensions);
+            const embeddedItems = colSnap.items.map((snap) => {
+              return {
+                'id': snap.id,
+                'vector': new Float32Array(snap.vector),
+                ...(snap.text !== undefined ? { 'text': snap.text } : {}),
+                ...(snap.metadata !== undefined ? { 'metadata': snap.metadata } : {})
+              };
+            });
+            if (embeddedItems.length > 0) {
+              await liveVec.upsert(colName, embeddedItems);
+            }
+            vectorCount += embeddedItems.length;
           }
         }
+        // The UI's `stage.phase` only ever reaches 'ready' via an `embed:complete`
+        // message (see EMBED_COMPLETE in AppMachine.ts) — a message a fresh
+        // upload posts at the end of its pipeline, but hydration-only boot
+        // (a returning user with no new upload this session) never did. Without
+        // this, `stage.phase` stayed 'idle' forever for such a session: the
+        // GraphExplorer full-fidelity load (gated on phase === 'ready') never
+        // fired, and the "Index ready — ask and insights enabled" status never
+        // appeared, even though the graph and vector stores were genuinely
+        // queryable right now.
+        ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': vectorCount } satisfies Protocol.EmbedCompleteMsgType);
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        logger.error(Log.entry({
+          'component': 'worker',
+          'context': { 'error': error.message },
+          'message': `hydrate: graph/vec restore failed, continuing with fold-only state: ${error.message}`,
+          'operation': 'hydrate-restore-error'
+        }));
       }
     }
     // Restore keyword index from persisted JSON.
@@ -2000,7 +2372,25 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }));
 
   if (msg.type === 'upload') {
-    void Upload.handle(msg, workerContext);
+    // F-D-1: IngestAndPost.run already reports its own failures as a visible
+    // ingest:error; this catches anything that can still throw before that
+    // point (e.g. sample-detect, induction pass) so the dispatch is never a
+    // silently unhandled rejection either way.
+    Upload.handle(msg, workerContext).catch((err: unknown) => {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(Log.entry({
+        'component': 'worker',
+        'context': { 'error': error.message, 'uploadId': msg.uploadId },
+        'message': `upload handling failed for uploadId=${msg.uploadId}: ${error.message}`,
+        'operation': 'ingest-error'
+      }));
+      workerContext.postMessage({
+        'message': error.message,
+        'stage': 'load',
+        'type': 'ingest:error',
+        'uploadId': msg.uploadId
+      } satisfies Protocol.IngestErrorMsgType);
+    });
     return;
   }
   if (msg.type === 'confirm-source') {
@@ -2011,16 +2401,28 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     void ConfirmMapping.handle(msg, workerContext);
     return;
   }
+  if (msg.type === 'reject-mapping') {
+    void RejectMapping.handle(msg, workerContext);
+    return;
+  }
   if (msg.type === 'query') {
-    void Query.handle(msg, workerContext);
+    const projection = msg.queryVariant === 'drilldown' ? 'drilldown' : 'evidence';
+    if (msg.queryVariant === 'drilldown') {
+      lastDrilldownQuery = msg;
+    }
+    void QueryErrorGuard.run(workerContext, msg.queryId, projection, () => { const result = Query.handle(msg, workerContext); return result; });
     return;
   }
   if (msg.type === 'semantic:query') {
-    void SemanticQuery.handle(msg, workerContext);
+    void QueryErrorGuard.run(workerContext, msg.queryId, 'ask', () => { const result = SemanticQuery.handle(msg, workerContext); return result; });
     return;
   }
   if (msg.type === 'insight:query') {
-    void InsightQuery.handle(msg, workerContext);
+    void QueryErrorGuard.run(workerContext, msg.queryId, 'insight', () => { const result = InsightQuery.handle(msg, workerContext); return result; });
+    return;
+  }
+  if (msg.type === 'query-graph:query') {
+    void QueryGraphQuery.handle(msg, workerContext);
     return;
   }
   if (msg.type === 'insight:list') {
@@ -2056,11 +2458,12 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     return;
   }
   if (msg.type === 'timeline:query') {
-    void TimelineQueryHandler.handle(msg, workerContext);
+    lastTimelineQueryId = msg.queryId;
+    void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = TimelineQueryHandler.handle(msg, workerContext); return result; });
     return;
   }
   if (msg.type === 'experiment:query') {
-    ExperimentQuery.handle(msg, workerContext);
+    void QueryErrorGuard.run(workerContext, msg.queryId, 'experiment', () => { ExperimentQuery.handle(msg, workerContext); });
     return;
   }
   if (msg.type === 'lineage:query') {

@@ -51,7 +51,7 @@ const CONFIG_PATCH_GROUPS = new Set<string>([
 ]);
 
 const BOTTOM_TABS = [
-  'anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects'
+  'anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects', 'tuning'
 ] as const;
 
 type BottomTabType = typeof BOTTOM_TABS[number];
@@ -319,7 +319,7 @@ const dispatch: Record<string, HandlerFn> = {
     const seed = typeof rawSeed === 'string' && rawSeed.length > 0 ? rawSeed : 'default';
     const rawSchema = args['schema'];
     const schema = typeof rawSchema === 'string' ? rawSchema : undefined;
-    return [{ 'mode': mode, 'schema': schema, 'seed': seed, 'type': 'SET_THEME' }];
+    return [{ 'mode': mode, 'schema': schema, 'seeds': [seed], 'type': 'SET_THEME' }];
   },
 
   'set-thresholds': (args, _lookup, _makeId) => {
@@ -338,6 +338,14 @@ const dispatch: Record<string, HandlerFn> = {
       'watchFloor': wf
     };
     return [{ 'thresholds': thresholdsValue, 'type': 'SET_THRESHOLDS' }];
+  },
+
+  'set-tier-filter': (args, _lookup, _makeId) => {
+    const tier = args['tier'];
+    if (tier !== 'poison' && tier !== 'scale' && tier !== 'uncertain' && tier !== 'watchlist') {return [];}
+    const enabled = args['enabled'];
+    if (typeof enabled !== 'boolean') {return [];}
+    return [{ 'enabled': enabled, 'tier': tier, 'type': 'SET_TIER_FILTER' }];
   },
 
   'show-insight': (args, _lookup, makeId) => {

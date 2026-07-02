@@ -6,7 +6,11 @@
  *
  * For each clone in the batch the reduce method:
  *   1. Reads `ScoreContribution.Type` from clone state metadata.
- *   2. Serialises the contribution's `dimensionKey` to a canonical string key.
+ *   2. Joins the contribution's `dimensionKey` fields into a delimiter-separated
+ *      pocket key (`SegmentFoldGather.pocketIdFor`) — this is the same string
+ *      surfaced app-wide as `pocketId` (UI panels, Myrm prompts, the graph
+ *      explorer), so it stays a plain, human-readable identifier rather than
+ *      a raw JSON object string.
  *   3. Looks up or creates the `GeoSegmentMetrics.Type` bucket in the accumulator.
  *   4. Adds the contribution's deltas to the bucket's running counters (O(1)).
  *   5. Appends clickDelta to the bounded clickSeries for Kalman spike detection.
@@ -42,11 +46,18 @@ import { ScoreContribution } from './ScoreContribution.js';
 /** Maximum number of record IRIs sampled per bucket (O(1) memory bound). */
 const SAMPLE_IRI_CAP = 20;
 
-/** Maximum entries in per-bucket rolling series (O(1) memory bound). */
-const SERIES_CAP = 48;
+/** Placeholder token for a null `device`/`page` dimension field in the pocket key. */
+const NULL_DIMENSION_TOKEN = 'none';
 
-/** Default recordClamp when not provided by StageConfig. */
-const DEFAULT_RECORD_CLAMP = 25_000;
+/**
+ * Delimiter separating dimension segments in the pocket key. `country`,
+ * `daypart`, `device`, and `geohash` are all fixed-format/enum values that
+ * never contain this delimiter; `page` (an arbitrary canonical URL) is
+ * always the last segment, so any delimiter-like character it happens to
+ * contain cannot create an ambiguous key boundary — pocketId is always
+ * treated as an opaque identifier, never re-parsed into its fields.
+ */
+const POCKET_ID_DELIMITER = '::';
 
 // ── StateAccessor structural type (StateAccessorInterface is not re-exported) ──
 
@@ -62,10 +73,23 @@ export class SegmentFoldGather extends GatherStrategy {
   override readonly name = 'segment-fold';
 
   readonly #recordClamp: number;
+  readonly #seriesCap: number;
 
-  constructor(_scoring: DagServices.ScoringServiceInterface, recordClamp: number = DEFAULT_RECORD_CLAMP) {
+  /**
+   * @param recordClamp - Bound on the per-upload `sampleRecords` FIFO ring.
+   * @param seriesCap - Bound on each bucket's `clickSeries`/`cplSeries`
+   *   length, sourced from the configured `sourceEval.baselineMax` so the
+   *   "Baseline history size" control has real effect. Defaults to
+   *   `ConfigEntity.CONFIG_DEFAULTS.sourceEval.baselineMax`.
+   */
+  constructor(
+    _scoring: DagServices.ScoringServiceInterface,
+    recordClamp: number,
+    seriesCap: number = ConfigEntity.CONFIG_DEFAULTS.sourceEval.baselineMax
+  ) {
     super();
     this.#recordClamp = recordClamp;
+    this.#seriesCap = seriesCap;
   }
 
   /**
@@ -115,13 +139,7 @@ export class SegmentFoldGather extends GatherStrategy {
 
       const contribution = rawContribution;
       const dk = contribution.dimensionKey;
-      const bucketKey = JSON.stringify({
-        'country': dk.country,
-        'daypart': dk.daypart,
-        'device': dk.device,
-        'geohash': dk.geohash,
-        'page': dk.page
-      });
+      const bucketKey = SegmentFoldGather.pocketIdFor(dk);
 
       let bucket = accumulator[bucketKey];
       if (bucket === undefined) {
@@ -162,7 +180,7 @@ export class SegmentFoldGather extends GatherStrategy {
 
       // Maintain bounded click-delta series for Kalman spike detection
       bucket.clickSeries.push(contribution.clickDelta);
-      if (bucket.clickSeries.length > SERIES_CAP) {
+      if (bucket.clickSeries.length > this.#seriesCap) {
         bucket.clickSeries.shift();
       }
 
@@ -172,7 +190,7 @@ export class SegmentFoldGather extends GatherStrategy {
 
       bucket.updatedAt = Date.now();
 
-      SegmentFoldGather.recomputeMetrics(bucket);
+      SegmentFoldGather.recomputeMetrics(bucket, this.#seriesCap);
 
       // ── Campaign attribution accumulators ────────────────────────────────────
       // Accumulate campaign spend (from spend_fact) and per-cell click counts
@@ -246,7 +264,30 @@ export class SegmentFoldGather extends GatherStrategy {
     return Promise.resolve();
   }
 
-  // ── Private static helpers ──────────────────────────────────────────────────
+  // ── Static helpers ────────────────────────────────────────────────────────────
+
+  /**
+   * Derive the pocket key for a dimension combination: a delimiter-joined,
+   * human-readable string, not a raw JSON object. This is the exact string
+   * surfaced app-wide as `pocketId` (accumulator map key → worker pocket
+   * messages → UI panels → Myrm prompts → graph explorer), so every consumer
+   * must treat it as an opaque identifier — never re-parse it into fields.
+   *
+   * `country`/`daypart`/`device`/`geohash` are fixed-format/enum values that
+   * never contain `POCKET_ID_DELIMITER`; `page` (an arbitrary canonical URL)
+   * is always the last segment, so it cannot introduce an ambiguous boundary.
+   * Null `device`/`page` render as `NULL_DIMENSION_TOKEN`.
+   */
+  static pocketIdFor(dimensionKey: GeoSegmentMetrics.DimensionKeyType): string {
+    const result = [
+      dimensionKey.country,
+      String(dimensionKey.daypart),
+      dimensionKey.device ?? NULL_DIMENSION_TOKEN,
+      dimensionKey.geohash,
+      dimensionKey.page ?? NULL_DIMENSION_TOKEN
+    ].join(POCKET_ID_DELIMITER);
+    return result;
+  }
 
   /**
    * Create a fresh `GeoSegmentMetrics.Type` bucket with zeroed counters,
@@ -328,8 +369,11 @@ export class SegmentFoldGather extends GatherStrategy {
    * keeping fold-time behaviour byte-identical across config reloads. Live config
    * changes are applied without re-ingest via the worker's recalc path, which
    * calls the same `EvaluateBucket.evaluate`.
+   *
+   * @param seriesCap - Bound on `cplSeries` length, sourced from the
+   *   configured `sourceEval.baselineMax` (see the constructor).
    */
-  private static recomputeMetrics(bucket: GeoSegmentMetrics.Type): void {
+  private static recomputeMetrics(bucket: GeoSegmentMetrics.Type, seriesCap: number): void {
     const { counters, cplSeries } = bucket;
 
     // CPL accumulation: append the current value to the bounded series so the
@@ -337,7 +381,7 @@ export class SegmentFoldGather extends GatherStrategy {
     const currentCpl = Metrics.cpl({ 'leads': counters.leadCount, 'spend': counters.spend });
     if (currentCpl !== null) {
       cplSeries.push(currentCpl);
-      if (cplSeries.length > SERIES_CAP) {
+      if (cplSeries.length > seriesCap) {
         cplSeries.shift();
       }
     }

@@ -103,12 +103,11 @@ export namespace CorefStage {
       }));
 
       const batchTriples: RdfTripleType[] = [];
+      const batchIris = iris.slice(batchStart, batchEnd);
+      const candidatesByIri = await candidateIndex.findCandidatesByIds(batchIris, TOP_K);
 
-      for (let i = batchStart; i < batchEnd; i++) {
-        const iri = iris[i];
-        if (iri === undefined) { continue; }
-
-        const candidates = await candidateIndex.findCandidatesById(iri, TOP_K);
+      for (const iri of batchIris) {
+        const candidates = candidatesByIri.get(iri) ?? [];
 
         for (const cand of candidates) {
           if (cand.iri === iri) { continue; }

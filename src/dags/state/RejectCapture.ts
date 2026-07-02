@@ -24,6 +24,7 @@ export namespace RejectCapture {
     | 'llm-fallback'
     | 'parse'
     | 'reify'
+    | 'schema-mapping'
     | 'validate-canonical';
 
   /**

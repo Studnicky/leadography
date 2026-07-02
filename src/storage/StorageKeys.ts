@@ -16,6 +16,10 @@ export const StorageKeys = {
   'LLM_BACKEND': 'leadography-llm-backend',
   /** Per-provider preferred model name map. */
   'LLM_PREFERRED_MODELS': 'leadography-llm-preferred-models',
+  /** Which tab ('tiers' | 'encodings') is active in the open map legend panel. */
+  'MAP_LEGEND_ACTIVE_TAB': 'leadography-map-legend-active-tab',
+  /** Whether the map legend panel is expanded (true) or collapsed to its toggle. */
+  'MAP_LEGEND_OPEN': 'leadography-map-legend-open',
   /** Myrm-driven onboarding state: { complete: boolean, step: number }. */
   'ONBOARDING': 'leadography-onboarding',
   /** User's chosen theme: { mode, schema, seed }, for cross-reload persistence. */

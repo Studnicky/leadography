@@ -165,6 +165,27 @@ export class InMemoryVecStore implements VectorStoreInterface {
     return this.query(collection, stored.vector, topK, filter);
   }
 
+  async queryByIds(
+    collection: string,
+    ids: readonly string[],
+    topK: number,
+    filter?: MetadataFilterType
+  ): Promise<ReadonlyMap<string, readonly ScoredItemType[]>> {
+    const col = this.#collections.get(collection);
+    if (col === undefined) {
+      throw SemanticError.create(`Collection "${collection}" does not exist.`);
+    }
+    const output = new Map<string, readonly ScoredItemType[]>();
+    for (const id of ids) {
+      const stored = col.items.get(id);
+      if (stored === undefined) {
+        continue;
+      }
+      output.set(id, await this.query(collection, stored.vector, topK, filter));
+    }
+    return output;
+  }
+
   upsert(collection: string, items: readonly EmbeddedItemType[]): Promise<void> {
     const col = this.#collections.get(collection);
     if (col === undefined) {

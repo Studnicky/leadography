@@ -9,6 +9,7 @@
 
 import React, { useState } from 'react';
 
+import { Button } from '../ui/button.js';
 import { Legend } from '../vocab/Legend.js';
 import { OntologyPalette } from '../vocab/OntologyPalette.js';
 import { TierVocab } from '../vocab/TierVocab.js';
@@ -41,6 +42,10 @@ const TOGGLE_STYLE: React.CSSProperties = {
   'padding': '3px 8px'
 };
 
+// This class only strips Button's own height/padding/hover-background defaults
+// so TOGGLE_STYLE's own sizing/appearance survives the swap unchanged.
+const _TOGGLE_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
+
 const EDGE_ITEMS: readonly { 'label': string; 'meaning': string }[] = [
   { 'label': 'identity',    'meaning': 'Same entity across sources' },
   { 'label': 'derivedFrom', 'meaning': 'Data lineage' },
@@ -51,16 +56,26 @@ const EDGE_ITEMS: readonly { 'label': string; 'meaning': string }[] = [
   { 'label': 'lead',        'meaning': 'Shared lead ID' }
 ];
 
+type GraphLegendProps = {
+  /**
+   * Live theme palette's role-name → RGBA map, or null to use the static
+   * fallback colors. Passed through to `TierVocab.resolve`/`OntologyPalette.resolve`
+   * so the legend swatches always match the colors actually rendered on the
+   * canvas, including on theme/palette change.
+   */
+  'palette'?: Record<string, [number, number, number, number]> | null;
+};
+
 /** Collapsible legend overlay for the graph canvas. */
-export function GraphLegend(): React.JSX.Element {
+export function GraphLegend({ palette = null }: GraphLegendProps): React.JSX.Element {
   const [open, setOpen] = useState(true);
 
   const tierItems = TierVocab.all().map((t) => {
-    return { 'label': t.label, 'meaning': t.meaning, 'swatch': t.rgba };
+    return { 'label': t.label, 'meaning': t.meaning, 'swatch': TierVocab.resolve(t.tier, palette) };
   });
 
   const nodeItems = OntologyPalette.all().map((e) => {
-    return { 'label': e.label, 'swatch': e.rgba };
+    return { 'label': e.label, 'swatch': OntologyPalette.resolve(e.classIri, palette) };
   });
 
   const edgeItems = EDGE_ITEMS.map((e) => {
@@ -73,15 +88,17 @@ export function GraphLegend(): React.JSX.Element {
 
   return (
     <div style={OVERLAY_STYLE}>
-      <button
+      <Button
         aria-label={open ? 'Hide legend' : 'Show legend'}
+        className={_TOGGLE_BUTTON_CLASS}
         onClick={() => { setOpen((v) => { return !v; }); }}
         style={TOGGLE_STYLE}
         title={open ? 'Hide legend' : 'Show legend'}
         type='button'
+        variant='ghost'
       >
         Legend
-      </button>
+      </Button>
       {open && (
         <div style={PANEL_STYLE}>
           <Legend title='Pocket Tiers' items={tierItems} />

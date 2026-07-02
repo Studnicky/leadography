@@ -1,19 +1,29 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 import type { CameraControlActionType } from '../machine/AppEvent.js';
 
 import { Dpad } from '../dpad/Dpad.js';
-import { GraphExplorer } from '../graph/GraphExplorer.js';
-import { LeadoMap } from '../map/LeadoMap.js';
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { StageControllerProvider } from './StageControllerProvider.js';
+import { StageErrorBoundary } from './StageErrorBoundary.js';
 import { StageModeControl } from './StageModeControl.js';
 import { useStageController } from './useStageController.js';
 
 const CONTAINER_STYLE: React.CSSProperties = {
   'height': '100%',
   'position': 'relative',
+  'width': '100%'
+};
+
+const STAGE_FALLBACK_STYLE: React.CSSProperties = {
+  'alignItems': 'center',
+  'color': 'var(--foreground-muted)',
+  'display': 'flex',
+  'fontSize': '12px',
+  'height': '100%',
+  'justifyContent': 'center',
   'width': '100%'
 };
 
@@ -33,16 +43,19 @@ const CAMERA_ACTIONS: Record<CameraControlActionType, (ctrl: ViewControllerInter
 };
 
 function StageContent(): React.JSX.Element {
-  const state = useAppState();
+  const { cameraCommand, mapMode } = useAppSelector(
+    (s) => {return { 'cameraCommand': s.cameraCommand, 'mapMode': s.mapMode };},
+    shallowEqual
+  );
   const stageController = useStageController();
-  const isGraph = state.mapMode === 'graph';
+  const isGraph = mapMode === 'graph';
 
-  const cameraCommandRef = useRef(state.cameraCommand);
-  cameraCommandRef.current = state.cameraCommand;
+  const cameraCommandRef = useRef(cameraCommand);
+  cameraCommandRef.current = cameraCommand;
   const stageControllerRef = useRef(stageController);
   stageControllerRef.current = stageController;
 
-  const nonce = state.cameraCommand?.nonce;
+  const nonce = cameraCommand?.nonce;
   useEffect(() => {
     if (nonce === undefined) {return;}
     const command = cameraCommandRef.current;
@@ -52,9 +65,41 @@ function StageContent(): React.JSX.Element {
     CAMERA_ACTIONS[command.action](ctrl);
   }, [nonce]);
 
+  // Code-split (F-T-6 step 1): the deck.gl (map) and cosmos.gl (graph) stacks
+  // are both heavy dependencies. Lazy-loading means only the mode the user
+  // actually selects at least once in a session pays for its JS — the other
+  // stack's bundle chunk is never fetched.
+  //
+  // Recreated (not module-level constants) whenever retryNonce changes — a
+  // React.lazy() object caches a REJECTED import forever; remounting the
+  // same reference after a chunk-load failure would just replay the cached
+  // rejection. A fresh lazy() reference is what makes the error boundary's
+  // Retry button genuinely re-attempt the fetch.
+  const [retryNonce, setRetryNonce] = useState(0);
+  const LeadoMap = useMemo(
+    () => {const result = lazy(async () => {
+      const m = await import('../map/LeadoMap.js');
+      return { 'default': m.LeadoMap };
+    });
+    return result;},
+    [retryNonce]
+  );
+  const GraphExplorer = useMemo(
+    () => {const result = lazy(async () => {
+      const m = await import('../graph/GraphExplorer.js');
+      return { 'default': m.GraphExplorer };
+    });
+    return result;},
+    [retryNonce]
+  );
+
   return (
     <div style={CONTAINER_STYLE}>
-      {isGraph ? <GraphExplorer /> : <LeadoMap />}
+      <StageErrorBoundary onRetry={() => { setRetryNonce((n) => { return n + 1; }); }}>
+        <Suspense fallback={<div style={STAGE_FALLBACK_STYLE}>Loading…</div>}>
+          {isGraph ? <GraphExplorer /> : <LeadoMap />}
+        </Suspense>
+      </StageErrorBoundary>
       <StageModeControl />
       <Dpad />
     </div>

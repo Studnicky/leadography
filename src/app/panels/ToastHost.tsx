@@ -13,8 +13,10 @@ import { useEffect } from 'react';
 
 import type { ToastType } from '../machine/ToastType.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
 
 const TOAST_TTL_MS = 6000;
 
@@ -29,9 +31,11 @@ function severityClass(severity: string | undefined): string {
 }
 
 export function ToastHost(): React.JSX.Element {
-  const state = useAppState();
+  const { anomalies, pockets, toasts } = useAppSelector(
+    (s) => {return { 'anomalies': s.anomalies, 'pockets': s.pockets, 'toasts': s.toasts };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
-  const toasts = state.toasts;
 
   useEffect(() => {
     // Each toast auto-dismisses after the TTL (empty list → no-op cleanup).
@@ -50,13 +54,13 @@ export function ToastHost(): React.JSX.Element {
 
   function handleToastClick(toast: ToastType): void {
     if (toast.severity !== 'critical' && toast.severity !== 'high') { return; }
-    const sorted = [...state.anomalies].sort((a, b) => {
+    const sorted = [...anomalies].sort((a, b) => {
       const order = (s: string): number => { return s === 'critical' ? 0 : 1; };
       return order(a.severity) - order(b.severity);
     });
     const anomaly = sorted[0];
     if (anomaly !== undefined) {
-      const pocket = state.pockets.get(anomaly.pocketId);
+      const pocket = pockets.get(anomaly.pocketId);
       if (pocket !== undefined) {
         dispatch({ 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 });
       }
@@ -87,18 +91,21 @@ export function ToastHost(): React.JSX.Element {
               severityClass(toast.severity)
             ].join(' ')}
           >
-            <button
+            <Button
               type='button'
-              className={['flex-1 text-left', isNavigable ? 'cursor-pointer' : 'cursor-default'].join(' ')}
+              variant='ghost'
+              className={['flex-1 justify-start h-auto p-0 text-left hover:bg-transparent', isNavigable ? 'cursor-pointer' : 'cursor-default'].join(' ')}
               onClick={() => { handleToastClick(toast); }}
             >
               {toast.message}
-            </button>
-            <button
-              className='text-[var(--foreground-muted)] hover:text-[var(--foreground)] ml-2 shrink-0'
-              onClick={() => { dispatch({ 'id': toast.id, 'type': 'DISMISS_TOAST' }); }}
+            </Button>
+            <Button
               type='button'
-            >×</button>
+              variant='ghost'
+              size='icon'
+              className='h-auto w-auto p-0 ml-2 shrink-0 text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-transparent'
+              onClick={() => { dispatch({ 'id': toast.id, 'type': 'DISMISS_TOAST' }); }}
+            >×</Button>
           </div>
         );
       })}

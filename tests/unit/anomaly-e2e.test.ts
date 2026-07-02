@@ -84,10 +84,10 @@ const CRM_ESP_PLATFORM_IDS = selectPlatforms('highlevel', 'hubspot', 'klaviyo', 
 
 // ── Valid schema enum sets (derived from Anomaly.Schema) ──────────────────────
 
-const VALID_CATEGORIES = new Set<string>(['signal-outlier', 'composite-outlier']);
+const VALID_CATEGORIES = new Set<string>(['signal-outlier', 'composite-outlier', 'tier-distribution']);
 const VALID_METRICS = new Set<string>([
   'cadence', 'contamination', 'delayedValue', 'monetization',
-  'platformTruth', 'suppression', 'validity', 'trafficQuality'
+  'platformTruth', 'suppression', 'validity', 'trafficQuality', 'tierDistribution'
 ]);
 const VALID_SEVERITIES = new Set<string>(['critical', 'high', 'medium']);
 
@@ -296,6 +296,24 @@ function makeNullMetrics(): GeoSegmentMetrics.MetricsType {
   };
 }
 
+/**
+ * Builds a `GeoSegmentMetrics.MetricsType` with only `tier` set; every other
+ * field (including all signal channels and trafficQuality) null. Used in
+ * tier-distribution detection tests, which read only `metrics.tier`.
+ */
+function makeTierMetrics(tier: GeoSegmentMetrics.MetricsType['tier']): GeoSegmentMetrics.MetricsType {
+  return {
+    'approvedLeadRate': null,
+    'confidence': null,
+    'cpl': null,
+    'margin': null,
+    'revenuePerLead': null,
+    'signals': null,
+    'tier': tier,
+    'trafficQuality': null
+  };
+}
+
 // ── Shared structural invariant checker ───────────────────────────────────────
 
 /**
@@ -308,6 +326,11 @@ function makeNullMetrics(): GeoSegmentMetrics.MetricsType {
  *   · reason is a non-empty string
  *   · |zScore| >= zScoreThreshold (anomaly could not have been emitted at a higher threshold)
  *   · populationStdDev > 0 (required for z-score to be meaningful)
+ *
+ * The last two checks are z-score-specific and don't apply to a
+ * 'tier-distribution' anomaly (a dataset-level finding, not a per-pocket
+ * z-score outlier — see Anomaly.Schema's field docs) — those are skipped for
+ * that category.
  *
  * @param anomalies        Anomalies to validate.
  * @param zScoreThreshold  The threshold passed to detect(); defaults to DEFAULT_CONFIG.
@@ -338,6 +361,9 @@ function assertAnomalyInvariants(
     assert.equal(typeof anomaly.reason, 'string');
     assert.ok(anomaly.reason.length > 0, 'reason must be non-empty');
     assert.equal(typeof anomaly.zScore, 'number');
+
+    if (anomaly.category === 'tier-distribution') {continue;}
+
     assert.ok(
       Math.abs(anomaly.zScore) >= zScoreThreshold,
       `|zScore| ${String(Math.abs(anomaly.zScore).toFixed(4))} < threshold ${String(zScoreThreshold)}`
@@ -923,4 +949,108 @@ test('anomaly detector — low trafficQuality outlier surfaces composite-outlier
   );
   assert.ok(Anomaly.validate(composite), 'composite anomaly must pass Anomaly.validate');
   assertAnomalyInvariants(anomalies);
+});
+
+// ── Tier-distribution detection (F-S-11 second half) ─────────────────────────
+//
+// A population-level check distinct from the per-metric z-score passes above:
+// if one tier holds ≥DEGENERATE_SHARE_THRESHOLD (0.95) of all pockets, that's
+// itself an anomaly regardless of any single pocket's signal values — the tier
+// scorer can be individually correct for every pocket and still produce a
+// degenerate population (e.g. a config/threshold problem pushing nearly every
+// pocket into 'poison'). `assertAnomalyInvariants` is NOT reused here since its
+// `populationStdDev > 0` / `|zScore| >= zScoreThreshold` checks are z-score
+// concepts that don't apply to this dataset-level category.
+
+describe('tier-distribution detection', () => {
+
+  test('degenerate distribution (100% poison) fires a tier-distribution anomaly', () => {
+    const pockets: AnomalyDetector.ScoredPocketType[] = Array.from(
+      { 'length': 20 },
+      (_, i) => {
+        return { 'metrics': makeTierMetrics('poison'), 'pocketId': `degenerate-${String(i)}` };
+      }
+    );
+
+    const anomalies = AnomalyDetector.detect(pockets);
+    const tierAnomaly = anomalies.find((a) => { return a.category === 'tier-distribution'; });
+
+    assert.ok(tierAnomaly !== undefined, 'expected a tier-distribution anomaly for a 100%-poison population');
+    assert.ok(Anomaly.validate(tierAnomaly), 'tier-distribution anomaly must pass Anomaly.validate');
+    assert.equal(tierAnomaly.metric, 'tierDistribution');
+    assert.equal(tierAnomaly.observedValue, 1);
+    assert.equal(tierAnomaly.severity, 'critical', '100% share must band to critical');
+    assert.match(tierAnomaly.reason, /poison/i);
+    assert.match(tierAnomaly.reason, /100\.0%/);
+  });
+
+  test('degenerate distribution just over threshold (96% poison) bands to medium, not critical', () => {
+    const pockets: AnomalyDetector.ScoredPocketType[] = [
+      ...Array.from({ 'length': 24 }, (_, i) => {
+        return { 'metrics': makeTierMetrics('poison'), 'pocketId': `degenerate96-poison-${String(i)}` };
+      }),
+      { 'metrics': makeTierMetrics('scale'), 'pocketId': 'degenerate96-scale-0' }
+    ]; // 24/25 = 0.96
+
+    const anomalies = AnomalyDetector.detect(pockets);
+    const tierAnomaly = anomalies.find((a) => { return a.category === 'tier-distribution'; });
+
+    assert.ok(tierAnomaly !== undefined, 'expected a tier-distribution anomaly at 96% share (above the 95% threshold)');
+    assert.equal(tierAnomaly.observedValue, 0.96);
+    assert.equal(tierAnomaly.severity, 'medium', '96% share must band to medium (below the 97% high floor, above the 95% threshold)');
+  });
+
+  test('degenerate distribution at 98% poison bands to high', () => {
+    const pockets: AnomalyDetector.ScoredPocketType[] = [
+      ...Array.from({ 'length': 49 }, (_, i) => {
+        return { 'metrics': makeTierMetrics('poison'), 'pocketId': `degenerate98-poison-${String(i)}` };
+      }),
+      { 'metrics': makeTierMetrics('scale'), 'pocketId': 'degenerate98-scale-0' }
+    ]; // 49/50 = 0.98
+
+    const anomalies = AnomalyDetector.detect(pockets);
+    const tierAnomaly = anomalies.find((a) => { return a.category === 'tier-distribution'; });
+
+    assert.ok(tierAnomaly !== undefined, 'expected a tier-distribution anomaly at 98% share');
+    assert.equal(tierAnomaly.observedValue, 0.98);
+    assert.equal(tierAnomaly.severity, 'high', '98% share must band to high (at/above the 97% floor, below 100%)');
+  });
+
+  test('healthy mix (tiers spread across the population) does not fire', () => {
+    const pockets: AnomalyDetector.ScoredPocketType[] = [
+      ...Array.from({ 'length': 5 }, (_, i) => { return { 'metrics': makeTierMetrics('poison'), 'pocketId': `healthy-poison-${String(i)}` }; }),
+      ...Array.from({ 'length': 5 }, (_, i) => { return { 'metrics': makeTierMetrics('scale'), 'pocketId': `healthy-scale-${String(i)}` }; }),
+      ...Array.from({ 'length': 5 }, (_, i) => { return { 'metrics': makeTierMetrics('watchlist'), 'pocketId': `healthy-watchlist-${String(i)}` }; }),
+      ...Array.from({ 'length': 5 }, (_, i) => { return { 'metrics': makeTierMetrics('uncertain'), 'pocketId': `healthy-uncertain-${String(i)}` }; })
+    ]; // 5/20 = 25% each — nowhere near the 95% threshold
+
+    const anomalies = AnomalyDetector.detect(pockets);
+    const tierAnomaly = anomalies.find((a) => { return a.category === 'tier-distribution'; });
+
+    assert.equal(tierAnomaly, undefined, 'a healthy 25%-each tier mix must not fire a tier-distribution anomaly');
+  });
+
+  test('all-null-tier pockets (never scored) no-op — no tier-distribution anomaly', () => {
+    const pockets: AnomalyDetector.ScoredPocketType[] = Array.from(
+      { 'length': 20 },
+      (_, i) => { return { 'metrics': makeTierMetrics(null), 'pocketId': `unscored-${String(i)}` }; }
+    );
+
+    const anomalies = AnomalyDetector.detect(pockets);
+    const tierAnomaly = anomalies.find((a) => { return a.category === 'tier-distribution'; });
+
+    assert.equal(tierAnomaly, undefined, 'a population with no scored tiers must not fire a tier-distribution anomaly');
+  });
+
+  test('empty pocket population no-ops for the tier-distribution check specifically', () => {
+    // The global minPopulationSize gate already returns [] for an empty array
+    // (covered by the existing "population smaller than minPopulationSize"
+    // test above) — this asserts the tier-distribution check itself is also
+    // safe against an empty array if ever called at a lower minPopulationSize.
+    const anomalies = AnomalyDetector.detect([], { 'minPopulationSize': 0 });
+    const tierAnomaly = anomalies.find((a) => { return a.category === 'tier-distribution'; });
+
+    assert.equal(tierAnomaly, undefined, 'an empty pocket population must not fire a tier-distribution anomaly');
+  });
+
 });

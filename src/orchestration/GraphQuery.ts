@@ -151,8 +151,17 @@ type DiscoveredEdgeType = {
   'src': string;
 };
 
-const MAX_DEPTH     = 3;
-const DEFAULT_LIMIT = 500;
+/**
+ * Sentinel `entityIri` value requesting a full-fidelity load: every
+ * individual record (Click/Lead/Postback/Quality/Spend/Campaign fact) plus
+ * their identity/provenance/dimension-hub edges, not a seeded BFS. No
+ * protocol change needed — `worker.ts`'s `graph:query` handler is a thin
+ * pass-through to `GraphQuery.handle`, so this is recognized entirely here.
+ */
+const FULL_GRAPH_SENTINEL = 'urn:leadography:graph:full-load' as const;
+
+/** Concurrency batch size for `_handleFull`'s per-record neighbor-discovery and decode passes. */
+const FULL_LOAD_BATCH_SIZE = 200;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -241,27 +250,42 @@ function predicateAllowed(
  * Typed subgraph BFS handler.
  *
  * `handle(msg, graphStore)` — executes BFS from `msg.entityIri`, respects
- * `msg.depth` (capped at MAX_DEPTH), `msg.limit`, `msg.edgeFilter`, and
- * `msg.nodeTypeFilter`, then decodes each visited node into an ontology-classed,
- * labeled `GraphNodeType`. Dimension join-keys route through synthetic hub
- * nodes; identity join-keys stay direct record↔record edges.
+ * `msg.depth`, `msg.limit`, `msg.edgeFilter`, and `msg.nodeTypeFilter`, then
+ * decodes each visited node into an ontology-classed, labeled `GraphNodeType`.
+ * Dimension join-keys route through synthetic hub nodes; identity join-keys
+ * stay direct record↔record edges. Neither `depth` nor `limit` is silently
+ * capped — full-fidelity graph exploration is the product target (F-M-4); a
+ * caller that wants a bounded query (e.g. a focused click-to-expand) passes
+ * its own `depth`/`limit` explicitly.
+ *
+ * `msg.entityIri === FULL_GRAPH_SENTINEL` routes to `_handleFull`: every
+ * individual record in the graph, decoded and edge-connected in one pass,
+ * independent of any seed's reachability.
  */
 export class GraphQuery {
+
+  /** Sentinel `entityIri` requesting a full-fidelity load (see module doc). */
+  static readonly FULL_GRAPH_SENTINEL = FULL_GRAPH_SENTINEL;
 
   /**
    * Execute the graph:query BFS and return the typed subgraph.
    *
    * Every emitted edge references a node that is present in the returned node
-   * set — high-fan-out hub spokes beyond `limit` are dropped rather than
-   * force-materialized (the UI expands further on demand). On decode failure a
-   * data-graph node is recorded with `class: 'unknown'`, never silently dropped.
+   * set. `depth`/`limit` are honored exactly as given (no default cap) — a
+   * bound is only ever applied when the caller supplies one. On decode
+   * failure a data-graph node is recorded with `class: 'unknown'`, never
+   * silently dropped.
    */
   static async handle(
     msg: Protocol.GraphQueryMsgType,
     graphStore: GraphStoreAdapterInterface
   ): Promise<Protocol.GraphSubgraphType> {
-    const depth      = Math.min(msg.depth, MAX_DEPTH);
-    const limit      = msg.limit ?? DEFAULT_LIMIT;
+    if (msg.entityIri === FULL_GRAPH_SENTINEL) {
+      return await GraphQuery._handleFull(graphStore, msg.edgeFilter, msg.nodeTypeFilter);
+    }
+
+    const depth      = msg.depth;
+    const limit      = msg.limit ?? Number.POSITIVE_INFINITY;
     const edgeFilter = msg.edgeFilter;
     const typeFilter = msg.nodeTypeFilter !== undefined
       ? new Set(msg.nodeTypeFilter)
@@ -323,6 +347,93 @@ export class GraphQuery {
       'edges':         edges,
       'nodes':         nodes,
       'nodesExplored': nodesExplored
+    };
+  }
+
+  /**
+   * Full-fidelity load: every individual record (Click/Lead/Postback/Quality/
+   * Spend/Campaign fact) in the data graph, decoded and edge-connected in one
+   * pass — not a seed-dependent BFS, so records with no shared campaign/offer/
+   * identity key still appear (a seeded BFS could never reach them).
+   *
+   * 1. Enumerate every subject carrying `recordType` — this IS every
+   *    individual record, in a single triple-pattern query.
+   * 2. Run one neighbor-discovery pass per record (the same identity/
+   *    provenance/dimension-hub/identity-key discovery `handle`'s BFS uses)
+   *    to pick up synthetic hub nodes (campaign/offer) and every edge. A
+   *    second pass from the hubs themselves would be redundant: every record
+   *    already contributes its own record→hub edge, so the hub's spokes are
+   *    fully covered from the record side.
+   * 3. Decode every visited IRI (records and hubs alike) via `_decodeNode`.
+   */
+  private static async _handleFull(
+    graphStore: GraphStoreAdapterInterface,
+    edgeFilter: Protocol.GraphQueryMsgType['edgeFilter'],
+    nodeTypeFilter: Protocol.GraphQueryMsgType['nodeTypeFilter']
+  ): Promise<Protocol.GraphSubgraphType> {
+    const dataNode = DataFactory.namedNode(LeadographyIris.dataGraph);
+    const recordTypeTriples = await graphStore.getTriples({
+      'graph':     dataNode,
+      'predicate': DataFactory.namedNode(LeadographyIris.recordTypePred)
+    });
+
+    const visited = new Set<string>();
+    for (const t of recordTypeTriples.data ?? []) {
+      if (t.subject.termType === 'NamedNode') { visited.add(t.subject.value); }
+    }
+
+    const records = Array.from(visited);
+    const edges: Protocol.GraphEdgeType[] = [];
+    const edgeKeys = new Set<string>();
+
+    // Each record's neighbor discovery is independent (own graph-store
+    // queries, no shared read) — batching in parallel, combined with the
+    // TripleIndex the store now maintains, keeps this phase a small fraction
+    // of the full-load cost (~25ms of ~5.6s at 4,200 records in profiling;
+    // the dominant cost is LeadographyRegistry.fromQuads in the decode phase
+    // below, a vendored @studnicky/json-tology call outside this module).
+    for (let i = 0; i < records.length; i += FULL_LOAD_BATCH_SIZE) {
+      const batch = records.slice(i, i + FULL_LOAD_BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map((src) => {const result = GraphQuery._findNeighbors(src, graphStore, edgeFilter);
+          return result;})
+      );
+      for (const discovered of batchResults) {
+        for (const edge of discovered) {
+          visited.add(edge.dst);
+
+          const edgeKey = `${edge.src}|${edge.dst}|${edge.predicate}`;
+          if (!edgeKeys.has(edgeKey)) {
+            edgeKeys.add(edgeKey);
+            edges.push({
+              'dst':            edge.dst,
+              'predicate':      edge.predicate,
+              'predicateLabel': PREDICATE_LABEL.get(edge.predicate) ?? iriSuffix(edge.predicate),
+              'src':            edge.src
+            });
+          }
+        }
+      }
+    }
+
+    const typeFilter = nodeTypeFilter !== undefined ? new Set(nodeTypeFilter) : null;
+    const nodes: Protocol.GraphNodeType[] = [];
+    const toDecode = Array.from(visited);
+    for (let i = 0; i < toDecode.length; i += FULL_LOAD_BATCH_SIZE) {
+      const batch = toDecode.slice(i, i + FULL_LOAD_BATCH_SIZE);
+      const decoded = await Promise.all(batch.map((iri) => {const result = GraphQuery._decodeNode(iri, graphStore);
+        return result;}));
+      for (const node of decoded) {
+        if (typeFilter !== null && !typeFilter.has(node.class)) { continue; }
+        nodes.push(node);
+      }
+    }
+
+    return {
+      'depth':         1,
+      'edges':         edges,
+      'nodes':         nodes,
+      'nodesExplored': visited.size
     };
   }
 

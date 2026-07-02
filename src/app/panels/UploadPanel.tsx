@@ -7,13 +7,17 @@
 
 import { useRef, useState } from 'react';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function UploadPanel(): React.JSX.Element {
-  const state = useAppState();
+  const { cap, ingestProgress, recordCount } = useAppSelector(
+    (s) => {return { 'cap': s.cap, 'ingestProgress': s.ingestProgress, 'recordCount': s.recordCount };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
 
   const [isDragging, setIsDragging] = useState(false);
@@ -29,7 +33,7 @@ export function UploadPanel(): React.JSX.Element {
         role='button'
         tabIndex={0}
         className={[
-          'border-2 border-dashed rounded cursor-pointer p-3 text-center transition-colors',
+          'border-2 border-dashed rounded-md cursor-pointer p-3 text-center transition-colors',
           isDragging
             ? 'border-[var(--primary)] bg-[var(--surface-raised)]'
             : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]'
@@ -73,15 +77,15 @@ export function UploadPanel(): React.JSX.Element {
         <p className="text-[11px] text-[var(--foreground-muted)]">CSV · JSON · NDJSON · .gz — repeated uploads accumulate</p>
       </div>
 
-      {state.cap > 0 && (
+      {cap > 0 && (
         <p className="font-mono text-[11px] text-[var(--foreground-muted)] mt-1.5">
-          {state.recordCount.toLocaleString()} / {state.cap.toLocaleString()} cap
+          {recordCount.toLocaleString()} / {cap.toLocaleString()} cap
         </p>
       )}
 
-      {state.ingestProgress.size > 0 && (
+      {ingestProgress.size > 0 && (
         <ul className="mt-1.5 space-y-0.5 list-none p-0">
-          {Array.from(state.ingestProgress.values()).map(u => {return (
+          {Array.from(ingestProgress.values()).map(u => {return (
             <li key={u.uploadId} className="font-mono text-[11px] text-[var(--foreground-muted)]">
               {u.uploadId.slice(-12)} — {u.acceptedCount.toLocaleString()} accepted · {u.rejectCount.toLocaleString()} rejected
             </li>

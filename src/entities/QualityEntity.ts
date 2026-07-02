@@ -24,6 +24,7 @@ import {
   TemporalBlock
 } from '../schemas/blocks.js';
 import { BooleanFlagPrimitive } from '../schemas/BooleanFlagPrimitive.js';
+import { DevicePrimitive } from '../schemas/DevicePrimitive.js';
 import { EmailPrimitive } from '../schemas/EmailPrimitive.js';
 import { LifecycleStagePrimitive } from '../schemas/LifecycleStagePrimitive.js';
 import { NotesPrimitive } from '../schemas/NotesPrimitive.js';
@@ -39,6 +40,12 @@ const QualitySpecific = {
       'default': null,
       'description': 'True if the contact filed a spam or abuse complaint. Complaint flags trigger suppression and affiliate penalty workflows.',
       'x-jt-predicate': LeadographyIris.complaintPred
+    },
+    'device': {
+      'anyOf': [{ '$ref': DevicePrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': "Device type matched to the originating lead's submission (e.g. 'mobile', 'desktop'). Key dimension for device-split quality analysis.",
+      'x-jt-predicate': LeadographyIris.devicePred
     },
     'email': {
       'anyOf': [{ '$ref': EmailPrimitive.$id }, { 'type': 'null' }],

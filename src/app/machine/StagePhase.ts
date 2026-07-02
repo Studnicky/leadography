@@ -6,6 +6,7 @@
 
 export const StagePhase = Object.freeze({
   'embedding': 'embedding',
+  'error': 'error',
   'idle': 'idle',
   'loading': 'loading',
   'ready': 'ready',

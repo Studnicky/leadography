@@ -19,7 +19,8 @@
 
 import type { MyrmMood } from '../../myrm/MyrmMood.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 
 type AgentStatusType = {
   'error': boolean;
@@ -34,7 +35,10 @@ export function useMyrmMood(
   agentStatus: AgentStatusType,
   isListening: boolean
 ): MyrmMood.Type {
-  const state = useAppState();
+  const { anomalies, stagePhase, variant } = useAppSelector(
+    (s) => {return { 'anomalies': s.anomalies, 'stagePhase': s.stage.phase, 'variant': s.variant };},
+    shallowEqual
+  );
 
   if (agentStatus.error) {
     return 'confused';
@@ -46,7 +50,7 @@ export function useMyrmMood(
       case 'hits':       return 'hits';
       case 'querying':   return 'querying';
       case 'speaking':   return 'speaking';
-      case 'thinking':   return state.stage.phase === 'embedding' ? 'deep' : 'thinking';
+      case 'thinking':   return stagePhase === 'embedding' ? 'deep' : 'thinking';
       default:           return 'thinking';
     }
   }
@@ -59,20 +63,20 @@ export function useMyrmMood(
     return 'alert';
   }
 
-  if (state.stage.phase === 'loading' || state.stage.phase === 'reifying') {
+  if (stagePhase === 'loading' || stagePhase === 'reifying') {
     return 'processing';
   }
-  if (state.stage.phase === 'embedding') {
+  if (stagePhase === 'embedding') {
     return 'indexing';
   }
-  if (state.anomalies.some((a) => { return a.severity === 'critical'; })) {
+  if (anomalies.some((a) => { return a.severity === 'critical'; })) {
     return 'alert';
   }
 
   if (isListening) {
     return 'listening';
   }
-  if (state.variant === 'empty') {
+  if (variant === 'empty') {
     return 'dormant';
   }
   if (agentStatus.isDegraded) {

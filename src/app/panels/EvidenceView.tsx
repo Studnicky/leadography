@@ -13,10 +13,15 @@ import React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
+import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
 import { TierVocab } from '../vocab/TierVocab.js';
+import { ExperimentDeepLink } from './ExperimentDeepLink.js';
 
 // ── Label + format tables ────────────────────────────────────────────────────
 
@@ -165,17 +170,19 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
 // ── Public component ─────────────────────────────────────────────────────────
 
 export function EvidenceView(): React.JSX.Element {
-  const state = useAppState();
-  const ev = state.evidence;
-  const narrative = state.narrative;
+  const { 'evidence': ev, narrative } = useAppSelector(
+    (s) => {return { 'evidence': s.evidence, 'narrative': s.narrative };},
+    shallowEqual
+  );
+  const dispatch = useDispatch();
 
   if (ev.status === 'idle') { return <></>; }
 
   return (
     <section aria-label="Evidence">
       <h4>Evidence</h4>
-      {ev.status === 'loading' && <p>Loading…</p>}
-      {ev.status === 'error' && <p>Error: {ev.message}</p>}
+      {ev.status === 'loading' && <Spinner label="Loading evidence…" />}
+      {ev.status === 'error' && <p className='text-[var(--severity-critical)]'>Evidence failed: {ev.message}</p>}
       {ev.status === 'loaded' && (
         <>
           <dl>
@@ -206,6 +213,24 @@ export function EvidenceView(): React.JSX.Element {
               </>
             )}
           </dl>
+          <div className='flex gap-2 my-2'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', ev.evidence.pocketId); }}
+            >
+              Run holdout test
+            </Button>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => { ExperimentDeepLink.open(dispatch, 'landing', ev.evidence.pocketId); }}
+            >
+              Compare landing pages
+            </Button>
+          </div>
           <InputsBreakdown inputs={ev.evidence.inputs} />
           {narrative !== null && (
             <section aria-label="Narrative">

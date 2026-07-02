@@ -4,26 +4,28 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
 const SEEK_THROTTLE_MS = 200;
 
 export function usePlaybackController(): { 'animTimeMs': number } {
-  const state = useAppState();
+  const { playCursorMs, playState, timeline } = useAppSelector(
+    (s) => {return { 'playCursorMs': s.playCursorMs, 'playState': s.playState, 'timeline': s.timeline };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
 
-  const [animTimeMs, setAnimTimeMs] = useState(state.playCursorMs);
+  const [animTimeMs, setAnimTimeMs] = useState(playCursorMs);
 
   const rafRef = useRef<number | null>(null);
   const lastSeekRealMsRef = useRef<number>(0);
   const lastBucketIdxRef = useRef<number>(0);
-  const animTimeMsRef = useRef<number>(state.playCursorMs);
-
-  const { playCursorMs, playState, timeline } = state;
+  const animTimeMsRef = useRef<number>(playCursorMs);
 
   // Sync animation cursor when external SEEK changes playCursorMs (slider drag, etc.)
   useEffect(() => {

@@ -136,6 +136,8 @@ class VecStoreGuard {
         return result; },
       'queryById': function() { const result = Promise.reject(new Error(msg));
         return result; },
+      'queryByIds': function() { const result = Promise.reject(new Error(msg));
+        return result; },
       'upsert': function() { const result = Promise.reject(new Error(msg));
         return result; }
     };

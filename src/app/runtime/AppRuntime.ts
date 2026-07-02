@@ -27,9 +27,9 @@ import { ThemePreference } from '../../storage/ThemePreference.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
 import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
+import { ColorSeed } from '../theme/ColorSeed.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
-import { PALETTE_PRESETS } from '../theme/PalettePresets.js';
 import { RoleSchemaRegistry } from '../theme/RoleSchemaRegistry.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
@@ -67,7 +67,10 @@ class WorkerMsgToEvent {
       return { 'pockets': msg.pockets, 'type': 'AGGREGATE_DELTA' };
     }
     if (msg.type === 'reject:row') {
-      return { 'row': msg.row, 'type': 'REJECT_ROW' };
+      return { 'rows': msg.rows, 'type': 'REJECT_ROW' };
+    }
+    if (msg.type === 'ingest:error') {
+      return { 'message': msg.message, 'stage': msg.stage, 'type': 'INGEST_ERROR', 'uploadId': msg.uploadId };
     }
     if (msg.type === 'query:result') {
       const payload = msg.payload;
@@ -76,11 +79,14 @@ class WorkerMsgToEvent {
       }
       return { 'payload': payload, 'queryId': msg.queryId, 'type': 'DRILLDOWN_RESULT' };
     }
+    if (msg.type === 'query:error') {
+      return { 'message': msg.message, 'projection': msg.projection, 'queryId': msg.queryId, 'type': 'QUERY_ERROR' };
+    }
     if (msg.type === 'semantic:result') {
       return { 'hits': msg.hits, 'queryId': msg.queryId, 'type': 'SEMANTIC_RESULT' };
     }
     if (msg.type === 'insight:result') {
-      return { 'columns': msg.columns, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
+      return { 'columns': msg.columns, 'queryId': msg.queryId, 'ready': msg.ready, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
     }
     if (msg.type === 'insight:catalog') {
       return { 'presets': msg.presets, 'queryId': msg.queryId, 'type': 'INSIGHT_CATALOG' };
@@ -228,13 +234,12 @@ export class AppRuntime {
     this._worker.send({ 'queryId': `catalog-${Date.now()}`, 'type': 'insight:list' });
 
     // Derive the initial palette from the user's persisted theme choice,
-    // falling back to the default preset when nothing has been saved yet.
+    // falling back to the default seed set when nothing has been saved yet.
     const persistedTheme = ThemePreference.load();
-    const startupPreset  = PALETTE_PRESETS[0];
     void this._bus.publish('event', {
       'mode': persistedTheme?.mode ?? 'dark',
-      'schema': persistedTheme?.schema ?? startupPreset.schema,
-      'seed': persistedTheme?.seed ?? startupPreset.seed,
+      'schema': persistedTheme?.schema ?? 'leadography',
+      'seeds': [...(persistedTheme?.seeds ?? ColorSeed.DEFAULT_SEEDS)],
       'type': 'SET_THEME'
     });
 
@@ -294,10 +299,20 @@ export class AppRuntime {
       'derivePalette': async (effect) => {
         const roleSchema = RoleSchemaRegistry[effect.schema] ?? leadographyRoleSchema;
         const engineState = await iridisEngine.run({
-          'colors': [effect.seed],
-          'contrast': { 'level': effect.mode === 'dark' ? 'AAA' : 'AA' },
+          'colors': [...effect.seeds],
+          // iridis exists FOR accessibility (F-U-6) — every text-bearing
+          // contrastPair in the schema now declares its own AAA (7:1)
+          // minRatio directly (in both modes, not just dark), so no blanket
+          // `contrast.level` floor is set here: that global floor applies
+          // indiscriminately to every declared pair, including the
+          // chart-*/background pairs that are deliberately kept at the
+          // non-text 3:1 UI-component floor. `runtime.framing` drives the
+          // role schema's lightness ladder to a genuinely distinct
+          // light-mode palette (mirrored around the midpoint) instead of
+          // resolving the same values under a different contrast floor.
           'metadata': { 'cssVarPrefix': '--' },
-          'roles': roleSchema
+          'roles': roleSchema,
+          'runtime': { 'framing': effect.mode }
         });
         const palette = buildPaletteArtifact(engineState);
         await this._bus.publish('event', { 'palette': palette, 'type': 'PALETTE_DERIVED' });
@@ -308,8 +323,12 @@ export class AppRuntime {
         const llmConfig = await LlmProvider.resolveConfig();
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
-        for (const item of plan) {
-          const exp = await Generators.generateExport({
+        // F-PERF-12: generation is independent per platform — run all exports
+        // concurrently instead of one-at-a-time. The worker sends below stay
+        // sequential and in plan order: overlapping 'upload' messages would
+        // race worker.ts's shared module-level ingest state.
+        const exports = await Promise.all(plan.map((item) => {
+          const result = Generators.generateExport({
             'options': {
               'anchorJitterDeg': gc.anchorJitterDeg,
               'approvalRateTierA': gc.approvalRateTierA,
@@ -331,6 +350,12 @@ export class AppRuntime {
               ...(gc.targetCountries.length === 1 ? { 'targetCountry': gc.targetCountries[0] } : {})
             }
           });
+          return result;
+        }));
+        for (let i = 0; i < plan.length; i++) {
+          const item = plan[i];
+          const exp = exports[i];
+          if (item === undefined || exp === undefined) { continue; }
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
           if (llmConfig !== null) {

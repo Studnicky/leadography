@@ -8,15 +8,81 @@
  * @module
  */
 
+import { useMemo, useState } from 'react';
+
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { AppEventType } from '../machine/AppEvent.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
+import { Button } from '../ui/button.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
+import { BottomPanelLayout } from './BottomPanelLayout.js';
+
+const SEVERITY_ORDER: readonly Anomaly.Type['severity'][] = ['critical', 'high', 'medium'];
+
+const SEVERITY_TEXT_CLASS: Record<Anomaly.Type['severity'], string> = {
+  'critical': 'text-[var(--severity-critical)]',
+  'high': 'text-[var(--severity-high)]',
+  'medium': 'text-[var(--severity-medium)]'
+};
+
+const SEVERITY_BADGE_CLASS: Record<Anomaly.Type['severity'], string> = {
+  'critical': 'font-mono text-[10px] text-[var(--severity-critical)] border-[var(--severity-critical)]/30',
+  'high': 'font-mono text-[10px] text-[var(--severity-high)] border-[var(--severity-high)]/30',
+  'medium': 'font-mono text-[10px] text-[var(--severity-medium)] border-[var(--severity-medium)]/30'
+};
+
+// ── SeveritySummary — the left utility bar (mirrors RejectPanel's ── ────────
+// ReasonSummary click-to-filter pattern, applied to the one other bottom
+// panel with a natural category breakdown to filter by).
+
+type SeveritySummaryPropsType = {
+  'activeFilter': Anomaly.Type['severity'] | null;
+  'counts': Record<Anomaly.Type['severity'], number>;
+  'onSelect': (severity: Anomaly.Type['severity']) => void;
+};
+
+function SeveritySummary({ activeFilter, counts, onSelect }: SeveritySummaryPropsType): React.JSX.Element {
+  return (
+    <div className='rounded border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-2'>
+      <div className='flex items-center justify-between mb-1.5'>
+        <h3 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide'>By severity</h3>
+        {activeFilter !== null && (
+          <Button type='button' variant='link' onClick={() => { onSelect(activeFilter); }} className='h-auto p-0 text-[10px]'>
+            Clear filter
+          </Button>
+        )}
+      </div>
+      <ul className='space-y-0.5'>
+        {SEVERITY_ORDER.filter(s => { return counts[s] > 0; }).map(severity => {
+          const isActive = activeFilter === severity;
+          return (
+            <li key={severity}>
+              <Button
+                type='button'
+                variant='ghost'
+                onClick={() => { onSelect(severity); }}
+                aria-pressed={isActive}
+                className={[
+                  'w-full h-auto justify-between gap-2 rounded px-1 py-0.5 text-left font-normal',
+                  isActive ? 'bg-[var(--primary)]/15 hover:bg-[var(--primary)]/15' : 'hover:bg-[var(--border-subtle)]'
+                ].join(' ')}
+              >
+                <span className={`text-[12px] capitalize ${SEVERITY_TEXT_CLASS[severity]}`}>{severity}</span>
+                <Badge variant='outline' className={SEVERITY_BADGE_CLASS[severity]}>{counts[severity]}</Badge>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
 type AnomalyRowProps = {
   readonly 'anomaly': Anomaly.Type;
@@ -40,22 +106,27 @@ function AnomalyRow({ anomaly, dispatch, pocket }: AnomalyRowProps): React.JSX.E
   return (
     <li className='py-1.5 text-[12px]'>
       <div className='flex items-center justify-between gap-2'>
-        <button
+        <div className='flex items-center gap-2'>
+          <Badge variant='outline' className={SEVERITY_BADGE_CLASS[anomaly.severity]}>{anomaly.severity}</Badge>
+          <Button
+            type='button'
+            variant='link'
+            onClick={handleSelectPocket}
+            className='h-auto p-0 font-mono font-semibold text-[var(--foreground)] hover:text-[var(--primary)]'
+            title='Select pocket and fly to on map'
+          >
+            {anomaly.pocketId}
+          </Button>
+        </div>
+        <Button
           type='button'
-          onClick={handleSelectPocket}
-          className='font-mono font-semibold text-[var(--foreground)] hover:text-[var(--primary)] hover:underline text-left'
-          title='Select pocket and fly to on map'
-        >
-          {anomaly.pocketId}
-        </button>
-        <button
-          type='button'
+          variant='link'
           onClick={handleExplain}
-          className='text-[11px] text-[var(--foreground-muted)] hover:text-[var(--primary)] shrink-0'
+          className='h-auto p-0 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--primary)] hover:no-underline shrink-0'
           title='Ask Myrm to explain this anomaly'
         >
           Explain
-        </button>
+        </Button>
       </div>
       <span className='text-[var(--foreground-muted)]'>{Humanize.label(anomaly.metric)} ({anomaly.category})</span>
       <div className='text-[var(--foreground-muted)] text-[11px] mt-0.5'>{anomaly.reason}</div>
@@ -64,97 +135,74 @@ function AnomalyRow({ anomaly, dispatch, pocket }: AnomalyRowProps): React.JSX.E
 }
 
 export function AnomalyPanel(): React.JSX.Element {
-  const state = useAppState();
+  const { anomalies, pockets } = useAppSelector(
+    (s) => {return { 'anomalies': s.anomalies, 'pockets': s.pockets };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
-  const { anomalies } = state;
+  const [severityFilter, setSeverityFilter] = useState<Anomaly.Type['severity'] | null>(null);
+
+  // Memoized on `anomalies` (only a new reference on genuine ANOMALIES_DETECTED
+  // updates) so this doesn't re-run every render (F-PERF-3). Called
+  // unconditionally, before the empty-state early return, per the Rules of Hooks.
+  const counts = useMemo(() => {
+    const result: Record<Anomaly.Type['severity'], number> = { 'critical': 0, 'high': 0, 'medium': 0 };
+    for (const a of anomalies) { result[a.severity] += 1; }
+    return result;
+  }, [anomalies]);
+
+  const visible = useMemo(() => {
+    const bySeverity = severityFilter === null ? anomalies : anomalies.filter(a => { return a.severity === severityFilter; });
+    const rank: Record<Anomaly.Type['severity'], number> = { 'critical': 0, 'high': 1, 'medium': 2 };
+    return [...bySeverity].sort((a, b) => { return rank[a.severity] - rank[b.severity]; });
+  }, [anomalies, severityFilter]);
+
+  function handleSeveritySelect(severity: Anomaly.Type['severity']): void {
+    setSeverityFilter(prev => { return prev === severity ? null : severity; });
+  }
+
+  const header = (
+    <div className='flex flex-col gap-1'>
+      <h2 className='text-[13px] font-semibold text-[var(--foreground)] flex items-center gap-2'>
+        Anomalies
+        <Badge variant='outline' className='font-mono text-[11px]'>{anomalies.length}</Badge>
+      </h2>
+      <p className='text-[var(--foreground-muted)] text-[11px]'>
+        Flagged by <TermHint term='z-score' /> analysis — pockets whose metric deviates from the session cohort.
+      </p>
+    </div>
+  );
 
   if (anomalies.length === 0) {
     return (
-      <section aria-label='Anomalies' className='p-3 h-full flex flex-col'>
-        <h3 className='text-[13px] font-semibold text-[var(--foreground)] mb-2'>Anomalies</h3>
-        <p className='flex-1 flex items-center justify-center text-[var(--foreground-muted)] text-[13px]'>
-          No anomalies detected.
-        </p>
-      </section>
+      <BottomPanelLayout
+        header={header}
+        utility={<span className='text-[11px] text-[var(--foreground-muted)]'>No anomalies to group by yet.</span>}
+        table={
+          <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
+            No anomalies detected.
+          </p>
+        }
+      />
     );
   }
 
-  const critical = anomalies.filter(a => { return a.severity === 'critical'; });
-  const high = anomalies.filter(a => { return a.severity === 'high'; });
-  const medium = anomalies.filter(a => { return a.severity === 'medium'; });
-
   return (
-    <section aria-label='Anomalies' className='p-3 h-full overflow-y-auto'>
-      <h3 className='text-[13px] font-semibold text-[var(--foreground)] flex items-center gap-2 mb-1'>
-        Anomalies
-        <Badge variant='outline' className='font-mono text-[11px]'>{anomalies.length}</Badge>
-      </h3>
-      <p className='text-[var(--foreground-muted)] text-[11px] mb-3'>
-        Flagged by <TermHint term='z-score' /> analysis — pockets whose metric deviates from the session cohort.
-      </p>
-
-      {critical.length > 0 && (
-        <div className='mb-3'>
-          <h4 className='text-[12px] font-semibold flex items-center gap-2 mb-1'>
-            <span className='text-[var(--severity-critical)]'>Critical</span>
-            <Badge variant='outline' className='font-mono text-[10px] text-[var(--severity-critical)] border-[var(--severity-critical)]/30'>
-              {critical.length}
-            </Badge>
-          </h4>
-          <ul className='divide-y divide-[var(--border-subtle)]'>
-            {critical.map((a, i) => { return (
-              <AnomalyRow
-                key={`${a.pocketId}-${a.metric}-${String(i)}`}
-                anomaly={a}
-                dispatch={dispatch}
-                pocket={state.pockets.get(a.pocketId)}
-              />
-            ); })}
-          </ul>
-        </div>
-      )}
-
-      {high.length > 0 && (
-        <div className='mb-3'>
-          <h4 className='text-[12px] font-semibold flex items-center gap-2 mb-1'>
-            <span className='text-[var(--severity-high)]'>High</span>
-            <Badge variant='outline' className='font-mono text-[10px] text-[var(--severity-high)] border-[var(--severity-high)]/30'>
-              {high.length}
-            </Badge>
-          </h4>
-          <ul className='divide-y divide-[var(--border-subtle)]'>
-            {high.map((a, i) => { return (
-              <AnomalyRow
-                key={`${a.pocketId}-${a.metric}-${String(i)}`}
-                anomaly={a}
-                dispatch={dispatch}
-                pocket={state.pockets.get(a.pocketId)}
-              />
-            ); })}
-          </ul>
-        </div>
-      )}
-
-      {medium.length > 0 && (
-        <div className='mb-3'>
-          <h4 className='text-[12px] font-semibold flex items-center gap-2 mb-1'>
-            <span className='text-[var(--severity-medium)]'>Medium</span>
-            <Badge variant='outline' className='font-mono text-[10px] text-[var(--severity-medium)] border-[var(--severity-medium)]/30'>
-              {medium.length}
-            </Badge>
-          </h4>
-          <ul className='divide-y divide-[var(--border-subtle)]'>
-            {medium.map((a, i) => { return (
-              <AnomalyRow
-                key={`${a.pocketId}-${a.metric}-${String(i)}`}
-                anomaly={a}
-                dispatch={dispatch}
-                pocket={state.pockets.get(a.pocketId)}
-              />
-            ); })}
-          </ul>
-        </div>
-      )}
-    </section>
+    <BottomPanelLayout
+      header={header}
+      utility={<SeveritySummary activeFilter={severityFilter} counts={counts} onSelect={handleSeveritySelect} />}
+      table={
+        <ul className='divide-y divide-[var(--border-subtle)]'>
+          {visible.map((a, i) => { return (
+            <AnomalyRow
+              key={`${a.pocketId}-${a.metric}-${String(i)}`}
+              anomaly={a}
+              dispatch={dispatch}
+              pocket={pockets.get(a.pocketId)}
+            />
+          ); })}
+        </ul>
+      }
+    />
   );
 }

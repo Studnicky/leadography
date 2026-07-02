@@ -30,6 +30,7 @@ import { test } from 'node:test';
 
 import { OllamaApiAdapter } from '@studnicky/dagonizer-adapter-ollama';
 
+import type { AppStateType } from '../../src/app/machine/AppStateType.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
@@ -42,6 +43,65 @@ import {
   ingestBundleWithPockets,
   sendClear
 } from '../support/inProcessWorker.js';
+
+/**
+ * Drives a real drilldown query through the actual FSM dispatch path — the
+ * F-S-10 staleness guard requires RUN_DRILLDOWN to be dispatched first (it
+ * records the pending queryId), so this issues RUN_DRILLDOWN itself, sends
+ * the resulting sendWorker effect's message to the real worker, and feeds
+ * the matching real result back in as DRILLDOWN_RESULT with the same
+ * queryId — the same round trip AppRuntime's effect handler performs in
+ * production, rather than `WorkerQueryClient.query()`'s convenience wrapper
+ * (which mints its own internal queryId the FSM never sees).
+ */
+async function runDrilldownThroughFsm(
+  machine: AppMachine,
+  state: AppStateType,
+  drilldownConfig: DrillDownConfig.Type,
+  pocketId: string
+): Promise<{ 'payload': Protocol.DrilldownPayloadType | null; 'state': AppStateType }> {
+  const queryId = `dd-behavioral-${String(Date.now())}-${String(Math.random())}`;
+  const { effects, state: pendingState } = machine.reduce(state, {
+    'drilldownConfig': drilldownConfig,
+    'pocketId': pocketId,
+    'queryId': queryId,
+    'type': 'RUN_DRILLDOWN'
+  });
+  const workerEffect = effects.find(
+    (e): e is Extract<typeof e, { 'variant': 'sendWorker' }> => { return e.variant === 'sendWorker'; }
+  );
+  if (workerEffect === undefined) {
+    throw new Error('RUN_DRILLDOWN did not emit a sendWorker effect');
+  }
+
+  const resultMsg = await new Promise<Protocol.WorkerToUiMsgType>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      unsubscribe();
+      reject(new Error('runDrilldownThroughFsm: query:result timed out after 30 s'));
+    }, 30_000);
+    const unsubscribe = transport.onMessage((msg) => {
+      if (msg.type === 'query:result' && msg.queryId === queryId) {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(msg);
+      }
+    });
+    transport.send(workerEffect.message);
+  });
+
+  const payload =
+    resultMsg.type === 'query:result' && resultMsg.payload !== null && 'groupRoot' in resultMsg.payload
+      ? resultMsg.payload
+      : null;
+
+  const finalState = machine.reduce(pendingState, {
+    'payload': payload,
+    'queryId': queryId,
+    'type': 'DRILLDOWN_RESULT'
+  }).state;
+
+  return { 'payload': payload, 'state': finalState };
+}
 
 // ── Module-level setup: boot worker + ingest seed=1337 once ──────────────────
 
@@ -90,10 +150,17 @@ for (const scenario of SCENARIOS) {
       let state = machine.getInitialState();
 
       // ── Load real pockets from ingest into FSM ─────────────────────────────
+      // `variant` is derived from `stage.phase` (F-T-1) — since the pockets
+      // came from a fully-completed real ingest, drive the FSM through the
+      // same stage-lifecycle events the live app would see, so `stage.phase`
+      // legitimately reaches 'ready' rather than asserting on pockets alone.
       state = machine.reduce(state, {
         'pockets': sharedPockets,
         'type': 'AGGREGATE_DELTA'
       }).state;
+      state = machine.reduce(state, { 'recordCount': sharedPockets.length, 'sampleCount': sharedPockets.length, 'type': 'LOAD_COMPLETE' }).state;
+      state = machine.reduce(state, { 'entityCount': sharedPockets.length, 'quadCount': sharedPockets.length, 'type': 'REIFY_COMPLETE' }).state;
+      state = machine.reduce(state, { 'type': 'EMBED_COMPLETE', 'vectorCount': sharedPockets.length }).state;
 
       assert.ok(
         state.pockets.size > 0,
@@ -102,7 +169,7 @@ for (const scenario of SCENARIOS) {
       assert.equal(
         state.variant,
         'ready',
-        `${scenario.label}: FSM variant must be 'ready' once pockets are loaded`
+        `${scenario.label}: FSM variant must be 'ready' once pockets are loaded and the pipeline stage reaches ready`
       );
 
       // Pick target pocket: highest-scoring for drilldown/insight, lowest for evidence.
@@ -133,34 +200,16 @@ for (const scenario of SCENARIOS) {
           'drilldown-flow: evidence must be loading after SELECT_POCKET'
         );
 
-        // 2. Real drilldown query via WorkerQueryClient
-        const qRes = await queryClient.query(
-          {
-            'drilldownConfig': DrillDownConfig.DEFAULT,
-            'pocketId': topPocket.pocketId,
-            'queryVariant': 'drilldown'
-          },
-          30_000
+        // 2-4. RUN_DRILLDOWN → real transport round trip → DRILLDOWN_RESULT,
+        // through the actual FSM dispatch path (F-S-10 requires RUN_DRILLDOWN
+        // to have run first so the staleness guard's pending queryId is set).
+        const { payload: drillPayload, state: drillState } = await runDrilldownThroughFsm(
+          machine,
+          state,
+          DrillDownConfig.DEFAULT,
+          topPocket.pocketId
         );
-        assert.equal(
-          qRes.type,
-          'query:result',
-          'drilldown-flow: drilldown query must return query:result'
-        );
-
-        // 3. Narrow to DrilldownPayloadType using discriminating 'groupRoot' property.
-        //    EvidencePayloadType does not have 'groupRoot'; DrilldownPayloadType requires it.
-        const drillPayload =
-          qRes.payload !== null && 'groupRoot' in qRes.payload
-            ? qRes.payload
-            : null;
-
-        // 4. Feed real drilldown result into FSM
-        state = machine.reduce(state, {
-          'payload': drillPayload,
-          'queryId': 'q-sel-dd',
-          'type': 'DRILLDOWN_RESULT'
-        }).state;
+        state = drillState;
 
         if (drillPayload !== null) {
           assert.equal(
@@ -267,11 +316,13 @@ for (const scenario of SCENARIOS) {
         );
         assert.ok(Array.isArray(insightRes.columns), 'result.columns must be an array');
         assert.ok(Array.isArray(insightRes.rows), 'result.rows must be an array');
+        assert.equal(insightRes.ready, true, 'insight-flow: ready must be true after ingest has fully completed');
 
         // 5. Feed real insight result into FSM via INSIGHT_RESULT
         state = machine.reduce(state, {
           'columns': insightRes.columns,
           'queryId': 'q-ins-1',
+          'ready': insightRes.ready,
           'rows': insightRes.rows,
           'type': 'INSIGHT_RESULT'
         }).state;
@@ -287,6 +338,8 @@ for (const scenario of SCENARIOS) {
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'pendingSchemaMapping': new Map(),
+        'pendingSourceConfirm': new Map(),
         'pockets': [...state.pockets.values()],
         'question': scenario.question
       });
@@ -329,14 +382,23 @@ test(
     const machine = new AppMachine();
     let state = machine.getInitialState();
 
-    // Load pockets into FSM.
+    // Load pockets into FSM. `variant` is derived from `stage.phase` (F-T-1),
+    // so drive the same stage-lifecycle events the live app would see for a
+    // completed ingest before asserting readiness.
     state = machine.reduce(state, { 'pockets': pockets42, 'type': 'AGGREGATE_DELTA' }).state;
+    state = machine.reduce(state, { 'recordCount': pockets42.length, 'sampleCount': pockets42.length, 'type': 'LOAD_COMPLETE' }).state;
+    state = machine.reduce(state, { 'entityCount': pockets42.length, 'quadCount': pockets42.length, 'type': 'REIFY_COMPLETE' }).state;
+    state = machine.reduce(state, { 'type': 'EMBED_COMPLETE', 'vectorCount': pockets42.length }).state;
     assert.ok(state.pockets.size > 0, 'FSM must have pockets after AGGREGATE_DELTA (seed=42)');
-    assert.equal(state.variant, 'ready', 'FSM variant must be ready after pockets are loaded');
+    assert.equal(state.variant, 'ready', 'FSM variant must be ready after pockets are loaded and the pipeline stage reaches ready');
 
     // ── Request real timeline from the worker via raw transport ───────────────
     // WorkerQueryClient does not expose timeline; send the message directly.
+    // Drive REQUEST_TIMELINE through the FSM first so timelineStatus flips to
+    // 'loading' with this queryId — TIMELINE_RESULT's staleness guard (F-U-8)
+    // otherwise drops the result as unmatched.
     const timelineQid = 'q-timeline-42';
+    state = machine.reduce(state, { 'queryId': timelineQid, 'type': 'REQUEST_TIMELINE' }).state;
     const timelineResult = await new Promise<Protocol.TimelineResultMsgType>((resolve, reject) => {
       const timer = setTimeout(() => {
         unsub();
@@ -424,6 +486,8 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
       'pockets': pockets42,
       'question': 'Give me a time-based breakdown of the loaded data.'
     });
@@ -465,10 +529,15 @@ test(
     const machine = new AppMachine();
     let state = machine.getInitialState();
 
-    // Load pockets into FSM.
+    // Load pockets into FSM. `variant` is derived from `stage.phase` (F-T-1),
+    // so drive the same stage-lifecycle events the live app would see for a
+    // completed ingest before asserting readiness.
     state = machine.reduce(state, { 'pockets': pockets9999, 'type': 'AGGREGATE_DELTA' }).state;
+    state = machine.reduce(state, { 'recordCount': pockets9999.length, 'sampleCount': pockets9999.length, 'type': 'LOAD_COMPLETE' }).state;
+    state = machine.reduce(state, { 'entityCount': pockets9999.length, 'quadCount': pockets9999.length, 'type': 'REIFY_COMPLETE' }).state;
+    state = machine.reduce(state, { 'type': 'EMBED_COMPLETE', 'vectorCount': pockets9999.length }).state;
     assert.ok(state.pockets.size > 0, 'FSM must have pockets after AGGREGATE_DELTA (seed=9999)');
-    assert.equal(state.variant, 'ready', 'FSM variant must be ready after pockets are loaded');
+    assert.equal(state.variant, 'ready', 'FSM variant must be ready after pockets are loaded and the pipeline stage reaches ready');
 
     // Pick highest-scoring pocket.
     const sortedPockets = [...state.pockets.values()].sort((a, b) => b.score - a.score);
@@ -499,31 +568,16 @@ test(
 
     const qc9999 = buildQueryClient(transport);
 
-    const drillRes = await qc9999.query(
-      {
-        'drilldownConfig': customConfig,
-        'pocketId': topPocket.pocketId,
-        'queryVariant': 'drilldown'
-      },
-      30_000
+    // RUN_DRILLDOWN → real transport round trip → DRILLDOWN_RESULT, through
+    // the actual FSM dispatch path (F-S-10's staleness guard requires
+    // RUN_DRILLDOWN to have run first).
+    const { payload: drillPayload, state: drillState } = await runDrilldownThroughFsm(
+      machine,
+      state,
+      customConfig,
+      topPocket.pocketId
     );
-    assert.equal(
-      drillRes.type,
-      'query:result',
-      'multi-insight: custom-config drilldown must return query:result'
-    );
-
-    // Narrow to DrilldownPayloadType via discriminating property 'groupRoot'.
-    const drillPayload =
-      drillRes.payload !== null && 'groupRoot' in drillRes.payload
-        ? drillRes.payload
-        : null;
-
-    state = machine.reduce(state, {
-      'payload': drillPayload,
-      'queryId': 'q-sel-9999',
-      'type': 'DRILLDOWN_RESULT'
-    }).state;
+    state = drillState;
 
     if (drillPayload !== null) {
       assert.equal(
@@ -575,10 +629,12 @@ test(
       );
       assert.ok(Array.isArray(insightRes.columns), `preset ${preset.id}: result.columns must be an array`);
       assert.ok(Array.isArray(insightRes.rows), `preset ${preset.id}: result.rows must be an array`);
+      assert.equal(insightRes.ready, true, `preset ${preset.id}: ready must be true after ingest has fully completed`);
 
       state = machine.reduce(state, {
         'columns': insightRes.columns,
         'queryId': insightQid,
+        'ready': insightRes.ready,
         'rows': insightRes.rows,
         'type': 'INSIGHT_RESULT'
       }).state;
@@ -623,6 +679,8 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
       'pockets': pockets9999,
       'question': 'Compare the top two insight presets and tell me which pocket needs the most attention.'
     });

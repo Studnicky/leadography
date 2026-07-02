@@ -13,6 +13,7 @@
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
+import type { Protocol } from '../worker/protocol.js';
 import type { MyrmState } from './MyrmState.js';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
@@ -45,6 +46,23 @@ function isParamsRecord(value: unknown): value is Record<string, number | string
   return Object.values(value as Record<string, unknown>).every(v => {
     return typeof v === 'number' || typeof v === 'string';
   });
+}
+
+/** Narrows a raw args['filters'] value to a well-formed QueryGraphFilterType array. */
+class QueryGraphFilters {
+  /** Drops any malformed entries rather than throwing. */
+  static to(value: unknown): Protocol.QueryGraphFilterType[] {
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    return value.filter((f): f is Protocol.QueryGraphFilterType => {
+      if (typeof f !== 'object' || f === null) { return false; }
+      const candidate = f as Record<string, unknown>;
+      return typeof candidate['predicate'] === 'string'
+        && typeof candidate['value'] === 'string'
+        && (candidate['operator'] === 'eq' || candidate['operator'] === 'includes');
+    });
+  }
 }
 
 /** Resolves confirm-source args from pending state — defaults uploadId and model when omitted. */
@@ -277,6 +295,29 @@ const queryHandlers: Record<string, HandlerFnType> = {
       `  ${sourceLine}`,
       `  location: lat=${payload.lat.toFixed(4)} lng=${payload.lng.toFixed(4)}`
     ].join('\n');
+  },
+
+  'query-graph': async (args, _state, deps): Promise<string> => {
+    const entityType = typeof args['entityType'] === 'string' ? args['entityType'] : null;
+    if (entityType === null) {
+      return 'query-graph: missing entityType arg';
+    }
+    const filters = QueryGraphFilters.to(args['filters']);
+    const rawGroupBy = args['groupBy'];
+    const groupBy = typeof rawGroupBy === 'string' ? rawGroupBy : undefined;
+    const rawLimit = args['limit'];
+    const limit = typeof rawLimit === 'number' ? rawLimit : undefined;
+
+    const queryArgs: Omit<Protocol.QueryGraphQueryMsgType, 'queryId' | 'type'> = {
+      'entityType': entityType,
+      'filters': filters,
+      ...(groupBy !== undefined ? { 'groupBy': groupBy } : {}),
+      ...(limit !== undefined ? { 'limit': limit } : {})
+    };
+    const result = await deps.queryClient.queryGraph(queryArgs);
+    const cols = result.columns.join(' | ');
+    const rows = result.rows.slice(0, 10).map(r => { const line = Object.values(r).join(' | '); return line; }).join('\n');
+    return `query-graph ${entityType} (${result.columns.length} cols, ${result.rows.length} rows):\n${cols}\n${rows}`;
   },
 
   'semantic-search': async (args, _state, deps): Promise<string> => {

@@ -18,10 +18,19 @@ import {
   isSemverRange,
   isSequentialRange
 } from '../../drilldown/typeguards/index.js';
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
+import { useDebouncedCallback } from '../react/useDebouncedCallback.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
+import { Button } from '../ui/button.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
+import { TermHint } from '../vocab/TermHint.js';
+import { BottomPanelLayout } from './BottomPanelLayout.js';
+import { DrilldownChart } from './DrilldownChart.js';
+import { DrilldownMetrics } from './DrilldownMetrics.js';
+import { ExperimentDeepLink } from './ExperimentDeepLink.js';
 
 const DEFAULT_GROUP_BY = ['platform', 'campaignId', 'offerId', 'device'];
 
@@ -60,49 +69,33 @@ class GroupLabel {
   }
 }
 
-type CountersType = Protocol.DrilldownPayloadType['counters'];
-
-class DrilldownMetrics {
-  /** Cost-per-lead: spend / leadCount. Returns null when not computable. */
-  static cpl(counters: CountersType): null | number {
-    if (counters.leadCount <= 0) { return null; }
-    return counters.spend / counters.leadCount;
-  }
-
-  /** Approved-lead rate: approvedCount / leadCount as a fraction 0–1. */
-  static approvedRate(counters: CountersType): null | number {
-    if (counters.leadCount <= 0) { return null; }
-    return counters.approvedCount / counters.leadCount;
-  }
-
-  /** Margin: (revenue − spend) / revenue as a fraction. Null when revenue is not computable. */
-  static margin(counters: CountersType): null | number {
-    if (counters.revenue <= 0) { return null; }
-    return (counters.revenue - counters.spend) / counters.revenue;
-  }
-
-  /** Format a dollar amount compactly. */
-  static formatCurrency(value: number): string {
-    const result = value.toLocaleString('en-US', { 'currency': 'USD', 'maximumFractionDigits': 2, 'minimumFractionDigits': 2, 'style': 'currency' });
-    return result;
-  }
-
-  /** Format a fraction (0–1) as a percentage string. */
-  static formatRate(fraction: number): string {
-    const result = `${(fraction * 100).toFixed(1)}%`;
+class SiblingSeries {
+  /** Labels a node's children for the sibling-comparison chart at that depth. */
+  static of(children: readonly Protocol.DrilldownGroupNodeType[]): { 'counters': Protocol.DrilldownCountersType; 'label': string }[] {
+    const result = children.map((child) => {
+      const richLabel = GroupLabel.format(child.richValue);
+      return {
+        'counters': child.counters,
+        'label': richLabel ?? child.value ?? child.property ?? '(other)'
+      };
+    });
     return result;
   }
 }
 
 type MetricCellPropsType = {
   'label': string;
+  /** Glossary term key to look up for a hover definition; omit for a plain label. */
+  'term'?: string;
   'value': null | string;
 };
 
-function MetricCell({ label, value }: MetricCellPropsType): React.JSX.Element {
+function MetricCell({ label, term, value }: MetricCellPropsType): React.JSX.Element {
   return (
     <div className='flex flex-col items-center min-w-[64px]'>
-      <span className='text-[10px] text-[var(--foreground-muted)] font-semibold uppercase tracking-wide'>{label}</span>
+      <span className='text-[10px] text-[var(--foreground-muted)] font-semibold uppercase tracking-wide'>
+        {term !== undefined ? <TermHint term={term}>{label}</TermHint> : label}
+      </span>
       <span className='text-[13px] font-mono text-[var(--foreground)] mt-0.5'>
         {value ?? <span className='text-[var(--foreground-muted)]'>&mdash;</span>}
       </span>
@@ -111,7 +104,7 @@ function MetricCell({ label, value }: MetricCellPropsType): React.JSX.Element {
 }
 
 type SignalMetricsPropsType = {
-  'counters': CountersType;
+  'counters': Protocol.DrilldownCountersType;
 };
 
 function SignalMetrics({ counters }: SignalMetricsPropsType): React.JSX.Element {
@@ -126,32 +119,71 @@ function SignalMetrics({ counters }: SignalMetricsPropsType): React.JSX.Element 
     >
       <MetricCell
         label="CPL"
+        term="cpl"
         value={cpl !== null ? DrilldownMetrics.formatCurrency(cpl) : null}
       />
       <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
       <MetricCell
         label="Spend"
+        term="spend"
         value={counters.spend > 0 ? DrilldownMetrics.formatCurrency(counters.spend) : null}
       />
       <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
       <MetricCell
         label="Approved Rate"
+        term="approvedLeadRate"
         value={approvedRate !== null ? DrilldownMetrics.formatRate(approvedRate) : null}
       />
       <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
       <MetricCell
         label="Margin"
+        term="margin"
         value={margin !== null ? DrilldownMetrics.formatRate(margin) : null}
       />
     </div>
   );
 }
 
+type RetentionCapBannerPropsType = {
+  'retained': number;
+  'total': number;
+};
+
+/**
+ * F-U-11: honest partial-retention state. Whenever the session's retention
+ * cap evicted some of a pocket's records before they were ever reified, the
+ * drilldown tree only reflects the records that survived — this banner says
+ * so instead of letting the table's completeness go unstated. Replaces "No
+ * records in this pocket" entirely when zero records were retained (that
+ * copy is for a pocket that is truly empty, not one the cap emptied).
+ */
+function RetentionCapBanner({ retained, total }: RetentionCapBannerPropsType): React.JSX.Element {
+  return (
+    <p
+      role="status"
+      className='text-[12px] text-[var(--foreground-muted)] bg-[var(--surface-raised)] border border-[var(--border-subtle)] rounded px-3 py-2 mb-2'
+    >
+      {DrilldownMetrics.retentionCapBannerText(retained, total)}
+    </p>
+  );
+}
+
 function GroupByPicker(): React.JSX.Element {
-  const state = useAppState();
+  const { drilldownPocketId, 'groupBy': rawGroupBy, selectedPocketId } = useAppSelector(
+    (s) => {return { 'drilldownPocketId': s.drilldownPocketId, 'groupBy': s.groupBy, 'selectedPocketId': s.selectedPocketId };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
-  const groupBy = state.groupBy.length > 0 ? state.groupBy : DEFAULT_GROUP_BY;
-  const pocketId = state.drilldownPocketId ?? state.selectedPocketId;
+  const groupBy = rawGroupBy.length > 0 ? rawGroupBy : DEFAULT_GROUP_BY;
+  const pocketId = drilldownPocketId ?? selectedPocketId;
+
+  // Auto-regroups on every reorder — a light debounce collapses a burst of
+  // up/down clicks into one worker round trip instead of one per click.
+  const runDrilldown = useDebouncedCallback((nextGroupBy: string[]) => {
+    if (pocketId !== null) {
+      dispatch({ 'drilldownConfig': { 'maxDepth': nextGroupBy.length, 'propertyPriority': nextGroupBy }, 'pocketId': pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
+    }
+  }, 200);
 
   const move = (index: number, direction: -1 | 1) => {
     const next = [...groupBy];
@@ -163,44 +195,35 @@ function GroupByPicker(): React.JSX.Element {
     next[index] = b;
     next[targetIndex] = a;
     dispatch({ 'groupBy': next, 'type': 'SET_GROUP_BY' });
+    runDrilldown(next);
   };
 
   return (
     <div className='mt-3 pt-3 border-t border-[var(--border-subtle)]'>
-      <p className='text-[11px] font-semibold text-[var(--foreground-muted)] mb-1'>Group order</p>
+      <h4 className='text-[11px] font-semibold text-[var(--foreground-muted)] mb-1'>Group order</h4>
       {groupBy.map((prop, i) => {return (
         <div key={prop} className='flex items-center gap-1 py-0.5'>
           <span className='text-[12px] font-mono text-[var(--foreground)] flex-1'>{Humanize.label(prop)}</span>
-          <button
+          <Button
             type="button"
+            variant='ghost'
             aria-label={`Move ${Humanize.label(prop)} up`}
             title={`Move ${Humanize.label(prop)} up`}
             disabled={i === 0}
             onClick={() => { const result = move(i, -1); return result; }}
-            className='text-[10px] text-[var(--foreground-muted)] disabled:opacity-30 px-1'
-          >&#9650;</button>
-          <button
+            className='h-auto text-[10px] text-[var(--foreground-muted)] disabled:opacity-30 px-1 hover:bg-transparent'
+          >&#9650;</Button>
+          <Button
             type="button"
+            variant='ghost'
             aria-label={`Move ${Humanize.label(prop)} down`}
             title={`Move ${Humanize.label(prop)} down`}
             disabled={i === groupBy.length - 1}
             onClick={() => { const result = move(i, 1); return result; }}
-            className='text-[10px] text-[var(--foreground-muted)] disabled:opacity-30 px-1'
-          >&#9660;</button>
+            className='h-auto text-[10px] text-[var(--foreground-muted)] disabled:opacity-30 px-1 hover:bg-transparent'
+          >&#9660;</Button>
         </div>
       );})}
-      <button
-        type="button"
-        disabled={pocketId === null}
-        onClick={() => {
-          if (pocketId !== null) {
-            dispatch({ 'drilldownConfig': { 'maxDepth': groupBy.length, 'propertyPriority': groupBy }, 'pocketId': pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
-          }
-        }}
-        className='mt-2 text-[11px] px-2 py-1 rounded border border-[var(--border)] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:border-[var(--border)] disabled:opacity-40 transition-colors'
-      >
-        Re-group
-      </button>
     </div>
   );
 }
@@ -227,6 +250,13 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
   const margin = DrilldownMetrics.margin(node.counters);
 
   if (depth === 0 && node.property === null) {
+    // The root's own sibling-comparison chart renders in the panel's chart
+    // column (DrilldownPanel), not inline here — one overview chart per
+    // panel, consistent with every other bottom panel's utility/table/chart
+    // layout (F-U-7). A row expanded deeper than the root still gets its
+    // own inline chart below, since that's the same "expand this row to see
+    // its breakdown" interaction the table already offers, not a second
+    // panel-level overview.
     return (
       <>
         {node.grouped?.map((child, i) => {return (
@@ -254,15 +284,16 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
         <td className='py-1 pr-2' style={{ 'paddingLeft': `${depth * 16}px` }}>
           <span className='inline-flex items-center gap-1'>
             {hasChildren && (
-              <button
+              <Button
                 type="button"
+                variant='ghost'
                 aria-label={toggleLabel}
                 title={toggleLabel}
                 onClick={(e) => { e.stopPropagation(); setExpanded(p => {return !p;}); }}
-                className='text-[10px] text-[var(--foreground-muted)] w-3 shrink-0 bg-transparent border-0 p-0 cursor-pointer'
+                className='h-auto w-3 shrink-0 p-0 text-[10px] text-[var(--foreground-muted)] hover:bg-transparent'
               >
                 {expanded ? '▾' : '▸'}
-              </button>
+              </Button>
             )}
             {!hasChildren && <span className='w-3 shrink-0' />}
             <span className='text-[11px] text-[var(--foreground-muted)]'>{propertyLabel}</span>
@@ -300,6 +331,13 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
           </span>
         </td>
       </tr>
+      {expanded && hasChildren && (
+        <tr>
+          <td colSpan={7} style={{ 'paddingLeft': `${(depth + 1) * 16}px` }}>
+            <DrilldownChart siblings={SiblingSeries.of(node.grouped ?? [])} />
+          </td>
+        </tr>
+      )}
       {expanded && node.grouped?.map((child, i) => {return (
         <GroupNode
           key={`${child.property ?? ''}-${child.value ?? ''}-${String(i)}`}
@@ -313,9 +351,18 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
 }
 
 export function DrilldownPanel(): React.JSX.Element {
-  const state = useAppState();
+  const { drilldownCounters, drilldownPocketId, drilldownRetainedCount, drilldownStatus, drilldownTree, selectedPocketId } = useAppSelector(
+    (s) => {return {
+      'drilldownCounters': s.drilldownCounters,
+      'drilldownPocketId': s.drilldownPocketId,
+      'drilldownRetainedCount': s.drilldownRetainedCount,
+      'drilldownStatus': s.drilldownStatus,
+      'drilldownTree': s.drilldownTree,
+      'selectedPocketId': s.selectedPocketId
+    };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
-  const { drilldownCounters, drilldownPocketId, drilldownTree, selectedPocketId } = state;
 
   if (selectedPocketId === null) {
     return (
@@ -325,53 +372,103 @@ export function DrilldownPanel(): React.JSX.Element {
     );
   }
 
+  if (drilldownStatus.status === 'error') {
+    return (
+      <div className='h-full flex items-center justify-center'>
+        <p className='text-[13px] text-[var(--severity-critical)]'>Drilldown failed: {drilldownStatus.message}</p>
+      </div>
+    );
+  }
+
   if (drilldownPocketId !== selectedPocketId) {
     return (
       <div className='h-full flex items-center justify-center'>
-        <p className='text-[var(--foreground-muted)] text-[13px]'>Loading drilldown…</p>
+        <Spinner label="Loading drilldown…" />
       </div>
     );
   }
 
   const rootCount = drilldownTree?.recordCount ?? 0;
+  const hasChildren = drilldownTree?.grouped !== null && drilldownTree?.grouped !== undefined && drilldownTree.grouped.length > 0;
+
+  // F-U-11: total is the pocket's full, uncapped count (fold accumulator);
+  // retained is how many of those records actually made it into the graph
+  // and this drilldown tree. They only diverge under retention-cap eviction.
+  const totalCount = drilldownCounters?.totalCount ?? 0;
+  const isPartiallyRetained = DrilldownMetrics.isPartiallyRetained(drilldownRetainedCount, totalCount);
 
   return (
-    <div className='h-full overflow-y-auto p-3'>
-      <div className='flex items-center justify-between mb-3'>
-        <button
-          type="button"
-          onClick={() => { dispatch({ 'type': 'CLOSE_DRILLDOWN' }); }}
-          className='text-[11px] px-2 py-1 rounded border border-[var(--border)] text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors'
-        >
-          Close drilldown scope
-        </button>
-      </div>
-      {drilldownCounters !== null && (
-        <SignalMetrics counters={drilldownCounters} />
-      )}
-      <section aria-label="Drilldown tree">
-        {drilldownTree === null ? (
-          <p className='text-center text-[var(--foreground-muted)] text-[13px] py-4'>No records in this pocket.</p>
-        ) : (
-          <table className='w-full text-left border-collapse'>
-            <thead>
-              <tr className='border-b border-[var(--border-subtle)]'>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1'>Group</th>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right'>Records</th>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Share</th>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>CPL</th>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Spend</th>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Appr %</th>
-                <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Margin</th>
-              </tr>
-            </thead>
-            <tbody>
-              <GroupNode depth={0} node={drilldownTree} rootCount={rootCount} />
-            </tbody>
-          </table>
-        )}
-      </section>
-      <GroupByPicker />
-    </div>
+    <BottomPanelLayout
+      header={
+        <div className='flex items-center gap-2 justify-between'>
+          <Button
+            type="button"
+            variant='outline'
+            size='sm'
+            onClick={() => { dispatch({ 'type': 'CLOSE_DRILLDOWN' }); }}
+          >
+            Close drilldown scope
+          </Button>
+          <div className='flex gap-2'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', selectedPocketId); }}
+            >
+              Run holdout test
+            </Button>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => { ExperimentDeepLink.open(dispatch, 'landing', selectedPocketId); }}
+            >
+              Compare landing pages
+            </Button>
+          </div>
+        </div>
+      }
+      utility={
+        <div className='flex flex-col gap-3'>
+          {drilldownCounters !== null && <SignalMetrics counters={drilldownCounters} />}
+          <GroupByPicker />
+        </div>
+      }
+      table={
+        <section aria-label="Drilldown tree">
+          {isPartiallyRetained && (
+            <RetentionCapBanner retained={drilldownRetainedCount ?? 0} total={totalCount} />
+          )}
+          {drilldownTree === null && !isPartiallyRetained && (
+            <p className='text-center text-[var(--foreground-muted)] text-[13px] py-4'>No records in this pocket.</p>
+          )}
+          {drilldownTree !== null && (
+            <table className='w-full text-left border-collapse'>
+              <thead>
+                <tr className='border-b border-[var(--border-subtle)]'>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1'>Group</th>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right'>Records</th>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Share</th>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='cpl'>CPL</TermHint></th>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='spend'>Spend</TermHint></th>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='approvedLeadRate'>Appr %</TermHint></th>
+                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='margin'>Margin</TermHint></th>
+                </tr>
+              </thead>
+              <tbody>
+                <GroupNode depth={0} node={drilldownTree} rootCount={rootCount} />
+              </tbody>
+            </table>
+          )}
+        </section>
+      }
+      chart={hasChildren && drilldownTree !== null ? (
+        <div>
+          <h4 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide mb-1.5'>Group overview</h4>
+          <DrilldownChart siblings={SiblingSeries.of(drilldownTree.grouped ?? [])} />
+        </div>
+      ) : undefined}
+    />
   );
 }

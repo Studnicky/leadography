@@ -124,4 +124,24 @@ export class EntityCandidateIndex {
       return { 'iri': item.id, 'score': item.score };
     });
   }
+
+  /**
+   * Batch form of `findCandidatesById`: resolves the top-K neighbours for
+   * every iri in one store round-trip instead of one per iri. Iris with no
+   * stored vector are omitted from the result map.
+   *
+   * @param iris   The IRIs whose stored vectors are used as queries.
+   * @param topK   Maximum number of candidates to return per iri.
+   * @returns      A map from each found iri to its up-to-`topK` candidates.
+   */
+  async findCandidatesByIds(iris: readonly string[], topK: number): Promise<ReadonlyMap<string, readonly EntityCandidateType[]>> {
+    const results = await this.#store.queryByIds(this.#collection, iris, topK);
+    const output = new Map<string, readonly EntityCandidateType[]>();
+    for (const [iri, scored] of results) {
+      output.set(iri, scored.map((item) => {
+        return { 'iri': item.id, 'score': item.score };
+      }));
+    }
+    return output;
+  }
 }

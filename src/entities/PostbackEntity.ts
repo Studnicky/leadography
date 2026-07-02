@@ -25,6 +25,7 @@ import {
 } from '../schemas/blocks.js';
 import { ConversionIdPrimitive } from '../schemas/ConversionIdPrimitive.js';
 import { CurrencyPrimitive } from '../schemas/CurrencyPrimitive.js';
+import { DevicePrimitive } from '../schemas/DevicePrimitive.js';
 import { EventNamePrimitive } from '../schemas/EventNamePrimitive.js';
 import { MarginPrimitive } from '../schemas/MarginPrimitive.js';
 import { PayoutPrimitive } from '../schemas/PayoutPrimitive.js';
@@ -57,6 +58,12 @@ const PostbackSpecific = {
       'default': null,
       'description': 'ISO 4217 currency code for the payout and revenue values in this postback. Required before cross-currency aggregation.',
       'x-jt-predicate': LeadographyIris.currencyPred
+    },
+    'device': {
+      'anyOf': [{ '$ref': DevicePrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': "Device type of the user whose click this conversion is attributed to (e.g. 'mobile', 'desktop'). Key dimension for device-split conversion analysis.",
+      'x-jt-predicate': LeadographyIris.devicePred
     },
     'eventName': {
       'anyOf': [{ '$ref': EventNamePrimitive.$id }, { 'type': 'null' }],

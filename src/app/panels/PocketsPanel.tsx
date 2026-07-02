@@ -4,15 +4,17 @@
  * @module
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
 import { TierVocab } from '../vocab/TierVocab.js';
+import { BottomPanelLayout } from './BottomPanelLayout.js';
 import { EvidenceView } from './EvidenceView.js';
 
 type TierCountsType = Record<Protocol.LeadTierType, number>;
@@ -73,33 +75,47 @@ function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Elemen
 }
 
 export function PocketsPanel(): React.JSX.Element {
-  const state = useAppState();
-  const sortedPockets = Array.from(state.pockets.values()).sort((a, b) => {return b.score - a.score;});
-  const tierCounts = TierCounts.compute(state.pockets);
+  const { pockets, selectedPocketId } = useAppSelector(
+    (s) => {return { 'pockets': s.pockets, 'selectedPocketId': s.selectedPocketId };},
+    shallowEqual
+  );
+  const sortedPockets = useMemo(
+    () => {
+      const result = Array.from(pockets.values()).sort((a, b) => {return b.score - a.score;});
+      return result;
+    },
+    [pockets]
+  );
+  const tierCounts = useMemo(() => {
+    const result = TierCounts.compute(pockets);
+    return result;
+  }, [pockets]);
   return (
-    <section aria-label="Pockets">
-      <div className="flex flex-wrap gap-x-3 gap-y-2 px-3 py-2 border-b border-[var(--border-subtle)]">
-        {TierVocab.all().map(({ action, label, tier }) => {return (
-          <div key={tier} className="flex flex-col items-start gap-0.5">
-            <Badge className={tierBadgeClass(tier)}>
-              {label} · {tierCounts[tier]}
-            </Badge>
-            <span className="text-[9px] text-[var(--foreground-muted)] leading-tight">{action}</span>
-          </div>
-        );})}
-      </div>
-      <ul role="listbox" aria-label="Flagged pockets" className="divide-y divide-[var(--border-subtle)] overflow-y-auto">
-        {sortedPockets.map(pocket => {return (
-          <PocketRow
-            key={pocket.pocketId}
-            pocket={pocket}
-            isSelected={pocket.pocketId === state.selectedPocketId}
-          />
-        );})}
-      </ul>
-      <div className="border-t border-[var(--border)] pt-2">
-        <EvidenceView />
-      </div>
-    </section>
+    <BottomPanelLayout
+      chart={<EvidenceView />}
+      utility={
+        <div className="flex flex-col gap-2" aria-label="Tier summary">
+          {TierVocab.all().map(({ action, label, tier }) => {return (
+            <div key={tier} className="flex flex-col items-start gap-0.5">
+              <Badge className={tierBadgeClass(tier)}>
+                {label} · {tierCounts[tier]}
+              </Badge>
+              <span className="text-[9px] text-[var(--foreground-muted)] leading-tight">{action}</span>
+            </div>
+          );})}
+        </div>
+      }
+      table={
+        <ul role="listbox" aria-label="Flagged pockets" className="divide-y divide-[var(--border-subtle)]">
+          {sortedPockets.map(pocket => {return (
+            <PocketRow
+              key={pocket.pocketId}
+              pocket={pocket}
+              isSelected={pocket.pocketId === selectedPocketId}
+            />
+          );})}
+        </ul>
+      }
+    />
   );
 }

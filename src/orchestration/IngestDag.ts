@@ -34,6 +34,7 @@ import type { TimingInterface } from '@studnicky/timing/interfaces';
 import { DAGBuilder, Dagonizer, GatherStrategies, NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../dags/services/DagServices.js';
+import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
 import { ModelDetectClassifyNode } from '../llm/ModelDetectClassifyNode.js';
 import { NoopLlmClient } from '../llm/NoopLlmClient.js';
@@ -407,14 +408,26 @@ export class IngestDag {
    */
   static build(
     services: DagServices.Interface,
-    opts: { 'forcedModel'?: string; 'graph'?: boolean; 'llmClient'?: LlmClientInterface; 'logger'?: Logger; 'stageConfig'?: StageConfig.ResolvedType; 'timing'?: TimingInterface } = {}
+    opts: {
+      'forcedModel'?: string;
+      'graph'?: boolean;
+      'llmClient'?: LlmClientInterface;
+      'logger'?: Logger;
+      'sourceEval'?: ConfigEntity.Type['sourceEval'];
+      'stageConfig'?: StageConfig.ResolvedType;
+      'timing'?: TimingInterface;
+    } = {}
   ): InstanceType<typeof IngestDag.BuildResult> {
     const config = opts.stageConfig ?? StageConfig.resolve();
     const withGraph = opts.graph !== false;
     const llmClient = opts.llmClient ?? new NoopLlmClient();
 
-    // Register the segment-fold gather strategy idempotently.
-    GatherStrategies.replace(new SegmentFoldGather(services.scoring, config.recordClamp));
+    // Register the segment-fold gather strategy idempotently. `baselineMax`
+    // is the one sourceEval field threaded live from the current run's config
+    // (it drives the "Baseline history size" UI slider — F-X-30); every other
+    // sourceEval field stays pinned to CONFIG_DEFAULTS at ingest time for
+    // reproducibility, per SegmentFoldGather's own default.
+    GatherStrategies.replace(new SegmentFoldGather(services.scoring, config.recordClamp, opts.sourceEval?.baselineMax));
 
     const observers = opts.logger !== undefined
       ? [PipelineObserver.create({

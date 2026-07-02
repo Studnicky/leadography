@@ -118,6 +118,20 @@ export class WorkerQueryClient {
     );
   }
 
+  queryGraph(
+    args: Omit<Protocol.QueryGraphQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.QueryGraphResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.QueryGraphQueryMsgType = { ...args, 'queryId': queryId, 'type': 'query-graph:query' };
+    return this._request(
+      msg,
+      (m): m is Protocol.QueryGraphResultMsgType =>
+      {return m.type === 'query-graph:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
   insightList(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Protocol.InsightCatalogMsgType> {
     const queryId = this._makeQueryId();
     const msg: Protocol.InsightListMsgType = { 'queryId': queryId, 'type': 'insight:list' };

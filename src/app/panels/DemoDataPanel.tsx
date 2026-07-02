@@ -8,15 +8,21 @@
  * @module
  */
 
+import { useState } from 'react';
+
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 import type { PlatformId } from '../../generators/types/PlatformId.js';
 
 import { Generators } from '../../generators/index.js';
 import { CountryCentroid } from '../../geo/CountryCentroid.js';
-import { useAppState } from '../react/useAppState.js';
+import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
+import { Collapsible } from '../ui/Collapsible.js';
+import { CollapsibleContent } from '../ui/CollapsibleContent.js';
+import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
 import { DualSlider } from '../ui/DualSlider.js';
 import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
@@ -26,6 +32,7 @@ import { SelectContent } from '../ui/SelectContent.js';
 import { SelectItem } from '../ui/SelectItem.js';
 import { SelectTrigger } from '../ui/SelectTrigger.js';
 import { SelectValue } from '../ui/SelectValue.js';
+import { CountryName } from '../vocab/CountryName.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -35,16 +42,31 @@ const MAX_COUNT = 50_000;
 const COUNTRY_CODES = CountryCentroid.CODES;
 
 const PLATFORM_OPTIONS = PLATFORMS.map(p => {return { 'label': p.label, 'value': p.id };});
-const COUNTRY_OPTIONS = COUNTRY_CODES.map(code => {return { 'label': code, 'value': code };});
+const COUNTRY_OPTIONS = COUNTRY_CODES.map(code => {return { 'label': `${code} — ${CountryName.label(code)}`, 'value': code };});
+
+// ── Advanced disclosure ───────────────────────────────────────────────────────
+
+function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="mt-3">
+      <CollapsibleTrigger className="w-full flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] hover:text-[var(--foreground)] py-1">
+        <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em]">Advanced</h3>
+        <span className="text-[var(--foreground-faint)]">{open ? '−' : '+'}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-3 pt-2">
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function DemoDataPanel(): React.JSX.Element {
-  const state = useAppState();
+  const gc = useAppSelector((s) => { const result = s.genConfig; return result; });
+  const isIngesting = useAppSelector((s) => {return s.variant === 'ingesting';});
   const dispatch = useDispatch();
-
-  const gc = state.genConfig;
-  const isIngesting = state.variant === 'ingesting';
 
   const handlePlatformChange = (values: string[]): void => {
     const newSelections = values.map(id => {
@@ -72,286 +94,330 @@ export function DemoDataPanel(): React.JSX.Element {
 
   return (
     <section aria-label='Demo data' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
-      <div role='group' aria-label='Platform selection' className="mb-3">
-        <MultiSelect
-          options={PLATFORM_OPTIONS}
-          values={gc.selections.map(s => { const result = s.platform; return result; })}
-          onChange={handlePlatformChange}
-          placeholder='Select platforms…'
-          disabled={isIngesting}
-        />
-        <div className="space-y-1.5 mt-1.5">
-          {PLATFORMS.map(p => {
-            const sel = gc.selections.find(s => { return s.platform === p.id; });
-            const checked = sel !== undefined;
-            return checked && sel !== undefined ? (
-              <div key={p.id} className="flex items-center gap-2 pl-1">
-                <span className="text-[11px] text-[var(--foreground-muted)] w-24 truncate">{p.label}</span>
-                <Select
-                  value={sel.format}
-                  onValueChange={(v) => { handleFormat(p.id, v as FileFormat.Type); }}
-                >
-                  <SelectTrigger size="sm" disabled={isIngesting} className="w-24 text-[11px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FORMATS.map(f => {return <SelectItem key={f} value={f}>{f}</SelectItem>;})}
-                  </SelectContent>
-                </Select>
-                <Input
-                  type='number'
-                  min={1}
-                  value={sel.weightPct}
-                  disabled={isIngesting}
-                  className="w-14 h-8 text-[11px]"
-                  onChange={e => { handleWeight(p.id, Number(e.target.value)); }}
-                />
-                <span className="text-[11px] text-[var(--foreground-muted)]">%</span>
-              </div>
-            ) : null;
-          })}
-        </div>
-      </div>
+      <Button
+        type='button'
+        size="sm"
+        className="w-full mb-3"
+        disabled={isIngesting}
+        onClick={() => {
+          dispatch({ 'genConfig': GenConfigEntity.GOOD_SAMPLE, 'type': 'GEN_CONFIG_CHANGE' });
+          dispatch({ 'type': 'GENERATE_INGEST' });
+        }}
+      >
+        {isIngesting ? 'Ingesting…' : 'Try it now — load sample data'}
+      </Button>
 
-      <div className="space-y-3">
-        {/* Total rows */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Total rows
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.count.toLocaleString()}</span>
-          </div>
-          <input
-            type='range'
-            min={0}
-            max={MAX_COUNT}
-            step={500}
-            value={gc.count}
-            disabled={isIngesting}
-            className="w-full accent-[var(--primary)] disabled:opacity-50"
-            onChange={e => { dispatch({ 'genConfig': { 'count': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
-
-        {/* Seed */}
-        <div>
-          <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
-            Seed
-          </Label>
-          <Input
-            type='number'
-            min={0}
-            max={2147483647}
-            value={gc.seed}
-            disabled={isIngesting}
-            className="w-full h-8 text-[11px]"
-            onChange={e => { dispatch({ 'genConfig': { 'seed': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
-
-        {/* Gzip */}
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="gzip"
-            checked={gc.gzip}
-            disabled={isIngesting}
-            onCheckedChange={(checked) => { dispatch({ 'genConfig': { 'gzip': checked === true }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-          <Label htmlFor="gzip" className="text-[12px] text-[var(--foreground)] font-normal">Gzip output</Label>
-        </div>
-
-        {/* Target countries */}
-        <div>
-          <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
-            Target countries
-          </Label>
+      <_Advanced>
+        <div role='group' aria-label='Platform selection' className="mb-3">
           <MultiSelect
-            options={COUNTRY_OPTIONS}
-            values={gc.targetCountries}
-            onChange={(values) => { dispatch({ 'genConfig': { 'targetCountries': values }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-            placeholder='Any country (mixed)'
+            options={PLATFORM_OPTIONS}
+            values={gc.selections.map(s => { const result = s.platform; return result; })}
+            onChange={handlePlatformChange}
+            placeholder='Select platforms…'
             disabled={isIngesting}
           />
+          <div className="space-y-1.5 mt-1.5">
+            {PLATFORMS.map(p => {
+              const sel = gc.selections.find(s => { return s.platform === p.id; });
+              const checked = sel !== undefined;
+              return checked && sel !== undefined ? (
+                <div key={p.id} className="flex items-center gap-2 pl-1">
+                  <span className="text-[11px] text-[var(--foreground-muted)] w-24 truncate">{p.label}</span>
+                  <Select
+                    value={sel.format}
+                    onValueChange={(v) => { handleFormat(p.id, v as FileFormat.Type); }}
+                  >
+                    <SelectTrigger size="sm" disabled={isIngesting} className="w-24 text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {FORMATS.map(f => {return <SelectItem key={f} value={f}>{f}</SelectItem>;})}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    type='number'
+                    min={1}
+                    value={sel.weightPct}
+                    disabled={isIngesting}
+                    className="w-14 h-8 text-[11px]"
+                    onChange={e => { handleWeight(p.id, Number(e.target.value)); }}
+                  />
+                  <span className="text-[11px] text-[var(--foreground-muted)]">%</span>
+                </div>
+              ) : null;
+            })}
+          </div>
         </div>
 
-        {/* Geo cluster probability */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Geo cluster prob
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.geoClusterProb.toFixed(2)}</span>
+        <div className="space-y-3">
+          {/* Total rows */}
+          <div title="How many synthetic records to generate in total, split across the selected platforms.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Total rows
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.count.toLocaleString()}</span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={MAX_COUNT}
+              step={500}
+              value={gc.count}
+              disabled={isIngesting}
+              aria-label='Total rows'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'count': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
           </div>
-          <input
-            type='range'
-            min={0}
-            max={1}
-            step={0.05}
-            value={gc.geoClusterProb}
-            disabled={isIngesting}
-            className="w-full accent-[var(--primary)] disabled:opacity-50"
-            onChange={e => { dispatch({ 'genConfig': { 'geoClusterProb': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
 
-        {/* Geo tier bias */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Geo tier bias
+          {/* Seed */}
+          <div title="Deterministic random seed — the same seed and row count always reproduce identical output.">
+            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
+              Seed
             </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.geoTierBias.toFixed(2)}</span>
+            <Input
+              type='number'
+              min={0}
+              max={2147483647}
+              value={gc.seed}
+              disabled={isIngesting}
+              className="w-full h-8 text-[11px]"
+              onChange={e => { dispatch({ 'genConfig': { 'seed': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
           </div>
-          <input
-            type='range'
-            min={0}
-            max={1}
-            step={0.05}
-            value={gc.geoTierBias}
-            disabled={isIngesting}
-            className="w-full accent-[var(--primary)] disabled:opacity-50"
-            onChange={e => { dispatch({ 'genConfig': { 'geoTierBias': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
 
-        {/* Anchor jitter */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Anchor jitter (°)
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.anchorJitterDeg.toFixed(2)}</span>
+          {/* Gzip */}
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="gzip"
+              checked={gc.gzip}
+              disabled={isIngesting}
+              onCheckedChange={(checked) => { dispatch({ 'genConfig': { 'gzip': checked === true }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
+            <Label htmlFor="gzip" className="text-[12px] text-[var(--foreground)] font-normal">Gzip output</Label>
           </div>
-          <input
-            type='range'
-            min={0}
-            max={5}
-            step={0.05}
-            value={gc.anchorJitterDeg}
-            disabled={isIngesting}
-            className="w-full accent-[var(--primary)] disabled:opacity-50"
-            onChange={e => { dispatch({ 'genConfig': { 'anchorJitterDeg': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
 
-        {/* Empty rate min/max */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Empty rate
+          {/* Target countries */}
+          <div>
+            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
+              Target countries
             </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">
-              {gc.emptyRateMin.toFixed(2)} – {gc.emptyRateMax.toFixed(2)}
-            </span>
+            <MultiSelect
+              options={COUNTRY_OPTIONS}
+              values={gc.targetCountries}
+              onChange={(values) => { dispatch({ 'genConfig': { 'targetCountries': values }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+              placeholder='Any country (mixed)'
+              disabled={isIngesting}
+            />
           </div>
-          <DualSlider
-            aria-label='Empty rate range'
-            thumbLabels={['Empty rate minimum', 'Empty rate maximum']}
-            min={0}
-            max={1}
-            step={0.05}
-            value={[gc.emptyRateMin, gc.emptyRateMax]}
-            disabled={isIngesting}
-            onValueChange={(values) => {
-              const emptyRateMin = values[0] ?? gc.emptyRateMin;
-              const emptyRateMax = values[1] ?? gc.emptyRateMax;
-              dispatch({ 'genConfig': { 'emptyRateMax': emptyRateMax, 'emptyRateMin': emptyRateMin }, 'type': 'GEN_CONFIG_CHANGE' });
-            }}
-          />
-        </div>
 
-        {/* Approval rates */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Approval Tier A (US)
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.approvalRateTierA.toFixed(2)}</span>
+          {/* Geo cluster probability */}
+          <div title="Chance that generated records cluster into fewer geo regions instead of spreading evenly across all target countries.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Geo cluster prob
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.geoClusterProb.toFixed(2)}</span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={1}
+              step={0.05}
+              value={gc.geoClusterProb}
+              disabled={isIngesting}
+              aria-label='Geo cluster probability'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'geoClusterProb': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
           </div>
-          <input
-            type='range'
-            min={0}
-            max={1}
-            step={0.01}
-            value={gc.approvalRateTierA}
-            disabled={isIngesting}
-            className="w-full accent-[var(--primary)] disabled:opacity-50"
-            onChange={e => { dispatch({ 'genConfig': { 'approvalRateTierA': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
 
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Approval Tier B (CA/GB/AU)
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.approvalRateTierB.toFixed(2)}</span>
+          {/* Geo tier bias */}
+          <div title="Skews which geo cluster a record lands in toward higher-tier (denser, higher-value) regions.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Geo tier bias
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.geoTierBias.toFixed(2)}</span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={1}
+              step={0.05}
+              value={gc.geoTierBias}
+              disabled={isIngesting}
+              aria-label='Geo tier bias'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'geoTierBias': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
           </div>
-          <input
-            type='range'
-            min={0}
-            max={1}
-            step={0.01}
-            value={gc.approvalRateTierB}
-            disabled={isIngesting}
-            className="w-full accent-[var(--primary)] disabled:opacity-50"
-            onChange={e => { dispatch({ 'genConfig': { 'approvalRateTierB': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
-          />
-        </div>
 
-        {/* Payout range */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Payout ($)
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">
-              {gc.payoutMin.toFixed(0)} – {gc.payoutMax.toFixed(0)}
-            </span>
+          {/* Anchor jitter */}
+          <div title="Random scatter, in degrees, applied around each record's geo anchor point — higher values spread records further from the anchor.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Anchor jitter (°)
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.anchorJitterDeg.toFixed(2)}</span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={5}
+              step={0.05}
+              value={gc.anchorJitterDeg}
+              disabled={isIngesting}
+              aria-label='Anchor jitter in degrees'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'anchorJitterDeg': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
           </div>
-          <DualSlider
-            aria-label='Payout range in dollars'
-            thumbLabels={['Payout minimum in dollars', 'Payout maximum in dollars']}
-            min={0}
-            max={500}
-            step={1}
-            value={[gc.payoutMin, gc.payoutMax]}
-            disabled={isIngesting}
-            onValueChange={(values) => {
-              const payoutMin = values[0] ?? gc.payoutMin;
-              const payoutMax = values[1] ?? gc.payoutMax;
-              dispatch({ 'genConfig': { 'payoutMax': payoutMax, 'payoutMin': payoutMin }, 'type': 'GEN_CONFIG_CHANGE' });
-            }}
-          />
-        </div>
 
-        {/* Revenue range */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
-              Revenue ($)
-            </Label>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">
-              {gc.revenueMin.toFixed(0)} – {gc.revenueMax.toFixed(0)}
-            </span>
+          {/* Empty rate min/max */}
+          <div title="Range for how many optional fields are left blank per row, simulating real-world data gaps.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Empty rate
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">
+                {gc.emptyRateMin.toFixed(2)} – {gc.emptyRateMax.toFixed(2)}
+              </span>
+            </div>
+            <DualSlider
+              aria-label='Empty rate range'
+              thumbLabels={['Empty rate minimum', 'Empty rate maximum']}
+              min={0}
+              max={1}
+              step={0.05}
+              value={[gc.emptyRateMin, gc.emptyRateMax]}
+              disabled={isIngesting}
+              onValueChange={(values) => {
+                const emptyRateMin = values[0] ?? gc.emptyRateMin;
+                const emptyRateMax = values[1] ?? gc.emptyRateMax;
+                dispatch({ 'genConfig': { 'emptyRateMax': emptyRateMax, 'emptyRateMin': emptyRateMin }, 'type': 'GEN_CONFIG_CHANGE' });
+              }}
+            />
           </div>
-          <DualSlider
-            aria-label='Revenue range in dollars'
-            thumbLabels={['Revenue minimum in dollars', 'Revenue maximum in dollars']}
-            min={0}
-            max={1000}
-            step={1}
-            value={[gc.revenueMin, gc.revenueMax]}
-            disabled={isIngesting}
-            onValueChange={(values) => {
-              const revenueMin = values[0] ?? gc.revenueMin;
-              const revenueMax = values[1] ?? gc.revenueMax;
-              dispatch({ 'genConfig': { 'revenueMax': revenueMax, 'revenueMin': revenueMin }, 'type': 'GEN_CONFIG_CHANGE' });
-            }}
-          />
+
+          {/* Blank fill rate */}
+          <div title="What percentage of optional fields the generator leaves empty — the same 'leave optional fields blank' concept as Empty rate, expressed as one fixed percentage instead of a per-run random range.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Blank fill
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">
+                {gc.blankFillRate === null ? '10%' : `${Math.round(gc.blankFillRate * 100)}%`}
+              </span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={90}
+              step={1}
+              value={Math.round((gc.blankFillRate ?? 0.1) * 100)}
+              disabled={isIngesting}
+              aria-label='Blank fill rate'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'blankFillRate': Number(e.target.value) / 100 }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
+          </div>
+
+          {/* Approval rates */}
+          <div title="Simulated buyer approval rate for Tier A countries (US) — the fraction of submitted leads accepted.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Approval Tier A (US)
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.approvalRateTierA.toFixed(2)}</span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={1}
+              step={0.01}
+              value={gc.approvalRateTierA}
+              disabled={isIngesting}
+              aria-label='Approval rate tier A (US)'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'approvalRateTierA': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
+          </div>
+
+          <div title="Simulated buyer approval rate for Tier B countries (CA/GB/AU) — the fraction of submitted leads accepted.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Approval Tier B (CA/GB/AU)
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.approvalRateTierB.toFixed(2)}</span>
+            </div>
+            <input
+              type='range'
+              min={0}
+              max={1}
+              step={0.01}
+              value={gc.approvalRateTierB}
+              disabled={isIngesting}
+              aria-label='Approval rate tier B (CA/GB/AU)'
+              className="w-full accent-[var(--primary)] disabled:opacity-50"
+              onChange={e => { dispatch({ 'genConfig': { 'approvalRateTierB': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
+            />
+          </div>
+
+          {/* Payout range */}
+          <div title="Range for the affiliate payout per approved lead (cost per lead) assigned to generated records.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Payout ($)
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">
+                {gc.payoutMin.toFixed(0)} – {gc.payoutMax.toFixed(0)}
+              </span>
+            </div>
+            <DualSlider
+              aria-label='Payout range in dollars'
+              thumbLabels={['Payout minimum in dollars', 'Payout maximum in dollars']}
+              min={0}
+              max={500}
+              step={1}
+              value={[gc.payoutMin, gc.payoutMax]}
+              disabled={isIngesting}
+              onValueChange={(values) => {
+                const payoutMin = values[0] ?? gc.payoutMin;
+                const payoutMax = values[1] ?? gc.payoutMax;
+                dispatch({ 'genConfig': { 'payoutMax': payoutMax, 'payoutMin': payoutMin }, 'type': 'GEN_CONFIG_CHANGE' });
+              }}
+            />
+          </div>
+
+          {/* Revenue range */}
+          <div title="Range for the gross revenue attributed to each approved lead in generated records.">
+            <div className="flex items-center justify-between mb-1">
+              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+                Revenue ($)
+              </Label>
+              <span className="font-mono text-[11px] text-[var(--foreground)]">
+                {gc.revenueMin.toFixed(0)} – {gc.revenueMax.toFixed(0)}
+              </span>
+            </div>
+            <DualSlider
+              aria-label='Revenue range in dollars'
+              thumbLabels={['Revenue minimum in dollars', 'Revenue maximum in dollars']}
+              min={0}
+              max={1000}
+              step={1}
+              value={[gc.revenueMin, gc.revenueMax]}
+              disabled={isIngesting}
+              onValueChange={(values) => {
+                const revenueMin = values[0] ?? gc.revenueMin;
+                const revenueMax = values[1] ?? gc.revenueMax;
+                dispatch({ 'genConfig': { 'revenueMax': revenueMax, 'revenueMin': revenueMin }, 'type': 'GEN_CONFIG_CHANGE' });
+              }}
+            />
+          </div>
         </div>
-      </div>
+      </_Advanced>
 
       <div className="flex gap-2 mt-3">
         <Button

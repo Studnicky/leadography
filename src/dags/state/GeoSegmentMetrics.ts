@@ -159,11 +159,11 @@ export namespace GeoSegmentMetrics {
      * campaign with click traffic.
      */
     'attributedSpend': number | null;
-    /** Bounded rolling click-delta series for Kalman spike detection (capped at SERIES_CAP). */
+    /** Bounded rolling click-delta series for Kalman spike detection (capped at the configured `sourceEval.baselineMax`). */
     'clickSeries': number[];
     /** Additive count accumulators. */
     'counters': CountersType;
-    /** Bounded rolling CPL observations for PatternOfLife CPL deviation (capped at SERIES_CAP). */
+    /** Bounded rolling CPL observations for PatternOfLife CPL deviation (capped at the configured `sourceEval.baselineMax`). */
     'cplSeries': number[];
     /** The dimension combination that uniquely identifies this bucket. */
     'dimensionKey': DimensionKeyType;

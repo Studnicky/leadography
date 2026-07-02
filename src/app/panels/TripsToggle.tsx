@@ -1,4 +1,6 @@
-import { useAppState } from '../react/useAppState.js';
+import { MapOverlayControl } from '../map/MapOverlayControl.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 /**
  * TripsToggle — toggle click→lead motion overlay on the map.
@@ -7,11 +9,14 @@ import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 
 export function TripsToggle(): React.JSX.Element {
-  const state = useAppState();
+  const { trips, tripsPending, tripsVisible } = useAppSelector(
+    (s) => {return { 'trips': s.trips, 'tripsPending': s.tripsPending, 'tripsVisible': s.tripsVisible };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
 
   const handleToggle = (): void => {
-    if (!state.tripsVisible) {
+    if (!tripsVisible) {
       dispatch({ 'queryId': `trips-${Date.now()}`, 'type': 'REQUEST_TRIPS' });
     } else {
       dispatch({ 'type': 'SET_TRIPS_VISIBLE', 'visible': false });
@@ -19,27 +24,27 @@ export function TripsToggle(): React.JSX.Element {
   };
 
   let label: string;
-  if (state.tripsPending) {
+  if (tripsPending) {
     label = 'loading trips…';
-  } else if (state.tripsVisible) {
-    label = `hide motion (${state.trips.length} trips)`;
+  } else if (tripsVisible) {
+    label = `hide motion (${trips.length} trips)`;
   } else {
     label = 'show click→lead motion';
   }
 
-  const activeClass = state.tripsVisible
-    ? 'border-[var(--primary)] text-[var(--primary)]'
-    : '';
-
   return (
-    <Button
-      className={`absolute bottom-3 right-14 z-10 bg-[var(--surface)]/90 backdrop-blur-sm ${activeClass}`}
-      onClick={handleToggle}
-      size='sm'
-      type='button'
-      variant='outline'
+    <MapOverlayControl
+      className={tripsVisible ? 'border-[var(--primary)]' : ''}
+      position='right'
     >
-      {label}
-    </Button>
+      <Button
+        className={`h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap ${tripsVisible ? 'text-[var(--primary)]' : 'text-[var(--foreground)]'}`}
+        onClick={handleToggle}
+        type='button'
+        variant='ghost'
+      >
+        {label}
+      </Button>
+    </MapOverlayControl>
   );
 }

@@ -2,7 +2,7 @@
 
 > Part of the Leadography doc set ([PRD](./PRD.md) · [FRONTEND](./FRONTEND.md) ·
 > [UI-FRAMEWORK](./UI-FRAMEWORK.md)). This document is the canonical visual spec for
-> **Myrm**, the in-app ant-seer assistant: its base shape, its mood finite-state machine,
+> **Myrm**, the in-app assistant that listens to the things your data only murmurs: its base shape, its mood finite-state machine,
 > the per-state animations (each inspired by a catalogued uiverse component), and how its
 > colors track the user-selected theme.
 >
@@ -31,8 +31,8 @@ sell the ghostliness. It is **not** a solid lava lamp. Two catalogued effects co
    flame embers — `.particle`s that emit from the eye and drift upward, flickering and
    fading, each on its own random-ish timing so the flame never repeats cleanly.
 
-Two small **antennae** rise from the head and gently sway — a light nod to Myrm being an
-ant worker (the "ant-seer"), drawn from the eye's pseudo-elements so every state carries
+Two small **antennae** rise from the head and gently sway — feelers attuned to what the
+data murmurs — drawn from the eye's pseudo-elements so every state carries
 them, theme-coloured like the rest. The eye also tracks the cursor (a gentle gaze bias on
 top of the idle wander and blink), giving Myrm presence without feeling like a stare.
 

@@ -5,8 +5,14 @@
  * decoupled `entity:settled` subscriber rather than an inline blocking call:
  *
  *   1. Create a fresh `EventBus<PipelineBusTopicMapType>`.
- *   2. Subscribe a handler that runs `EmbedStage` (batch embed + vecStore upsert)
- *      and resolves a captured completion promise in `finally`.
+ *   2. Subscribe a handler that handles EITHER `entity:settled` payload variant:
+ *      `'batch'` (raw records — this runner's own `run()` publishes this
+ *      shape) runs `EmbedStage` (batch embed + vecStore upsert); `'item'`
+ *      (a single pre-computed iri+text pair — `VectorSinkNode`'s per-entity
+ *      publish shape) embeds and upserts that one item directly. Reconciles
+ *      the item/batch payload split documented on `PipelineBusTopicMapType`
+ *      so this subscriber is a correct handler for either producer, not just
+ *      its own `run()` call.
  *   3. `void publish('entity:settled', { type: 'batch', records })` — the publish
  *      is intentionally not awaited; the runner instead awaits the captured
  *      completion promise the handler resolves.
@@ -41,6 +47,57 @@ export namespace BusEmbedRunner {
     'services': DagServices.Interface;
   };
 
+  export type SettleOptsType = {
+    'onProgress'(state: { 'processed': number; 'total': number }): void;
+    'batchSize': number;
+    'logger'?: Logger;
+  };
+
+  async function embedItem(
+    services: DagServices.Interface,
+    iri: string,
+    text: string
+  ): Promise<EmbedStage.RunResultType> {
+    const collection = services.config.vectorCollection;
+    await services.vecStore.connect();
+    await services.vecStore.createCollection(collection, services.embedder.dimensions);
+    const numbers = await services.embedder.embed(text);
+    await services.vecStore.upsert(collection, [{
+      'id': iri,
+      'metadata': { 'recordIri': iri },
+      'text': text,
+      'vector': new Float32Array(numbers)
+    }]);
+    return { 'keywordDocs': [{ 'id': iri, 'text': text }], 'vectorCount': 1 };
+  }
+
+  /**
+   * Dispatches on the `entity:settled` payload shape — `'batch'` (raw records,
+   * `run()`'s own publish shape) runs `EmbedStage`; `'item'` (a single
+   * pre-computed iri+text pair, `VectorSinkNode`'s per-entity publish shape)
+   * embeds and upserts that one item directly. The single reconciliation
+   * point for both documented `PipelineBusTopicMapType` producer shapes.
+   */
+  export async function settle(
+    services: DagServices.Interface,
+    payload: PipelineBusTopicMapType['entity:settled'],
+    opts: SettleOptsType
+  ): Promise<EmbedStage.RunResultType> {
+    if (payload.type === 'item') {
+      return await embedItem(services, payload.iri, payload.text);
+    }
+    const stageInput: EmbedStage.RunInputType = {
+      'batchSize': opts.batchSize,
+      'onProgress': opts.onProgress,
+      'records': [...payload.records],
+      'services': services
+    };
+    if (opts.logger !== undefined) {
+      stageInput.logger = opts.logger;
+    }
+    return await EmbedStage.run(stageInput);
+  }
+
   /**
    * Publish `entity:settled` (batch) and resolve once the embedding subscriber
    * has fully completed. Returns the `EmbedStage` result (vector count + keyword
@@ -58,19 +115,10 @@ export namespace BusEmbedRunner {
     const completed = new Promise<void>((resolve) => {
       bus.subscribe('entity:settled', async (payload) => {
         try {
-          if (payload.type !== 'batch') {
-            return;
-          }
-          const stageInput: EmbedStage.RunInputType = {
-            'batchSize': batchSize,
-            'onProgress': onProgress,
-            'records': [...payload.records],
-            'services': services
-          };
-          if (logger !== undefined) {
-            stageInput.logger = logger;
-          }
-          result = await EmbedStage.run(stageInput);
+          const opts: SettleOptsType = logger !== undefined
+            ? { 'batchSize': batchSize, 'logger': logger, 'onProgress': onProgress }
+            : { 'batchSize': batchSize, 'onProgress': onProgress };
+          result = await settle(services, payload, opts);
         } catch {
           // Embed failed; leave `result` as the empty default.
         } finally {

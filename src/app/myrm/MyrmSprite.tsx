@@ -26,67 +26,24 @@ import type { MyrmMood } from '../../myrm/MyrmMood.js';
 
 const SPRITE_CSS = `
 /* ═══════════════════════════════════════════════════════════════
-   THEME VARIABLES — all Myrm colors are CSS custom properties.
-   Switching a preset recolors the sprite simultaneously.
+   THEME VARIABLES — myrm-* custom properties alias real iridis role
+   tokens (src/app/theme/leadographyRoleSchema.ts), so switching the
+   app's palette/theme recolors the sprite simultaneously with the
+   rest of the app. The --myrm-tier-* names avoid colliding with the
+   app-wide --tier-scale/--tier-poison custom properties they alias.
 ═══════════════════════════════════════════════════════════════ */
 :root {
-  --myrm-body-core: #2bd4c4;
-  --myrm-body-edge: #0e6b66;
-  --myrm-glow:      #2bd4c466;
-  --myrm-iris-core: #ff8a3d;
-  --myrm-iris-mid:  #ffb066;
-  --myrm-iris-tip:  #ffd9a0;
-  --myrm-pupil:     #04080f;
-  --myrm-spark:     #ffffff;
-  --myrm-scan:      #4a8abf;
-  --tier-scale:     #2bd47a;
-  --tier-poison:    #e2433f;
-  --bg:             #04080f;
-}
-
-:root[data-theme="ember"] {
-  --myrm-body-core: #ff8a3d;
-  --myrm-body-edge: #7a2d12;
-  --myrm-glow:      #ff8a3d55;
-  --myrm-iris-core: #ffd24a;
-  --myrm-iris-mid:  #ffe89a;
-  --myrm-iris-tip:  #fff6d0;
-  --myrm-pupil:     #0a0503;
-  --myrm-spark:     #ffffff;
-  --myrm-scan:      #ffb066;
-  --tier-scale:     #6adc3c;
-  --tier-poison:    #e2433f;
-  --bg:             #120806;
-}
-
-:root[data-theme="verdant"] {
-  --myrm-body-core: #2bd47a;
-  --myrm-body-edge: #0e6b3e;
-  --myrm-glow:      #2bd47a55;
-  --myrm-iris-core: #ffcf4a;
-  --myrm-iris-mid:  #ffe08a;
-  --myrm-iris-tip:  #fff4cf;
-  --myrm-pupil:     #040a06;
-  --myrm-spark:     #ffffff;
-  --myrm-scan:      #4ad48a;
-  --tier-scale:     #2bd4c4;
-  --tier-poison:    #e2433f;
-  --bg:             #04100a;
-}
-
-:root[data-theme="daylight"] {
-  --myrm-body-core: #1f9d96;
-  --myrm-body-edge: #0c5f5a;
-  --myrm-glow:      #1f9d9644;
-  --myrm-iris-core: #ff8a3d;
-  --myrm-iris-mid:  #ffb066;
-  --myrm-iris-tip:  #ffd9a0;
-  --myrm-pupil:     #0f1722;
-  --myrm-spark:     #ffffff;
-  --myrm-scan:      #2b7fb0;
-  --tier-scale:     #1c8a4f;
-  --tier-poison:    #c0332f;
-  --bg:             #f5f7fa;
+  --myrm-body-core: var(--primary);
+  --myrm-body-edge: var(--primary-dim);
+  --myrm-glow:      color-mix(in srgb, var(--primary) 40%, transparent);
+  --myrm-iris-core: var(--destructive);
+  --myrm-iris-mid:  color-mix(in srgb, var(--destructive) 55%, var(--myrm-spark));
+  --myrm-iris-tip:  color-mix(in srgb, var(--destructive) 25%, var(--myrm-spark));
+  --myrm-pupil:     var(--background);
+  --myrm-spark:     var(--foreground);
+  --myrm-scan:      var(--ring);
+  --myrm-tier-scale:  var(--tier-scale);
+  --myrm-tier-poison: var(--tier-poison);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -368,7 +325,7 @@ const SPRITE_CSS = `
 .zzz span {
   position: absolute;
   left: 0; bottom: 0;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-heading);
   font-weight: 800;
   color: var(--myrm-scan);
   opacity: 0;
@@ -398,30 +355,30 @@ const SPRITE_CSS = `
 }
 
 .stage-eureka .myrm-iris {
-  background: radial-gradient(var(--myrm-spark) 20%, var(--tier-scale) 100%);
-  box-shadow: 0 0 14px var(--tier-scale), 0 0 30px color-mix(in srgb, var(--tier-scale) 40%, transparent);
+  background: radial-gradient(var(--myrm-spark) 20%, var(--myrm-tier-scale) 100%);
+  box-shadow: 0 0 14px var(--myrm-tier-scale), 0 0 30px color-mix(in srgb, var(--myrm-tier-scale) 40%, transparent);
 }
 .stage-eureka .myrm-iris::before {
-  background: radial-gradient(var(--myrm-pupil) 44%, var(--tier-scale) 50%, transparent 60%);
+  background: radial-gradient(var(--myrm-pupil) 44%, var(--myrm-tier-scale) 50%, transparent 60%);
 }
-.stage-eureka .myrm-head { background: var(--tier-scale); box-shadow: 0 6px 14px var(--tier-scale); }
-.stage-eureka .particle  { background: var(--tier-scale); border-color: var(--tier-scale); }
-.stage-eureka .myrm-body { box-shadow: 0 0 28px color-mix(in srgb, var(--tier-scale) 50%, transparent); }
+.stage-eureka .myrm-head { background: var(--myrm-tier-scale); box-shadow: 0 6px 14px var(--myrm-tier-scale); }
+.stage-eureka .particle  { background: var(--myrm-tier-scale); border-color: var(--myrm-tier-scale); }
+.stage-eureka .myrm-body { box-shadow: 0 0 28px color-mix(in srgb, var(--myrm-tier-scale) 50%, transparent); }
 
 .stage-alert .myrm-iris {
-  background: radial-gradient(var(--myrm-spark) 20%, var(--tier-poison) 100%);
-  box-shadow: 0 0 14px var(--tier-poison), 0 0 30px color-mix(in srgb, var(--tier-poison) 40%, transparent);
+  background: radial-gradient(var(--myrm-spark) 20%, var(--myrm-tier-poison) 100%);
+  box-shadow: 0 0 14px var(--myrm-tier-poison), 0 0 30px color-mix(in srgb, var(--myrm-tier-poison) 40%, transparent);
   animation: alert-iris-pulse 0.8s ease-in-out infinite alternate, eye-drift 5s alternate infinite;
 }
 .stage-alert .myrm-iris::before {
-  background: radial-gradient(var(--myrm-pupil) 44%, var(--tier-poison) 50%, transparent 60%);
+  background: radial-gradient(var(--myrm-pupil) 44%, var(--myrm-tier-poison) 50%, transparent 60%);
 }
-.stage-alert .myrm-head { background: var(--tier-poison); box-shadow: 0 6px 14px var(--tier-poison); }
-.stage-alert .particle  { background: var(--tier-poison); border-color: var(--tier-poison); }
+.stage-alert .myrm-head { background: var(--myrm-tier-poison); box-shadow: 0 6px 14px var(--myrm-tier-poison); }
+.stage-alert .particle  { background: var(--myrm-tier-poison); border-color: var(--myrm-tier-poison); }
 
 @keyframes alert-iris-pulse {
-  from { box-shadow: 0 0 8px var(--tier-poison); }
-  to   { box-shadow: 0 0 22px var(--tier-poison), 0 0 40px color-mix(in srgb, var(--tier-poison) 50%, transparent); }
+  from { box-shadow: 0 0 8px var(--myrm-tier-poison); }
+  to   { box-shadow: 0 0 22px var(--myrm-tier-poison), 0 0 40px color-mix(in srgb, var(--myrm-tier-poison) 50%, transparent); }
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -744,7 +701,7 @@ const SPRITE_CSS = `
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 2.5px solid var(--tier-scale);
+  border: 2.5px solid var(--myrm-tier-scale);
   opacity: 0;
   animation: eureka-burst 2s ease-out infinite;
 }
@@ -765,7 +722,7 @@ const SPRITE_CSS = `
 .alert-ring {
   position: absolute;
   inset: 8px;
-  border: 2px solid var(--tier-poison);
+  border: 2px solid var(--myrm-tier-poison);
   clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
   opacity: 0;
   animation: alert-zpulse 1.6s ease-out infinite;

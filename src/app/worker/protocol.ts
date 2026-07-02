@@ -157,6 +157,16 @@ export namespace Protocol {
     /** Root of the DrillDown tree; null when no records are available. */
     'groupRoot': DrilldownGroupNodeType | null;
     'pocketId': string;
+    /**
+     * Number of this pocket's records actually found in the graph and fed
+     * into `groupRoot` — distinct from `counters.totalCount` (the pocket's
+     * full, uncapped record count from the fold accumulator). The two only
+     * diverge when the session's retention cap evicted some of this pocket's
+     * records before they were ever reified (F-U-11) — the panel uses this
+     * to render an honest "Showing N of M records" state instead of a false
+     * "No records in this pocket" claim.
+     */
+    'retainedCount': number;
     'sampleIris': string[];
   };
 
@@ -280,15 +290,41 @@ export namespace Protocol {
     'type': 'aggregate:delta';
   };
 
+  /** Batched reject rows — accumulated worker-side and flushed as one message. */
   export type RejectRowMsgType = {
-    'row': RejectedRowType;
+    'rows': RejectedRowType[];
     'type': 'reject:row';
+  };
+
+  /**
+   * Emitted when an ingest pipeline stage (load/reify/embed/coref/persist)
+   * throws. The UI surfaces this visibly instead of hanging on a stalled
+   * progress indicator with no explanation.
+   */
+  export type IngestErrorMsgType = {
+    'message': string;
+    'stage': 'coref' | 'embed' | 'load' | 'persist' | 'reify';
+    'type': 'ingest:error';
+    'uploadId': string;
   };
 
   export type QueryResultMsgType = {
     'payload': DrilldownPayloadType | EvidencePayloadType | null;
     'queryId': string;
     'type': 'query:result';
+  };
+
+  /**
+   * Emitted when a projection query (drilldown, evidence, insight, semantic
+   * search, timeline, or experiment) throws in the worker (F-U-8). The UI
+   * flips that projection's `ProjectionStatusType` to `error` instead of
+   * leaving its loading state stuck with no explanation.
+   */
+  export type QueryErrorMsgType = {
+    'message': string;
+    'projection': 'ask' | 'drilldown' | 'evidence' | 'experiment' | 'insight' | 'timeline';
+    'queryId': string;
+    'type': 'query:error';
   };
 
   /** Ranked semantic-search results returned for an `ask` query. */
@@ -298,10 +334,19 @@ export namespace Protocol {
     'type': 'semantic:result';
   };
 
-  /** Result of a named insight preset query (columns + typed rows). */
+  /**
+   * Result of a named insight preset query (columns + typed rows).
+   *
+   * `ready` distinguishes "the graph index isn't built yet" (false — reify/embed
+   * haven't completed since the pipeline naturally makes pockets/map available
+   * long before the index that Insights queries) from "the query genuinely
+   * matched zero rows" (true, empty `rows`) — the two used to be indistinguishable
+   * on the wire, so the UI silently showed an empty table in both cases.
+   */
   export type InsightResultMsgType = {
     'columns': string[];
     'queryId': string;
+    'ready': boolean;
     'rows': InsightRowType[];
     'type': 'insight:result';
   };
@@ -628,6 +673,7 @@ export namespace Protocol {
     | EmbedProgressMsgType
     | ExperimentResultMsgType
     | ExplainBadDataResultMsgType
+    | IngestErrorMsgType
     | IngestProgressMsgType
     | LineageResultMsgType
     | InsightCatalogMsgType
@@ -636,6 +682,8 @@ export namespace Protocol {
     | LoadProgressMsgType
     | MyrmContextMsgType
     | PreparePhaseMsgType
+    | QueryErrorMsgType
+    | QueryGraphResultMsgType
     | QueryResultMsgType
     | ReifyCompleteMsgType
     | ReifyProgressMsgType
@@ -745,6 +793,36 @@ export namespace Protocol {
     'type': 'insight:list';
   };
 
+  /** One equality/substring filter over a resolved predicate IRI. */
+  export type QueryGraphFilterType = {
+    'operator': 'eq' | 'includes';
+    'predicate': string;
+    'value': string;
+  };
+
+  /**
+   * Ad hoc graph query over one entity type (F-Y-13a): filters by predicate
+   * value, with an optional single-property group-by aggregated worker-side
+   * (SparqlBuilder has no GROUP BY support). Mirrors `insight:query`'s
+   * request/response shape.
+   */
+  export type QueryGraphQueryMsgType = {
+    'entityType': string;
+    'filters': QueryGraphFilterType[];
+    'groupBy'?: string;
+    'limit'?: number;
+    'queryId': string;
+    'type': 'query-graph:query';
+  };
+
+  /** Result of a `query-graph:query` — columns + typed rows, same shape as insight results. */
+  export type QueryGraphResultMsgType = {
+    'columns': string[];
+    'queryId': string;
+    'rows': InsightRowType[];
+    'type': 'query-graph:result';
+  };
+
   /**
    * Wipe the graph, vector store, keyword index, fold accumulator, and record
    * registry. The worker responds with a `cleared` message followed by an
@@ -801,6 +879,22 @@ export namespace Protocol {
     /** Column-to-predicateIRI mapping confirmed/edited by the operator. */
     'mapping': Record<string, string>;
     'type': 'confirm-mapping';
+    'uploadId': string;
+  };
+
+  /**
+   * Sent by the UI when the operator declines a schema-mapping proposal
+   * outright (every column left at "— skip —") and chooses "Remove file"
+   * instead of mapping at least one column. The worker never ingests the
+   * retained Blob for this upload — it routes the file through the same
+   * dead-letter mechanism every other pipeline-stage reject uses (F-S-13),
+   * so declining a mapping is visible in the Rejects tab instead of the file
+   * silently vanishing.
+   */
+  export type RejectMappingMsgType = {
+    'fileName': string;
+    'reason': string;
+    'type': 'reject-mapping';
     'uploadId': string;
   };
 
@@ -878,7 +972,9 @@ export namespace Protocol {
     | MyrmClearContextMsgType
     | MyrmLoadContextMsgType
     | MyrmSaveTurnMsgType
+    | QueryGraphQueryMsgType
     | QueryMsgType
+    | RejectMappingMsgType
     | RemapMsgType
     | RetuneMsgType
     | SemanticQueryMsgType

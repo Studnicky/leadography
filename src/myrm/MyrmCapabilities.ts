@@ -263,6 +263,65 @@ export namespace MyrmCapabilities {
 
     {
       'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:query-graph',
+        'additionalProperties': false,
+        'description': 'Args for the query-graph query capability.',
+        'examples': [
+          { 'entityType': 'click_fact', 'filters': [{ 'operator': 'eq', 'predicate': 'urn:leadography:predicate:platform', 'value': 'everflow' }] },
+          { 'entityType': 'postback_fact', 'filters': [], 'groupBy': 'urn:leadography:predicate:platform', 'limit': 50 }
+        ],
+        'properties': {
+          'entityType': {
+            'description': 'The record type to query.',
+            'enum': ['campaign_fact', 'click_fact', 'lead_fact', 'postback_fact', 'quality_fact', 'spend_fact'],
+            'type': 'string'
+          },
+          'filters': {
+            'description': 'Equality/substring filters over predicate IRIs, ANDed together. Predicate IRIs follow urn:leadography:predicate:{field} (e.g. urn:leadography:predicate:platform, ...campaignId, ...country). Empty array means no filtering.',
+            'items': {
+              'additionalProperties': false,
+              'properties': {
+                'operator': {
+                  'description': 'eq = exact match; includes = substring match.',
+                  'enum': ['eq', 'includes'],
+                  'type': 'string'
+                },
+                'predicate': {
+                  'description': 'Predicate IRI to filter on, e.g. urn:leadography:predicate:platform.',
+                  'type': 'string'
+                },
+                'value': {
+                  'description': 'Value to match against.',
+                  'type': 'string'
+                }
+              },
+              'required': ['predicate', 'operator', 'value'],
+              'type': 'object'
+            },
+            'maxItems': 5,
+            'type': 'array'
+          },
+          'groupBy': {
+            'description': 'Optional predicate IRI to group and count matching records by (aggregated worker-side — SparqlBuilder has no GROUP BY support). Omit for ungrouped row results.',
+            'type': 'string'
+          },
+          'limit': {
+            'description': 'Maximum rows returned. Defaults to 100 when omitted.',
+            'maximum': 200,
+            'minimum': 1,
+            'type': 'number'
+          }
+        },
+        'required': ['entityType', 'filters'],
+        'type': 'object'
+      },
+      'description': 'Use for an ad hoc question about raw records that doesn\'t match a named insight preset — filter one entity type (campaign_fact, click_fact, lead_fact, postback_fact, quality_fact, spend_fact) by predicate value, optionally grouped/counted by one predicate. NOT raw SPARQL — filters are simple predicate=value pairs, capped at 5. Returns bound rows to the scratchpad like insight-rows. Prefer insight-rows when a named preset already answers the question.',
+      'name': 'query-graph',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
         '$id': 'urn:leadography:myrm:args:explain-bad-data',
         'additionalProperties': false,
         'description': 'Args for the explain-bad-data query capability.',
@@ -352,7 +411,7 @@ export namespace MyrmCapabilities {
         'required': ['pocketId'],
         'type': 'object'
       },
-      'description': 'Use when the user wants the drilldown panel for a pocket shown on screen, grouped per a configuration. AUTHOR a `config` (a DrillDownConfig) from the user\'s question — propertyPriority is the ordered group dimensions (one level each), plus optional filter, sort, maxDepth. Omit config to use the default grouping. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without showing them.',
+      'description': 'Use when the user wants the drilldown panel for a pocket shown on screen, grouped per a configuration. AUTHOR a `config` (a DrillDownConfig) from the user\'s question — propertyPriority is the ordered group dimensions (one level each), plus optional filter, sort, maxDepth. Example: open the Miami pocket grouped by source, depth 1. Omit config to use the default grouping. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without showing them.',
       'name': 'open-drilldown',
       'type': 'command'
     },
@@ -396,6 +455,31 @@ export namespace MyrmCapabilities {
       },
       'description': 'Use when the user wants to switch the main stage between flat map (2d), perspective globe (3d), and data-graph explorer (graph) views. Pass mode 2d, 3d, or graph.',
       'name': 'set-map-mode',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-tier-filter',
+        'additionalProperties': false,
+        'description': 'Args for the set-tier-filter command capability.',
+        'examples': [{ 'enabled': false, 'tier': 'poison' }, { 'enabled': true, 'tier': 'scale' }],
+        'properties': {
+          'enabled': {
+            'description': 'true to show this tier\'s pockets on the map, false to hide them.',
+            'type': 'boolean'
+          },
+          'tier': {
+            'description': 'The pocket scoring tier to show or hide.',
+            'enum': ['poison', 'scale', 'uncertain', 'watchlist'],
+            'type': 'string'
+          }
+        },
+        'required': ['tier', 'enabled'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to show or hide a specific pocket tier on the map (e.g. "hide poison pockets", "show only scale"). Pass tier (poison, scale, uncertain, or watchlist) and enabled (true to show, false to hide). This is a map-view filter only — it does not change the underlying data or any counts elsewhere in the app.',
+      'name': 'set-tier-filter',
       'type': 'command'
     },
 
@@ -649,7 +733,7 @@ export namespace MyrmCapabilities {
         'required': ['analysis'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker. Results will appear in the experiments panel.',
+      'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker. The result surfaces via the elevated "Run Experiment" button, not a bottom tab — combine with set-bottom-tab {tab:"experiments"} to bring it into view.',
       'name': 'run-experiment',
       'type': 'command'
     },
@@ -666,15 +750,15 @@ export namespace MyrmCapabilities {
         ],
         'properties': {
           'tab': {
-            'description': 'The bottom panel to open. Valid values: anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects.',
-            'enum': ['anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects'],
+            'description': 'The bottom panel to open. Valid values: anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects, tuning.',
+            'enum': ['anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects', 'tuning'],
             'type': 'string'
           }
         },
         'required': ['tab'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to open or switch to a specific bottom panel tab (anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects). Dispatches SET_BOTTOM_TAB so the app navigates to that tab. Use this instead of narrating "open the Anomalies tab" — actually open it.',
+      'description': 'Use when the user wants to open or switch to a specific bottom panel view (anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects, tuning). Dispatches SET_BOTTOM_TAB so the app navigates there. "experiments" opens the elevated "Run Experiment" surface, not a same-weight tab — the rest are real tabs. Use this instead of narrating "open the Anomalies tab" — actually open it.',
       'name': 'set-bottom-tab',
       'type': 'command'
     },

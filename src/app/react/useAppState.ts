@@ -1,8 +1,9 @@
 /**
- * useAppState — reactive hook returning the current AppState from the runtime.
+ * useAppState — reactive hook returning the full AppState from the runtime.
  *
- * Uses useSyncExternalStore so React schedules re-renders on every state
- * transition without tearing.
+ * Prefer `useAppSelector` for any consumer that only reads a slice of state —
+ * this hook re-renders its caller on every dispatch, since it always returns
+ * the whole state object.
  *
  * @module
  */
@@ -19,7 +20,7 @@ export function useAppState(): AppStateType {
     throw new Error('useAppState must be used inside MachineProvider');
   }
   return useSyncExternalStore(
-    (notify) => { const result = runtime.subscribe(() => { const result = notify(); return result; }); return result; },
+    (onStoreChange) => { const result = runtime.subscribe(onStoreChange); return result; },
     () => { const result = runtime.getState(); return result; }
   );
 }

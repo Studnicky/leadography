@@ -8,12 +8,37 @@
 
 ## Current state (delivered & green)
 
-The end-to-end pipeline is correct and the demo produces a believable result. A design/
-information-architecture audit is in progress (see [AUDIT.md](./AUDIT.md) for the
-current charter and [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §4 for the ranked backlog —
-several items closed this session, several remain open).
+> The product owner's acceptance review rejected this state as final and opened an
+> eleven-directive acceptance round ([AUDIT.md](./AUDIT.md) §9,
+> [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §12) — see "Remaining work" below; all
+> eleven directives are FIXED and live-confirmed in the team lead's final
+> end-of-round pass. Everything in this section is still delivered and in the
+> tree; the acceptance round added new requirements and reopened specific claims
+> on top of it, now closed.
+
+The end-to-end pipeline is correct and the demo produces a believable result. The
+design/information-architecture audit's remediation pass reached its prior
+definition-of-done (see [AUDIT.md](./AUDIT.md) for the charter and the superseded
+verdict, and [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §11 for the full per-finding
+record) — every S0/S1 finding from all four audit rounds, all 7 mid-session product
+directives, and both pre-existing S0 correctness bugs (Myrm chat, tier scoring) are
+closed. The
+visualization view-state/per-frame-rebuild wave (F-T-6/F-PERF-2) has also landed:
+camera position now survives a Graph → Map → Graph mode switch, and the map layer
+stack no longer rebuilds static work every animation frame. Both Insights presets the
+correctness bugs blocked are now live-verified through the actual dev-server UI, not
+just the test suite: "Top Poison vs Top Scale Pockets" returns real rows, and
+"Platform Metrics Lie — Campaign Audit" — whose root cause traced to the demo
+generator silently erasing its own evidence columns — now surfaces the planted
+finding it was built to demonstrate. Live verification also caught and closed two
+genuinely new defects this session: cross-upload spend attribution never ran in the
+browser (each upload message ingested in isolation, so cross-platform campaigns
+never joined; the live demo's tier mix collapsed toward uncertain/poison), and a
+lazy stage-component chunk failure could black out the entire app shell with no
+recovery. The one remaining open item, Gemini Nano's `expectedOutputs`, stays
+documented-only since its source lives outside this repo.
 Build gate: `tsc` node config clean; `tsc` app config clean; `npx litany lint` clean;
-full unit suite **684/0**; `vite build` clean.
+full unit suite **869/869** across 115 suites; `vite build` clean.
 
 - **Ingestion is a trust boundary.** Junk provider values normalize to null at the
   decode seam (`JunkNull`, `EntityDefaults`) and are validated by json-tology
@@ -54,40 +79,172 @@ full unit suite **684/0**; `vite build` clean.
   `clearAll()`, centralized key registry; LLM + onboarding stores use it.
 - **Observability.** Worker logs forward through a single transport, dispatched by level
   (`console.debug/info/warn/error`); per-node pipeline traces sit at `trace` (off by
-  default, fully enableable). No remaining defensive try/catch shims around our own
-  deterministic code — every ingest-path call site is backed by a traced
-  `DecodeEdgeGuardNode` trust-boundary guarantee; only genuine external-I/O boundaries
-  (network calls, vector-store connect) keep a try/catch.
+  default, fully enableable). Ingest failures now surface a real, visible error (a
+  critical toast plus an `ingest:error` protocol message) instead of hanging silently;
+  every other ingest-path call site is backed by a traced `DecodeEdgeGuardNode`
+  trust-boundary guarantee, and only genuine external-I/O boundaries (network calls,
+  vector-store connect) keep a try/catch.
+- **The app state machine derives, not duplicates.** `variant` is computed centrally
+  from `stage.phase` on every FSM transition (no more reachable disagreement between
+  the two); reducer exceptions are caught, logged, and surfaced as a toast instead of
+  disappearing; stale Drilldown/Evidence results are dropped via a pending-query-id
+  guard so repeated navigation to the same pocket is deterministic; `useAppSelector`
+  lets a consumer subscribe to a state slice instead of the full tree on every
+  dispatch.
+- **Theme system is complete.** `iridis` now ships a 5-hue base schema plus an 8-hue
+  (`vividRoleSchema`) and a 12-hue (`spectrumRoleSchema`) categorical taxonomy; Myrm's
+  ambient sprite and the graph explorer's canvas/inspector all repaint on every
+  theme/palette change instead of holding a hardcoded palette.
+- **Graph explorer renders at full fidelity.** No node/depth cap; node-type color
+  coding is wired to the live palette via `OntologyPalette.resolve`.
+- **Drilldown and Experiments have real charts.** `recharts` (previously an unused
+  dependency) now drives `DrilldownChart.tsx`/`ExperimentsChart.tsx`.
+- **Myrm is materially stronger.** `MyrmPrompts` is a real class of composable static
+  methods with named-variable templates; `LlmCall.structured()` validates its parsed
+  shape before trusting it; pending `confirm-source`/`confirm-mapping` confirmations
+  are surfaced directly in the prompt so they're reachable via chat; the Reasoning tab
+  shows args/observations, not just capability names; semantic-search and SPARQL-graph
+  query infrastructure are built and tested — only the last step (registering
+  `query-graph` as an invocable capability) remains, tracked in Remaining work below.
+- **Information architecture matches how a user reaches for things.** Demo Data
+  generation UX is redesigned; Experiments is a first-class action, not a 7th flat
+  bottom tab; the two previously-mismatched vendor-identification pickers
+  (Source-Confirm vs. Demo Data) now share one canonical `VendorVocabulary`; an
+  all-columns-skipped schema mapping is blocked with inline copy instead of silently
+  dropping the file.
+- **Accessibility is at parity with the rest of the design system.** Every slider
+  app-wide (single- and dual-handle) is labeled to screen readers; the bottom tab bar
+  has real ARIA tab semantics; `Button` is `forwardRef`-wrapped; both `<aside>`
+  landmarks are labeled; heading structure exists across 10 panels; text inputs show a
+  real focus-visible ring.
+- **Performance work closes the three audited hotspots.** `useAppState()`'s selector
+  split, batched reject-row transport (capped, size-bounded messages instead of one
+  `postMessage` per row), a batched `queryByIds` on both vector-store backends
+  (replacing per-IRI round-trips), a deleted redundant O(N²) coref scan in
+  `ReifyEntitiesNode`, and `postAggregateDelta`'s touched-buckets-only clone.
 
 ## Remaining work
 
-### Design / IA audit backlog (see [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §4 for full detail)
+### Acceptance round (all eleven directives FIXED and live-confirmed — see [AUDIT.md](./AUDIT.md) §9 for the verbatim directives, [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §12 for the full per-finding record)
 
-- **F-RT-1b — graph-mode hover crash, needs a decision.** A direct regression from this
-  session's luma.gl-version-conflict fix: cosmos.gl's compiled code assumes internals
-  that changed between luma.gl 9.2.6 and 9.3.5, so hover/pick hit-testing throws on every
-  mouse-move over the graph canvas. Blocks further graph-explorer work until decided.
-- **F-S-1 — Demo Data generation UX.** No one-click path to sample data in the self-serve
-  UI (the curated `GOOD_SAMPLE` config exists but isn't wired to a button); 17
-  undifferentiated knobs at once; visually indistinguishable from the real-upload flow.
-- **F-S-2 — Experiments placement.** Still a 7th equal-weight bottom tab; should be
-  first-class given it's the app's one action-producing (not just readout) surface.
-- **F-S-3, F-S-5 — left-rail shape.** Blank Fill split across two non-adjacent
-  accordions; the rail itself is 12 flat, identically-weighted stacked sections with no
-  tiering by importance. F-S-4's Retention-Cap-bounds half (cap slider bounds live in a
-  separate collapsed accordion) folds in here too.
-- **F-X-5, F-X-6, F-X-7 — framework-adherence sweep.** Raw `<button>`/`<select>`/
-  `<input>` bypassing the shared component library in ~15 remaining locations (several
-  were fixed as a side effect of the Config-tab and theme-picker rebuilds this session —
-  re-verify what's left before starting).
-- **F-X-8, F-X-9 — hardcoded colors.** `GraphInspector.tsx`/`GraphExplorer.tsx` use raw
-  hex instead of design tokens and never repaint on theme change; the graph canvas
-  clear-color is a literal, not read from the active palette.
-- **F-X-11 — jargon residuals.** 7 specific gaps the prior humanization pass missed
-  (raw signal keys in Data Gaps, bare Myrm capability names in the Reasoning tab, a few
-  unwrapped `Glossary` terms) — cheap, existing infrastructure just needs reusing.
-- **F-RT-2 — Gemini Nano `expectedOutputs`.** Documented only per explicit user decision;
-  the adapter's source lives outside this repo.
+The product owner's acceptance review rejected the prior closure. Eleven directives
+(F-U-1 through F-U-11 — the tenth found once the ninth's brighter palette exposed
+it, the eleventh an owner-reported drilldown/counter contradiction) were opened;
+all eleven are FIXED and confirmed in the team lead's final end-of-round live pass
+(fresh dev server, real Chrome, a fresh `GOOD_SAMPLE` ingest), and the
+semantic-intention re-review of every previously-closed remediation (did the fix
+satisfy what the finding MEANT, not merely its cheapest literal reading) is
+COMPLETE across all three tranches:
+
+- **F-U-11 — drilldown claims "No records in this pocket" for a pocket whose own
+  counters say otherwise (S0, owner-reported) — FIXED, live-confirmed.** Task
+  #65 root-caused four compounding causes: an enrichment projection gap
+  (`EnrichGeoNode`'s merge-back didn't carry derived geo onto the canonical
+  record), two entity types silently dropping their `device` property,
+  sentinel geohash buckets needing `OPTIONAL`-bound drill support, and a
+  worker absence-filter bug (`!== null` vs. `fromQuads`'s `undefined`). 99/99
+  pockets now drill (was 62/99). Plus the over-cap honesty half: a
+  `RetentionCapBanner` replaces the false "No records" claim whenever the
+  retention cap has actually evicted records. Both paths confirmed live.
+- **F-U-1 — graph explorer fails to load in real use (S0, functional) — FIXED,
+  root-caused and live-confirmed.** The returning-session path (persisted
+  IndexedDB, no fresh upload) never posted `embed:complete` after restore,
+  stranding `stage.phase` at idle forever; `Hydrate.boot` now posts it and the
+  restore path is try/catch-hardened, plus a visible "Loading full graph…"
+  overlay for the multi-second decode-bound load. Live pass confirmed: 16k
+  hydrated records, "Index ready" immediate, graph loads.
+- **F-U-7 — Insights shows no data in real use (S0 half, functional) + bottom-panel
+  IA (S1 half) — FIXED, both halves, live-confirmed.** `BottomPanelLayout.tsx`
+  (utility column | table | collapsible chart column) is live across all six
+  bottom panels, including a new `InsightChart` for Insights. The data half's
+  live regression (every preset returning 0 rows) was traced and closed by task
+  #65's F-U-11 investigation (F-U-8's FSM staleness mechanism exonerated; the
+  true root cause was F-U-12's dev-watcher state-wipe). Live pass confirmed the
+  full path: preset list → real-row results table → rendered chart.
+- **F-U-12 — dev-watcher state-wipe masquerading as a data bug — FIXED.** Vite
+  was full-page-reloading the app on every `docs/*.md` save (10 reloads in 3
+  minutes traced to this session's own docs edits), wiping all in-memory FSM
+  state and explaining every agent's "tab closed under me" interruption this
+  session. Fixed via `vite.config.ts`'s `server.watch.ignored` excluding
+  `docs/`, `tests/`, `.orchestration/`. Zero reverts post-fix.
+- **F-U-10 — basemap geometry is broken (S0) — FIXED**, live-verified. Adopted
+  worldmonitor.app's `maplibre-gl` + `@deck.gl/mapbox` vector-tile-basemap-plus-
+  overlay stack in place of the hand-rendered topojson layer — reverses
+  `docs/REMEDIATION.md`'s P1 dependency removal, re-verified against F-RT-1's
+  luma.gl version-pinning constraint. The live pass confirmed clean geography
+  in both 2D and 3D modes, zero artifacts, attribution control intact.
+- **F-U-6 — the map is far too dark in both 2D and 3D; every color must be AAA
+  compliant (7:1), not AA — FIXED**, verified with computational proof and
+  live-confirmed. `iridis` enforces AAA for every text-bearing role pair in
+  both modes (21 assertions × 9 presets × both framings), via a redesigned
+  lightness ladder and a new dark/light mirror transform. Full suite 926/926.
+  The live pass confirmed map brightness directly in both 2D and 3D — a light
+  basemap and a readable dark-navy dark mode, neither reading as near-black.
+- **F-U-5 — typography system: Roboto (headers), Source Sans Pro (body/span), a
+  matching monospace (code/reports), app-wide — FIXED**, live-verified via
+  computed styles (Source Sans 3 body, Roboto `h2`).
+- **F-U-3 — Apply/Reset must stack with the Clear button(s) at the left rail's
+  bottom — FIXED**, live-verified. Moved into the existing sticky footer
+  alongside Clear data, always visible regardless of accordion scroll,
+  destructive Clear at rest with its two-step confirm flow intact; dispatch
+  behavior byte-identical.
+- **F-U-4 — the caption under "Retained records cap" (and equivalent captions) is
+  nearly unreadable — FIXED**, live-verified readable. The caption was the
+  file's single real contrast violation; fixed at the token level, combined
+  with F-U-6's AAA values now clears 7:1. Bonus: F-S-4's jump-link half also
+  closed in the same pass.
+- **F-U-2 — the theme picker must enable real color selection, not just named
+  presets — FIXED**, live-verified. `ColorSeedPicker` replaces the preset-only
+  select with a schema select, native OS color input, validated hex field, and
+  12 generated hue swatches; a custom seed matching no preset repaints the app
+  and survives reload — confirmed live with a custom hex value. Flips H4 back
+  to PASS. Full suite 926/926.
+- **F-U-8 — every visualization/grouping/data projection follows the same
+  lifecycle events as the maps — FIXED**, live-verified. Every async projection
+  (drilldown, evidence, insight, ask, timeline, experiment) carries a queryable
+  lifecycle status with a staleness guard; a shared `Spinner` primitive covers
+  every panel; Myrm narrates every projection's start/ready/error transition
+  through one coherent dispatch. The live pass observed the "Loading
+  drilldown…" spinner and Myrm narrating in real time ("Running insight…",
+  "Insight ready: 2 rows returned", "Drilldown ready — 110 records…"). Full
+  suite 926/926.
+- **F-U-9 — map colors and the map legend must be theme-reactive, the legend
+  hide-able, and the hours/timeline/motion-toggle controls unified in shape,
+  style, and layout — FIXED**, live-verified, including the owner's amendment.
+  Shared `MapOverlayControl` pill chrome unifies the daypart scrubber, timeline
+  trigger, trips toggle, and legend toggle; the basemap and legend tier swatches
+  recolor live from the palette; the legend is hide-able with persisted state
+  and relocated top-right (below the mode/D-pad cluster) with "Pocket Tiers" /
+  "Encodings" tabs per the owner's amendment — confirmed live. Full suite
+  936/936.
+- **Semantic-intention re-audit — COMPLETE.** All three tranches of re-review
+  are done across every finding closed in the four original audit rounds and
+  the F-LIVE/F-B fixes; every gap the review surfaced is either closed (see
+  AUDIT-FINDINGS §12) or explicitly backlogged (see the two new backlog notes
+  below).
+
+Everything closed before this acceptance round — every S0/S1 finding across all
+four original audit rounds, all 7 mid-session product directives, both
+pre-existing S0 correctness bugs, and the F-LIVE/F-B live-verification fixes —
+remains delivered in code (see "Current state" above), and the acceptance round
+now sits on top of it fully closed and live-confirmed. Gate at this pass: both
+`tsc` configs clean, `vite build` clean, `npx litany lint` clean, full unit suite
+947/947 across 117 suites.
+
+New backlog notes from task #65's pass:
+
+- **`tests/` is not covered by either `tsconfig.json` or `tsconfig.app.json`.**
+  Hand-built fixture literals silently miss new required fields when a shared
+  type gains one; consider a dedicated `tests` tsconfig project so fixture
+  drift surfaces as a typecheck error instead of a runtime test failure.
+- **Over-cap retention is accepted behavior, not a bug.** Records beyond the
+  retention cap are genuinely not kept, by design; `RetentionCapBanner` (F-U-11)
+  makes that honest and visible, and raising the cap is the user's lever.
+
+One item outside the acceptance round remains separately open:
+
+- **F-RT-2 — Gemini Nano `expectedOutputs`.** Documented only per standing user
+  decision; the adapter's source lives outside this repo, so no local fix is possible.
 
 ### Demo & deploy
 

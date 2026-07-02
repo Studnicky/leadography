@@ -28,9 +28,44 @@ type EvidenceLoadStateType =
   | { 'evidence': Protocol.EvidencePayloadType; 'status': 'loaded'; }
   | { 'message': string; 'status': 'error'; };
 
+/**
+ * Shared query-lifecycle status for an async data projection (F-U-8) —
+ * drilldown, insight, ask (semantic search), timeline, and experiment each
+ * carry one of these. `loading`'s `queryId` is the staleness-guard token: a
+ * result/error event whose `queryId` doesn't match the status currently
+ * `loading` is a stale, out-of-order worker response and is dropped rather
+ * than clobbering a newer query's state — the same pattern `evidence` and
+ * `drilldownPendingQueryId` already established. `evidence` keeps its own
+ * richer `EvidenceLoadStateType` (data embedded in the `loaded` variant)
+ * rather than this generic shape, since its "ready" state carries the
+ * evidence payload itself.
+ *
+ * The full contract, end to end: a `RUN_*`/`REQUEST_*`/`ASK_SEMANTIC`/
+ * `SELECT_POCKET` event sets the matching status to `loading` with the
+ * dispatched `queryId`; the worker's `QueryErrorGuard` (in `worker.ts`)
+ * catches a thrown query handler and posts a `query:error` message, mapped
+ * to the `QUERY_ERROR` event, which flips the matching status to `error` —
+ * the same staleness guard applies, so an error for an already-superseded
+ * query is dropped, not applied. A genuine `*_RESULT` event flips the status
+ * to `ready`. Every panel that owns one of these projections renders the
+ * shared `Spinner` primitive (`src/app/ui/Spinner.tsx`) while its status is
+ * `loading` and a short error line while it is `error`.
+ * `ProjectionNarration` (`src/app/myrm/ProjectionNarration.ts`) is the one
+ * shared builder Myrm's chat narration uses to react to every projection's
+ * started/ready/error transitions through a single dispatch path, rather
+ * than a hand-written effect per panel.
+ */
+export type ProjectionStatusType =
+  | { 'status': 'idle' }
+  | { 'queryId': string; 'status': 'loading'; }
+  | { 'status': 'ready' }
+  | { 'message': string; 'status': 'error'; };
+
 type InsightResultType = {
   'columns': string[];
   'preset': string;
+  /** False when the graph index wasn't built yet at query time — see Protocol.InsightResultMsgType. */
+  'ready': boolean;
   'rows': Protocol.InsightRowType[];
 };
 
@@ -39,10 +74,20 @@ type ExperimentResultType = {
   'rows': Protocol.ExperimentRowType[];
 };
 
+/** One retained experiment run (F-PERF-11) — newest-first in AppStateType.experimentHistory, capped at EXPERIMENT_HISTORY_CAP. */
+export type ExperimentHistoryEntryType = {
+  'analysis': Protocol.ExperimentAnalysisType;
+  'id': string;
+  'ranAt': number;
+  'rows': Protocol.ExperimentRowType[];
+};
+
 export type AppStateType = {
   'anomalies': Anomaly.Type[];
 
   'askHits': Protocol.SemanticHitType[];
+  /** Query lifecycle for `askHits` (F-U-8) — see `ProjectionStatusType`. */
+  'askStatus': ProjectionStatusType;
 
   'cameraCommand': { 'action': CameraControlActionType; 'nonce': number } | null;
 
@@ -50,7 +95,7 @@ export type AppStateType = {
 
   'cap': number;
 
-  /** Full pipeline config. `thresholds` and `weights` are convenience sub-views kept in sync. */
+  /** Full pipeline config. `thresholds` is a convenience sub-view kept in sync. */
   'config': ConfigEntity.Type;
 
   /** Per-pocket DataGap records, keyed by pocketId. */
@@ -62,14 +107,45 @@ export type AppStateType = {
 
   'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
 
+  /**
+   * queryId of the most recently issued RUN_DRILLDOWN — a DRILLDOWN_RESULT
+   * whose queryId doesn't match this is a stale, out-of-order worker
+   * response and is dropped rather than clobbering newer state (F-S-10).
+   */
+  'drilldownPendingQueryId': string | null;
+
   'drilldownPocketId': string | null;
+
+  /**
+   * `payload.retainedCount` from the most recent DRILLDOWN_RESULT — how many
+   * of the pocket's records were actually found in the graph, vs.
+   * `drilldownCounters.totalCount` (the pocket's full, uncapped count). The
+   * two only diverge when the session's retention cap evicted records before
+   * they were reified (F-U-11); null before any result has landed.
+   */
+  'drilldownRetainedCount': number | null;
+
+  /** Query lifecycle for drilldown (F-U-8) — see `ProjectionStatusType`. */
+  'drilldownStatus': ProjectionStatusType;
 
   'drilldownTree': Protocol.DrilldownGroupNodeType | null;
 
   'evidence': EvidenceLoadStateType;
 
+  'experimentHistory': ExperimentHistoryEntryType[];
   'experimentPending': Protocol.ExperimentAnalysisType | null;
+  /**
+   * Pocket a deep-link CTA (EvidenceView/DrilldownPanel "Run holdout test" /
+   * "Compare landing pages") asked Experiments to highlight once results
+   * arrive. Set by SET_BOTTOM_TAB's optional preselectPocketId; cleared to
+   * null on any SET_BOTTOM_TAB that omits it, and explicitly cleared by
+   * ExperimentsPanel once it has used the value, so it never outlives the
+   * visit that requested it.
+   */
+  'experimentPreselectPocketId': string | null;
   'experimentResult': ExperimentResultType | null;
+  /** Query lifecycle for experiment runs (F-U-8) — see `ProjectionStatusType`. */
+  'experimentStatus': ProjectionStatusType;
   /** Demo-data generation config. All generation knobs in one place. */
   'genConfig': GenConfigEntity.Type;
 
@@ -82,6 +158,8 @@ export type AppStateType = {
   'insightCatalog': Protocol.PresetSummaryType[];
   'insightPendingPreset': string | null;
   'insightResult': InsightResultType | null;
+  /** Query lifecycle for insight preset runs (F-U-8) — see `ProjectionStatusType`. */
+  'insightStatus': ProjectionStatusType;
 
   'llmBackendCommand': { 'backend': string; 'kind': 'set'; 'nonce': number } | { 'kind': 'recheck'; 'nonce': number } | null;
 
@@ -120,10 +198,22 @@ export type AppStateType = {
   'stage': StageContextType;
 
   'tableViews': Record<string, TableViewStateType>;
-  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': string[] };
 
   'thresholds': Protocol.TierThresholdsType;
+  /**
+   * Map-view tier visibility (F-M-2) — which of the four Pocket Tiers legend
+   * rows are shown on the map. All-true is the default/quiet state. Reset to
+   * all-true on `CLEARED` (a real data clear); preserved across `RETUNE`
+   * (tiers re-band under new thresholds, but the user's filter intent is
+   * unrelated to that and should survive it). Purely a map-rendering
+   * concern — `pockets`, badge counts, and every other panel read the
+   * unfiltered `pockets` map, same as `selectedDaypart` already does.
+   */
+  'tierFilter': Record<Protocol.LeadTierType, boolean>;
   'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
+  /** Query lifecycle for the timeline load (F-U-8) — see `ProjectionStatusType`. */
+  'timelineStatus': ProjectionStatusType;
   'toasts': ToastType[];
 
   'toastSeq': number;
@@ -134,8 +224,6 @@ export type AppStateType = {
   'tripsVisible': boolean;
   'ui': {
     'bottomTab': BottomTabType;
-    'commandOpen': boolean;
-    'sidebarOpen': boolean;
   };
 
   'variant': AppVariantType;

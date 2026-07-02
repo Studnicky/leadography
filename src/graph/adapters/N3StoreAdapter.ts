@@ -5,10 +5,20 @@
  * executing SPARQL via @comunica/query-sparql-rdfjs. All operations are
  * synchronous on the data plane; SPARQL execution is async via Comunica.
  *
+ * `getTriples` is additionally backed by `TripleIndex`, a Map-based secondary
+ * index keyed by (graph, subject), (graph, predicate), and
+ * (graph, predicate+object) — the exact pattern shapes `GraphQuery`'s
+ * per-record neighbor discovery issues thousands of times against a fully
+ * loaded graph. The underlying n3.Store remains the single source of truth
+ * (read directly via `rawStore`/SPARQL); the index is maintained in lockstep
+ * on every mutation and only ever accelerates those exact shapes — any other
+ * pattern falls through to `store.getQuads` unchanged, so `getTriples`'s
+ * behavior is identical for every input, just faster for the hot ones.
+ *
  * @module
  */
 
-import type { Quad } from '@rdfjs/types';
+import type { Quad, Quad_Graph } from '@rdfjs/types';
 
 import { QueryEngine } from '@comunica/query-sparql-rdfjs';
 import { BaseError } from '@studnicky/errors';
@@ -27,6 +37,113 @@ import { GraphError } from '../errors/GraphError.js';
 
 const engine = new QueryEngine();
 
+const EMPTY_TRIPLES: readonly RdfTripleType[] = [];
+
+/** Composite key joining a predicate and object value for the predicate+object index. */
+function predicateObjectKey(predicateValue: string, objectValue: string): string {
+  const result = `${predicateValue} ${objectValue}`;
+  return result;
+}
+
+/** Builds the `RdfTripleType` shape stored in `TripleIndex` and returned by `getTriples`. */
+class IndexedTriple {
+  /** Omits `graph` for the default graph — matches `getTriples`'s existing return shape exactly. */
+  static to(
+    subject: RdfTripleType['subject'],
+    predicate: RdfTripleType['predicate'],
+    object: RdfTripleType['object'],
+    graph: Quad_Graph
+  ): RdfTripleType {
+    if (graph.termType === 'NamedNode') {
+      return { 'graph': graph, 'object': object, 'predicate': predicate, 'subject': subject };
+    }
+    return { 'object': object, 'predicate': predicate, 'subject': subject };
+  }
+}
+
+/**
+ * Secondary Map-based index over a graph's triples. Purely additive to the
+ * n3.Store — never the source of truth, only an accelerant for `getTriples`'s
+ * three hot pattern shapes: subject-only (optionally + predicate), predicate-only,
+ * and predicate+object.
+ */
+class TripleIndex {
+
+  readonly #bySubject = new Map<string, Map<string, RdfTripleType[]>>();
+  readonly #byPredicate = new Map<string, Map<string, RdfTripleType[]>>();
+  readonly #byPredicateObject = new Map<string, Map<string, RdfTripleType[]>>();
+
+  add(graphKey: string, triple: RdfTripleType): void {
+    TripleIndex.#push(this.#bySubject, graphKey, triple.subject.value, triple);
+    TripleIndex.#push(this.#byPredicate, graphKey, triple.predicate.value, triple);
+    TripleIndex.#push(this.#byPredicateObject, graphKey, predicateObjectKey(triple.predicate.value, triple.object.value), triple);
+  }
+
+  remove(graphKey: string, triple: RdfTripleType): void {
+    TripleIndex.#pull(this.#bySubject, graphKey, triple.subject.value, triple);
+    TripleIndex.#pull(this.#byPredicate, graphKey, triple.predicate.value, triple);
+    TripleIndex.#pull(this.#byPredicateObject, graphKey, predicateObjectKey(triple.predicate.value, triple.object.value), triple);
+  }
+
+  /** Drops every index bucket for a graph in one shot (`deleteGraph`). */
+  clearGraph(graphKey: string): void {
+    this.#bySubject.delete(graphKey);
+    this.#byPredicate.delete(graphKey);
+    this.#byPredicateObject.delete(graphKey);
+  }
+
+  bySubject(graphKey: string, subjectValue: string): readonly RdfTripleType[] | undefined {
+    const result = this.#bySubject.get(graphKey)?.get(subjectValue);
+    return result;
+  }
+
+  byPredicate(graphKey: string, predicateValue: string): readonly RdfTripleType[] | undefined {
+    const result = this.#byPredicate.get(graphKey)?.get(predicateValue);
+    return result;
+  }
+
+  byPredicateObject(graphKey: string, predicateValue: string, objectValue: string): readonly RdfTripleType[] | undefined {
+    const result = this.#byPredicateObject.get(graphKey)?.get(predicateObjectKey(predicateValue, objectValue));
+    return result;
+  }
+
+  static #push(
+    index: Map<string, Map<string, RdfTripleType[]>>,
+    graphKey: string,
+    key: string,
+    triple: RdfTripleType
+  ): void {
+    let byKey = index.get(graphKey);
+    if (byKey === undefined) {
+      byKey = new Map();
+      index.set(graphKey, byKey);
+    }
+    let bucket = byKey.get(key);
+    if (bucket === undefined) {
+      bucket = [];
+      byKey.set(key, bucket);
+    }
+    bucket.push(triple);
+  }
+
+  static #pull(
+    index: Map<string, Map<string, RdfTripleType[]>>,
+    graphKey: string,
+    key: string,
+    triple: RdfTripleType
+  ): void {
+    const bucket = index.get(graphKey)?.get(key);
+    if (bucket === undefined) { return; }
+    const idx = bucket.findIndex((t) => {
+      return t.subject.value === triple.subject.value
+        && t.predicate.value === triple.predicate.value
+        && t.object.value === triple.object.value;
+    });
+    if (idx !== -1) { bucket.splice(idx, 1); }
+  }
+
+}
+
 export class N3StoreAdapter implements GraphStoreAdapterInterface {
   // Expose the raw N3 Store for @comunica/query-sparql-rdfjs when used directly.
   public get rawStore(): Store {
@@ -34,12 +151,14 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
   }
 
   private connected: boolean;
+  private readonly index: TripleIndex;
   private readonly log: Logger;
 
   private readonly store: Store;
 
   public constructor(log: Logger = Logger.create()) {
     this.store = new Store();
+    this.index = new TripleIndex();
     this.log = log;
     // An in-memory store is ready to serve the moment it is constructed.
     this.connected = true;
@@ -67,6 +186,9 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
 
   public addQuads(quads: readonly Quad[]): void {
     this.store.addQuads([...quads]);
+    for (const quad of quads) {
+      this.index.add(quad.graph.value, IndexedTriple.to(quad.subject, quad.predicate, quad.object, quad.graph));
+    }
   }
 
   public async addTriples(
@@ -80,7 +202,9 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
 
     this.store.addQuads(
       triples.map((triple) => {
-        const quad = DataFactory.quad(triple.subject, triple.predicate, triple.object, triple.graph ?? graph);
+        const effectiveGraph = triple.graph ?? graph;
+        this.index.add(effectiveGraph.value, IndexedTriple.to(triple.subject, triple.predicate, triple.object, effectiveGraph));
+        const quad = DataFactory.quad(triple.subject, triple.predicate, triple.object, effectiveGraph);
         return quad;
       })
     );
@@ -94,8 +218,10 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
   }
 
   public deleteGraph(graphUri: string): void {
-    const quads = this.store.getQuads(null, null, null, DataFactory.namedNode(graphUri));
+    const graphNode = DataFactory.namedNode(graphUri);
+    const quads = this.store.getQuads(null, null, null, graphNode);
     this.store.removeQuads(quads);
+    this.index.clearGraph(graphNode.value);
   }
 
   public async disconnect(): Promise<OperationResultType> {
@@ -109,6 +235,31 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
     _options?: QueryOptionsType
   ): Promise<QueryResultType<readonly RdfTripleType[]>> {
     await Promise.resolve();
+
+    // Fast paths: only ever used when a graph is explicitly constrained —
+    // every real caller (GraphQuery) always passes one. Anything else
+    // (no graph, object-only, full S+P+O, etc.) falls through to the store.
+    if (pattern.graph !== undefined && pattern.graph !== null) {
+      const graphKey = pattern.graph.value;
+      const { object, predicate, subject } = pattern;
+
+      if (subject !== undefined && object === undefined) {
+        const bucket = this.index.bySubject(graphKey, subject.value) ?? EMPTY_TRIPLES;
+        const triples = predicate !== undefined
+          ? bucket.filter((t) => {return t.predicate.value === predicate.value;})
+          : bucket.slice();
+        return { 'data': triples, 'error': null, 'operationCount': 0, 'resultCount': triples.length, 'success': true };
+      }
+      if (predicate !== undefined && object !== undefined && subject === undefined) {
+        const triples = (this.index.byPredicateObject(graphKey, predicate.value, object.value) ?? EMPTY_TRIPLES).slice();
+        return { 'data': triples, 'error': null, 'operationCount': 0, 'resultCount': triples.length, 'success': true };
+      }
+      if (predicate !== undefined && subject === undefined && object === undefined) {
+        const triples = (this.index.byPredicate(graphKey, predicate.value) ?? EMPTY_TRIPLES).slice();
+        return { 'data': triples, 'error': null, 'operationCount': 0, 'resultCount': triples.length, 'success': true };
+      }
+    }
+
     const quads = this.store.getQuads(
       pattern.subject ?? null,
       pattern.predicate ?? null,
@@ -139,6 +290,9 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
       const parser = new Parser({ 'format': 'N-Quads' });
       const quads = parser.parse(payload);
       this.store.addQuads(quads);
+      for (const quad of quads) {
+        this.index.add(quad.graph.value, IndexedTriple.to(quad.subject, quad.predicate, quad.object, quad.graph));
+      }
       return { 'data': null, 'error': null, 'operationCount': quads.length, 'success': true };
     }
     catch (err: unknown) {
@@ -169,15 +323,20 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
       const quads = parser.parse(turtle);
       const graph = graphUri !== undefined ? DataFactory.namedNode(graphUri) : undefined;
       if (graph !== undefined) {
-        this.store.addQuads(
-          quads.map((quad) => {
-            const mappedQuad = DataFactory.quad(quad.subject, quad.predicate, quad.object, graph);
-            return mappedQuad;
-          })
-        );
+        const mappedQuads = quads.map((quad) => {
+          const mappedQuad = DataFactory.quad(quad.subject, quad.predicate, quad.object, graph);
+          return mappedQuad;
+        });
+        this.store.addQuads(mappedQuads);
+        for (const quad of mappedQuads) {
+          this.index.add(graph.value, IndexedTriple.to(quad.subject, quad.predicate, quad.object, graph));
+        }
       }
       else {
         this.store.addQuads(quads);
+        for (const quad of quads) {
+          this.index.add(quad.graph.value, IndexedTriple.to(quad.subject, quad.predicate, quad.object, quad.graph));
+        }
       }
       return { 'data': null, 'error': null, 'operationCount': quads.length, 'success': true };
     }
@@ -213,7 +372,9 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
 
     this.store.removeQuads(
       triples.map((triple) => {
-        const quad = DataFactory.quad(triple.subject, triple.predicate, triple.object, triple.graph ?? graph);
+        const effectiveGraph = triple.graph ?? graph;
+        this.index.remove(effectiveGraph.value, IndexedTriple.to(triple.subject, triple.predicate, triple.object, effectiveGraph));
+        const quad = DataFactory.quad(triple.subject, triple.predicate, triple.object, effectiveGraph);
         return quad;
       })
     );

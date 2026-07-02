@@ -8,8 +8,13 @@
  *               volume but overwhelmingly rejected postbacks.
  *   Finding 2 — geo×daypart pocket: Phoenix, AZ (America/Phoenix) in local
  *               evening hours (18:00–22:00) has elevated approval rate and payout.
- *   Finding 3 — "platform metrics lie" campaign: one Meta campaign with high
- *               platform-reported conversions but mostly disqualified CRM outcomes.
+ *   Finding 3 — "platform metrics lie" campaign: the first campaign of every
+ *               ad platform that emits spend_fact (meta/google/tiktok/taboola)
+ *               has high platform-reported conversions but mostly disqualified
+ *               CRM outcomes — whichever of those platforms a given generation
+ *               run actually selects, its lying candidate is present, so the
+ *               finding survives any ad-platform subset. `lyingCampaignId`
+ *               (singular) is the first candidate; `lyingCampaignIds` lists all.
  *
  * @module
  */
@@ -122,6 +127,8 @@ export namespace Scenario {
     'geos': GeoType[];
     'highValueGeoIdx': number;
     'lyingCampaignId': string;
+    /** Every ad-platform's "lying" candidate (meta/google/tiktok/taboola first campaign) — `lyingCampaignId` is `lyingCampaignIds[0]`. */
+    'lyingCampaignIds': string[];
     'offsetMinutes': number;
     'postbackTruthFor': (clickId: string) => PostbackStatusType;
     'rottenPublisherSubid': string;
@@ -459,8 +466,22 @@ export namespace Scenario {
       }
     ];
 
-    // Finding 3: first Meta campaign is the "lying" one
-    const lyingCampaignId = campaigns[0]?.campaignId ?? '';
+    // Finding 3: the first campaign of every ad platform that emits spend_fact
+    // (meta/google/tiktok/taboola) is a "lying" candidate — not just Meta's.
+    // Which one actually surfaces in a given generation run depends entirely
+    // on which ad platform is selected; marking all four guarantees the
+    // finding survives any platform subset, not only ones that include meta.
+    // lyingCampaignId (singular) stays the first candidate for backward
+    // compatibility with existing scenario consumers.
+    const AD_PLATFORMS_WITH_SPEND: readonly PlatformId.Type[] = ['meta', 'google', 'tiktok', 'taboola'];
+    const lyingCampaignIds: string[] = AD_PLATFORMS_WITH_SPEND
+      .map((platformId) => { const result = campaigns.find((c) => { return c.platform === platformId; });
+        return result; })
+      .filter((c): c is CampaignType => { return c !== undefined; })
+      .map((c) => { const result = c.campaignId;
+        return result; });
+    const lyingCampaignIdSet = new Set(lyingCampaignIds);
+    const lyingCampaignId = lyingCampaignIds[0] ?? '';
 
     // Finding 1: rotten publisher subid
     const rottenPublisherSubid = `pub_rotten_${String(options.seed % 999).padStart(3, '0')}`;
@@ -615,8 +636,8 @@ export namespace Scenario {
       if (click.subid === rottenPublisherSubid) {
         // Finding 1: rotten publisher → mostly rejected, some disqualified
         truth = rng.bool({ 'probability': 0.85 }) ? 'rejected' : 'disqualified';
-      } else if (click.campaignId === lyingCampaignId) {
-        // Finding 3: lying campaign → mostly disqualified (duplicates)
+      } else if (lyingCampaignIdSet.has(click.campaignId)) {
+        // Finding 3: any lying campaign candidate → mostly disqualified (duplicates)
         truth = rng.bool({ 'probability': 0.75 }) ? 'disqualified' : 'rejected';
       } else if (click.geoIdx === HIGH_VALUE_GEO_IDX) {
         // Finding 2: Phoenix geo — check local evening hours
@@ -690,6 +711,7 @@ export namespace Scenario {
       'geos': geos,
       'highValueGeoIdx': HIGH_VALUE_GEO_IDX,
       'lyingCampaignId': lyingCampaignId,
+      'lyingCampaignIds': lyingCampaignIds,
       'offsetMinutes': offsetMinutes,
       'postbackTruthFor': postbackTruthFor,
       'rottenPublisherSubid': rottenPublisherSubid

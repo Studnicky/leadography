@@ -15,6 +15,7 @@ import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { ProjectionKeyType } from './ProjectionKeyType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
 
 /**
@@ -48,6 +49,8 @@ export type AppEventType =
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d' | 'graph'; 'type': 'SET_MAP_MODE'; }
   | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
+  /** Legend tier row click (F-M-2) — sets one tier's map-view visibility explicitly (not a toggle-in-reducer, so a repeated click is idempotent). */
+  | { 'enabled': boolean; 'tier': Protocol.LeadTierType; 'type': 'SET_TIER_FILTER'; }
   | { 'type': 'MAP_READY' }
   | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
   // ── Camera control ──────────────────────────────────────────────────────
@@ -62,11 +65,13 @@ export type AppEventType =
   // ── Worker reply events ─────────────────────────────────────────────────
   | { 'progress': Protocol.IngestProgressType; 'type': 'INGEST_PROGRESS'; }
   | { 'pockets': Protocol.GeoSegmentMetricsType[]; 'type': 'AGGREGATE_DELTA'; }
-  | { 'row': Protocol.RejectedRowType; 'type': 'REJECT_ROW'; }
+  | { 'rows': Protocol.RejectedRowType[]; 'type': 'REJECT_ROW'; }
   | { 'payload': Protocol.EvidencePayloadType | null; 'queryId': string; 'type': 'EVIDENCE_RESULT'; }
   | { 'payload': Protocol.DrilldownPayloadType | null; 'queryId': string; 'type': 'DRILLDOWN_RESULT'; }
+  /** A projection's query failed in the worker (F-U-8) — see `ProjectionStatusType`. */
+  | { 'message': string; 'projection': ProjectionKeyType; 'queryId': string; 'type': 'QUERY_ERROR'; }
   | { 'hits': Protocol.SemanticHitType[]; 'queryId': string; 'type': 'SEMANTIC_RESULT'; }
-  | { 'columns': string[]; 'queryId': string; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
+  | { 'columns': string[]; 'queryId': string; 'ready': boolean; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
   | { 'presets': Protocol.PresetSummaryType[]; 'queryId': string; 'type': 'INSIGHT_CATALOG'; }
   | { 'type': 'CLEARED' }
   | { 'gaps': DataGap.Type[]; 'globalWarnings': string[]; 'lowSamplePocketIds': string[]; 'type': 'DATA_GAPS'; }
@@ -77,6 +82,7 @@ export type AppEventType =
   | { 'entityCount': number; 'quadCount': number; 'type': 'REIFY_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'EMBED_PROGRESS'; }
   | { 'type': 'EMBED_COMPLETE'; 'vectorCount': number; }
+  | { 'message': string; 'stage': 'coref' | 'embed' | 'load' | 'persist' | 'reify'; 'type': 'INGEST_ERROR'; 'uploadId': string; }
   // ── Trips events ─────────────────────────────────────────────────────────
   | { 'queryId': string; 'type': 'REQUEST_TRIPS'; }
   | { 'degenerateCount': number; 'queryId': string; 'trips': Protocol.TripPathType[]; 'type': 'TRIPS_RESULT'; }
@@ -86,6 +92,7 @@ export type AppEventType =
   | { 'model': string; 'type': 'CONFIRM_SOURCE'; 'uploadId': string; }
   | { 'columns': Protocol.SchemaMappingColumnType[]; 'fileName': string; 'fingerprintGuess': string | null; 'inducedSchemaId': string; 'type': 'SCHEMA_PROPOSED'; 'uploadId': string; }
   | { 'mapping': Record<string, string>; 'type': 'CONFIRM_MAPPING'; 'uploadId': string; }
+  | { 'fileName': string; 'type': 'REJECT_MAPPING'; 'uploadId': string; }
   // ── Timeline playback events ───────────────────────────────────────────────
   | { 'queryId': string; 'type': 'REQUEST_TIMELINE'; }
   | { 'buckets': Protocol.TimelineBucketType[]; 'queryId': string; 'range': { 'maxMs': number; 'minMs': number }; 'type': 'TIMELINE_RESULT'; }
@@ -106,15 +113,17 @@ export type AppEventType =
   // ── Narrative events ───────────────────────────────────────────────────────
   | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
   // ── Theme events ───────────────────────────────────────────────────────────
-  | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
+  | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seeds': string[]; 'type': 'SET_THEME'; }
   | { 'palette': PaletteArtifactType; 'type': 'PALETTE_DERIVED'; }
   // ── LLM backend events ──────────────────────────────────────────────────────
   | { 'backend': string; 'type': 'SET_LLM_BACKEND'; }
   | { 'type': 'RECHECK_LLM_BACKENDS'; }
   // ── UI events ──────────────────────────────────────────────────────────────
-  | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
-  | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }
-  | { 'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects'; 'type': 'SET_BOTTOM_TAB'; }
+  | {
+    'preselectPocketId'?: string;
+    'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects' | 'tuning';
+    'type': 'SET_BOTTOM_TAB';
+  }
   | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; }
   // ── Myrm session graph events ──────────────────────────────────────────────
   | { 'turns': MyrmTurnType[]; 'type': 'MYRM_CONTEXT'; }

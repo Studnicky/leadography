@@ -1,6 +1,7 @@
 import type {
   ColorHintsInterfaceType,
   ColorRecordInterfaceType,
+  FramingType,
   PaletteStateInterface,
   PipelineContextInterface,
   RoleDefinitionInterfaceType,
@@ -9,6 +10,7 @@ import type {
 } from '../../types/index.ts';
 
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
+import { roleLightnessRange } from '../../math/RoleLightnessRange.ts';
 
 function rangeCenter(range: readonly [number, number]): number {
   return (range[0] + range[1]) / 2;
@@ -20,12 +22,17 @@ function clampToRange(value: number, range: readonly [number, number]): number {
   return value;
 }
 
-function distanceToRoleCenter(color: ColorRecordInterfaceType, role: RoleDefinitionInterfaceType): number {
+function distanceToRoleCenter(
+  color: ColorRecordInterfaceType,
+  role: RoleDefinitionInterfaceType,
+  framing: FramingType | undefined
+): number {
   const { c, h, l } = color.oklch;
   let distance = 0;
 
-  if (role.lightnessRange !== undefined) {
-    const target = rangeCenter(role.lightnessRange);
+  const lightnessRange = roleLightnessRange.apply(role.lightnessRange, framing);
+  if (lightnessRange !== undefined) {
+    const target = rangeCenter(lightnessRange);
     distance += Math.abs(l - target) * 2;
   }
 
@@ -54,11 +61,13 @@ function distanceToRoleCenter(color: ColorRecordInterfaceType, role: RoleDefinit
  */
 function nudgeIntoRole(
   candidate: ColorRecordInterfaceType,
-  role: RoleDefinitionInterfaceType
+  role: RoleDefinitionInterfaceType,
+  framing: FramingType | undefined
 ): ColorRecordInterfaceType {
   const { c, h, l } = candidate.oklch;
+  const lightnessRange = roleLightnessRange.apply(role.lightnessRange, framing);
 
-  const targetL = role.lightnessRange !== undefined ? clampToRange(l, role.lightnessRange) : l;
+  const targetL = lightnessRange !== undefined ? clampToRange(l, lightnessRange) : l;
   const targetC = role.chromaRange !== undefined    ? clampToRange(c, role.chromaRange)    : c;
   const targetH = role.hueOffset ?? h;
 
@@ -81,8 +90,9 @@ function nudgeIntoRole(
   );
 }
 
-function synthesizeForRole(role: RoleDefinitionInterfaceType): ColorRecordInterfaceType {
-  const l = role.lightnessRange !== undefined ? rangeCenter(role.lightnessRange) : 0.5;
+function synthesizeForRole(role: RoleDefinitionInterfaceType, framing: FramingType | undefined): ColorRecordInterfaceType {
+  const lightnessRange = roleLightnessRange.apply(role.lightnessRange, framing);
+  const l = lightnessRange !== undefined ? rangeCenter(lightnessRange) : 0.5;
   const c = role.chromaRange !== undefined    ? rangeCenter(role.chromaRange)    : 0;
   const h = role.hueOffset ?? 0;
   const hints: ColorHintsInterfaceType | undefined = role.intent !== undefined
@@ -126,6 +136,7 @@ class ResolveRoles implements TaskInterface {
 
     const schema = state.input.roles;
     const synthesized: string[] = [];
+    const framing = state.runtime.framing;
 
     for (const role of schema.roles) {
       if (role.derivedFrom !== undefined && role.derivedFrom !== '') {
@@ -135,7 +146,7 @@ class ResolveRoles implements TaskInterface {
       // Hint match takes priority: explicit user intent.
       const hintMatch = state.colors.find((c) => {return c.hints?.role === role.name;});
       if (hintMatch !== undefined) {
-        state.roles[role.name] = nudgeIntoRole(hintMatch, role);
+        state.roles[role.name] = nudgeIntoRole(hintMatch, role, framing);
         ctx.logger.debug('ResolveRoles', 'run', 'Role assigned by hint match', { 'role': role.name });
         continue;
       }
@@ -143,7 +154,7 @@ class ResolveRoles implements TaskInterface {
       // No candidate colors at all: synthesize required roles from constraints.
       if (state.colors.length === 0) {
         if (role.required === true) {
-          state.roles[role.name] = synthesizeForRole(role);
+          state.roles[role.name] = synthesizeForRole(role, framing);
           synthesized.push(role.name);
           ctx.logger.debug('ResolveRoles', 'run', 'Role synthesized from constraints; no input colors', {
             'role': role.name
@@ -156,7 +167,7 @@ class ResolveRoles implements TaskInterface {
       let best: ColorRecordInterfaceType | undefined;
       let bestDist = Infinity;
       for (const color of state.colors) {
-        const dist = distanceToRoleCenter(color, role);
+        const dist = distanceToRoleCenter(color, role, framing);
         if (dist < bestDist) {
           bestDist = dist;
           best = color;
@@ -166,7 +177,7 @@ class ResolveRoles implements TaskInterface {
       // Nudge the candidate into the role's ranges so required roles are
       // guaranteed to satisfy lightnessRange, chromaRange, and hueOffset.
       if (best !== undefined) {
-        state.roles[role.name] = nudgeIntoRole(best, role);
+        state.roles[role.name] = nudgeIntoRole(best, role, framing);
         ctx.logger.debug('ResolveRoles', 'run', 'Role assigned by distance and nudged into range', {
           'distance': bestDist,
           'role':     role.name
@@ -175,7 +186,7 @@ class ResolveRoles implements TaskInterface {
         // Defensive: state.colors was non-empty above, so this only fires
         // if every distance computation produced Infinity. Synthesise to
         // honour the required contract.
-        state.roles[role.name] = synthesizeForRole(role);
+        state.roles[role.name] = synthesizeForRole(role, framing);
         synthesized.push(role.name);
       }
     }

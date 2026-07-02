@@ -28,5 +28,6 @@ export { oklchToRgbRaw    } from './OklchToRgbRaw.ts';
 export { rgbToHex         } from './RgbToHex.ts';
 export { rgbToHsl         } from './RgbToHsl.ts';
 export { rgbToOklch       } from './RgbToOklch.ts';
+export { roleLightnessRange } from './RoleLightnessRange.ts';
 export { saturate         } from './Saturate.ts';
 export { srgbToLinear     } from './SrgbToLinear.ts';

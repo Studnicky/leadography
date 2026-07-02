@@ -1,7 +1,10 @@
 /**
  * ThemePreferenceType — persisted theme preference shape.
  *
- * `{ mode, schema, seed }` stored in localStorage via PersistedStore.
+ * `{ mode, schema, seeds }` stored in localStorage via PersistedStore. `seeds`
+ * always holds at least `ColorSeed.MIN_SEEDS` entries — `ThemePreference.load`
+ * tops up anything shorter (including the legacy single-`seed` shape) before
+ * handing a value back.
  *
  * @module
  */
@@ -9,5 +12,5 @@
 export type ThemePreferenceType = {
   'mode': 'dark' | 'light';
   'schema': string;
-  'seed': string;
+  'seeds': string[];
 };

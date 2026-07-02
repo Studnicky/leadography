@@ -24,17 +24,17 @@ test('SET_THEME: stores theme and emits derivePalette effect', () => {
   const result = m.reduce(init, {
     'mode': 'dark',
     'schema': undefined,
-    'seed': '#7FE7D8',
+    'seeds': ['#7FE7D8'],
     'type': 'SET_THEME'
   });
-  assert.equal(result.state.theme.seed, '#7FE7D8');
+  assert.deepEqual(result.state.theme.seeds, ['#7FE7D8']);
   assert.equal(result.state.theme.mode, 'dark');
   assert.equal(result.effects.length, 1);
   const effect = result.effects[0];
   assert.ok(effect !== undefined);
   assert.equal(effect.variant, 'derivePalette');
   if (effect.variant !== 'derivePalette') { assert.fail('expected derivePalette'); }
-  assert.equal(effect.seed, '#7FE7D8');
+  assert.deepEqual(effect.seeds, ['#7FE7D8']);
   assert.equal(effect.mode, 'dark');
 });
 

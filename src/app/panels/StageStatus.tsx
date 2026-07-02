@@ -15,7 +15,9 @@ import type React from 'react';
 import type { StageContextType } from '../machine/StageContextType.js';
 import type { StageProgressType } from '../machine/StageProgressType.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
+import { TermHint } from '../vocab/TermHint.js';
 
 // ── Progress ──────────────────────────────────────────────────────────────────
 
@@ -35,7 +37,7 @@ class Progress {
 // ── PhaseRow ──────────────────────────────────────────────────────────────────
 
 type PhaseRowPropsType = {
-  'label': string;
+  'label': React.ReactNode;
   'phase': StageContextType['phase'];
   'progress': StageProgressType;
   'unit': string;
@@ -57,8 +59,11 @@ function PhaseRow({ label, phase, progress, unit, visibleIn }: PhaseRowPropsType
 // ── StageStatus ───────────────────────────────────────────────────────────────
 
 export function StageStatus(): React.JSX.Element | null {
-  const state = useAppState();
-  const { embedProgress, loadProgress, phase, reifyProgress } = state.stage;
+  const { recordCount, stage } = useAppSelector(
+    (s) => {return { 'recordCount': s.recordCount, 'stage': s.stage };},
+    shallowEqual
+  );
+  const { embedProgress, loadProgress, phase, reifyProgress } = stage;
 
   if (phase === 'idle') {
     return null;
@@ -77,11 +82,11 @@ export function StageStatus(): React.JSX.Element | null {
       />
 
       {(phase === 'reifying' || phase === 'embedding' || phase === 'ready') && (
-        <p className="text-[12px] text-[var(--foreground)] py-0.5">Map ready — {state.recordCount.toLocaleString()} records</p>
+        <p className="text-[12px] text-[var(--foreground)] py-0.5">Map ready — {recordCount.toLocaleString()} records</p>
       )}
 
       <PhaseRow
-        label="Reifying"
+        label={<TermHint term="reify">Building graph</TermHint>}
         phase={phase}
         progress={reifyProgress}
         unit="batches"
@@ -97,6 +102,13 @@ export function StageStatus(): React.JSX.Element | null {
       />
 
       {phase === 'ready' && <p className="text-[12px] text-[var(--foreground)] py-0.5">Index ready — ask and insights enabled</p>}
+
+      {/* The 'error' phase is terminal for this ingest (INGEST_ERROR); records already loaded stay interactive. */}
+      {phase === 'error' && (
+        <p className="text-[12px] text-[var(--severity-high)] py-0.5">
+          Ingest failed — see the notification for details.{recordCount > 0 ? ` ${recordCount.toLocaleString()} records loaded before the failure remain available.` : ''}
+        </p>
+      )}
     </section>
   );
 }

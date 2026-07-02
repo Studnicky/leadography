@@ -1,24 +1,46 @@
 /**
  * RejectPanel — read-only display of rejected rows from AppState.
  *
- * Groups rejects by reason category with counts, shows a "Showing N of M"
- * cap indicator, and renders a readable field summary per reject entry
- * instead of dumping raw row JSON.
+ * Groups rejects by reason category (clickable — click a group to filter the
+ * list to it), shows an honest window-cap readout, and paginates through the
+ * retained rows. Sort, filter, and pagination state all dispatch through the
+ * FSM's shared `tableViews` slice via `tableView()` (F-X-29) instead of local
+ * component state, so it survives navigation away and back.
  *
  * @module
  */
 
 import type React from 'react';
 
-import { Fragment } from 'react';
+import {
+  createColumnHelper,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable
+} from '@tanstack/react-table';
+import { Fragment, useMemo } from 'react';
 
+import type { TableViewStateType } from '../machine/TableViewStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { tableView } from '../react/tableView.js';
+import { useAppSelector } from '../react/useAppSelector.js';
+import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
+import { Button } from '../ui/button.js';
 import { Humanize } from '../vocab/Humanize.js';
+import { BottomPanelLayout } from './BottomPanelLayout.js';
 
-const MAX_ROWS = 50;
+/**
+ * Mirrors AppMachine.ts's `REJECTS_CAP` — the FSM only retains the newest
+ * this-many rejected rows. Kept as a local literal (not imported) since
+ * `AppMachine.ts` doesn't export it and the machine layer is off-limits here;
+ * this is the one place a panel needs to know the window exists at all, to
+ * word its own readout honestly instead of implying a session-wide total.
+ */
+const REJECTS_WINDOW_CAP = 500;
 
 /**
  * Raw-row keys surfaced in the per-reject readable summary.
@@ -35,12 +57,24 @@ const SUMMARY_KEYS: readonly string[] = [
   'device'
 ];
 
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-type ReasonGroupType = {
-  'count': number;
-  'label': string;
+const DEFAULT_TABLE_VIEW: TableViewStateType = {
+  'columnFilters': [],
+  'pagination': { 'pageIndex': 0, 'pageSize': 25 },
+  'rowSelection': {},
+  'sorting': []
 };
+
+const columnHelper = createColumnHelper<Protocol.RejectedRowType>();
+
+const REJECT_COLUMNS = [
+  columnHelper.accessor(row => { const result = reasonCategory(row.reason); return result; }, {
+    'filterFn': 'equalsString',
+    'id': 'reasonCategory'
+  }),
+  columnHelper.accessor('rowIndex', { 'id': 'rowIndex' })
+];
+
+// ── helpers ───────────────────────────────────────────────────────────────────
 
 /**
  * Extract a short category label from a reason string.
@@ -58,6 +92,11 @@ function reasonCategory(reason: string): string {
   }
   return reason;
 }
+
+type ReasonGroupType = {
+  'count': number;
+  'label': string;
+};
 
 function groupByReason(rows: readonly Protocol.RejectedRowType[]): ReasonGroupType[] {
   const counts = new Map<string, number>();
@@ -87,24 +126,50 @@ function pickSummaryFields(raw: Record<string, unknown>): SummaryFieldType[] {
 // ── ReasonSummary ─────────────────────────────────────────────────────────────
 
 type ReasonSummaryPropsType = {
+  'activeFilter': string | undefined;
   'groups': ReasonGroupType[];
+  'onSelect': (label: string) => void;
   'total': number;
 };
 
-function ReasonSummary({ groups, total }: ReasonSummaryPropsType): React.JSX.Element {
+function ReasonSummary({ activeFilter, groups, onSelect, total }: ReasonSummaryPropsType): React.JSX.Element {
   return (
     <div className='mb-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-2'>
-      <p className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide mb-1.5'>
-        By reason — {total.toLocaleString()} total
-      </p>
+      <div className='flex items-center justify-between mb-1.5'>
+        <h3 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide'>
+          By reason — {total.toLocaleString()} total
+        </h3>
+        {activeFilter !== undefined && (
+          <Button
+            type='button'
+            variant='link'
+            onClick={() => { onSelect(activeFilter); }}
+            className='h-auto p-0 text-[10px]'
+          >
+            Clear filter
+          </Button>
+        )}
+      </div>
       <ul className='space-y-0.5'>
         {groups.map(g => {
+          const isActive = activeFilter === g.label;
           return (
-            <li key={g.label} className='flex items-center justify-between gap-2'>
-              <span className='text-[12px] text-[var(--foreground)] min-w-0 truncate'>{g.label}</span>
-              <Badge variant='outline' className='font-mono text-[10px] shrink-0'>
-                {g.count.toLocaleString()}
-              </Badge>
+            <li key={g.label}>
+              <Button
+                type='button'
+                variant='ghost'
+                onClick={() => { onSelect(g.label); }}
+                aria-pressed={isActive}
+                className={[
+                  'w-full h-auto justify-between gap-2 rounded px-1 py-0.5 text-left font-normal',
+                  isActive ? 'bg-[var(--primary)]/15 hover:bg-[var(--primary)]/15' : 'hover:bg-[var(--border-subtle)]'
+                ].join(' ')}
+              >
+                <span className='text-[12px] text-[var(--foreground)] min-w-0 break-words'>{g.label}</span>
+                <Badge variant='outline' className='font-mono text-[10px] shrink-0'>
+                  {g.count.toLocaleString()}
+                </Badge>
+              </Button>
             </li>
           );
         })}
@@ -138,7 +203,7 @@ function RejectEntry({ row }: RejectEntryPropsType): React.JSX.Element {
                 <dt className='text-[10px] text-[var(--foreground-faint)]'>
                   {Humanize.label(f.key)}
                 </dt>
-                <dd className='text-[10px] text-[var(--foreground-muted)] font-mono truncate'>
+                <dd className='text-[10px] text-[var(--foreground-muted)] font-mono min-w-0 break-words'>
                   {f.value}
                 </dd>
               </Fragment>
@@ -153,40 +218,129 @@ function RejectEntry({ row }: RejectEntryPropsType): React.JSX.Element {
 // ── RejectPanel ───────────────────────────────────────────────────────────────
 
 export function RejectPanel(): React.JSX.Element {
-  const state = useAppState();
-  const total = state.rejects.length;
-  const shown = Math.min(total, MAX_ROWS);
-  const groups = groupByReason(state.rejects);
+  const rejects = useAppSelector((s) => { const result = s.rejects; return result; });
+  const tableViewSlice = useAppSelector((s) => { const result = s.tableViews['rejects'] ?? DEFAULT_TABLE_VIEW; return result; });
+  const dispatch = useDispatch();
+  const binding = tableView('rejects', tableViewSlice, dispatch);
 
-  return (
-    <section aria-label='Rejected rows' className='p-3 h-full overflow-y-auto'>
-      <h3 className='text-[13px] font-semibold text-[var(--foreground)] flex items-center gap-2 mb-2'>
+  const total = rejects.length;
+  const atCap = total >= REJECTS_WINDOW_CAP;
+  const groups = useMemo(() => {
+    const result = groupByReason(rejects);
+    return result;
+  }, [rejects]);
+
+  const table = useReactTable({
+    'columns': REJECT_COLUMNS,
+    'data': rejects,
+    'getCoreRowModel': getCoreRowModel(),
+    'getFilteredRowModel': getFilteredRowModel(),
+    'getPaginationRowModel': getPaginationRowModel(),
+    'getSortedRowModel': getSortedRowModel(),
+    'onColumnFiltersChange': binding.onColumnFiltersChange,
+    'onPaginationChange': binding.onPaginationChange,
+    'onRowSelectionChange': binding.onRowSelectionChange,
+    'onSortingChange': binding.onSortingChange,
+    'state': binding.state
+  });
+
+  const reasonColumn = table.getColumn('reasonCategory');
+  const activeReasonFilter = reasonColumn?.getFilterValue() as string | undefined;
+  const filteredCount = table.getFilteredRowModel().rows.length;
+  const visibleRows = table.getRowModel().rows;
+  const sortDesc = table.getState().sorting.find(s => { return s.id === 'rowIndex'; })?.desc ?? false;
+
+  function handleReasonSelect(label: string): void {
+    reasonColumn?.setFilterValue(activeReasonFilter === label ? undefined : label);
+  }
+
+  const header = (
+    <div className='flex flex-col gap-1'>
+      <h2 className='text-[13px] font-semibold text-[var(--foreground)] flex items-center gap-2'>
         Rejected
         <Badge variant='outline' className='font-mono text-[11px]'>
           {total.toLocaleString()}
         </Badge>
-      </h3>
-      {total === 0 ? (
-        <p className='flex items-center justify-center h-[calc(100%-2rem)] text-[var(--foreground-muted)] text-[13px]'>
-          No rejected rows.
+      </h2>
+      {atCap && (
+        <p className='text-[11px] text-[var(--foreground-muted)]'>
+          Showing the {REJECTS_WINDOW_CAP.toLocaleString()} most recently rejected rows — earlier rejects have aged out of this window.
         </p>
-      ) : (
+      )}
+    </div>
+  );
+
+  if (total === 0) {
+    return (
+      <BottomPanelLayout
+        header={header}
+        utility={<span className='text-[11px] text-[var(--foreground-muted)]'>No reasons to group by yet.</span>}
+        table={
+          <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
+            No rejected rows.
+          </p>
+        }
+      />
+    );
+  }
+
+  return (
+    <BottomPanelLayout
+      header={header}
+      utility={
+        <ReasonSummary groups={groups} total={total} activeFilter={activeReasonFilter} onSelect={handleReasonSelect} />
+      }
+      table={
         <>
-          <ReasonSummary groups={groups} total={total} />
-          {shown < total && (
-            <p className='text-[11px] text-[var(--foreground-muted)] mb-2'>
-              Showing {shown.toLocaleString()} of {total.toLocaleString()}
-            </p>
-          )}
+          <div className='flex items-center justify-between text-[11px] text-[var(--foreground-muted)] mb-2'>
+            <span>
+              {activeReasonFilter === undefined
+                ? `${total.toLocaleString()} retained`
+                : `${filteredCount.toLocaleString()} of ${total.toLocaleString()} retained`}
+            </span>
+            <div className='flex items-center gap-1.5'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='h-6 px-2 text-[10px]'
+                onClick={() => { table.getColumn('rowIndex')?.toggleSorting(!sortDesc); }}
+              >
+                {sortDesc ? 'Newest first' : 'Oldest first'}
+              </Button>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='h-6 px-2 text-[10px]'
+                disabled={!table.getCanPreviousPage()}
+                onClick={() => { table.previousPage(); }}
+              >
+                Prev
+              </Button>
+              <span>Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='h-6 px-2 text-[10px]'
+                disabled={!table.getCanNextPage()}
+                onClick={() => { table.nextPage(); }}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+
           <ul>
-            {state.rejects.slice(0, MAX_ROWS).map(row => {
+            {visibleRows.map(r => {
               return (
-                <RejectEntry key={`${row.uploadId}-${String(row.rowIndex)}`} row={row} />
+                <RejectEntry key={`${r.original.uploadId}-${String(r.original.rowIndex)}`} row={r.original} />
               );
             })}
           </ul>
         </>
-      )}
-    </section>
+      }
+    />
   );
 }

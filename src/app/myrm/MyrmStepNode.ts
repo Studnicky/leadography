@@ -1,11 +1,17 @@
 /**
  * MyrmStepNode — self-looping Dagonizer node for the Myrm ReAct agent.
  *
- * Each call emits one LLM step (thought + action | final). Routes to itself
- * on 'step' output (capability executed, loop continues) and to 'done' on
- * 'final' output or when the step budget is exhausted. Bounded to at most
- * maxSteps+1 total LLM calls: stepCount is incremented BEFORE each LLM call,
- * and forceFinal is set when stepCount >= maxSteps, guaranteeing termination.
+ * Each call emits one LLM step (thought + an action step or a final step —
+ * see MyrmStep.Schema's discriminated union). Routes to itself on 'step'
+ * output (capability executed, loop continues) and to 'done' on a final step
+ * or when the step budget is exhausted. Bounded to at most maxSteps+1 total
+ * LLM calls: stepCount is incremented BEFORE each LLM call, and forceFinal is
+ * set when stepCount >= maxSteps, guaranteeing termination.
+ *
+ * A degenerate LLM response — unparseable JSON, or JSON that fails
+ * MyrmStep.validate (e.g. missing the step discriminant) — is treated
+ * uniformly as "no parseable step returned" and retried, never silently
+ * absorbed.
  *
  * @module
  */
@@ -15,6 +21,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 
 import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
 
+import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { MyrmCapabilityExecutor } from './MyrmCapabilityExecutor.js';
 import type { MyrmState } from './MyrmState.js';
@@ -68,7 +75,7 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
       this.#llm,
       prompt,
       MyrmStep.Schema,
-      { 'signal': ctx.signal, 'systemPrompt': MyrmPrompts.systemPrompt() }
+      { 'signal': ctx.signal, 'systemPrompt': MyrmPrompts.systemPrompt(), 'validate': MyrmStep.validate }
     );
 
     if (step === null) {
@@ -80,21 +87,20 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
       return NodeOutputBuilder.of('step');
     }
 
-    state.transcript.push(step);
+    const entry: MyrmTranscriptEntryType = { 'observation': null, 'step': step };
+    state.transcript.push(entry);
+
+    if (step.step.type === 'final' && step.step.answer.length > 0) {
+      state.finalAnswer = step.step.answer;
+      return NodeOutputBuilder.of('done');
+    }
 
     if (forceFinal) {
-      state.finalAnswer = (step.final !== null && step.final.length > 0)
-        ? step.final
-        : this.#fallback(state);
+      state.finalAnswer = this.#fallback(state);
       return NodeOutputBuilder.of('done');
     }
 
-    if (step.final !== null && step.final.length > 0) {
-      state.finalAnswer = step.final;
-      return NodeOutputBuilder.of('done');
-    }
-
-    if (step.action !== null) {
+    if (step.step.type === 'action') {
       const lookup = (id: string): { 'lat': number; 'lng': number } | null => {
         const p = state.pockets.find(x => { return x.pocketId === id; });
         return p !== undefined ? { 'lat': p.lat, 'lng': p.lng } : null;
@@ -102,16 +108,18 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
       const makeQueryId = (): string => { const result = crypto.randomUUID();
         return result; };
       const obs = await this.#executor.execute(
-        step.action.capability,
-        step.action.args,
+        step.step.capability,
+        step.step.args,
         state,
         { 'llm': this.#llm, 'lookup': lookup, 'makeQueryId': makeQueryId, 'queryClient': this.#queryClient }
       );
-      state.scratchpad.push(`[${step.action.capability}] ${obs}`);
+      entry.observation = obs;
+      state.scratchpad.push(`[${step.step.capability}] ${obs}`);
       return NodeOutputBuilder.of('step');
     }
 
-    state.scratchpad.push('(empty step; either act with a capability or give a final answer)');
+    // step.step.type === 'final' with an empty answer — reconsider rather than end on nothing.
+    state.scratchpad.push('(empty final answer; reconsider, then act or answer)');
     return NodeOutputBuilder.of('step');
   }
 }

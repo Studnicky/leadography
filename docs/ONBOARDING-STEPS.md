@@ -19,9 +19,9 @@ does anything. Today the user must discover them unaided; Myrm only greets once.
 ### Step 0 — Landing (empty state)
 
 - **State:** Empty map, all bottom tabs empty, `localStorage` empty. Myrm shows a
-  one-shot greeting: *"Welcome. I'm Myrm, your ant-seer. To begin, upload a vendor
-  export — drop a CSV, JSON, or NDJSON onto the Upload panel, or pick a vendor
-  under Demo Data and click Gen & Ingest."*
+  one-shot greeting: *"Welcome. I'm Myrm — I listen to the things your data only
+  murmurs. To begin, upload a vendor export — drop a CSV, JSON, or NDJSON onto the
+  Upload panel, or pick a vendor under Demo Data and click Gen & Ingest."*
 - **Friction:**
   - The greeting is one-shot (`greetedRef` useRef) and **not persisted** — it
     re-fires on every reload; there is no record the user has onboarded.

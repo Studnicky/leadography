@@ -1,15 +1,16 @@
 /**
  * SourceConfirmPanel — lists pending source detections; lets the user confirm
- * or override the detected vendor model before the pipeline proceeds.
+ * or override the detected vendor model before the pipeline proceeds. The
+ * single source of truth for "which vendor is currently selected for this
+ * upload" — SchemaMappingPanel reads the same lifted selection (passed down
+ * from LeftPanel) instead of holding its own parallel guess.
  *
  * @module
  */
 
-import { useState } from 'react';
-
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 
-import { useAppState } from '../react/useAppState.js';
+import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Select } from '../ui/Select.js';
@@ -17,40 +18,20 @@ import { SelectContent } from '../ui/SelectContent.js';
 import { SelectItem } from '../ui/SelectItem.js';
 import { SelectTrigger } from '../ui/SelectTrigger.js';
 import { SelectValue } from '../ui/SelectValue.js';
-
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-const VENDOR_OPTIONS = [
-  'unknown',
-  'cake',
-  'everflow',
-  'google',
-  'highlevel',
-  'hubspot',
-  'klaviyo',
-  'mailchimp',
-  'meta',
-  'redtrack',
-  'taboola',
-  'tiktok',
-  'tune'
-] as const;
+import { VendorVocabulary } from './VendorVocabulary.js';
 
 // ── Sub-component ─────────────────────────────────────────────────────────────
 
 type DetectionRowProps = {
   'detection': SourceDetectionType;
+  'onSelectionChange': (uploadId: string, model: string) => void;
+  'selectedModel': string;
 };
 
-function DetectionRow({ detection }: DetectionRowProps): React.JSX.Element {
+function DetectionRow({ detection, onSelectionChange, selectedModel }: DetectionRowProps): React.JSX.Element {
   const dispatch = useDispatch();
-  const initialModel =
-    detection.detectedModel === 'unknown' || detection.detectedModel === 'ambiguous'
-      ? 'unknown'
-      : detection.detectedModel;
-  const [selectedModel, setSelectedModel] = useState(initialModel);
 
-  const label = `${detection.fileName} — ${detection.detectedModel} (${detection.recordType}) · ${(detection.confidence * 100).toFixed(0)}%`;
+  const label = `${detection.fileName} — ${VendorVocabulary.label(selectedModel)} (${detection.recordType}) · ${(detection.confidence * 100).toFixed(0)}%`;
 
   if (detection.autoProceeded) {
     return (
@@ -65,13 +46,13 @@ function DetectionRow({ detection }: DetectionRowProps): React.JSX.Element {
       <div className="bg-[var(--surface-raised)] rounded p-2 space-y-2">
         <p className="text-[11px] text-[var(--foreground)] leading-snug">{label}</p>
         <div className="flex items-center gap-2">
-          <Select value={selectedModel} onValueChange={setSelectedModel}>
+          <Select value={selectedModel} onValueChange={(v) => { onSelectionChange(detection.uploadId, v); }}>
             <SelectTrigger size="sm" className="flex-1 text-[11px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {VENDOR_OPTIONS.map(opt => {return (
-                <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+              {VendorVocabulary.SLUGS.map(opt => {return (
+                <SelectItem key={opt} value={opt}>{VendorVocabulary.label(opt)}</SelectItem>
               );})}
             </SelectContent>
           </Select>
@@ -92,19 +73,36 @@ function DetectionRow({ detection }: DetectionRowProps): React.JSX.Element {
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
-export function SourceConfirmPanel(): React.JSX.Element | null {
-  const state = useAppState();
+type SourceConfirmPanelProps = {
+  'onSelectionChange': (uploadId: string, model: string) => void;
+  'selections': Readonly<Record<string, string>>;
+};
 
-  if (state.pendingSourceConfirm.size === 0) {
+export function SourceConfirmPanel({ onSelectionChange, selections }: SourceConfirmPanelProps): React.JSX.Element | null {
+  const pendingSourceConfirm = useAppSelector((s) => { const result = s.pendingSourceConfirm; return result; });
+
+  if (pendingSourceConfirm.size === 0) {
     return null;
   }
 
   return (
     <section aria-label='Source Confirmation' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
       <ul className="space-y-2 p-0">
-        {Array.from(state.pendingSourceConfirm.values()).map(detection => {return (
-          <DetectionRow key={detection.uploadId} detection={detection} />
-        );})}
+        {Array.from(pendingSourceConfirm.values()).map(detection => {
+          const initialModel =
+            detection.detectedModel === 'unknown' || detection.detectedModel === 'ambiguous'
+              ? 'unknown'
+              : detection.detectedModel;
+          const selectedModel = selections[detection.uploadId] ?? initialModel;
+          return (
+            <DetectionRow
+              key={detection.uploadId}
+              detection={detection}
+              selectedModel={selectedModel}
+              onSelectionChange={onSelectionChange}
+            />
+          );
+        })}
       </ul>
     </section>
   );

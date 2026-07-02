@@ -15,7 +15,7 @@ export type AppEffectType =
   | { 'genConfig': GenConfigEntity.Type; 'variant': 'streamDownload'; }
   | { 'genConfig': GenConfigEntity.Type; 'variant': 'generateAndIngest'; }
   | { 'evidence': Protocol.EvidencePayloadType; 'variant': 'composeNarrative'; }
-  | { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string; 'variant': 'derivePalette'; }
+  | { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': string[]; 'variant': 'derivePalette'; }
   | { 'css': string; 'variant': 'applyCssVars'; }
   | { 'variant': 'myrmLoadContext'; }
   | { 'turn': MyrmTurnType; 'variant': 'myrmSaveTurn'; }

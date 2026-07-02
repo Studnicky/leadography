@@ -255,11 +255,29 @@ export class EnrichGeoNode extends ScalarNode<RowEnrichState, Output> {
       provenance['geohash'] = { 'agent': 'enrich-geo:geohash', 'provenanceType': 'derived' };
     }
 
-    // Write geohash back to the canonical record so SegmentFoldGather saves it
-    // in the sample ring. ReifyStage then emits lead:geohash via GeoPointBlock's
-    // x-jt-predicate, enabling DrilldownQuery's required triple to match.
+    // Write derived/inferred fields back onto the canonical record — not just
+    // `enrichment` — so SegmentFoldGather saves them in the sample ring.
+    // ReifyStage's deferred reify calls `LeadographyRegistry.toQuads` directly
+    // on that sample-ring record (the load-only DAG path never runs
+    // ProjectEnrichmentNode, which only exists on the graph-DAG path), so any
+    // field left ONLY on `enrichment` is invisible to the graph forever.
+    // geohash was already handled this way (comment below is the precedent);
+    // country/latitude/longitude/timezone had the identical gap — a record
+    // whose country/coords were DERIVED rather than source-provided got a
+    // correct dimensionKey (ScoreRecordNode reads `enrichment.country`
+    // directly) but zero matching quads, so DrilldownQuery's per-record
+    // dimension-key filter (which reads the decoded record's `country`
+    // property) always rejected it — "No records in this pocket" for a
+    // pocket whose own counters prove records exist (F-U-11).
     if (state.row.canonicalRecord !== null && typeof state.row.canonicalRecord === 'object') {
+      // Geohash written back so SegmentFoldGather saves it in the sample ring.
+      // ReifyStage then emits geohash via GeoPointBlock's x-jt-predicate,
+      // enabling DrilldownQuery's required triple to match.
       state.row.canonicalRecord['geohash'] = enrichment.geohash;
+      state.row.canonicalRecord['country'] = enrichment.country;
+      state.row.canonicalRecord['latitude'] = enrichment.lat;
+      state.row.canonicalRecord['longitude'] = enrichment.lng;
+      state.row.canonicalRecord['timezone'] = enrichment.timezone;
     }
 
     for (const [field, tag] of Object.entries(provenance)) {

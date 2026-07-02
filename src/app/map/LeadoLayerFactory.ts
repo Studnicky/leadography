@@ -1,6 +1,6 @@
 import type { Color, Layer, PickingInfo } from '@deck.gl/core';
 import type { ArcLayerProps, ScatterplotLayerProps } from '@deck.gl/layers';
-import type { Feature, FeatureCollection, Geometry } from 'geojson';
+import type { Feature, FeatureCollection, Geometry, MultiLineString } from 'geojson';
 
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
@@ -10,6 +10,7 @@ import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { GeoFilter } from './GeoFilter.js';
+import { MapPaletteRoles } from './MapPaletteRoles.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
 // ── Layer data shapes (module-private) ────────────────────────────────────────
@@ -55,9 +56,6 @@ const FALLBACK_TIER: Record<Protocol.LeadTierType, Color> = {
   'uncertain': [255, 150, 40, 235],
   'watchlist': [255, 205, 60, 235]
 };
-const FALLBACK_OCEAN: Color = [6, 12, 22, 255];
-const FALLBACK_LAND: Color = [17, 26, 41, 255];
-const FALLBACK_LAND_LINE: Color = [42, 58, 84, 160];
 /** Tier base or faint color from palette with FALLBACK_TIER fallback. */
 function nodeFill(pocket: PocketType, palette: PaletteArtifactType['rgba']): Color {
   const tierKey: Record<Protocol.LeadTierType, string> = {
@@ -97,20 +95,28 @@ function rgbOf(c: Color): readonly [number, number, number] {
 // ── LeadoLayerFactory ─────────────────────────────────────────────────────────
 
 export class LeadoLayerFactory {
-  static build(args: {
-    'animTimeMs': number;
-    'countries': FeatureCollection<Geometry> | null;
-    'currentTime': number;
+  /**
+   * The layers whose construction cost does NOT depend on per-frame playback
+   * time (F-PERF-2) — basemap, heatmap, arcs, nodes, highlight, drilldown
+   * scope. Callers memoize this on `[pockets, palette, selectedPocketId,
+   * drilldownMapScope]` only, so `GeoFilter.partition`'s full traversal, the
+   * heatmap's two `.filter()` passes, and the arc layer's O(30×n)
+   * nearest-neighbor computation run once per genuine data/selection change,
+   * not once per animation frame.
+   */
+  static buildStatic(args: {
+    'countryMesh': Feature<MultiLineString> | null;
+    'countryPolygons': FeatureCollection<Geometry> | null;
     'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
     'palette': PaletteArtifactType['rgba'] | null;
     'pockets': PocketType[];
+    'renderBasemap': boolean;
     'selectedPocketId': string | null;
-    'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
-    'trips': Protocol.TripPathType[];
-    'tripsVisible': boolean;
   }): Layer[] {
     const pal = args.palette ?? null;
-    const layers: Layer[] = LeadoLayerFactory.basemap(args.countries, pal);
+    const layers: Layer[] = args.renderBasemap
+      ? LeadoLayerFactory.basemap(args.countryMesh, args.countryPolygons, pal)
+      : [];
     const mapped = GeoFilter.partition(args.pockets).plottable;
     layers.push(...LeadoLayerFactory.heatmap(mapped, pal));
     layers.push(LeadoLayerFactory.arcs(mapped, pal));
@@ -118,11 +124,30 @@ export class LeadoLayerFactory {
     if (args.selectedPocketId !== null) {
       layers.push(LeadoLayerFactory.highlight(mapped, args.selectedPocketId));
     }
-    if (args.timeline !== null) {
-      layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range, pal));
-    }
     if (args.drilldownMapScope !== null) {
       layers.push(LeadoLayerFactory.drilldownScopeLayer(args.drilldownMapScope.points, pal));
+    }
+    return layers;
+  }
+
+  /**
+   * The layers that genuinely need the per-frame playback clock (F-PERF-2) —
+   * the trips animation and the timeline centroid burst-fade. Cheap thin
+   * layer-prop construction only; callers recompute this every frame without
+   * memoizing it, since it must reflect `currentTime`/`animTimeMs` anyway.
+   */
+  static buildDynamic(args: {
+    'animTimeMs': number;
+    'currentTime': number;
+    'palette': PaletteArtifactType['rgba'] | null;
+    'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
+    'trips': Protocol.TripPathType[];
+    'tripsVisible': boolean;
+  }): Layer[] {
+    const pal = args.palette ?? null;
+    const layers: Layer[] = [];
+    if (args.timeline !== null) {
+      layers.push(LeadoLayerFactory.timelineCentroids(args.timeline.buckets, args.animTimeMs, args.timeline.range, pal));
     }
     if (args.tripsVisible && args.trips.length > 0) {
       layers.push(LeadoLayerFactory.trips(args.trips, args.currentTime, pal));
@@ -141,7 +166,7 @@ export class LeadoLayerFactory {
       'currentTime': currentTime,
       'data': data,
       'fadeTrail': true,
-      'getColor': palette?.['map-trips'] ?? [0, 200, 255, 200],
+      'getColor': MapPaletteRoles.trips(palette),
       'getPath': (d) => { const result = d.path;
         return result; },
       'getTimestamps': (d) => { const result = d.timestamps;
@@ -153,32 +178,63 @@ export class LeadoLayerFactory {
     });
   }
 
-  /** Dark ocean sphere + country landmasses — the worldmonitor-style backdrop. */
-  static basemap(countries: FeatureCollection<Geometry> | null, palette: PaletteArtifactType['rgba'] | null): Layer[] {
-    const oceanColor: Color = palette?.['map-ocean'] ?? FALLBACK_OCEAN;
-    const landColor: Color = palette?.['map-land'] ?? FALLBACK_LAND;
-    const landLineColor: Color = palette?.['map-land-line'] ?? FALLBACK_LAND_LINE;
-    const ocean = new SolidPolygonLayer<{ 'polygon': [number, number][] }>({
-      'data': [{ 'polygon': OCEAN_POLYGON }],
-      'getFillColor': oceanColor,
-      'getPolygon': (d) => { const result = d.polygon; return result; },
-      'id': 'basemap-ocean',
-      'pickable': false
-    });
-    if (countries === null) {
-      return [ocean];
+  /**
+   * Ocean sphere + filled land + country outlines — the `_GlobeView` (3D)
+   * backdrop. The 2D map gets its basemap from real vector tiles
+   * (`MapLibreCanvas.tsx`) instead; this deck-rendered fallback is for the
+   * globe view only, which has no MapLibre equivalent (MapLibre's globe
+   * projection is not yet combined with the deck overlay in this stack —
+   * see LeadoMap.tsx).
+   *
+   * Land renders as two layers: a filled `GeoJsonLayer` over
+   * `countryPolygons` (already excludes the antimeridian-unsafe geometries —
+   * see `WorldCountries`'s doc — so it never triangulates an unsplit ring
+   * into a band spanning the map width) gives every safe country a distinct
+   * land color, and an unfilled `GeoJsonLayer` over the `countryMesh` outline
+   * (a `MultiLineString` of shared borders, drawn for every country
+   * including the excluded ones — a stroked line has no interior to
+   * triangulate) gives crisp borders everywhere.
+   */
+  static basemap(
+    countryMesh: Feature<MultiLineString> | null,
+    countryPolygons: FeatureCollection<Geometry> | null,
+    palette: PaletteArtifactType['rgba'] | null
+  ): Layer[] {
+    const oceanColor = MapPaletteRoles.ocean(palette);
+    const landColor = MapPaletteRoles.land(palette);
+    const landLineColor = MapPaletteRoles.landLine(palette);
+    const layers: Layer[] = [
+      new SolidPolygonLayer<{ 'polygon': [number, number][] }>({
+        'data': [{ 'polygon': OCEAN_POLYGON }],
+        'getFillColor': oceanColor,
+        'getPolygon': (d) => { const result = d.polygon; return result; },
+        'id': 'basemap-ocean',
+        'pickable': false
+      })
+    ];
+    if (countryPolygons !== null) {
+      layers.push(new GeoJsonLayer<Feature<Geometry>>({
+        'data': countryPolygons,
+        'filled': true,
+        'getFillColor': landColor,
+        'id': 'basemap-land-fill',
+        'pickable': false,
+        'stroked': false
+      }));
     }
-    const land = new GeoJsonLayer<Feature<Geometry>>({
-      'data': countries,
-      'getFillColor': landColor,
-      'getLineColor': landLineColor,
-      'getLineWidth': 1,
-      'id': 'basemap-land',
-      'lineWidthMinPixels': 0.5,
-      'pickable': false,
-      'stroked': true
-    });
-    return [ocean, land];
+    if (countryMesh !== null) {
+      layers.push(new GeoJsonLayer<Feature<MultiLineString>>({
+        'data': countryMesh,
+        'filled': false,
+        'getLineColor': landLineColor,
+        'getLineWidth': 1,
+        'id': 'basemap-land-line',
+        'lineWidthMinPixels': 0.75,
+        'pickable': false,
+        'stroked': true
+      }));
+    }
+    return layers;
   }
 
   /**
@@ -188,22 +244,29 @@ export class LeadoLayerFactory {
    * space each frame — it projects correctly in both MapView (2D) and
    * _GlobeView (3D), unlike BitmapLayer whose Mercator bounds don't map onto
    * a sphere and whose ±90° lat values produce undefined Mercator coordinates.
+   *
+   * Each ramp's 3 color stops read the same `heat-scale-0..2`/`heat-poison-0..2`
+   * roles the legend's gradient swatch reads (`MapLegend.tsx`'s `HEATMAP_SYMBOL`),
+   * so the layer and the legend always agree; the alpha ramp (0/128/210) is
+   * unchanged.
    */
   private static heatmap(
     pockets: PocketType[],
     palette: PaletteArtifactType['rgba'] | null
   ): Layer[] {
     if (pockets.length === 0) { return []; }
-    const scaleColor: Color = palette?.['tier-scale-base'] ?? FALLBACK_TIER.scale;
-    const poisonColor: Color = palette?.['tier-poison-base'] ?? FALLBACK_TIER.poison;
-    const [sr, sg, sb] = rgbOf(scaleColor);
-    const [pr, pg, pb] = rgbOf(poisonColor);
+    const scale0 = rgbOf(palette?.['heat-scale-0'] ?? FALLBACK_TIER.scale);
+    const scale1 = rgbOf(palette?.['heat-scale-1'] ?? FALLBACK_TIER.scale);
+    const scale2 = rgbOf(palette?.['heat-scale-2'] ?? FALLBACK_TIER.scale);
+    const poison0 = rgbOf(palette?.['heat-poison-0'] ?? FALLBACK_TIER.poison);
+    const poison1 = rgbOf(palette?.['heat-poison-1'] ?? FALLBACK_TIER.poison);
+    const poison2 = rgbOf(palette?.['heat-poison-2'] ?? FALLBACK_TIER.poison);
     const scalePockets = pockets.filter((p) => { return p.tier !== 'poison'; });
     const poisonPockets = pockets.filter((p) => { return p.tier === 'poison'; });
     const layers: Layer[] = [];
     if (scalePockets.length > 0) {
       layers.push(new HeatmapLayer<PocketType>({
-        'colorRange': [[sr, sg, sb, 0], [sr, sg, sb, 128], [sr, sg, sb, 210]],
+        'colorRange': [[...scale0, 0], [...scale1, 128], [...scale2, 210]],
         'data': scalePockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
         'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
@@ -214,7 +277,7 @@ export class LeadoLayerFactory {
     }
     if (poisonPockets.length > 0) {
       layers.push(new HeatmapLayer<PocketType>({
-        'colorRange': [[pr, pg, pb, 0], [pr, pg, pb, 128], [pr, pg, pb, 210]],
+        'colorRange': [[...poison0, 0], [...poison1, 128], [...poison2, 210]],
         'data': poisonPockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
         'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
@@ -332,7 +395,7 @@ export class LeadoLayerFactory {
   static drilldownScopeLayer(points: Protocol.MapPointType[], palette: PaletteArtifactType['rgba'] | null): Layer {
     const props: ScatterplotLayerProps<Protocol.MapPointType> = {
       'data': points,
-      'getFillColor': palette?.['map-drilldown-scope'] ?? [0, 220, 255, 200],
+      'getFillColor': MapPaletteRoles.drilldownScope(palette),
       'getPosition': (d: Protocol.MapPointType) => { return [d.lng, d.lat, 0]; },
       'getRadius': (d: Protocol.MapPointType) => {
         return Math.sqrt(Math.max(1, d.magnitude ?? 1)) * NODE_RADIUS_METERS_PER_SQRT;

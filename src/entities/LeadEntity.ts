@@ -20,6 +20,7 @@ import {
   TemporalBlock
 } from '../schemas/blocks.js';
 import { BooleanFlagPrimitive } from '../schemas/BooleanFlagPrimitive.js';
+import { DevicePrimitive } from '../schemas/DevicePrimitive.js';
 import { EmailPrimitive } from '../schemas/EmailPrimitive.js';
 import { LifecycleStagePrimitive } from '../schemas/LifecycleStagePrimitive.js';
 import { PhonePrimitive } from '../schemas/PhonePrimitive.js';
@@ -33,6 +34,12 @@ const LeadSpecific = {
       'default': null,
       'description': "Lifecycle stage label assigned by the CRM (e.g. 'subscriber', 'customer'). Tracks progression from lead to conversion.",
       'x-jt-predicate': LeadographyIris.crmStatusPred
+    },
+    'device': {
+      'anyOf': [{ '$ref': DevicePrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': "Device type of the user who submitted this lead (e.g. 'mobile', 'desktop'). Key dimension for device-split conversion rate analysis.",
+      'x-jt-predicate': LeadographyIris.devicePred
     },
     'duplicateFlag': {
       'anyOf': [{ '$ref': BooleanFlagPrimitive.$id }, { 'type': 'null' }],

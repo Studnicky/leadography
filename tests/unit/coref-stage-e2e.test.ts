@@ -14,19 +14,37 @@
  * Run: npx tsx --test tests/unit/coref-stage-e2e.test.ts
  */
 
+import type { QuadInterface } from '@studnicky/json-tology/interfaces';
+
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+
+import type { RdfTripleType } from '../../src/graph/types/RdfTripleType.js';
 
 import { CorefStage } from '../../src/orchestration/CorefStage.js';
 import { LeadographyIris } from '../../src/ontology/LeadographyIris.js';
 import { LineageQuery } from '../../src/orchestration/lineageQuery.js';
 import { Services } from '../../src/orchestration/Services.js';
+import { CorrelationEntity } from '../../src/semantic/CorrelationEntity.js';
 
 const OWL_SAME_AS = `${LeadographyIris.OWL}sameAs`;
 
 const IRI_A = 'urn:test:coref:record:a';
 const IRI_B = 'urn:test:coref:record:b';
 const IRI_C = 'urn:test:coref:record:c';
+
+function quadsToTriples(quads: readonly QuadInterface[]): RdfTripleType[] {
+  const result: RdfTripleType[] = [];
+  for (const q of quads) {
+    const { graph, object, predicate, subject } = q;
+    if (graph.termType === 'NamedNode') {
+      result.push({ 'graph': graph, 'object': object, 'predicate': predicate, 'subject': subject });
+    } else {
+      result.push({ 'object': object, 'predicate': predicate, 'subject': subject });
+    }
+  }
+  return result;
+}
 
 describe('CorefStage — vector-cosine candidate search + owl:sameAs assertion', () => {
 
@@ -116,6 +134,41 @@ describe('CorefStage — vector-cosine candidate search + owl:sameAs assertion',
       'services': services
     });
     assert.deepStrictEqual(result, { 'ambiguousCount': 0, 'sameAsCount': 0 });
+  });
+
+  // F-PERF-6: this closes the one open risk flagged before deleting
+  // ReifyEntitiesNode's redundant inline coref block — writing the exact same
+  // CorrelationEntity.assert() result twice (the realistic remaining risk once
+  // CorefStage is the sole caller: an at-least-once retry or a re-run over
+  // already-correlated IRIs) must not create duplicate or corrupted graph state.
+  it('CorrelationEntity.assert is idempotent: writing the same pair twice does not duplicate triples', async () => {
+    const services = Services.build();
+
+    const args: CorrelationEntity.AssertArgsType = {
+      'confidence': 0.97,
+      'confirmingSourceCount': 1,
+      'credibility': 'B',
+      'generatedAtIso': '2026-01-01T00:00:00.000Z',
+      'matchStrategy': 'vector-cosine',
+      'predicate': 'sameAs',
+      'reliability': '2',
+      'subjectIri': 'urn:test:coref:idempotency:a',
+      'targetIri': 'urn:test:coref:idempotency:b'
+    };
+
+    const writeOnce = async (): Promise<void> => {
+      const result = CorrelationEntity.assert(args);
+      await services.graphStore.addTriples(quadsToTriples(result.correlationQuads));
+      await services.graphStore.addTriples(quadsToTriples(result.provenanceQuads));
+    };
+
+    await writeOnce();
+    const afterFirst = await services.graphStore.serializeHotToNQuads();
+
+    await writeOnce();
+    const afterSecond = await services.graphStore.serializeHotToNQuads();
+
+    assert.equal(afterSecond, afterFirst, 'a repeated assert+write for the same pair must not grow or alter the graph');
   });
 
 });

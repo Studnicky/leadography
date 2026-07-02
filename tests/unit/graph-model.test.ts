@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import { GraphBuffers } from '../../src/app/graph/GraphBuffers.js';
 import { GraphModel } from '../../src/app/graph/GraphModel.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
+import { OntologyPalette } from '../../src/app/vocab/OntologyPalette.js';
+import { TierVocab } from '../../src/app/vocab/TierVocab.js';
 
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Protocol.GeoSegmentMetricsType {
   return {
@@ -13,6 +15,15 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Pr
     offer: null, page: null, source: null, score: 0.8, sampleIris: [],
     ...overrides,
   };
+}
+
+/** Colors round-trip through a `Float32Array` — compare with a tolerance, not strict equality. */
+function assertCloseRgba(actual: Float32Array, expected: readonly [number, number, number, number]): void {
+  for (let i = 0; i < 4; i++) {
+    const a = actual[i] ?? -1;
+    const e = (expected[i] ?? 0) / 255;
+    assert.ok(Math.abs(a - e) < 1e-5, `channel ${i}: expected ~${e}, got ${a}`);
+  }
 }
 
 describe('GraphModel.fromPockets', () => {
@@ -82,7 +93,7 @@ describe('GraphModel.merge', () => {
 
     const anchorNode = model.nodes().find((n) => n.iri === 'pocket-anchor');
     assert.ok(anchorNode !== undefined);
-    assert.equal(anchorNode.kind, 'pocket');
+    assert.equal(anchorNode.nodeType, 'pocket');
   });
 });
 
@@ -123,5 +134,100 @@ describe('GraphBuffers.buildFromModel', () => {
     assert.equal(result.links.length, 2);
     assert.equal(result.links[0], 0);
     assert.equal(result.links[1], 1);
+  });
+});
+
+// ── F-M-3: node-type / tier color resolution ──────────────────────────────────
+// Confirms the color pipeline that feeds Cosmos's `setPointColors` buffer
+// (not just the legend) assigns distinct colors per node type and per tier —
+// the reported "every node renders uniform red" symptom was actually the
+// compounding of F-S-11 (every pocket scored the same poison tier) and F-M-4
+// (no individual entity records were ever loaded to show the other 6
+// node-type colors at all), not a broken color pipeline.
+
+describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3)', () => {
+
+  it('assigns a distinct static color per entity class with no palette (null)', () => {
+    const model = GraphModel.fromPockets([]);
+    model.merge({
+      depth: 1, nodesExplored: 6,
+      nodes: [
+        { iri: 'click-1', class: 'urn:leadography:entity:click', label: 'c1' },
+        { iri: 'lead-1', class: 'urn:leadography:entity:lead', label: 'l1' },
+        { iri: 'postback-1', class: 'urn:leadography:entity:postback', label: 'p1' },
+        { iri: 'quality-1', class: 'urn:leadography:entity:quality', label: 'q1' },
+        { iri: 'spend-1', class: 'urn:leadography:entity:spend', label: 's1' },
+        { iri: 'campaign-1', class: 'urn:leadography:entity:campaign', label: 'ca1' },
+      ],
+      edges: [],
+    });
+
+    const result = GraphBuffers.buildFromModel(model);
+    const colorsByIri = new Map<string, string>();
+    result.meta.forEach((m, i) => {
+      const rgba = [result.colors[i * 4], result.colors[i * 4 + 1], result.colors[i * 4 + 2], result.colors[i * 4 + 3]];
+      colorsByIri.set(m.iri, rgba.join(','));
+    });
+
+    const distinctColors = new Set(colorsByIri.values());
+    assert.equal(distinctColors.size, 6, `expected 6 distinct node-type colors, got ${distinctColors.size} (${[...distinctColors].join(' | ')})`);
+  });
+
+  it('resolves entity node colors from the live theme palette when supplied, keyed by roleKey', () => {
+    const model = GraphModel.fromPockets([]);
+    model.merge({
+      depth: 1, nodesExplored: 1,
+      nodes: [{ iri: 'click-1', class: 'urn:leadography:entity:click', label: 'c1' }],
+      edges: [],
+    });
+
+    const clickEntry = OntologyPalette.get('urn:leadography:entity:click');
+    const paletteColor: [number, number, number, number] = [1, 2, 3, 255];
+    const palette = { [clickEntry.roleKey]: paletteColor };
+
+    const result = GraphBuffers.buildFromModel(model, palette);
+    assertCloseRgba(result.colors.slice(0, 4), paletteColor);
+  });
+
+  it('falls back to the static rgba when the palette is missing that role (partial palette, e.g. a 5-chart-token schema)', () => {
+    const model = GraphModel.fromPockets([]);
+    model.merge({
+      depth: 1, nodesExplored: 1,
+      nodes: [{ iri: 'quality-1', class: 'urn:leadography:entity:quality', label: 'q1' }],
+      edges: [],
+    });
+
+    const qualityEntry = OntologyPalette.get('urn:leadography:entity:quality');
+    // Palette present, but missing this entry's roleKey entirely.
+    const palette = { 'chart-1': [9, 9, 9, 255] as [number, number, number, number] };
+
+    const result = GraphBuffers.buildFromModel(model, palette);
+    assertCloseRgba(result.colors.slice(0, 4), qualityEntry.rgba);
+  });
+
+  it('resolves pocket tier colors from the live theme palette, keyed as tier-{tier}-base', () => {
+    const pockets = [
+      makePocket({ pocketId: 'p1', tier: 'poison', lat: 40.71, lng: -74.0, geoType: 'provided' }),
+    ];
+    const model = GraphModel.fromPockets(pockets);
+
+    const paletteColor: [number, number, number, number] = [7, 8, 9, 255];
+    const palette = { 'tier-poison-base': paletteColor };
+
+    const result = GraphBuffers.buildFromModel(model, palette);
+    assertCloseRgba(result.colors.slice(0, 4), paletteColor);
+  });
+
+  it('every OntologyPalette entry has a distinct roleKey (no accidental chart-token collision)', () => {
+    const roleKeys = OntologyPalette.all().map((e) => {return e.roleKey;});
+    assert.equal(new Set(roleKeys).size, roleKeys.length, `expected all roleKeys distinct, got ${roleKeys.join(', ')}`);
+  });
+
+  it('TierVocab.resolve returns the static fallback when palette is null', () => {
+    assert.deepEqual(TierVocab.resolve('scale', null), TierVocab.get('scale').rgba);
+  });
+
+  it('OntologyPalette.resolve returns the static fallback when palette is null', () => {
+    assert.deepEqual(OntologyPalette.resolve('urn:leadography:entity:spend', null), OntologyPalette.get('urn:leadography:entity:spend').rgba);
   });
 });

@@ -23,6 +23,20 @@
  *     platformTruth, suppression, validity  (category: 'signal-outlier')
  *   - Composite traffic-quality score: trafficQuality  (category: 'composite-outlier')
  *
+ * A second, distinct detection method runs alongside the per-metric z-score
+ * passes above:
+ *
+ *   Tier-distribution check — the tier scorer (`EvaluateBucket.evaluate`) can be
+ *   individually correct for every pocket yet still produce a population-level
+ *   anomaly: if a config/threshold problem (or a genuinely degenerate dataset)
+ *   pushes nearly every pocket into the same tier, that 100%-one-tier state is
+ *   itself the anomaly, and per-pocket z-scores against a population that IS
+ *   the outlier can never detect it. When one tier's share of all scored
+ *   pockets reaches `TIER_DEGENERATE_THRESHOLD`, a single dataset-level
+ *   anomaly is emitted (category: 'tier-distribution') naming the dominant
+ *   tier and its share — distinct from, and not derived from, the per-metric
+ *   z-score passes.
+ *
  * The detector is pure (no side-effects, no I/O, deterministic). It does not
  * modify the input pockets and returns a new Anomaly[] on every call.
  *
@@ -82,6 +96,76 @@ function severityOf(absZ: number): Anomaly.Type['severity'] {
   if (absZ >= 3.5) {return 'critical';}
   if (absZ >= 3.0) {return 'high';}
   return 'medium';
+}
+
+/** Sentinel `pocketId` for a dataset-level (not-pocket-specific) anomaly. */
+const TIER_DISTRIBUTION_POCKET_ID = 'urn:leadography:anomaly:tier-distribution';
+
+/** Ordered list of possible tier bands, for stable iteration. */
+const TIER_BANDS: readonly NonNullable<GeoSegmentMetrics.MetricsType['tier']>[] = [
+  'poison',
+  'scale',
+  'uncertain',
+  'watchlist'
+] as const;
+
+/** Maps how far a dominant tier's share exceeds its threshold to a severity band. */
+function tierDistributionSeverityOf(share: number): Anomaly.Type['severity'] {
+  if (share >= 1) {return 'critical';}
+  if (share >= 0.97) {return 'high';}
+  return 'medium';
+}
+
+/**
+ * Checks whether the tier scorer's output for this population is itself
+ * degenerate — one tier holding an implausibly large share of all pockets.
+ * See `AnomalyDetector`'s module doc for why this can't be caught by the
+ * per-metric z-score passes above (the population itself is the anomaly).
+ */
+class TierDistribution {
+  /** Share of all pockets one tier must reach before it's flagged as degenerate. */
+  static readonly DEGENERATE_SHARE_THRESHOLD = 0.95;
+
+  static check(
+    pockets: readonly AnomalyDetector.ScoredPocketType[],
+    threshold: number
+  ): Anomaly.Type | null {
+    if (pockets.length === 0) {return null;}
+
+    const counts: Record<string, number> = {};
+    for (const tier of TIER_BANDS) {counts[tier] = 0;}
+    for (const pocket of pockets) {
+      const tier = pocket.metrics.tier;
+      if (tier !== null) {counts[tier] = (counts[tier] ?? 0) + 1;}
+    }
+
+    let dominantTier: string | null = null;
+    let dominantCount = 0;
+    for (const tier of TIER_BANDS) {
+      const count = counts[tier] ?? 0;
+      if (count > dominantCount) {
+        dominantTier = tier;
+        dominantCount = count;
+      }
+    }
+    if (dominantTier === null) {return null;}
+
+    const share = dominantCount / pockets.length;
+    if (share < threshold) {return null;}
+
+    const pct = (share * 100).toFixed(1);
+    return {
+      'category': 'tier-distribution',
+      'metric': 'tierDistribution',
+      'observedValue': share,
+      'pocketId': TIER_DISTRIBUTION_POCKET_ID,
+      'populationMean': threshold,
+      'populationStdDev': 0,
+      'reason': `Tier distribution looks degenerate: ${pct}% of pockets are ${dominantTier} — check signal coverage or thresholds.`,
+      'severity': tierDistributionSeverityOf(share),
+      'zScore': share - threshold
+    };
+  }
 }
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
@@ -236,6 +320,16 @@ export namespace AnomalyDetector {
           }
         }
       }
+    }
+
+    // ── Tier-distribution detection (dataset-level, not per-pocket) ────────
+    // Runs against the same `pockets` array the per-metric passes above use,
+    // already gated by the `minPopulationSize` check at the top of this
+    // function — a 1-2 pocket dataset can't trip this trivially.
+
+    const tierAnomaly = TierDistribution.check(pockets, TierDistribution.DEGENERATE_SHARE_THRESHOLD);
+    if (tierAnomaly !== null) {
+      anomalies.push(tierAnomaly);
     }
 
     return anomalies;

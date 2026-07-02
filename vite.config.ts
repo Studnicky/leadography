@@ -24,6 +24,15 @@ export default defineConfig({
       },
     },
   },
+  // The dev watcher ignores non-app trees: a save to docs/**, tests/**, or the
+  // orchestration scratch dirs otherwise triggers a FULL page reload, wiping all
+  // in-memory FSM state (selections, query results) mid-interaction — none of
+  // those paths are imported by the app bundle.
+  server: {
+    watch: {
+      ignored: ['**/docs/**', '**/tests/**', '**/.orchestration/**'],
+    },
+  },
   // The pipeline worker is a module worker (`new Worker(url, { type: 'module' })`).
   // ES format lets the worker bundle code-split — required once the worker lazily
   // imports the optional SqliteVecStore (wa-sqlite). The default `iife` forbids

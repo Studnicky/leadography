@@ -11,5 +11,6 @@ export const BottomTab = Object.freeze({
   'experiments': 'experiments',
   'insights': 'insights',
   'pockets': 'pockets',
-  'rejects': 'rejects'
+  'rejects': 'rejects',
+  'tuning': 'tuning'
 } as const);

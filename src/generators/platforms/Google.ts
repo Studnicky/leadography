@@ -208,11 +208,15 @@ export namespace Google {
           const adGroupId = `${campaign.campaignId}_ag${String((ri % 2) + 1)}`;
           const adGroupName = `${campaign.campaignName} — ${adGroupLabel}`;
 
-          // Split metrics proportionally: rowMetric = totalMetric / rowCount
+          // Split metrics proportionally: rowMetric = totalMetric / rowCount.
+          // rowConversions is rounded to an integer — ConversionsPrimitive's
+          // schema (the SpendEntity.reportedConversions target) requires
+          // type: 'integer'; a fractional value fails validation and decodes
+          // as null, silently erasing the field on every row, every seed.
           const rowClicks = Math.round(totalGroupClicks / rowCount);
           const rowImpressions = Math.round(impressions / rowCount);
           const rowCost = parseFloat((cost / rowCount).toFixed(2));
-          const rowConversions = parseFloat((conversions / rowCount).toFixed(2));
+          const rowConversions = Math.round(conversions / rowCount);
           const rowConvValue = parseFloat((convValue / rowCount).toFixed(2));
 
           // DMA: real names only for mapped US cities; all others produce empty string
@@ -233,6 +237,10 @@ export namespace Google {
           // REQUIRED — never passed to Chaos.maybeDrop. Includes the adapter's
           // detectionSchema.required signature columns (Impr., Avg. CPC,
           // Conv. value) so detection never sees them emptied on any seed.
+          // Conversions joins them: it carries reportedConversions, the
+          // "platform metrics lie" planted finding's evidence column, and
+          // must survive chaos/emptiness on every row so the finding is
+          // never randomized into invisibility.
           row['Day'] = dayStr;
           row['Campaign ID'] = campaign.campaignId;
           row['Clicks'] = rowClicks;
@@ -240,6 +248,7 @@ export namespace Google {
           row['Impr.'] = rowImpressions;
           row['Avg. CPC'] = parseFloat(cpc.toFixed(2));
           row['Conv. value'] = rowConvValue;
+          row['Conversions'] = rowConversions;
 
           // OPTIONAL — apply maybeDrop at the per-run emptiness rate
           row['Campaign'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': campaign.campaignName });
@@ -248,7 +257,6 @@ export namespace Google {
           row['Ad group ID'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': adGroupId });
           row['Currency code'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': CURRENCY_CODE });
           row['CTR'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': ctrStr });
-          row['Conversions'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': rowConversions });
           row['Conv. rate'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': convRateStr });
           row['Country/Territory'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': dim.geo.country });
           row['Region'] = Chaos.maybeDrop({ 'probability': emptyRate, 'rng': rng, 'value': dim.geo.region });

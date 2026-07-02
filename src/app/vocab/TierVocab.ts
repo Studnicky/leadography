@@ -30,6 +30,9 @@ const TIER_MAP: ReadonlyMap<Protocol.LeadTierType, TierEntry> = new Map<Protocol
 /** Stable display order for legend and summary rendering. */
 const DISPLAY_ORDER: readonly Protocol.LeadTierType[] = ['scale', 'watchlist', 'uncertain', 'poison'];
 
+/** Live theme palette's role-name → RGBA map (`PaletteArtifactType['rgba']`), narrowed to avoid a theme-module import here. */
+type ResolvedPaletteType = Record<string, [number, number, number, number]>;
+
 /**
  * Domain object for tier presentation vocabulary.
  * All four tiers (scale, poison, watchlist, uncertain) are covered.
@@ -52,5 +55,17 @@ export class TierVocab {
       }
     }
     return result;
+  }
+
+  /**
+   * Resolve a tier's RGBA from the live theme palette when available (keyed
+   * as `tier-{tier}-base`, matching `LeadoLayerFactory.tierColor`'s exact
+   * role-key convention for the map), falling back to the static `rgba`
+   * when `palette` is null or lacks that role.
+   */
+  static resolve(tier: Protocol.LeadTierType, palette: ResolvedPaletteType | null): [number, number, number, number] {
+    const entry = TierVocab.get(tier);
+    if (palette === null) { return entry.rgba; }
+    return palette[`tier-${tier}-base`] ?? entry.rgba;
   }
 }

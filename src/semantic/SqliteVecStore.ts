@@ -315,6 +315,57 @@ export class SqliteVecStore implements VectorStoreInterface {
     return await this.query(collection, Vec.decode(blobVal), topK, filter);
   }
 
+  // Batch form of queryById: one round-trip to fetch every requested query
+  // vector (instead of one per id) plus the one full-table scan `query()`
+  // already pays per call — so N ids cost 2 round-trips total, not 2×N.
+  async queryByIds(
+    collection: string,
+    ids: readonly string[],
+    topK: number,
+    filter?: MetadataFilterType
+  ): Promise<ReadonlyMap<string, readonly ScoredItemType[]>> {
+    if (!(await this.#collectionExists(collection))) {
+      throw SemanticError.create(`Collection "${collection}" does not exist.`);
+    }
+    if (ids.length === 0) {
+      return new Map();
+    }
+
+    const placeholders = ids.map(() => { const result = '?';
+      return result; }).join(', ');
+    const result = await this.#exec(
+      `SELECT id, vector FROM _vectors WHERE collection = ? AND id IN (${placeholders})`,
+      [collection, ...ids]
+    );
+
+    const queryVectors = new Map<string, Float32Array>();
+    for (const row of result.rows) {
+      const rowId = row[0];
+      const blobVal = row[1];
+      if (typeof rowId !== 'string' || !(blobVal instanceof Uint8Array)) { continue; }
+      queryVectors.set(rowId, Vec.decode(blobVal));
+    }
+
+    const allRows = await this.#fetchAll(collection);
+
+    const output = new Map<string, readonly ScoredItemType[]>();
+    for (const [id, queryVector] of queryVectors) {
+      const scored: ScoredItemType[] = [];
+      for (const row of allRows) {
+        if (!passesFilter(row.metadata, filter)) { continue; }
+        scored.push({
+          'id': row.id,
+          'metadata': row.metadata,
+          'score': cosine(queryVector, row.vector),
+          'text': row.text
+        });
+      }
+      scored.sort((a, b) => { return b.score - a.score; });
+      output.set(id, scored.slice(0, topK));
+    }
+    return output;
+  }
+
   // ── Private helpers ─────────────────────────────────────────────────────────
 
   #requireDb(): { readonly 'db': number; readonly 'sqlite3': SQLiteAPI } {

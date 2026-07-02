@@ -1,0 +1,69 @@
+/**
+ * ColorSeedPicker — lets the user choose the 4-8 seed colors that drive the
+ * app theme. Each seed is an independent native `<input type="color">` (the
+ * OS-level picker — every color, zero deps); the iridis engine resolves the
+ * seeds into every app role via OKLCH nearest-seed assignment (F-U-2: "the
+ * theme picker does not enable color selection").
+ *
+ * Props-driven, no internal state: the host owns `dispatch(SET_THEME)` and
+ * `ThemePreference.save(...)`, exactly like `MyrmPanel`'s theme accordion.
+ * Add/remove bounds (4 minimum, 8 maximum) and default-color selection are
+ * delegated to `ColorSeed`, kept free of React so they stay unit-testable.
+ *
+ * @module
+ */
+
+import type React from 'react';
+
+import { PlusIcon, XIcon } from 'lucide-react';
+
+import { Button } from '../ui/button.js';
+import { ColorSeed } from './ColorSeed.js';
+
+type ColorSeedPickerProps = {
+  readonly 'onChange': (seeds: readonly string[]) => void;
+  readonly 'seeds': readonly string[];
+};
+
+export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): React.JSX.Element {
+  return (
+    <div className='flex flex-col gap-1.5'>
+      {seeds.map((seed, index) => {
+        return (
+          <div className='flex items-center gap-1.5' key={String(index)}>
+            <input
+              aria-label={`Seed color ${index + 1}`}
+              className='size-6 shrink-0 cursor-pointer rounded-md border border-[var(--border-subtle)] bg-transparent p-0'
+              onChange={(e) => { onChange(ColorSeed.replaced(seeds, index, e.target.value)); }}
+              type='color'
+              value={seed}
+            />
+            <span className='flex-1 text-[11px] font-mono text-[var(--foreground-muted)]'>{seed}</span>
+            <Button
+              aria-label={`Remove seed color ${index + 1}`}
+              className='size-6 shrink-0'
+              disabled={!ColorSeed.canRemove(seeds)}
+              onClick={() => { onChange(ColorSeed.removed(seeds, index)); }}
+              size='icon'
+              type='button'
+              variant='ghost'
+            >
+              <XIcon className='size-3' />
+            </Button>
+          </div>
+        );
+      })}
+      <Button
+        className='mt-0.5 text-[11px]'
+        disabled={!ColorSeed.canAdd(seeds)}
+        onClick={() => { onChange(ColorSeed.added(seeds)); }}
+        size='sm'
+        type='button'
+        variant='outline'
+      >
+        <PlusIcon className='size-3.5' />
+        Add color
+      </Button>
+    </div>
+  );
+}
