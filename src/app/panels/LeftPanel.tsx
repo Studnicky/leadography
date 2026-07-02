@@ -19,8 +19,12 @@ import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
+import { Collapsible } from '../ui/Collapsible.js';
+import { CollapsibleContent } from '../ui/CollapsibleContent.js';
+import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
+import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
+import { Humanize } from '../vocab/Humanize.js';
 import { DemoDataPanel } from './DemoDataPanel.js';
 import { SchemaMappingPanel } from './SchemaMappingPanel.js';
 import { SourceConfirmPanel } from './SourceConfirmPanel.js';
@@ -29,7 +33,6 @@ import { UploadPanel } from './UploadPanel.js';
 
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
-const ADAPTIVE_CLAMP = StageConfig.resolve().recordClamp;
 
 // ── Label overrides ───────────────────────────────────────────────────────────
 
@@ -46,7 +49,37 @@ const GROUP_LABEL_OVERRIDES: Record<string, string> = {
 const FIELD_LABEL_OVERRIDES: Record<string, string> = {
   'identity.corefAmbiguousMin': 'Review threshold',
   'identity.corefAutoThreshold': 'Auto-match confidence',
-  'llm.llmConfidenceThreshold': 'AI verification threshold'
+  'llm.llmConfidenceThreshold': 'AI verification threshold',
+  'performance.recordClampMax': 'Retention cap upper bound',
+  'performance.recordClampMin': 'Retention cap lower bound',
+  'sourceEval.baselineMax': 'Baseline history size',
+  'sourceEval.bucketCount': 'Observation window (buckets)',
+  'sourceEval.bucketMs': 'Bucket duration',
+  'sourceEval.cvThreshold': 'Cadence regularity threshold (CV)',
+  'sourceEval.driftSigma': 'Anomaly sensitivity (sigma)',
+  'sourceEval.minBaselineSamples': 'Minimum samples before flagging',
+  'sourceEval.spikeContaminationMax': 'Max spike penalty',
+  'sourceEval.spikeContaminationSlope': 'Spike penalty steepness'
+};
+
+const THEME_SEED_PRESETS: readonly string[] = [
+  '#7FE7D8',
+  '#9B7FE7',
+  '#E7C77F',
+  '#E77F9B',
+  '#7FA8E7',
+  '#7FE79B'
+];
+
+const FIELD_HELP_OVERRIDES: Record<string, string> = {
+  'sourceEval.baselineMax': 'How many past readings to remember per source before the oldest ones age out.',
+  'sourceEval.bucketCount': 'How many time slices make up the full observation window.',
+  'sourceEval.bucketMs': 'How long each time slice lasts.',
+  'sourceEval.cvThreshold': "How steady a source's activity must look before it's flagged as automated (bot-like).",
+  'sourceEval.driftSigma': "How far a source has to deviate from its normal pattern before it's flagged as anomalous.",
+  'sourceEval.minBaselineSamples': 'How many readings a source needs before it starts being checked for anomalies.',
+  'sourceEval.spikeContaminationMax': "The biggest single penalty a traffic spike can apply to a source's score.",
+  'sourceEval.spikeContaminationSlope': 'How quickly the penalty grows as a spike gets more severe.'
 };
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
@@ -136,10 +169,11 @@ function _renderField(
 ): React.JSX.Element {
   const value = _getConfigValue(config, field.path);
   const ctrl = field.control;
+  const help = FIELD_HELP_OVERRIDES[field.path] ?? field.description;
 
   if (ctrl.type === 'boolean') {
     return (
-      <div key={field.path} className="flex items-center gap-2 py-0.5" title={field.description}>
+      <div key={field.path} className="flex items-center gap-2 py-0.5" title={help}>
         <Checkbox
           checked={value as boolean}
           onCheckedChange={(checked) => { dispatch(_buildSetConfig(field.path, checked === true, config)); }}
@@ -153,11 +187,11 @@ function _renderField(
     const step = _numStep(ctrl);
     const useSlider = ctrl.max !== undefined && ctrl.max <= 1;
     return (
-      <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+      <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
         <div className="flex items-center justify-between">
           <span className="text-[11px] text-[var(--foreground-muted)]">{field.label}</span>
           <span className="font-mono text-[11px] text-[var(--foreground)]">
-            {(value as number).toFixed(step < 1 ? 2 : 0)}
+            {field.path === 'sourceEval.bucketMs' ? Humanize.duration(value as number) : (value as number).toFixed(step < 1 ? 2 : 0)}
           </span>
         </div>
         <input
@@ -179,7 +213,7 @@ function _renderField(
 
   if (ctrl.type === 'enum') {
     return (
-      <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+      <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
         <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
         <select
           className="w-full h-7 rounded-md border border-input bg-transparent px-2 text-[11px] text-[var(--foreground)] focus:outline-none focus:border-ring"
@@ -194,7 +228,7 @@ function _renderField(
 
   // string
   return (
-    <div key={field.path} className="space-y-0.5 py-0.5" title={field.description}>
+    <div key={field.path} className="space-y-0.5 py-0.5" title={help}>
       <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
       <input
         type='text'
@@ -268,6 +302,54 @@ function _AccordionSection({ children, defaultOpen = false, helpContext, label }
   );
 }
 
+// ── ThemeSwitcher ─────────────────────────────────────────────────────────────
+
+function _ThemeSwitcher({ dispatch, theme }: {
+  'dispatch': (event: AppEventType) => void;
+  'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seed': string };
+}): React.JSX.Element {
+  return (
+    <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
+      <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Theme</Label>
+      <div className='flex gap-2 mt-1.5'>
+        <Button
+          type='button'
+          size='sm'
+          variant={theme.mode === 'dark' ? 'default' : 'outline'}
+          className='flex-1'
+          onClick={() => { dispatch({ 'mode': 'dark', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' }); }}
+        >
+          Dark
+        </Button>
+        <Button
+          type='button'
+          size='sm'
+          variant={theme.mode === 'light' ? 'default' : 'outline'}
+          className='flex-1'
+          onClick={() => { dispatch({ 'mode': 'light', 'schema': theme.schema, 'seed': theme.seed, 'type': 'SET_THEME' }); }}
+        >
+          Light
+        </Button>
+      </div>
+      <div className='flex items-center gap-1.5 mt-2'>
+        {THEME_SEED_PRESETS.map((hex) => {
+          const active = theme.seed === hex;
+          return (
+            <button
+              key={hex}
+              type='button'
+              aria-label={`Set theme seed color ${hex}`}
+              style={{ 'backgroundColor': hex }}
+              className={`w-5 h-5 rounded-full border ${active ? 'ring-2 ring-[var(--primary)] border-transparent' : 'border-[var(--border-subtle)]'}`}
+              onClick={() => { dispatch({ 'mode': theme.mode, 'schema': theme.schema, 'seed': hex, 'type': 'SET_THEME' }); }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function LeftPanel(): React.JSX.Element {
@@ -275,6 +357,9 @@ export function LeftPanel(): React.JSX.Element {
   const dispatch = useDispatch();
   const [pendingClear, setPendingClear] = useState(false);
   const blankFillRate = state.genConfig.blankFillRate;
+  // Recomputed from current performance config so the suggestion stays in sync
+  // when the user adjusts the cap bounds in the Performance accordion.
+  const adaptiveCap = StageConfig.resolve({ 'performance': state.config.performance }).recordClamp;
 
   return (
     <div className='flex flex-col h-full'>
@@ -369,20 +454,38 @@ export function LeftPanel(): React.JSX.Element {
           }}>Reset</Button>
         </div>
 
-        {/* Memory Limit */}
+        {/* Retained Records Cap */}
         <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
           <div className='flex items-center justify-between mb-1'>
-            <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Memory limit</Label>
-            <span className='font-mono text-[11px] text-[var(--foreground)]'>{state.recordCount.toLocaleString()} / {state.cap.toLocaleString()}</span>
+            <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Retained records cap</Label>
+            <span className='font-mono text-[11px] text-[var(--foreground)]'>{state.recordCount.toLocaleString()} retained / {state.cap.toLocaleString()} cap</span>
           </div>
-          <input
-            type='range' min={10_000} max={200_000} step={1_000}
-            value={state.cap}
-            className='w-full accent-[var(--primary)]'
-            onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
-          />
-          <p className='text-[10px] text-[var(--foreground-faint)] mt-1'>Adaptive default: {ADAPTIVE_CLAMP.toLocaleString()} records</p>
+          <div className='flex items-center gap-2'>
+            <input
+              type='range'
+              min={state.config.performance.recordClampMin}
+              max={state.config.performance.recordClampMax}
+              step={1_000}
+              value={state.cap}
+              className='w-full accent-[var(--primary)]'
+              onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
+            />
+            <Input
+              type='number'
+              min={state.config.performance.recordClampMin}
+              max={state.config.performance.recordClampMax}
+              step={1_000}
+              value={state.cap}
+              className='w-24 h-7 shrink-0 text-[11px]'
+              onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
+            />
+          </div>
+          <p className='text-[10px] text-[var(--foreground-faint)] mt-1'>
+            Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The &ldquo;Retention cap lower/upper bound&rdquo; fields in Performance above set the slider range and suggestion bounds.
+          </p>
         </div>
+
+        <_ThemeSwitcher dispatch={dispatch} theme={state.theme} />
 
       </div>
 

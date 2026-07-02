@@ -1,6 +1,6 @@
-import type { RoleSchemaInterface } from './iridis/core/src/types/index.ts';
+import type { RoleSchemaInterfaceType } from './iridis/core/src/types/index.ts';
 
-export const leadographyRoleSchema: RoleSchemaInterface = {
+export const leadographyRoleSchema: RoleSchemaInterfaceType = {
   'contrastPairs': [
     { 'algorithm': 'wcag21',                 'background': 'background',          'foreground': 'foreground', 'minRatio': 7.0 },
     { 'algorithm': 'wcag21',         'background': 'primary',             'foreground': 'primary-foreground', 'minRatio': 4.5 },

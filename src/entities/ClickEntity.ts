@@ -12,6 +12,9 @@ import type { FromSchema } from '../schemas/FromSchema.js';
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
+import { AccountIdPrimitive } from '../schemas/AccountIdPrimitive.js';
+import { AdIdPrimitive } from '../schemas/AdIdPrimitive.js';
+import { AdsetIdPrimitive } from '../schemas/AdsetIdPrimitive.js';
 import {
   GeoBlock,
   GeoPointBlock,
@@ -19,15 +22,10 @@ import {
   SourceBlock,
   TemporalBlock
 } from '../schemas/blocks.js';
-import {
-  AccountIdPrimitive,
-  AdIdPrimitive,
-  AdsetIdPrimitive,
-  DevicePrimitive,
-  IpAddressPrimitive,
-  UrlPrimitive,
-  UserAgentPrimitive
-} from '../schemas/primitives.js';
+import { DevicePrimitive } from '../schemas/DevicePrimitive.js';
+import { IpAddressPrimitive } from '../schemas/IpAddressPrimitive.js';
+import { UrlPrimitive } from '../schemas/UrlPrimitive.js';
+import { UserAgentPrimitive } from '../schemas/UserAgentPrimitive.js';
 
 const ClickSpecific = {
   'properties': {

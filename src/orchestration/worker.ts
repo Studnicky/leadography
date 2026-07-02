@@ -35,7 +35,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 import type { NamedNode } from 'n3';
 
-import { ConsoleTransport, FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
+import { FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
 import { CircuitBreaker } from '@studnicky/resilience';
 import MiniSearch from 'minisearch';
 import { DataFactory, Store } from 'n3';
@@ -72,6 +72,7 @@ import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
 import { EmbedStage } from './EmbedStage.js';
+import { GraphQuery } from './GraphQuery.js';
 import { InducedAdapter } from './InducedAdapter.js';
 import { InductionPass } from './inductionPass.js';
 import { LineageQuery } from './lineageQuery.js';
@@ -104,16 +105,24 @@ const workerContext = globalThis as unknown as WorkerContextType;
 const IS_BROWSER = 'indexedDB' in globalThis;
 
 // ── Module-level shared logger ────────────────────────────────────────────────
-// Two transports: the worker-context console (visible in DevTools worker scope)
-// AND a FunctionTransport that forwards every record to the main thread as a
-// `log` message, so the page console (and tooling) sees the worker timeline.
+// A single FunctionTransport forwards every record to the main thread as a
+// `log` message. The main thread is the sole output point — there is no
+// in-worker ConsoleTransport so each line appears exactly once.
+//
+// Logger level is 'trace' so all records (including trace-level per-node spans
+// from PipelineObserver) reach the transport; the main thread applies its own
+// configurable threshold (default: info).
+
+// Numeric LogLevel → level name string (LogLevel values: 0=trace…4=error).
+const WORKER_LEVEL_NAME: Readonly<Partial<Record<number, string>>> = {
+  '0': 'trace', '1': 'debug', '2': 'info', '3': 'warn', '4': 'error'
+};
 
 const logger = Logger.create({
-  'level': 'debug',
+  'level': 'trace',
   'transports': [
-    ConsoleTransport.create({ 'level': 'debug' }),
     FunctionTransport.create((record) => {
-      workerContext.postMessage({ 'level': String(record.level), 'line': safeStringify(record), 'type': 'log' });
+      workerContext.postMessage({ 'level': WORKER_LEVEL_NAME[record.level] ?? 'info', 'line': safeStringify(record), 'type': 'log' });
     })
   ]
 });
@@ -1715,6 +1724,43 @@ class LineageQueryHandler {
   }
 }
 
+// ── Graph subgraph query handler ──────────────────────────────────────────────
+
+class GraphQueryHandler {
+  static async handle(msg: Protocol.GraphQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'queryId': msg.queryId,
+        'subgraph': {
+          'depth': 0,
+          'edges': [],
+          'nodes': [],
+          'nodesExplored': 0
+        },
+        'type': 'graph:result'
+      } satisfies Protocol.GraphResultMsgType);
+      return;
+    }
+
+    let subgraph: Protocol.GraphSubgraphType = {
+      'depth': 0,
+      'edges': [],
+      'nodes': [],
+      'nodesExplored': 0
+    };
+    try {
+      subgraph = await GraphQuery.handle(msg, services.graphStore);
+    } catch { /* default empty subgraph */ }
+
+    ctx.postMessage({
+      'queryId':  msg.queryId,
+      'subgraph': subgraph,
+      'type':     'graph:result'
+    } satisfies Protocol.GraphResultMsgType);
+  }
+}
+
 // ── Boot hydration ────────────────────────────────────────────────────────────
 
 class Hydrate {
@@ -1856,6 +1902,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'lineage:query') {
     void LineageQueryHandler.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'graph:query') {
+    void GraphQueryHandler.handle(msg, workerContext);
     return;
   }
   if (msg.type === 'explain-bad-data:query') {

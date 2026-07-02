@@ -48,17 +48,16 @@ export namespace LlmCall {
    * @param llm - The LLM client to call.
    * @param prompt - The user-turn prompt text.
    * @param schema - A JSON Schema object with a `$id` field.
-   * @param signal - Optional AbortSignal for cancellation.
-   * @param systemPrompt - Optional system prompt prepended as the first message.
+   * @param opts - Optional signal for cancellation and systemPrompt prepended as the first message.
    * @returns The parsed T, or null if the response is empty or not valid JSON.
    */
   export async function structured<T>(
     llm: LlmClientInterface,
     prompt: string,
     schema: Record<string, unknown> & { readonly '$id': string },
-    signal?: AbortSignal,
-    systemPrompt?: string
+    opts?: { readonly 'signal'?: AbortSignal; readonly 'systemPrompt'?: string }
   ): Promise<T | null> {
+    const { signal, systemPrompt } = opts ?? {};
     const messages: PartialChatRequestType['messages'] = [
       ...(systemPrompt !== undefined ? [{ 'content': systemPrompt, 'role': 'system' as const }] : []),
       { 'content': prompt, 'role': 'user' as const }
@@ -94,16 +93,15 @@ export namespace LlmCall {
    *
    * @param llm - The LLM client to call.
    * @param prompt - The user-turn prompt text.
-   * @param signal - Optional AbortSignal for cancellation.
-   * @param systemPrompt - Optional system prompt prepended as the first message.
+   * @param opts - Optional signal for cancellation and systemPrompt prepended as the first message.
    * @returns The text content string, or null if the response is empty.
    */
   export async function text(
     llm: LlmClientInterface,
     prompt: string,
-    signal?: AbortSignal,
-    systemPrompt?: string
+    opts?: { readonly 'signal'?: AbortSignal; readonly 'systemPrompt'?: string }
   ): Promise<string | null> {
+    const { signal, systemPrompt } = opts ?? {};
     const messages: PartialChatRequestType['messages'] = [
       ...(systemPrompt !== undefined ? [{ 'content': systemPrompt, 'role': 'system' as const }] : []),
       { 'content': prompt, 'role': 'user' as const }

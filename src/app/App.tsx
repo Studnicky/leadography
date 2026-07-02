@@ -1,4 +1,3 @@
-import { LeadoMap } from './map/LeadoMap.js';
 import { AnomalyPanel } from './panels/AnomalyPanel.js';
 import { AskPanel } from './panels/AskPanel.js';
 import { DataGapPanel } from './panels/DataGapPanel.js';
@@ -15,6 +14,7 @@ import { TripsToggle } from './panels/TripsToggle.js';
 import { MachineProvider } from './react/MachineProvider.js';
 import { useAppState } from './react/useAppState.js';
 import { useDispatch } from './react/useDispatch.js';
+import { MainStage } from './stage/MainStage.js';
 
 type BottomTabType = 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects';
 
@@ -38,7 +38,7 @@ function AppShell(): React.JSX.Element {
           <LeftPanel />
         </aside>
         <section className='col-start-2 row-start-1 relative overflow-hidden'>
-          <LeadoMap />
+          <MainStage />
           <DaypartScrubber />
           <TripsToggle />
           <TimelinePanel />

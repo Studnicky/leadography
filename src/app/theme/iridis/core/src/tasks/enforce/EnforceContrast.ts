@@ -1,12 +1,12 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   ContrastAlgorithmType,
-  ContrastPairInterface,
-  ContrastReportEntryInterface,
+  ContrastPairInterfaceType,
+  ContrastReportEntryInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { contrastApca }   from '../../math/ContrastApca.ts';
@@ -15,8 +15,8 @@ import { ensureContrast } from '../../math/EnsureContrast.ts';
 
 function measureContrast(
   algorithm: ContrastAlgorithmType,
-  fg: ColorRecordInterface,
-  bg: ColorRecordInterface
+  fg: ColorRecordInterfaceType,
+  bg: ColorRecordInterfaceType
 ): number {
   if (algorithm === 'apca') {
     return contrastApca.apply(fg, bg);
@@ -40,10 +40,10 @@ function levelFloor(level: string | undefined): number {
   return 1.0;
 }
 
-export class EnforceContrast implements TaskInterface {
+class EnforceContrast implements TaskInterface {
   readonly 'name' = 'enforce:contrast';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Checks and nudges foreground role colors to meet minRatio for each contrast pair.',
     'name':        'enforce:contrast',
     'reads':       ['roles', 'input.roles', 'input.contrast'],
@@ -57,19 +57,19 @@ export class EnforceContrast implements TaskInterface {
     const defaultAlgo  = state.input.contrast?.algorithm   ?? 'wcag21';
     const floor        = levelFloor(state.input.contrast?.level);
 
-    const allPairs: readonly ContrastPairInterface[] = [...schemaPairs, ...extraPairs];
+    const allPairs: readonly ContrastPairInterfaceType[] = [...schemaPairs, ...extraPairs];
 
     if (allPairs.length === 0) {
       return;
     }
 
-    const report: ContrastReportEntryInterface[] = [];
+    const report: ContrastReportEntryInterfaceType[] = [];
 
     for (const pair of allPairs) {
       const fgColor = state.roles[pair.foreground];
       const bgColor = state.roles[pair.background];
 
-      if (!fgColor || !bgColor) {
+      if (fgColor === undefined || bgColor === undefined) {
         ctx.logger.warn('EnforceContrast', 'run', 'Contrast pair has missing role(s)', {
           'background': pair.background,
           'foreground': pair.foreground

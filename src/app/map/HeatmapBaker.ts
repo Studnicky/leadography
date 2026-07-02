@@ -28,10 +28,10 @@ type RgbaColor = [number, number, number, number];
 
 export class HeatmapBaker {
 
-  static async bake(
+  static bake(
     pockets: PocketType[],
     palette: Record<string, RgbaColor>
-  ): Promise<{ 'poison': ImageBitmap; 'scale': ImageBitmap }> {
+  ): { 'poison': ImageBitmap; 'scale': ImageBitmap } {
     const scaleAcc = new Float32Array(CANVAS_W * CANVAS_H);
     const poisonAcc = new Float32Array(CANVAS_W * CANVAS_H);
 
@@ -64,10 +64,8 @@ export class HeatmapBaker {
     const scaleMax = HeatmapBaker.#max(scaleAcc);
     const poisonMax = HeatmapBaker.#max(poisonAcc);
 
-    const [scale, poison] = await Promise.all([
-      HeatmapBaker.#toImageBitmap(scaleAcc, scaleMax, scaleColor),
-      HeatmapBaker.#toImageBitmap(poisonAcc, poisonMax, poisonColor)
-    ]);
+    const scale = HeatmapBaker.#toImageBitmap(scaleAcc, scaleMax, scaleColor);
+    const poison = HeatmapBaker.#toImageBitmap(poisonAcc, poisonMax, poisonColor);
 
     return { 'poison': poison, 'scale': scale };
   }
@@ -81,11 +79,11 @@ export class HeatmapBaker {
     return m;
   }
 
-  static async #toImageBitmap(
+  static #toImageBitmap(
     acc: Float32Array,
     max: number,
     color: RgbaColor
-  ): Promise<ImageBitmap> {
+  ): ImageBitmap {
     const canvas = new OffscreenCanvas(CANVAS_W, CANVAS_H);
     const ctx = canvas.getContext('2d');
     if (ctx === null) {throw new Error('HeatmapBaker: OffscreenCanvas 2d context unavailable');}

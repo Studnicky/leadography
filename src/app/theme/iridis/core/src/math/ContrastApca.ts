@@ -1,5 +1,5 @@
 // APCA-W3 0.0.98G-4g formula: https://github.com/Myndex/SAPC-APCA
-import type { ColorRecordInterface } from '../types/index.ts';
+import type { ColorRecordInterfaceType } from '../types/index.ts';
 
 import { srgbToLinear } from './SrgbToLinear.ts';
 
@@ -25,10 +25,10 @@ const SA98G_SCALE    = 1.14;
 const SA98G_LOW_CLIP = 0.001;
 const SA98G_OFFSET   = 0.027;
 
-export class ContrastApca {
+class ContrastApca {
   readonly 'name' = 'contrastApca';
 
-  apply(text: ColorRecordInterface, background: ColorRecordInterface): number {
+  apply(text: ColorRecordInterfaceType, background: ColorRecordInterfaceType): number {
     const Ytxt = fgLuminance(text.rgb.r,       text.rgb.g,       text.rgb.b);
     const Ybg  = bgLuminance(background.rgb.r, background.rgb.g, background.rgb.b);
 

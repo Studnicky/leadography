@@ -1,18 +1,16 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
+  OklchInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
 
-type OklchInput = {
+type OklchInput = OklchInterfaceType & {
   'a'?: number;
-  'c': number;
-  'h': number;
-  'l': number;
 };
 
 function isOklchInput(v: unknown): v is OklchInput {
@@ -26,6 +24,18 @@ function isOklchInput(v: unknown): v is OklchInput {
 }
 
 /**
+ * Attempts to parse a single color record, returning `null` on failure.
+ * Extracted so the run() loop contains no try/catch (V8 optimization).
+ */
+function tryParseOklchEntry(task: IntakeOklch, raw: unknown): ColorRecordInterfaceType | null {
+  try {
+    return task.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Intake task that consumes `{l, c, h, a?}` OKLCH literals where `l` is
  * 0..1, `c` is 0..0.5, and `h` is degrees. This is the lossless intake:
  * every other format eventually round-trips through OKLCH, so passing
@@ -33,10 +43,10 @@ function isOklchInput(v: unknown): v is OklchInput {
  * throws when using the strict `intake:oklch` task. Use `intake:any`
  * for tolerant dispatch.
  */
-export class IntakeOklch implements TaskInterface {
+class IntakeOklch implements TaskInterface {
   readonly 'name' = 'intake:oklch';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Parses {l,c,h,a?} OKLCH (l: 0..1, c: 0..0.5, h: 0..360) into ColorRecord entries. Throws on non-OKLCH input.',
     'name':        'intake:oklch',
     'reads':       ['input.colors'],
@@ -48,23 +58,21 @@ export class IntakeOklch implements TaskInterface {
    * valid `{l,c,h}` object or carries keys from a different format (r/s).
    * Used by IntakeAny for format dispatch (via try/catch).
    */
-  parse(raw: unknown): ColorRecordInterface {
+  parse(raw: unknown): ColorRecordInterfaceType {
     if (!isOklchInput(raw)) {
       throw new Error(`intake:oklch — expected {l,c,h} object, got ${typeof raw}`);
     }
 
     const { c, h, l } = raw;
     const a = typeof raw.a === 'number' ? raw.a : 1;
-    return colorRecordFactory.fromOklch(l, c, h, a);
+    return colorRecordFactory.fromOklch(l, c, h, { 'alpha': a });
   }
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
     for (let i = 0; i < state.input.colors.length; i++) {
       const raw = state.input.colors[i];
-      let record: ColorRecordInterface;
-      try {
-        record = this.parse(raw);
-      } catch {
+      const record = tryParseOklchEntry(this, raw);
+      if (record === null) {
         throw new Error(
           `intake:oklch — entry at index ${i} is not an OKLCH object. ` +
           'Expected {l, c, h, a?} with l: 0..1, c: 0..0.5, h: 0..360. ' +

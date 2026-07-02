@@ -1,0 +1,56 @@
+/**
+ * TierVocab — single source of truth for the four scoring tiers.
+ *
+ * Maps each tier to its presentation metadata: badge code, human label,
+ * plain-language meaning, recommended action, and authoritative rgba color
+ * (synced from LeadoLayerFactory FALLBACK_TIER constants).
+ *
+ * @module
+ */
+
+import type { Protocol } from '../worker/protocol.js';
+
+type TierEntry = {
+  readonly 'action': string;
+  readonly 'code': 'P' | 'S' | 'U' | 'W';
+  readonly 'label': string;
+  readonly 'meaning': string;
+  readonly 'rgba': [number, number, number, number];
+};
+
+type TierWithEntry = TierEntry & { readonly 'tier': Protocol.LeadTierType };
+
+const TIER_MAP: ReadonlyMap<Protocol.LeadTierType, TierEntry> = new Map<Protocol.LeadTierType, TierEntry>([
+  ['poison',    { 'action': 'Cut / suppress', 'code': 'P',    'label': 'Poison',     'meaning': 'Losing money — suppress',    'rgba': [220, 50,  50,  235] }],
+  ['scale',     { 'action': 'Increase spend', 'code': 'S',     'label': 'Scale', 'meaning': 'Profitable — proven segment',    'rgba': [0,   200, 120, 235] }],
+  ['uncertain', { 'action': 'Collect more data', 'code': 'U', 'label': 'Uncertain',         'meaning': 'Not enough data yet', 'rgba': [255, 150, 40,  235] }],
+  ['watchlist', { 'action': 'Watch closely', 'code': 'W', 'label': 'Watchlist',        'meaning': 'Borderline — monitor',     'rgba': [255, 205, 60,  235] }]
+]);
+
+/** Stable display order for legend and summary rendering. */
+const DISPLAY_ORDER: readonly Protocol.LeadTierType[] = ['scale', 'watchlist', 'uncertain', 'poison'];
+
+/**
+ * Domain object for tier presentation vocabulary.
+ * All four tiers (scale, poison, watchlist, uncertain) are covered.
+ */
+export class TierVocab {
+  /** Return the presentation entry for a tier. Throws on unknown tier. */
+  static get(tier: Protocol.LeadTierType): TierEntry {
+    const entry = TIER_MAP.get(tier);
+    if (entry === undefined) { throw new Error(`TierVocab: unknown tier "${tier}"`); }
+    return entry;
+  }
+
+  /** Return all tiers in stable display order: scale, watchlist, uncertain, poison. */
+  static all(): readonly TierWithEntry[] {
+    const result: TierWithEntry[] = [];
+    for (const tier of DISPLAY_ORDER) {
+      const entry = TIER_MAP.get(tier);
+      if (entry !== undefined) {
+        result.push({ 'tier': tier, ...entry });
+      }
+    }
+    return result;
+  }
+}

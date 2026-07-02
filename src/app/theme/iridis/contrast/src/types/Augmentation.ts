@@ -2,7 +2,7 @@
 // Module augmentation on PluginMetadataRegistry has been replaced with
 // explicit schema contribution via ContrastPlugin.schemas().
 
-export type WcagPairResultInterface = {
+export type WcagPairResultInterfaceType = {
   'after':      number;
   'algorithm':  'wcag21' | 'apca';
   'background': string;
@@ -12,11 +12,11 @@ export type WcagPairResultInterface = {
   'required':   number;
 };
 
-export type WcagPairResultSetInterface = {
-  'pairs': WcagPairResultInterface[];
+export type WcagPairResultSetInterfaceType = {
+  'pairs': WcagPairResultInterfaceType[];
 };
 
-export type ApcaPairResultInterface = {
+export type ApcaPairResultInterfaceType = {
   'afterLc':    number;
   'algorithm':  'apca';
   'background': string;
@@ -26,11 +26,11 @@ export type ApcaPairResultInterface = {
   'requiredLc': number;
 };
 
-export type ApcaPairResultSetInterface = {
-  'pairs': ApcaPairResultInterface[];
+export type ApcaPairResultSetInterfaceType = {
+  'pairs': ApcaPairResultInterfaceType[];
 };
 
-export type CvdPairWarningInterface = {
+export type CvdPairWarningInterfaceType = {
   'background':                 string;
   'cvdType':                    string;
   'drop':                       number;
@@ -41,13 +41,13 @@ export type CvdPairWarningInterface = {
   'simulatedLuminanceContrast': number;
 };
 
-export type CvdResultSetInterface = {
-  'warnings': CvdPairWarningInterface[];
+export type CvdResultSetInterfaceType = {
+  'warnings': CvdPairWarningInterfaceType[];
 };
 
-export type WcagMetaSlotInterface = {
-  'aa'?:   WcagPairResultSetInterface;
-  'aaa'?:  WcagPairResultSetInterface;
-  'apca'?: ApcaPairResultSetInterface;
-  'cvd'?:  CvdResultSetInterface;
+export type WcagMetaSlotInterfaceType = {
+  'aa'?:   WcagPairResultSetInterfaceType;
+  'aaa'?:  WcagPairResultSetInterfaceType;
+  'apca'?: ApcaPairResultSetInterfaceType;
+  'cvd'?:  CvdResultSetInterfaceType;
 };

@@ -1,12 +1,12 @@
 import type {
-  ColorHintsInterface,
-  ColorRecordInterface,
-  OklchInterface,
+  ColorHintsInterfaceType,
+  ColorRecordInterfaceType,
+  OklchInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
-  RgbInterface,
+  RgbInterfaceType,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { clamp } from '../../math/Clamp.ts';
@@ -25,8 +25,20 @@ import { rgbToHex } from '../../math/RgbToHex.ts';
 const P3_PATTERN = /^color\(\s*display-p3\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)(?:\s*\/\s*(-?\d*\.?\d+))?\s*\)$/i;
 
 /**
+ * Attempts to parse a single color record, returning `null` on failure.
+ * Extracted so the run() loop contains no try/catch (V8 optimization).
+ */
+function tryParseP3Entry(task: IntakeP3, raw: unknown): ColorRecordInterfaceType | null {
+  try {
+    return task.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Intake task that parses CSS Color 4 `color(display-p3 r g b [/alpha])`
- * strings into {@link ColorRecordInterface} entries with `displayP3`
+ * strings into {@link ColorRecordInterfaceType} entries with `displayP3`
  * populated directly from the input and `rgb` gamut-mapped down to sRGB
  * so sRGB-only consumers stay safe.
  *
@@ -46,10 +58,10 @@ const P3_PATTERN = /^color\(\s*display-p3\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\
  *   - `oklch`:     derived from the original wide-gamut point.
  *   - `sourceFormat: 'displayP3'`.
  */
-export class IntakeP3 implements TaskInterface {
+class IntakeP3 implements TaskInterface {
   readonly 'name' = 'intake:p3';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Parses CSS color(display-p3 r g b [/ alpha]) strings into ColorRecord entries with displayP3 populated.',
     'name':        'intake:p3',
     'reads':       ['input.colors'],
@@ -61,12 +73,12 @@ export class IntakeP3 implements TaskInterface {
    * the input is not a string or does not match the Display-P3 pattern.
    * Used by IntakeAny for format dispatch (via try/catch).
    */
-  parse(raw: unknown): ColorRecordInterface {
+  parse(raw: unknown): ColorRecordInterfaceType {
     if (typeof raw !== 'string') {
       throw new Error(`intake:p3 — expected a string, got ${typeof raw}`);
     }
     const match = P3_PATTERN.exec(raw.trim());
-    if (!match) {
+    if (match === null) {
       throw new Error(`intake:p3 — not a display-p3 string: "${raw}"`);
     }
 
@@ -81,10 +93,8 @@ export class IntakeP3 implements TaskInterface {
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
     for (let i = 0; i < state.input.colors.length; i++) {
       const raw = state.input.colors[i];
-      let record: ColorRecordInterface;
-      try {
-        record = this.parse(raw);
-      } catch {
+      const record = tryParseP3Entry(this, raw);
+      if (record === null) {
         throw new Error(
           `intake:p3 — entry at index ${i} is not a Display-P3 string. ` +
           'Expected CSS color(display-p3 r g b [/ alpha]) syntax. ' +
@@ -114,14 +124,14 @@ function recordFromP3(
   p3G:   number,
   p3B:   number,
   alpha: number,
-  hints: ColorHintsInterface | undefined
-): ColorRecordInterface {
+  hints: ColorHintsInterfaceType | undefined
+): ColorRecordInterfaceType {
   // 1. Display-P3 gamma → linear Display-P3 (sign-preserving for
   //    out-of-range floats; spec guarantees inputs in [0, 1] but be
   //    tolerant of slightly-out-of-range floats).
-  const lp3R = decodeP3(p3R);
-  const lp3G = decodeP3(p3G);
-  const lp3B = decodeP3(p3B);
+  const lp3R = P3.decode(p3R);
+  const lp3G = P3.decode(p3G);
+  const lp3B = P3.decode(p3B);
 
   // 2. Linear Display-P3 → linear sRGB. Matrix is the inverse of the
   //    composed `linearSrgb → XYZ-D65 → linearP3` chain. Source: CSS
@@ -143,7 +153,7 @@ function recordFromP3(
     lsG >= 0 && lsG <= 1 &&
     lsB >= 0 && lsB <= 1;
 
-  let safeRgb: RgbInterface;
+  let safeRgb: RgbInterfaceType;
   if (inSrgb) {
     const encoded = linearToSrgb.apply(lsR, lsG, lsB);
     safeRgb = {
@@ -177,14 +187,16 @@ function recordFromP3(
   };
 }
 
-/** Display-P3 inverse gamma (same curve as sRGB; sign-preserving). */
-function decodeP3(v: number): number {
-  const sign = v < 0 ? -1 : 1;
-  const abs  = Math.abs(v);
-  if (abs <= 0.04045) {
-    return sign * (abs / 12.92);
+class P3 {
+  /** Display-P3 inverse gamma (same curve as sRGB; sign-preserving). */
+  static decode(v: number): number {
+    const sign = v < 0 ? -1 : 1;
+    const abs  = Math.abs(v);
+    if (abs <= 0.04045) {
+      return sign * (abs / 12.92);
+    }
+    return sign * Math.pow((abs + 0.055) / 1.055, 2.4);
   }
-  return sign * Math.pow((abs + 0.055) / 1.055, 2.4);
 }
 
 /**
@@ -193,7 +205,7 @@ function decodeP3(v: number): number {
  * linear) and avoid clamping for out-of-gamut inputs. Same Björn
  * Ottosson matrices.
  */
-function linearSrgbToOklch(rl: number, gl: number, bl: number): OklchInterface {
+function linearSrgbToOklch(rl: number, gl: number, bl: number): OklchInterfaceType {
   let x = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl;
   let y = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl;
   let z = 0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl;
@@ -228,7 +240,7 @@ function signCbrt(v: number): number {
 
 /** OKLCH → linear sRGB (Björn Ottosson). Local helper; mirrors the
  *  matrix used in OklchToRgbRaw/OklchToDisplayP3. */
-function oklchToLinearSrgb(l: number, c: number, h: number): RgbInterface {
+function oklchToLinearSrgb(l: number, c: number, h: number): RgbInterfaceType {
   const hRad = (h * Math.PI) / 180;
   const a = c * Math.cos(hRad);
   const b = c * Math.sin(hRad);

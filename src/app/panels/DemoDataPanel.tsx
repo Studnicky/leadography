@@ -19,8 +19,12 @@ import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Label } from '../ui/label.js';
-import { MultiSelect } from '../ui/multi-select.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
+import { MultiSelect } from '../ui/MultiSelect.js';
+import { Select } from '../ui/Select.js';
+import { SelectContent } from '../ui/SelectContent.js';
+import { SelectItem } from '../ui/SelectItem.js';
+import { SelectTrigger } from '../ui/SelectTrigger.js';
+import { SelectValue } from '../ui/SelectValue.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 

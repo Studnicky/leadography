@@ -1,13 +1,5 @@
 import type { LoggerInterface } from '../types/index.ts';
-
-/**
- * The six log levels the `ConsoleLogger` supports, ordered from most
- * to least restrictive. `silent` suppresses every message; `trace`
- * emits everything. The default threshold is `'warn'`; debug, info,
- * and trace are dropped at the source before any context object is
- * touched, so callers pay zero formatting cost in production.
- */
-export type LogLevelType = 'silent' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
+import type { LogLevelType }    from './LogLevelType.ts';
 
 const LEVEL_PRIORITY: Record<LogLevelType, number> = {
   'debug':  4,
@@ -44,7 +36,7 @@ function renderValue(value: unknown): string {
  * ` | ` separator.
  */
 function renderContext(context: Record<string, unknown> | undefined): string {
-  if (!context) {return '';}
+  if (context === undefined) {return '';}
   const keys = Object.keys(context).sort();
   if (keys.length === 0) {return '';}
   const parts: string[] = [];
@@ -78,7 +70,7 @@ function format(scope: string, op: string, message: string, context: Record<stri
  * rendering. Templates and pre-formatting at the call site are
  * forbidden by contract: the point is one canonical output shape.
  */
-export class ConsoleLogger implements LoggerInterface {
+class ConsoleLogger implements LoggerInterface {
   level: LogLevelType = 'warn';
 
   private enabled(target: LogLevelType): boolean {
@@ -87,27 +79,27 @@ export class ConsoleLogger implements LoggerInterface {
 
   trace(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
     if (!this.enabled('trace')) {return;}
-    console.debug(format(scope, op, message, context));
+    globalThis.console.debug(format(scope, op, message, context));
   }
 
   debug(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
     if (!this.enabled('debug')) {return;}
-    console.debug(format(scope, op, message, context));
+    globalThis.console.debug(format(scope, op, message, context));
   }
 
   info(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
     if (!this.enabled('info')) {return;}
-    console.info(format(scope, op, message, context));
+    globalThis.console.info(format(scope, op, message, context));
   }
 
   warn(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
     if (!this.enabled('warn')) {return;}
-    console.warn(format(scope, op, message, context));
+    globalThis.console.warn(format(scope, op, message, context));
   }
 
   error(scope: string, op: string, message: string, context?: Record<string, unknown>): void {
     if (!this.enabled('error')) {return;}
-    console.error(format(scope, op, message, context));
+    globalThis.console.error(format(scope, op, message, context));
   }
 }
 

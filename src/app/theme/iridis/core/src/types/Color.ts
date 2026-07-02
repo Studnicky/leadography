@@ -65,29 +65,29 @@ export type SourceFormatType =
 
 export type ColorSpaceType = 'srgb' | 'displayP3';
 
-export type OklchInterface = {
+export type OklchInterfaceType = {
   'c': number;
   'h': number;
   'l': number;
 };
 
-export type RgbInterface = {
+export type RgbInterfaceType = {
   'b': number;
   'g': number;
   'r': number;
 };
 
 /** HSL conversion result. Hue 0-360, saturation/lightness 0-1, alpha 0-1.
- *  Distinct from RgbInterface so callers can keep the channel semantics
+ *  Distinct from RgbInterfaceType so callers can keep the channel semantics
  *  in their type system instead of overloading triple-number tuples. */
-export type HslResultInterface = {
+export type HslResultInterfaceType = {
   'alpha': number;
   'h':     number;
   'l':     number;
   's':     number;
 };
 
-export type ColorHintsInterface = {
+export type ColorHintsInterfaceType = {
   'intent'?: ColorIntentType;
   'role'?:   string;
   'weight'?: number;
@@ -128,12 +128,12 @@ export type ColorHintsInterface = {
  *    the pipeline; the schema-declared `intent` overrides intake-level
  *    intent at `resolve:roles`.
  */
-export type ColorRecordInterface = {
+export type ColorRecordInterfaceType = {
   'alpha':        number;
-  'displayP3':    RgbInterface | undefined;
+  'displayP3':    RgbInterfaceType | undefined;
   'hex':          string;
-  'hints':        ColorHintsInterface | undefined;
-  'oklch':        OklchInterface;
-  'rgb':          RgbInterface;
+  'hints':        ColorHintsInterfaceType | undefined;
+  'oklch':        OklchInterfaceType;
+  'rgb':          RgbInterfaceType;
   'sourceFormat': SourceFormatType;
 };

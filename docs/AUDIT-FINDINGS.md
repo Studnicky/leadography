@@ -468,6 +468,17 @@ runtime pass should reproduce each, then mark CONFIRMED.
   all knobs are proper config settings surfaced in the UI.
 - **F-RT-9b** — validation rejects surface in the Rejects tab.
 - Myrm panel recent-top + mood fade/auto-reset.
+- **F-DEAD-1** — orphaned `DataControlsPanel`/`LlmSettingsPanel` removed; the unique
+  "Exact clamp" number input folded into the LeftPanel retained-records-cap section.
+- **F-THEME-1** — runtime theme switcher (mode toggle + palette seed swatches) in the
+  LeftPanel footer dispatches `SET_THEME`.
+- **F-L-5** — Tuning Reset gated behind a confirm step (reuses the Clear-data pattern).
+- **F-Y-1** — Myrm "Clear memory" → "Clear chat" (conversation-only, never touches data).
+- **F-Y-2** — `tune-config` auto-chains `RETUNE` so a scoring change re-scores.
+- **F-Y-3** — `trace-lineage` accepts a `pocketId` and resolves the entity IRI from the
+  pocket's `sampleIris[0]`, reachable from a surface the user can see.
+- **F-Y-4** — provenance summarized structurally (tier/confidence/sample size + per-source
+  counts) instead of raw 300-char JSON truncation.
 
 ### Open (ranked)
 
@@ -482,11 +493,6 @@ runtime pass should reproduce each, then mark CONFIRMED.
 7. **Console/logging leveling** (F-RT-5) + drop duplicate transport (F-RT-4) + gate
    per-node traces (F-RT-2).
 8. **try/verbNoun shim removal** (F-RT-14) — remaining defensive wrappers.
-9. **Orphaned components** (F-DEAD-1); **memory-limit vs record-clamp** reconcile
-   (F-L-2, F-RT-7); **runtime theme switcher** (F-THEME-1); **Reset confirm** (F-L-5);
-   **Myrm nits** (F-Y-1 rename "Clear memory", F-Y-2 tune-config auto-retune, F-Y-3
-   trace-lineage IRI discovery, F-Y-4 provenance truncation).
-10. **`typecheck:app`** — 27 pre-existing vendored `iridis/**` casing + MyrmPanel/
-    MachineProvider errors.
+9. **memory-limit vs record-clamp** reconcile (F-L-2, F-RT-7).
 
 Tracked in [STATUS.md](./STATUS.md) "Remaining work".

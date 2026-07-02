@@ -24,10 +24,10 @@
  *           rod-only viewing).
  */
 
-import type { CvdMatrixInterface } from '../types/index.ts';
+import type { CvdMatrixInterfaceType } from '../types/index.ts';
 
 /** Protanopia: L-cone (red) absent. [VBM99] Table 1, normalised. */
-export const protanopiaMatrix: CvdMatrixInterface = {
+export const protanopiaMatrix: CvdMatrixInterfaceType = {
   'matrix': [
     0.152286, 1.052583, -0.204868,
     0.114503, 0.786281,  0.099216,
@@ -37,7 +37,7 @@ export const protanopiaMatrix: CvdMatrixInterface = {
 };
 
 /** Deuteranopia: M-cone (green) absent. [VBM99] Table 1, normalised. */
-export const deuteranopiaMatrix: CvdMatrixInterface = {
+export const deuteranopiaMatrix: CvdMatrixInterfaceType = {
   'matrix': [
     0.367322,  0.860646, -0.227968,
     0.280085,  0.672501,  0.047413,
@@ -47,7 +47,7 @@ export const deuteranopiaMatrix: CvdMatrixInterface = {
 };
 
 /** Tritanopia: S-cone (blue) absent. [BVM97] two-half-plane model. */
-export const tritanopiaMatrix: CvdMatrixInterface = {
+export const tritanopiaMatrix: CvdMatrixInterfaceType = {
   'matrix': [
     1.255528, -0.076749, -0.178779,
     -0.078411,  0.930809,  0.147602,
@@ -64,7 +64,7 @@ export const tritanopiaMatrix: CvdMatrixInterface = {
  * applied in linear sRGB before the gamma re-encoding step, identical
  * to the dichromacy path. [WS82] §3.3.
  */
-export const achromatopsiaMatrix: CvdMatrixInterface = {
+export const achromatopsiaMatrix: CvdMatrixInterfaceType = {
   'matrix': [
     0.2126, 0.7152, 0.0722,
     0.2126, 0.7152, 0.0722,
@@ -73,7 +73,7 @@ export const achromatopsiaMatrix: CvdMatrixInterface = {
   'name':   'achromatopsia'
 };
 
-export const cvdMatrices: readonly CvdMatrixInterface[] = [
+export const cvdMatrices: readonly CvdMatrixInterfaceType[] = [
   protanopiaMatrix,
   deuteranopiaMatrix,
   tritanopiaMatrix,

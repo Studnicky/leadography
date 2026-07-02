@@ -31,7 +31,7 @@ const cssVarsScopedOutputSchema = {
   'type': 'object'
 } as const;
 
-export class StylesheetPlugin implements PluginInterface {
+class StylesheetPlugin implements PluginInterface {
   readonly 'name'    = 'stylesheet';
 
   readonly 'version' = '0.1.0';

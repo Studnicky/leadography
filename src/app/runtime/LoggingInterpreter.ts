@@ -83,7 +83,8 @@ export class LoggingInterpreter<
     // Persist to sessionStorage so the crash is visible even on page reload.
     try {
       const prev = globalThis.sessionStorage.getItem('fsm-effect-errors') ?? '[]';
-      const arr: unknown[] = JSON.parse(prev);
+      const parsed: unknown = JSON.parse(prev);
+      const arr: unknown[] = Array.isArray(parsed) ? parsed : [];
       arr.push({ 'error': error.message, 'stack': error.stack?.slice(0, 500), 'ts': Date.now(), 'variant': variant });
       globalThis.sessionStorage.setItem('fsm-effect-errors', JSON.stringify(arr.slice(-10)));
     } catch { /* storage not available */ }

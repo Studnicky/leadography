@@ -2,17 +2,17 @@ import type {
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../../core/src/index.ts';
-import type { WcagPairResultInterface } from '../types/Augmentation.ts';
+import type { WcagPairResultInterfaceType } from '../types/Augmentation.ts';
 
 import { contrastWcag21, ensureContrast } from '../../../core/src/index.ts';
 import { wcagRequiredRatio } from '../data/wcagRequiredRatio.ts';
 
-export class EnforceWcagAa implements TaskInterface {
+class EnforceWcagAa implements TaskInterface {
   readonly 'name' = 'enforce:wcagAA';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Enforce WCAG 2.1 AA contrast (4.5:1 normal text, 3:1 large/UI) on all role pairs.',
     'name':        'enforce:wcagAA',
     'reads':       ['input.roles.contrastPairs', 'roles'],
@@ -25,7 +25,7 @@ export class EnforceWcagAa implements TaskInterface {
       return;
     }
 
-    const results: WcagPairResultInterface[] = [];
+    const results: WcagPairResultInterfaceType[] = [];
 
     for (const pair of pairs) {
       const algo = pair.algorithm ?? 'wcag21';
@@ -36,7 +36,7 @@ export class EnforceWcagAa implements TaskInterface {
       const fgRecord = state.roles[pair.foreground];
       const bgRecord = state.roles[pair.background];
 
-      if (!fgRecord || !bgRecord) {
+      if (fgRecord === undefined || bgRecord === undefined) {
         ctx.logger.warn('EnforceWcagAa', 'run', 'Role not found for pair', {
           'background': pair.background,
           'foreground': pair.foreground

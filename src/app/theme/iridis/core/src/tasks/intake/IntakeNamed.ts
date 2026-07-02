@@ -1,9 +1,9 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
@@ -160,15 +160,27 @@ const CSS_NAMED_COLORS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Attempts to parse a single color record, returning `null` on failure.
+ * Extracted so the run() loop contains no try/catch (V8 optimization).
+ */
+function tryParseNamedEntry(task: IntakeNamed, raw: unknown): ColorRecordInterfaceType | null {
+  try {
+    return task.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Intake task that resolves CSS named colors (e.g. `"rebeccapurple"`)
  * via an embedded lookup table covering every CSS Color Module Level 4
  * keyword. Case-insensitive. Non-named-color input throws when using
  * the strict `intake:named` task. Use `intake:any` for tolerant dispatch.
  */
-export class IntakeNamed implements TaskInterface {
+class IntakeNamed implements TaskInterface {
   readonly 'name' = 'intake:named';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Parses CSS named color strings (e.g. "rebeccapurple") into ColorRecord entries. Throws on unrecognised input.',
     'name':        'intake:named',
     'reads':       ['input.colors'],
@@ -180,25 +192,23 @@ export class IntakeNamed implements TaskInterface {
    * a recognized CSS named color string.
    * Used by IntakeAny for format dispatch (via try/catch).
    */
-  parse(raw: unknown): ColorRecordInterface {
+  parse(raw: unknown): ColorRecordInterfaceType {
     if (typeof raw !== 'string') {
       throw new Error(`intake:named — expected a string, got ${typeof raw}`);
     }
     const key = raw.trim().toLowerCase();
     const hex = CSS_NAMED_COLORS[key];
-    if (!hex) {
+    if (hex === undefined) {
       throw new Error(`intake:named — not a recognized CSS named color: "${raw}"`);
     }
-    return colorRecordFactory.fromHex(hex, undefined, 'named');
+    return colorRecordFactory.fromHex(hex, { 'sourceFormat': 'named' });
   }
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
     for (let i = 0; i < state.input.colors.length; i++) {
       const raw = state.input.colors[i];
-      let record: ColorRecordInterface;
-      try {
-        record = this.parse(raw);
-      } catch {
+      const record = tryParseNamedEntry(this, raw);
+      if (record === null) {
         throw new Error(
           `intake:named — entry at index ${i} is not a CSS named color. ` +
           'Expected a string like "rebeccapurple" from the CSS Color Level 4 keyword list. ' +

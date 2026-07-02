@@ -1,11 +1,11 @@
-import type { TaskInterface } from './pipeline.ts';
+import type { TaskInterface } from './Pipeline.ts';
 
 /** A JSON Schema object contributed by a plugin for output/metadata slot validation. */
-export type JSONSchema = Record<string, unknown>;
+export type JSONSchemaType = Record<string, unknown>;
 
 export interface PluginSchemaContributionInterface {
-  readonly 'metadata'?: Readonly<Record<string, JSONSchema>>;
-  readonly 'outputs'?:  Readonly<Record<string, JSONSchema>>;
+  readonly 'metadata'?: Readonly<Record<string, JSONSchemaType>>;
+  readonly 'outputs'?:  Readonly<Record<string, JSONSchemaType>>;
 }
 
 export interface PluginInterface {

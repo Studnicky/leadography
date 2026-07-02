@@ -15,7 +15,7 @@ import { ConsoleTransport, Logger } from '@studnicky/logger';
 
 import type { AppEffectType } from '../machine/AppEffect.js';
 import type { AppEventType } from '../machine/AppEvent.js';
-import type { AppStateType } from '../machine/AppState.js';
+import type { AppStateType } from '../machine/AppStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { Generators } from '../../generators/index.js';
@@ -25,15 +25,35 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
+import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
 import { leadographyRoleSchema } from '../theme/leadographyRoleSchema.js';
-import { buildPaletteArtifact } from '../theme/paletteArtifact.js';
 import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
 import { WorkerQueryClient } from './WorkerQueryClient.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
+
+// ── Worker log forwarding ─────────────────────────────────────────────────────
+// Level threshold for worker records printed on the main-thread console.
+// Numeric levels: trace=0, debug=1, info=2, warn=3, error=4.
+// Default = 2 (info). Lower to 1 (debug) or 0 (trace) to enable pipeline detail.
+const WORKER_LOG_THRESHOLD = 2;
+
+const WORKER_LOG_LEVEL_NUM: Readonly<Record<string, number>> = {
+  'debug': 1, 'error': 4, 'info': 2, 'trace': 0, 'warn': 3
+};
+
+// Dispatch map: level name → bound console method. trace maps to console.debug
+// because console.trace prints a stack trace (unhelpful for worker log lines).
+const WORKER_LOG_DISPATCH: Readonly<Record<string, (line: string) => void>> = {
+  'debug': (line) => { globalThis.console.debug('[worker]', line); },
+  'error': (line) => { globalThis.console.error('[worker]', line); },
+  'info': (line) => { globalThis.console.info('[worker]', line); },
+  'trace': (line) => { globalThis.console.debug('[worker]', line); },
+  'warn': (line) => { globalThis.console.warn('[worker]', line); }
+};
 
 class WorkerMsgToEvent {
   static map(msg: Protocol.WorkerToUiMsgType): AppEventType | null {
@@ -184,7 +204,15 @@ export class AppRuntime {
     // Bridge worker → bus
     this._worker.onMessage((msg) => {
       if (msg.type === 'log') {
-        globalThis.console.log('[worker]', msg.level, msg.line);
+        const levelNum = WORKER_LOG_LEVEL_NUM[msg.level] ?? WORKER_LOG_THRESHOLD;
+        if (levelNum >= WORKER_LOG_THRESHOLD) {
+          const dispatch = WORKER_LOG_DISPATCH[msg.level];
+          if (dispatch !== undefined) {
+            dispatch(msg.line);
+          } else {
+            globalThis.console.log('[worker]', msg.line);
+          }
+        }
         return;
       }
       const event = WorkerMsgToEvent.map(msg);

@@ -1,12 +1,12 @@
 import type {
-  ColorRecordInterface,
-  ContrastPairInterface,
+  ColorRecordInterfaceType,
+  ContrastPairInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../../core/src/index.ts';
-import type { ApcaPairResultInterface } from '../types/Augmentation.ts';
+import type { ApcaPairResultInterfaceType } from '../types/Augmentation.ts';
 
 import { contrastApca, ensureContrast } from '../../../core/src/index.ts';
 
@@ -16,12 +16,12 @@ import { contrastApca, ensureContrast } from '../../../core/src/index.ts';
 // Lc 60: fluent / headline / large text (≥18pt or ≥14pt bold).
 // Lc 45: non-text UI components (icons, separators, input borders).
 function apcaLcTarget(
-  pair: ContrastPairInterface,
-  roles: Record<string, ColorRecordInterface>
+  pair: ContrastPairInterfaceType,
+  roles: Record<string, ColorRecordInterfaceType>
 ): number {
   const fgRecord = roles[pair.foreground];
   const bgRecord = roles[pair.background];
-  if (!fgRecord || !bgRecord) {
+  if (fgRecord === undefined || bgRecord === undefined) {
     return 75;
   }
   const fgIntent = fgRecord.hints?.intent;
@@ -41,10 +41,10 @@ function apcaLcTarget(
   return 45;
 }
 
-export class EnforceApca implements TaskInterface {
+class EnforceApca implements TaskInterface {
   readonly 'name' = 'enforce:apca';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Enforce APCA (WCAG 3 draft) Lc targets: Lc 75 body text, Lc 60 fluent text, Lc 45 non-text UI.',
     'name':        'enforce:apca',
     'reads':       ['input.roles.contrastPairs', 'roles'],
@@ -54,20 +54,20 @@ export class EnforceApca implements TaskInterface {
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
     const pairs = state.input.roles?.contrastPairs ?? [];
     const extraPairs = state.input.contrast?.extra ?? [];
-    const allPairs: readonly ContrastPairInterface[] = [...pairs, ...extraPairs];
+    const allPairs: readonly ContrastPairInterfaceType[] = [...pairs, ...extraPairs];
 
     const apcaPairs = allPairs.filter((p) => {return (p.algorithm ?? 'wcag21') === 'apca';});
     if (apcaPairs.length === 0) {
       return;
     }
 
-    const results: ApcaPairResultInterface[] = [];
+    const results: ApcaPairResultInterfaceType[] = [];
 
     for (const pair of apcaPairs) {
       const fgRecord = state.roles[pair.foreground];
       const bgRecord = state.roles[pair.background];
 
-      if (!fgRecord || !bgRecord) {
+      if (fgRecord === undefined || bgRecord === undefined) {
         ctx.logger.warn('EnforceApca', 'run', 'Role not found for pair', {
           'background': pair.background,
           'foreground': pair.foreground

@@ -1,6 +1,6 @@
 /**
  * PlatformId — the canonical identifier for a traffic source or system that
- * the generators cover. Matches the PlatformPrimitive enum in src/schemas/primitives.ts.
+ * the generators cover. Matches the PlatformPrimitive enum in src/schemas/PlatformPrimitive.ts.
  *
  * @module
  */

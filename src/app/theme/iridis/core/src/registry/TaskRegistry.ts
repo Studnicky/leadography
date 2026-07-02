@@ -1,7 +1,7 @@
 import type {
   LifecyclePhaseType,
   TaskInterface,
-  TaskManifestInterface,
+  TaskManifestInterfaceType,
   TaskRegistryInterface
 } from '../types/index.ts';
 
@@ -23,14 +23,14 @@ export class TaskRegistry implements TaskRegistryInterface {
   private readonly onRunEnd:   TaskInterface[] = [];
 
   register(task: TaskInterface): void {
-    if (!task.name) {
+    if (task.name === '') {
       throw new Error('TaskRegistry.register: task.name is required');
     }
     this.entries.set(task.name, task);
   }
 
   hook(phase: LifecyclePhaseType, task: TaskInterface): void {
-    if (!task.name) {
+    if (task.name === '') {
       throw new Error('TaskRegistry.hook: task.name is required');
     }
     this.entries.set(task.name, task);
@@ -45,7 +45,7 @@ export class TaskRegistry implements TaskRegistryInterface {
   resolve(name: string): TaskInterface {
     const task = this.entries.get(name);
 
-    if (!task) {
+    if (task === undefined) {
       throw new Error(`TaskRegistry.resolve: no task registered with name '${name}'`);
     }
 
@@ -57,8 +57,8 @@ export class TaskRegistry implements TaskRegistryInterface {
     return result;
   }
 
-  list(): readonly TaskManifestInterface[] {
-    const out: TaskManifestInterface[] = [];
+  list(): readonly TaskManifestInterfaceType[] {
+    const out: TaskManifestInterfaceType[] = [];
 
     for (const task of this.entries.values()) {
       out.push(task.manifest ?? { 'name': task.name });

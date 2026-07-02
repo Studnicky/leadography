@@ -1,44 +1,46 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../../core/src/index.ts';
-import type { CvdPairWarningInterface } from '../types/Augmentation.ts';
-import type { CvdMatrixInterface } from '../types/index.ts';
+import type { CvdPairWarningInterfaceType } from '../types/Augmentation.ts';
+import type { CvdMatrixInterfaceType } from '../types/index.ts';
 
 import { clamp01, contrastWcag21, linearToSrgb, srgbToLinear } from '../../../core/src/index.ts';
 import { cvdMatrices } from '../data/cvdMatrices.ts';
 import { CVD_THRESHOLDS } from '../data/cvdThresholds.ts';
 
-function applyMatrix(
-  cvd: CvdMatrixInterface,
-  r: number,
-  g: number,
-  b: number
-): readonly [number, number, number] {
-  const m = cvd.matrix;
-  // Row-major: [m0 m1 m2 / m3 m4 m5 / m6 m7 m8]
-  const rp = m[0] * r + m[1] * g + m[2] * b;
-  const gp = m[3] * r + m[4] * g + m[5] * b;
-  const bp = m[6] * r + m[7] * g + m[8] * b;
-  return [
-    clamp01.apply(rp),
-    clamp01.apply(gp),
-    clamp01.apply(bp)
-  ] as const;
+class Matrix {
+  static apply(
+    cvd: CvdMatrixInterfaceType,
+    r: number,
+    g: number,
+    b: number
+  ): readonly [number, number, number] {
+    const m = cvd.matrix;
+    // Row-major: [m0 m1 m2 / m3 m4 m5 / m6 m7 m8]
+    const rp = m[0] * r + m[1] * g + m[2] * b;
+    const gp = m[3] * r + m[4] * g + m[5] * b;
+    const bp = m[6] * r + m[7] * g + m[8] * b;
+    return [
+      clamp01.apply(rp),
+      clamp01.apply(gp),
+      clamp01.apply(bp)
+    ] as const;
+  }
 }
 
 function simulateColor(
-  color: ColorRecordInterface,
-  cvd: CvdMatrixInterface
+  color: ColorRecordInterfaceType,
+  cvd: CvdMatrixInterfaceType
 ): { readonly 'b': number; readonly 'g': number; readonly 'r': number; } {
   // Convert gamma-encoded sRGB → linear sRGB
   const lin = srgbToLinear.apply(color.rgb.r, color.rgb.g, color.rgb.b);
 
   // Apply CVD matrix in linear sRGB
-  const [rp, gp, bp] = applyMatrix(cvd, lin.r, lin.g, lin.b);
+  const [rp, gp, bp] = Matrix.apply(cvd, lin.r, lin.g, lin.b);
 
   // Convert back to gamma-encoded sRGB
   const encoded = linearToSrgb.apply(rp, gp, bp);
@@ -75,10 +77,10 @@ function simulatedContrast(
  *
  * Advisory only; the task does not auto-fix.
  */
-export class EnforceCvdSimulate implements TaskInterface {
+class EnforceCvdSimulate implements TaskInterface {
   readonly 'name' = 'enforce:cvdSimulate';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Advisory CVD simulation against published thresholds: protanopia, deuteranopia, tritanopia, achromatopsia. Warns but does not auto-fix.',
     'name':        'enforce:cvdSimulate',
     'reads':       ['input.roles.contrastPairs', 'roles'],
@@ -91,13 +93,13 @@ export class EnforceCvdSimulate implements TaskInterface {
       return;
     }
 
-    const warnings: CvdPairWarningInterface[] = [];
+    const warnings: CvdPairWarningInterfaceType[] = [];
 
     for (const pair of pairs) {
       const fgRecord = state.roles[pair.foreground];
       const bgRecord = state.roles[pair.background];
 
-      if (!fgRecord || !bgRecord) {
+      if (fgRecord === undefined || bgRecord === undefined) {
         continue;
       }
 
@@ -121,7 +123,7 @@ export class EnforceCvdSimulate implements TaskInterface {
           continue;
         }
 
-        const warning: CvdPairWarningInterface = {
+        const warning: CvdPairWarningInterfaceType = {
           'background':                  pair.background,
           'cvdType':                     cvd.name,
           'drop':                        drop,

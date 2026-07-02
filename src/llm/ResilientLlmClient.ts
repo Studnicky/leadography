@@ -53,7 +53,6 @@ const DEFAULT_MAX_BACKOFF_MS = 5_000;
 /**
  * Promise that resolves after `ms` milliseconds.
  * Rejects with an AbortError if `signal` fires first.
- * Extracted from the loop to satisfy v8Optimization/tryCatchInLoops.
  */
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
 {return new Promise<void>((resolve, reject) => {
@@ -67,69 +66,6 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
     reject(new DOMException('Aborted', 'AbortError'));
   }, { 'once': true });
 });};
-
-/**
- * Await exponential backoff. Returns true when the sleep completes normally;
- * returns false when the AbortSignal fires (caller should degrade).
- * Wrapper exists to keep try-catch out of the retry loop.
- */
-const tryBackoff = async (ms: number, signal: AbortSignal): Promise<boolean> => {
-  try {
-    await sleep(ms, signal);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Consume a token from the bucket if one is provided. Returns true on success
- * or when no bucket is configured; returns false when the signal aborts.
- * Wrapper exists to keep try-catch out of the retry loop.
- */
-const tryConsumeToken = async (
-  bucket: TokenBucket | undefined,
-  signal: AbortSignal
-): Promise<boolean> => {
-  if (bucket === undefined) {
-    return true;
-  }
-  try {
-    await bucket.waitForToken({ 'signal': signal });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Dispatch one chat attempt through the circuit breaker.
- * Returns an AttemptResult discriminated on `outcome`:
- *   'success' — response is ready.
- *   'retry'   — transient failure; caller may try again after backoff.
- *   'degrade' — non-retryable failure or open circuit; caller must degrade.
- * Wrapper exists to keep try-catch out of the retry loop.
- */
-const tryDispatch = async (
-  circuit: CircuitBreaker,
-  inner: LlmClientInterface,
-  request: ChatRequestType
-): Promise<AttemptResult> => {
-  try {
-    const response = await circuit.execute(() => { const result = inner.chat(request); return result; });
-    return { 'outcome': 'success', 'response': response };
-  } catch (err) {
-    if (err instanceof CircuitBreakerOpenError) {
-      return { 'outcome': 'degrade' };
-    }
-    if (err instanceof LlmError) {
-      return err.classification.retryable
-        ? { 'outcome': 'retry' }
-        : { 'outcome': 'degrade' };
-    }
-    return { 'outcome': 'degrade' };
-  }
-};
 
 /**
  * Decorator that wraps any LlmClientInterface with:
@@ -159,34 +95,67 @@ export class ResilientLlmClient implements LlmClientInterface {
     this.#maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
   }
 
+  /**
+   * Dispatch one chat attempt through the circuit breaker.
+   * Returns an AttemptResult discriminated on `outcome`:
+   *   'success' — response is ready.
+   *   'retry'   — transient failure; caller may try again after backoff.
+   *   'degrade' — non-retryable failure or open circuit; caller must degrade.
+   * Extracted from the retry loop to avoid V8 try-catch-in-loop deoptimisation.
+   */
+  static async #attempt(
+    circuit: CircuitBreaker,
+    inner: LlmClientInterface,
+    request: ChatRequestType
+  ): Promise<AttemptResult> {
+    try {
+      const response = await circuit.execute(() => { const result = inner.chat(request); return result; });
+      return { 'outcome': 'success', 'response': response };
+    } catch (err) {
+      if (err instanceof CircuitBreakerOpenError) {
+        return { 'outcome': 'degrade' };
+      }
+      if (err instanceof LlmError) {
+        return err.classification.retryable
+          ? { 'outcome': 'retry' }
+          : { 'outcome': 'degrade' };
+      }
+      return { 'outcome': 'degrade' };
+    }
+  }
+
   async chat(request: ChatRequestType): Promise<ChatResponseType> {
-    for (let attempt = 0; attempt < this.#maxAttempts; attempt++) {
-      // Exponential backoff before every retry (not the first attempt).
-      if (attempt > 0) {
-        const backoffMs = Math.min(
-          this.#baseBackoffMs * 2 ** (attempt - 1),
-          this.#maxBackoffMs
-        );
-        const slept = await tryBackoff(backoffMs, request.signal);
-        if (!slept) {
+    try {
+      for (let attempt = 0; attempt < this.#maxAttempts; attempt++) {
+        // Exponential backoff before every retry (not the first attempt).
+        // Throws AbortError when signal fires — caught by the method-level catch.
+        if (attempt > 0) {
+          const backoffMs = Math.min(
+            this.#baseBackoffMs * 2 ** (attempt - 1),
+            this.#maxBackoffMs
+          );
+          await sleep(backoffMs, request.signal);
+        }
+
+        // Rate-limit: consume a token before the call (blocks until one is available).
+        // Throws when signal fires — caught by the method-level catch.
+        if (this.#tokenBucket !== undefined) {
+          await this.#tokenBucket.waitForToken({ 'signal': request.signal });
+        }
+
+        // LLM HTTP dispatch — all network exceptions are handled inside #attempt.
+        const result = await ResilientLlmClient.#attempt(this.#circuit, this.#inner, request);
+        if (result.outcome === 'success') {
+          return result.response;
+        }
+        if (result.outcome === 'degrade') {
           return DEGRADED_RESPONSE;
         }
+        // outcome === 'retry' — continue loop
       }
-
-      // Rate-limit: consume a token before the call (blocks until one is available).
-      const tokenOk = await tryConsumeToken(this.#tokenBucket, request.signal);
-      if (!tokenOk) {
-        return DEGRADED_RESPONSE;
-      }
-
-      const result = await tryDispatch(this.#circuit, this.#inner, request);
-      if (result.outcome === 'success') {
-        return result.response;
-      }
-      if (result.outcome === 'degrade') {
-        return DEGRADED_RESPONSE;
-      }
-      // outcome === 'retry' — continue loop
+    } catch {
+      // Signal aborted during backoff or token wait — degrade gracefully.
+      return DEGRADED_RESPONSE;
     }
 
     // All attempts exhausted — return degraded response.

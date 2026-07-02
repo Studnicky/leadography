@@ -8,14 +8,21 @@
 
 import { useState } from 'react';
 
-import type { SchemaMappingProposalType } from '../machine/AppState.js';
+import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { Humanize } from '../vocab/Humanize.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
+
+/** Overrides for predicate segments whose raw field name is not a camelCase word. */
+const PREDICATE_NAME_OVERRIDES: Readonly<Record<string, string>> = {
+  'fbclid': 'Facebook Click ID',
+  'gclid': 'Google Click ID'
+};
 
 const PREDICATE_OPTIONS: string[] = [
   LeadographyIris.recordTypePred,
@@ -43,6 +50,15 @@ const PREDICATE_OPTIONS: string[] = [
   LeadographyIris.gclidPred,
   LeadographyIris.fbclidPred
 ];
+
+/** Derive a human-readable label for a predicate IRI's final `:`-segment. */
+function _predicateLabel(iri: string): string {
+  const segments = iri.split(':');
+  const segment = segments[segments.length - 1] ?? iri;
+  const override = PREDICATE_NAME_OVERRIDES[segment];
+  if (override !== undefined) { return override; }
+  return Humanize.label(segment);
+}
 
 // ── Sub-component ─────────────────────────────────────────────────────────────
 
@@ -91,8 +107,8 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
         <thead>
           <tr>
             <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Column</th>
-            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Predicate</th>
-            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1">Conf</th>
+            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Maps to</th>
+            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1">Confidence</th>
           </tr>
         </thead>
         <tbody>
@@ -107,9 +123,14 @@ function ProposalForm({ proposal }: ProposalFormProps): React.JSX.Element {
                 >
                   <option value=''>— skip —</option>
                   {PREDICATE_OPTIONS.map(opt => {return (
-                    <option key={opt} value={opt}>{opt}</option>
+                    <option key={opt} title={opt} value={opt}>{_predicateLabel(opt)}</option>
                   );})}
                 </select>
+                {mapping[col.column] !== '' ? (
+                  <div className="text-[9px] text-[var(--foreground-faint)] font-mono mt-0.5 truncate">
+                    {mapping[col.column]}
+                  </div>
+                ) : null}
               </td>
               <td className="py-1 text-[var(--foreground-muted)] font-mono align-middle">
                 {col.confidence !== null ? `${(col.confidence * 100).toFixed(0)}%` : '—'}

@@ -83,7 +83,7 @@ export class Engine implements EngineInterface {
     }
 
     if (this.adoptedPlugins.has(plugin.name)) {
-      console.warn(
+      globalThis.console.warn(
         `Engine.adopt: plugin '${plugin.name}' (v${plugin.version}) is already adopted; re-adopting will overwrite its tasks`
       );
     }
@@ -101,7 +101,7 @@ export class Engine implements EngineInterface {
       }
 
       const phase = task.manifest?.phase;
-      if (phase) {
+      if (phase !== undefined) {
         this.tasks.hook(phase, task);
       } else {
         this.tasks.register(task);
@@ -161,7 +161,7 @@ export class Engine implements EngineInterface {
       const task     = this.tasks.resolve(name);
       const requires = task.manifest?.requires;
 
-      if (!requires) {
+      if (requires === undefined) {
         continue;
       }
 
@@ -245,14 +245,12 @@ export class Engine implements EngineInterface {
       await hook.run(state, ctx);
     }
 
-    if (this.sequence === null) {
-      this.sequence = this.order.length > 0
-        ? this.order.map((name) => { const result = this.tasks.resolve(name); return result; })
-        : this.tasks.list().map((manifest) => { const result = this.tasks.resolve(manifest.name); return result; });
-    }
+    this.sequence ??= this.order.length > 0
+      ? this.order.map((name) => { const result = this.tasks.resolve(name); return result; })
+      : this.tasks.list().map((manifest) => { const result = this.tasks.resolve(manifest.name); return result; });
 
     for (const task of this.sequence) {
-      if (task.manifest?.phase) {
+      if (task.manifest?.phase !== undefined) {
         continue;
       }
       await task.run(state, ctx);

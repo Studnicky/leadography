@@ -2,7 +2,7 @@
  * MyrmPanel — three-tab panel: Chat / Config / Reasoning.
  *
  * Chat: multi-turn conversation with the Myrm ant-seer agent.
- * Config: inline LLM backend settings (replaces the removed LlmSettingsPanel).
+ * Config: inline LLM backend settings.
  * Reasoning: last assistant entry's step transcript.
  *
  * @module
@@ -22,21 +22,26 @@ import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
 import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { OllamaModels } from '../../llm/providers/OllamaModels.js';
-import { Onboarding } from '../onboarding/Onboarding.js';
-import { OnboardingScript } from '../onboarding/OnboardingScript.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
 import { MyrmSprite } from '../myrm/MyrmSprite.js';
 import { useMyrmMood } from '../myrm/useMyrmMood.js';
+import { Onboarding } from '../onboarding/Onboarding.js';
+import { OnboardingScript } from '../onboarding/OnboardingScript.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
+import { Collapsible } from '../ui/Collapsible.js';
+import { CollapsibleContent } from '../ui/CollapsibleContent.js';
+import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
 import { Input } from '../ui/input.js';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
+import { Tabs } from '../ui/Tabs.js';
+import { TabsContent } from '../ui/TabsContent.js';
+import { TabsList } from '../ui/TabsList.js';
+import { TabsTrigger } from '../ui/TabsTrigger.js';
 
 // ── Module-level constants ────────────────────────────────────────────────────
 
@@ -670,8 +675,7 @@ export function MyrmPanel(): React.JSX.Element {
           llmRef.current,
           MyrmPrompts.summarizeConversation(toSummarize.map((e) => { const result = e.turn;
             return result; })),
-          undefined,
-          MyrmPrompts.systemPrompt()
+          { 'systemPrompt': MyrmPrompts.systemPrompt() }
         );
         const summaryEntry: ChatEntryType = {
           'transcript': [],
@@ -724,7 +728,7 @@ export function MyrmPanel(): React.JSX.Element {
     }
   }
 
-  function handleClearMemory(): void {
+  function handleClearChat(): void {
     setEntries([]);
     // When onboarding is active, keep greetedRef suppressed so the normal
     // greeting does not fire on top of the onboarding flow.
@@ -838,10 +842,10 @@ export function MyrmPanel(): React.JSX.Element {
           <div className='flex justify-end px-3 pt-1 shrink-0'>
             <button
               type='button'
-              onClick={handleClearMemory}
+              onClick={handleClearChat}
               className='text-[10px] text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] transition-colors'
             >
-              Clear memory
+              Clear chat
             </button>
           </div>
 

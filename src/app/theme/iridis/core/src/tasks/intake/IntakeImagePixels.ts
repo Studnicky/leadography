@@ -1,26 +1,13 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
-
-interface ImagePixelInput {
-  'data':   Uint8ClampedArray;
-  'height': number;
-  'width':  number;
-}
-
-export function isImagePixelInput(v: unknown): v is ImagePixelInput {
-  if (typeof v !== 'object' || v === null) {return false;}
-  const o = v as Record<string, unknown>;
-  return o['data'] instanceof Uint8ClampedArray
-    && typeof o['width'] === 'number'
-    && typeof o['height'] === 'number';
-}
+import { isImagePixelInput } from './isImagePixelInput.ts';
 
 /**
  * Intake task for `ImageData`-shaped inputs (`{data: Uint8ClampedArray,
@@ -35,10 +22,10 @@ export function isImagePixelInput(v: unknown): v is ImagePixelInput {
  * Non-ImageData input throws when using the strict `intake:imagePixels`
  * task. Use `intake:any` for tolerant dispatch.
  */
-export class IntakeImagePixels implements TaskInterface {
+class IntakeImagePixels implements TaskInterface {
   readonly 'name' = 'intake:imagePixels';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Parses ImageData or {data: Uint8ClampedArray, width, height} and pushes non-transparent pixels. Throws on non-image input.',
     'name':        'intake:imagePixels',
     'reads':       ['input.colors'],
@@ -52,7 +39,7 @@ export class IntakeImagePixels implements TaskInterface {
    * Used by IntakeAny for format dispatch (via try/catch).
    * The full pixel set is pushed separately via {@link pushAllPixels}.
    */
-  parse(raw: unknown): ColorRecordInterface {
+  parse(raw: unknown): ColorRecordInterfaceType {
     if (!isImagePixelInput(raw)) {
       throw new Error(`intake:imagePixels — expected {data: Uint8ClampedArray, width, height}, got ${typeof raw}`);
     }
@@ -67,7 +54,7 @@ export class IntakeImagePixels implements TaskInterface {
       const r = (data[offset] ?? 0) / 255;
       const g = (data[offset + 1] ?? 0) / 255;
       const b = (data[offset + 2] ?? 0) / 255;
-      return colorRecordFactory.fromRgb(r, g, b, alpha / 255, 'imagePixel');
+      return colorRecordFactory.fromRgb(r, g, b, { 'alpha': alpha / 255, 'sourceFormat': 'imagePixel' });
     }
     // All pixels transparent — no opaque pixels to parse.
     throw new Error('intake:imagePixels — image has no non-transparent pixels');
@@ -98,7 +85,7 @@ export class IntakeImagePixels implements TaskInterface {
       const r = (data[offset] ?? 0) / 255;
       const g = (data[offset + 1] ?? 0) / 255;
       const b = (data[offset + 2] ?? 0) / 255;
-      state.colors.push(colorRecordFactory.fromRgb(r, g, b, alpha / 255, 'imagePixel'));
+      state.colors.push(colorRecordFactory.fromRgb(r, g, b, { 'alpha': alpha / 255, 'sourceFormat': 'imagePixel' }));
       pushed++;
     }
 

@@ -119,6 +119,14 @@ const dispatch: Record<string, HandlerFn> = {
 
   'export-download': (_args, _lookup, _makeId) => {return [{ 'type': 'GENERATE_DOWNLOAD' }];},
 
+  'fit-view': (_args, _lookup, _makeId) => {return [{ 'action': 'fit', 'type': 'CAMERA_CONTROL' }];},
+
+  'focus-pocket': (args, _lookup, _makeId) => {
+    const pocketId = args['pocketId'];
+    if (typeof pocketId !== 'string' || pocketId.length === 0) {return [];}
+    return [{ 'pocketId': pocketId, 'type': 'FOCUS_POCKET' }];
+  },
+
   'generate-demo': (args, _lookup, _makeId) => {
     // Start from GOOD_SAMPLE — a transparent recommended config. Override only
     // what the user explicitly passed (count, platforms). All other knobs come
@@ -167,6 +175,12 @@ const dispatch: Record<string, HandlerFn> = {
       { 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' },
       { 'drilldownConfig': drilldownConfig, 'pocketId': pocketId, 'queryId': queryId, 'type': 'RUN_DRILLDOWN' }
     ];
+  },
+
+  'pan-view': (args, _lookup, _makeId) => {
+    const direction = args['direction'];
+    if (direction !== 'down' && direction !== 'left' && direction !== 'right' && direction !== 'up') {return [];}
+    return [{ 'action': `pan-${direction}`, 'type': 'CAMERA_CONTROL' }];
   },
 
   'retune': (_args, _lookup, _makeId) => {return [{ 'type': 'RETUNE' }];},
@@ -256,7 +270,7 @@ const dispatch: Record<string, HandlerFn> = {
 
   'set-map-mode': (args, _lookup, _makeId) => {
     const mode = args['mode'];
-    if (mode !== '2d' && mode !== '3d') {return [];}
+    if (mode !== '2d' && mode !== '3d' && mode !== 'graph') {return [];}
     return [{ 'mode': mode, 'type': 'SET_MAP_MODE' }];
   },
 
@@ -316,7 +330,13 @@ const dispatch: Record<string, HandlerFn> = {
   'tune-config': (args, _lookup, _makeId) => {
     const config = args['config'];
     if (!isConfigPatch(config)) {return [];}
-    return [{ 'config': config, 'type': 'SET_CONFIG' }];
+    return [{ 'config': config, 'type': 'SET_CONFIG' }, { 'type': 'RETUNE' }];
+  },
+
+  'zoom-view': (args, _lookup, _makeId) => {
+    const direction = args['direction'];
+    if (direction !== 'in' && direction !== 'out') {return [];}
+    return [{ 'action': direction === 'in' ? 'zoom-in' : 'zoom-out', 'type': 'CAMERA_CONTROL' }];
   }
 
 };

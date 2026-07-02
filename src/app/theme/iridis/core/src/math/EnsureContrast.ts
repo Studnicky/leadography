@@ -1,4 +1,4 @@
-import type { ColorRecordInterface, ContrastAlgorithmType, RgbInterface, SourceFormatType } from '../types/index.ts';
+import type { ColorRecordInterfaceType, ContrastAlgorithmType, RgbInterfaceType, SourceFormatType } from '../types/index.ts';
 
 import { clamp01 } from './Clamp01.ts';
 import { colorRecordFactory } from './ColorRecordFactory.ts';
@@ -69,7 +69,7 @@ function apcaLcFromYtxt(Ytxt: number, Ybg: number): number {
   return Math.abs(Lc * 100);
 }
 
-export class EnsureContrast {
+class EnsureContrast {
   readonly 'name' = 'ensureContrast';
 
   /**
@@ -88,19 +88,19 @@ export class EnsureContrast {
    * used so the wide-gamut `displayP3` slot is re-derived as expected.
    */
   apply(
-    foreground: ColorRecordInterface,
-    background: ColorRecordInterface,
+    foreground: ColorRecordInterfaceType,
+    background: ColorRecordInterfaceType,
     minRatio: number,
     algorithm: ContrastAlgorithmType = 'wcag21'
-  ): ColorRecordInterface {
+  ): ColorRecordInterfaceType {
     // Precompute background luminance once; it never changes during the loop.
-    const bgRgb: RgbInterface = background.rgb;
+    const bgRgb: RgbInterfaceType = background.rgb;
     const Ybg = algorithm === 'wcag21'
       ? rgbLuminance(bgRgb.r, bgRgb.g, bgRgb.b)
       : apcaBg(bgRgb.r, bgRgb.g, bgRgb.b);
 
     // Compute initial foreground contrast from its existing rgb.
-    const fgRgb: RgbInterface = foreground.rgb;
+    const fgRgb: RgbInterfaceType = foreground.rgb;
     const initialContrast = algorithm === 'wcag21'
       ? wcagRatio(rgbLuminance(fgRgb.r, fgRgb.g, fgRgb.b), Ybg)
       : apcaLcFromYtxt(apcaFg(fgRgb.r, fgRgb.g, fgRgb.b), Ybg);
@@ -120,7 +120,7 @@ export class EnsureContrast {
 
     let currentL = fgL;
     let lastL    = currentL;
-    let lastRgb: RgbInterface = fgRgb;
+    let lastRgb: RgbInterfaceType = fgRgb;
 
     for (let i = 0; i < 50; i++) {
       const newL = clamp01.apply(currentL + step);
@@ -135,22 +135,22 @@ export class EnsureContrast {
 
       if (ratio >= minRatio) {
         return isSrgb
-          ? colorRecordFactory.fromRgb(rgb.r, rgb.g, rgb.b, a, fmt, hints)
-          : colorRecordFactory.fromOklch(newL, c, h, a, fmt, hints);
+          ? colorRecordFactory.fromRgb(rgb.r, rgb.g, rgb.b, { 'alpha': a, 'hints': hints, 'sourceFormat': fmt })
+          : colorRecordFactory.fromOklch(newL, c, h, { 'alpha': a, 'hints': hints, 'sourceFormat': fmt });
       }
 
       if (newL === 0 || newL === 1) {
         return isSrgb
-          ? colorRecordFactory.fromRgb(rgb.r, rgb.g, rgb.b, a, fmt, hints)
-          : colorRecordFactory.fromOklch(newL, c, h, a, fmt, hints);
+          ? colorRecordFactory.fromRgb(rgb.r, rgb.g, rgb.b, { 'alpha': a, 'hints': hints, 'sourceFormat': fmt })
+          : colorRecordFactory.fromOklch(newL, c, h, { 'alpha': a, 'hints': hints, 'sourceFormat': fmt });
       }
 
       currentL = newL;
     }
 
     return isSrgb
-      ? colorRecordFactory.fromRgb(lastRgb.r, lastRgb.g, lastRgb.b, a, fmt, hints)
-      : colorRecordFactory.fromOklch(lastL, c, h, a, fmt, hints);
+      ? colorRecordFactory.fromRgb(lastRgb.r, lastRgb.g, lastRgb.b, { 'alpha': a, 'hints': hints, 'sourceFormat': fmt })
+      : colorRecordFactory.fromOklch(lastL, c, h, { 'alpha': a, 'hints': hints, 'sourceFormat': fmt });
   }
 }
 

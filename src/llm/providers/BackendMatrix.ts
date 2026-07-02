@@ -50,11 +50,12 @@ const hasKey = (keys: Partial<Record<ProviderIdType, string>>, id: ProviderIdTyp
   return typeof k === 'string' && k.length > 0;
 };
 
-/** Returns `{ resolvedModel: model }` only when `model` is a non-null string. */
-const withModel = (model: string | null): Partial<Pick<BackendAvailabilityType, 'resolvedModel'>> =>
-{return model !== null ? { 'resolvedModel': model } : {};};
-
 export class BackendMatrix {
+  /** Returns `{ resolvedModel: model }` only when `model` is a non-null string. */
+  static #resolvedModel(model: string | null): Partial<Pick<BackendAvailabilityType, 'resolvedModel'>> {
+    return model !== null ? { 'resolvedModel': model } : {};
+  }
+
   static async detect(inputs: DetectionInputsInterface = {}): Promise<readonly BackendAvailabilityType[]> {
     const keys = inputs.apiKeys ?? {};
     const preferredOllamaModel = inputs.preferredOllamaModel ?? '';
@@ -131,7 +132,7 @@ export class BackendMatrix {
         'id': 'gemini-nano',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return {
@@ -154,7 +155,7 @@ export class BackendMatrix {
         'id': 'web-llm',
         'needsAction': null,
         'runnable': available,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return {
@@ -184,7 +185,7 @@ export class BackendMatrix {
         'id': 'groq',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return { 'displayName': 'Groq', 'id': 'groq', 'needsAction': null, 'runnable': false };
@@ -209,7 +210,7 @@ export class BackendMatrix {
         'id': 'cerebras',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return { 'displayName': 'Cerebras', 'id': 'cerebras', 'needsAction': null, 'runnable': false };
@@ -234,7 +235,7 @@ export class BackendMatrix {
         'id': 'gemini-api',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return { 'displayName': 'Gemini API', 'id': 'gemini-api', 'needsAction': null, 'runnable': false };
@@ -260,7 +261,7 @@ export class BackendMatrix {
         'id': 'anthropic',
         'needsAction': null,
         'runnable': available && model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return { 'displayName': 'Anthropic', 'id': 'anthropic', 'needsAction': null, 'runnable': false };
@@ -285,7 +286,7 @@ export class BackendMatrix {
         'id': 'mistral',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return { 'displayName': 'Mistral', 'id': 'mistral', 'needsAction': null, 'runnable': false };
@@ -310,7 +311,7 @@ export class BackendMatrix {
         'id': 'openrouter',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return { 'displayName': 'OpenRouter', 'id': 'openrouter', 'needsAction': null, 'runnable': false };
@@ -343,7 +344,7 @@ export class BackendMatrix {
         'id': 'ollama',
         'needsAction': null,
         'runnable': model !== null,
-        ...withModel(model)
+        ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
       return {

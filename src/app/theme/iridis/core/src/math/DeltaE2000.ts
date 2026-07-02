@@ -1,7 +1,7 @@
 // Delta E 2000 computed via OKLCH-derived Lab (D65). OKLCH is a direct reparametrisation
 // of OKLab, so (L, a*, b*) = (oklch.l, c*cos(h), c*sin(h)) in the OKLab encoding.
 // The CIE ΔE 2000 formula is applied to these Lab values per Sharma et al. 2005.
-import type { ColorRecordInterface } from '../types/index.ts';
+import type { ColorRecordInterfaceType } from '../types/index.ts';
 
 function oklchToOklab(l: number, c: number, h: number): [number, number, number] {
   const hRad = (h * Math.PI) / 180;
@@ -16,10 +16,10 @@ function rad(d: number): number {
   return (d * Math.PI) / 180;
 }
 
-export class DeltaE2000 {
+class DeltaE2000 {
   readonly 'name' = 'deltaE2000';
 
-  apply(a: ColorRecordInterface, b: ColorRecordInterface): number {
+  apply(a: ColorRecordInterfaceType, b: ColorRecordInterfaceType): number {
     const [L1, a1, b1] = oklchToOklab(a.oklch.l, a.oklch.c, a.oklch.h);
     const [L2, a2, b2] = oklchToOklab(b.oklch.l, b.oklch.c, b.oklch.h);
 

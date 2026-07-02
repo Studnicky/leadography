@@ -1,6 +1,6 @@
-import type { EngineInterface } from './engine.ts';
-import type { TaskRegistryInterface } from './registry.ts';
-import type { PaletteStateInterface } from './state.ts';
+import type { EngineInterface } from './Engine.ts';
+import type { TaskRegistryInterface } from './Registry.ts';
+import type { PaletteStateInterface } from './State.ts';
 
 export type LifecyclePhaseType = 'onRunStart' | 'onRunEnd';
 
@@ -19,17 +19,17 @@ export interface PipelineContextInterface {
   readonly 'tasks':     TaskRegistryInterface;
 }
 
-export type TaskManifestInterface = {
+export type TaskManifestInterfaceType = Readonly<{
   'description'?:   string;
   'name':           string;
   'phase'?:         LifecyclePhaseType;
   'reads'?:         string[];
   'requires'?:      string[];
   'writes'?:        string[];
-};
+}>;
 
 export interface TaskInterface {
-  readonly 'manifest'?: TaskManifestInterface;
+  readonly 'manifest'?: TaskManifestInterfaceType;
   readonly 'name':      string;
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): Promise<void> | void;
 }

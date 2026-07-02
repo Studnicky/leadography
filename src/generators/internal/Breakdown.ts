@@ -85,7 +85,7 @@ export namespace Breakdown {
     | 'tune';
 
   /**
-   * Canonical device categories. Matches DevicePrimitive enum in src/schemas/primitives.ts
+   * Canonical device categories. Matches DevicePrimitive enum in src/schemas/DevicePrimitive.ts
    * (the 'unknown' variant is not emitted by generators — only real device values).
    *
    * Weighted distribution in DEVICE_POOL: 60% mobile | 35% desktop | 5% tablet.
@@ -216,7 +216,7 @@ export namespace Breakdown {
   /**
    * Weighted device pool — 60% mobile | 35% desktop | 5% tablet.
    * Matches real ad-industry distribution across programmatic inventory.
-   * Matches DevicePrimitive enum in src/schemas/primitives.ts (no 'unknown').
+   * Matches DevicePrimitive enum in src/schemas/DevicePrimitive.ts (no 'unknown').
    *
    * Usage: rng.pick({ 'items': Breakdown.DEVICE_POOL })
    */
@@ -356,7 +356,7 @@ export namespace Breakdown {
    * (cake/everflow/tune/redtrack) which have no ad-placement concept.
    *
    * Callers omit the placement column entirely when null is returned.
-   * Maps to SpendEntity.placement via PlacementPrimitive (src/schemas/primitives.ts).
+   * Maps to SpendEntity.placement via PlacementPrimitive (src/schemas/PlacementPrimitive.ts).
    *
    * Placement vocabularies:
    *   google:  search | display | youtube | discover
@@ -380,7 +380,7 @@ export namespace Breakdown {
   /**
    * Generate a realistic public IPv4 address (a.b.c.d format).
    * Used by affiliate-network generators (cake/everflow/tune/redtrack) that carry
-   * an ip column matching IpAddressPrimitive (format: 'ipv4') in src/schemas/primitives.ts.
+   * an ip column matching IpAddressPrimitive (format: 'ipv4') in src/schemas/IpAddressPrimitive.ts.
    * Avoids 0 and 255 in first/last octets (network/broadcast addresses).
    * Deterministic under the caller's seeded Rng.
    */

@@ -13,9 +13,9 @@ import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
-import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
-import type { TableViewStateType } from './AppState.js';
+import type { TableViewStateType } from './TableViewStateType.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -32,6 +32,9 @@ type ConfigPatchType = {
   'vectorCollection'?: string;
 };
 
+/** The discrete camera-control actions the stage D-pad and Myrm can request. */
+export type CameraControlActionType = 'fit' | 'pan-down' | 'pan-left' | 'pan-right' | 'pan-up' | 'zoom-in' | 'zoom-out';
+
 export type AppEventType =
   // ── UI events ───────────────────────────────────────────────────────────
   | { 'genConfig': Partial<GenConfigEntity.Type>; 'type': 'GEN_CONFIG_CHANGE'; }
@@ -43,10 +46,14 @@ export type AppEventType =
   | { 'drilldownConfig': DrillDownConfig.Type; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
-  | { 'mode': '2d' | '3d'; 'type': 'SET_MAP_MODE'; }
+  | { 'mode': '2d' | '3d' | 'graph'; 'type': 'SET_MAP_MODE'; }
   | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
   | { 'type': 'MAP_READY' }
   | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
+  // ── Camera control ──────────────────────────────────────────────────────
+  | { 'action': CameraControlActionType; 'type': 'CAMERA_CONTROL'; }
+  // ── Graph focus ─────────────────────────────────────────────────────────
+  | { 'pocketId': string; 'type': 'FOCUS_POCKET'; }
   | { 'type': 'CLEAR' }
   | { 'cap': number; 'type': 'SET_CAP'; }
   | { 'config': ConfigPatchType; 'type': 'SET_CONFIG'; }
@@ -100,7 +107,7 @@ export type AppEventType =
   | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
   // ── Theme events ───────────────────────────────────────────────────────────
   | { 'mode': 'dark' | 'light'; 'schema': string | undefined; 'seed': string; 'type': 'SET_THEME'; }
-  | { 'palette': PaletteArtifact; 'type': 'PALETTE_DERIVED'; }
+  | { 'palette': PaletteArtifactType; 'type': 'PALETTE_DERIVED'; }
   // ── UI events ──────────────────────────────────────────────────────────────
   | { 'open': boolean; 'type': 'SET_SIDEBAR'; }
   | { 'open': boolean; 'type': 'SET_COMMAND_OPEN'; }

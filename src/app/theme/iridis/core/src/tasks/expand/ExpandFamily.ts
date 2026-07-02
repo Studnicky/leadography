@@ -1,10 +1,10 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
-  RoleDefinitionInterface,
+  RoleDefinitionInterfaceType,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { clamp } from '../../math/Clamp.ts';
@@ -16,13 +16,13 @@ function rangeCenter(range: readonly [number, number]): number {
 }
 
 function deriveColor(
-  source: ColorRecordInterface,
-  role: RoleDefinitionInterface
-): ColorRecordInterface {
+  source: ColorRecordInterfaceType,
+  role: RoleDefinitionInterfaceType
+): ColorRecordInterfaceType {
   const { c, h, l } = source.oklch;
 
-  const targetL = role.lightnessRange ? rangeCenter(role.lightnessRange) : l;
-  const targetC = role.chromaRange    ? rangeCenter(role.chromaRange)    : c;
+  const targetL = role.lightnessRange !== undefined ? rangeCenter(role.lightnessRange) : l;
+  const targetC = role.chromaRange !== undefined    ? rangeCenter(role.chromaRange)    : c;
   const targetH = role.hueOffset !== undefined
     ? ((h + role.hueOffset) % 360 + 360) % 360
     : h;
@@ -31,7 +31,7 @@ function deriveColor(
     clamp01.apply(targetL),
     clamp.apply(0, 0.5, targetC),
     targetH,
-    source.alpha
+    { 'alpha': source.alpha }
   );
 }
 
@@ -46,10 +46,10 @@ function deriveColor(
  * are warned about and skipped rather than throwing, on the principle
  * that a partially-rendered palette is more useful than a hard failure.
  */
-export class ExpandFamily implements TaskInterface {
+class ExpandFamily implements TaskInterface {
   readonly 'name' = 'expand:family';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Derives missing roles that have derivedFrom set. Applies OKLCH deltas from the source role. Never overwrites an already-assigned role.',
     'name':        'expand:family',
     'reads':       ['roles', 'input.roles'],
@@ -57,24 +57,24 @@ export class ExpandFamily implements TaskInterface {
   };
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
-    if (!state.input.roles) {
+    if (state.input.roles === undefined) {
       ctx.logger.debug('ExpandFamily', 'run', 'No role schema; skipping');
       return;
     }
 
     for (const role of state.input.roles.roles) {
-      if (!role.derivedFrom) {
+      if (role.derivedFrom === undefined || role.derivedFrom === '') {
         continue;
       }
 
-      if (state.roles[role.name]) {
+      if (state.roles[role.name] !== undefined) {
         ctx.logger.debug('ExpandFamily', 'run', 'Role already assigned; skipping', { 'role': role.name });
         continue;
       }
 
       const sourceColor = state.roles[role.derivedFrom];
 
-      if (!sourceColor) {
+      if (sourceColor === undefined) {
         ctx.logger.warn('ExpandFamily', 'run', 'Role derivedFrom source is not assigned', {
           'derivedFrom': role.derivedFrom,
           'role':        role.name

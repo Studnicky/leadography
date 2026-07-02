@@ -1,8 +1,8 @@
 import type {
-  ColorHintsInterface,
-  ColorRecordInterface,
-  OklchInterface,
-  RgbInterface,
+  ColorHintsInterfaceType,
+  ColorRecordInterfaceType,
+  OklchInterfaceType,
+  RgbInterfaceType,
   SourceFormatType
 } from '../types/index.ts';
 
@@ -14,7 +14,7 @@ import { oklchToRgbRaw } from './OklchToRgbRaw.ts';
 import { rgbToHex } from './RgbToHex.ts';
 import { srgbToLinear } from './SrgbToLinear.ts';
 
-function rgbToOklchRaw(r: number, g: number, b: number): OklchInterface {
+function rgbToOklchRaw(r: number, g: number, b: number): OklchInterfaceType {
   const { 'b': bl, 'g': gl, 'r': rl } = srgbToLinear.apply(r, g, b);
 
   let x = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl;
@@ -42,7 +42,7 @@ function rgbToOklchRaw(r: number, g: number, b: number): OklchInterface {
   };
 }
 
-function hslToRgbRaw(h: number, s: number, l: number): RgbInterface {
+function hslToRgbRaw(h: number, s: number, l: number): RgbInterfaceType {
   const hh = ((h % 360) + 360) % 360;
   const ss = clamp01.apply(s);
   const ll = clamp01.apply(l);
@@ -73,7 +73,7 @@ function hslToRgbRaw(h: number, s: number, l: number): RgbInterface {
 }
 
 /**
- * Factory for canonical {@link ColorRecordInterface} values. Every record
+ * Factory for canonical {@link ColorRecordInterfaceType} values. Every record
  * leaves this factory with all three encodings (`oklch`, `rgb`, `hex`)
  * populated and consistent: the OKLCH/RGB transforms below round-trip
  * through the Björn Ottosson OKLab matrices, and the hex string is
@@ -90,7 +90,7 @@ function hslToRgbRaw(h: number, s: number, l: number): RgbInterface {
  * Use the singleton `colorRecordFactory` rather than `new`; it has no
  * state and registries assume reference identity.
  */
-export class ColorRecordFactory {
+class ColorRecordFactory {
   /**
    * Builds a record from OKLCH coordinates. `l` is normalised lightness
    * (0..1), `c` is chroma (0..0.5), `h` is hue in degrees (any real
@@ -131,13 +131,12 @@ export class ColorRecordFactory {
    * post-call spread.
    */
   fromOklch(
-    l:            number,
-    c:            number,
-    h:            number,
-    alpha             = 1,
-    sourceFormat: SourceFormatType   = 'oklch',
-    hints:        ColorHintsInterface | undefined = undefined
-  ): ColorRecordInterface {
+    l: number,
+    c: number,
+    h: number,
+    opts?: { 'alpha'?: number; 'hints'?: ColorHintsInterfaceType | undefined; 'sourceFormat'?: SourceFormatType; }
+  ): ColorRecordInterfaceType {
+    const { 'alpha': alpha = 1, hints, 'sourceFormat': sourceFormat = 'oklch' } = opts ?? {};
     const mapped = gamutMapSrgb.apply(l, c, h);
     const rgb    = oklchToRgbRaw.apply(mapped.l, mapped.c, mapped.h);
 
@@ -176,13 +175,12 @@ export class ColorRecordFactory {
    * they actually consumed.
    */
   fromRgb(
-    r:            number,
-    g:            number,
-    b:            number,
-    alpha             = 1,
-    sourceFormat: SourceFormatType   = 'rgb',
-    hints:        ColorHintsInterface | undefined = undefined
-  ): ColorRecordInterface {
+    r: number,
+    g: number,
+    b: number,
+    opts?: { 'alpha'?: number; 'hints'?: ColorHintsInterfaceType | undefined; 'sourceFormat'?: SourceFormatType; }
+  ): ColorRecordInterfaceType {
+    const { 'alpha': alpha = 1, hints, 'sourceFormat': sourceFormat = 'rgb' } = opts ?? {};
     const oklch = rgbToOklchRaw(r, g, b);
     return {
       'alpha':        clamp01.apply(alpha),
@@ -209,13 +207,12 @@ export class ColorRecordFactory {
    * the hex string (or `1` for 6-digit input) is used.
    */
   fromHex(
-    hex:           string,
-    alphaOverride: number | undefined = undefined,
-    sourceFormat:  SourceFormatType   = 'hex',
-    hints:         ColorHintsInterface | undefined = undefined
-  ): ColorRecordInterface {
+    hex: string,
+    opts?: { 'alphaOverride'?: number; 'hints'?: ColorHintsInterfaceType | undefined; 'sourceFormat'?: SourceFormatType; }
+  ): ColorRecordInterfaceType {
+    const { 'alphaOverride': alphaOverride, hints, 'sourceFormat': sourceFormat = 'hex' } = opts ?? {};
     const cleaned = hex.replace(/^#/, '');
-    if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(cleaned)) {
+    if (!/^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(cleaned)) {
       throw new Error(`ColorRecordFactory.fromHex: invalid hex '${hex}'`);
     }
     const r = parseInt(cleaned.slice(0, 2), 16) / 255;
@@ -224,7 +221,7 @@ export class ColorRecordFactory {
     const parsedAlpha = cleaned.length === 8
       ? parseInt(cleaned.slice(6, 8), 16) / 255
       : 1;
-    const alpha = alphaOverride !== undefined ? alphaOverride : parsedAlpha;
+    const alpha = alphaOverride ?? parsedAlpha;
     const oklch = rgbToOklchRaw(r, g, b);
     return {
       'alpha':        clamp01.apply(alpha),
@@ -244,15 +241,14 @@ export class ColorRecordFactory {
    * RGB triple. `sourceFormat` defaults to `'hsl'`.
    */
   fromHsl(
-    h:            number,
-    s:            number,
-    l:            number,
-    alpha             = 1,
-    sourceFormat: SourceFormatType   = 'hsl',
-    hints:        ColorHintsInterface | undefined = undefined
-  ): ColorRecordInterface {
+    h: number,
+    s: number,
+    l: number,
+    opts?: { 'alpha'?: number; 'hints'?: ColorHintsInterfaceType | undefined; 'sourceFormat'?: SourceFormatType; }
+  ): ColorRecordInterfaceType {
+    const { 'alpha': alpha = 1, hints, 'sourceFormat': sourceFormat = 'hsl' } = opts ?? {};
     const rgb = hslToRgbRaw(h, s, l);
-    return this.fromRgb(rgb.r, rgb.g, rgb.b, alpha, sourceFormat, hints);
+    return this.fromRgb(rgb.r, rgb.g, rgb.b, { 'alpha': alpha, 'hints': hints, 'sourceFormat': sourceFormat });
   }
 }
 

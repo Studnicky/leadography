@@ -17,7 +17,12 @@ import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
+import { Table } from '../ui/Table.js';
+import { TableBody } from '../ui/TableBody.js';
+import { TableCell } from '../ui/TableCell.js';
+import { TableHead } from '../ui/TableHead.js';
+import { TableHeader } from '../ui/TableHeader.js';
+import { TableRow } from '../ui/TableRow.js';
 
 // ── InsightTable ──────────────────────────────────────────────────────────────
 

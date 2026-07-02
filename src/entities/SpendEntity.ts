@@ -12,6 +12,9 @@ import type { FromSchema } from '../schemas/FromSchema.js';
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
+import { AccountIdPrimitive } from '../schemas/AccountIdPrimitive.js';
+import { AdIdPrimitive } from '../schemas/AdIdPrimitive.js';
+import { AdsetIdPrimitive } from '../schemas/AdsetIdPrimitive.js';
 import {
   GeoBlock,
   GeoPointBlock,
@@ -19,22 +22,17 @@ import {
   SourceBlock,
   TemporalBlock
 } from '../schemas/blocks.js';
-import {
-  AccountIdPrimitive,
-  AdIdPrimitive,
-  AdsetIdPrimitive,
-  CampaignNamePrimitive,
-  ClicksPrimitive,
-  ConversionsPrimitive,
-  CurrencyPrimitive,
-  DevicePrimitive,
-  ImpressionsPrimitive,
-  PlacementPrimitive,
-  PublisherPrimitive,
-  SaleValuePrimitive,
-  SpendPrimitive,
-  UrlPrimitive
-} from '../schemas/primitives.js';
+import { CampaignNamePrimitive } from '../schemas/CampaignNamePrimitive.js';
+import { ClicksPrimitive } from '../schemas/ClicksPrimitive.js';
+import { ConversionsPrimitive } from '../schemas/ConversionsPrimitive.js';
+import { CurrencyPrimitive } from '../schemas/CurrencyPrimitive.js';
+import { DevicePrimitive } from '../schemas/DevicePrimitive.js';
+import { ImpressionsPrimitive } from '../schemas/ImpressionsPrimitive.js';
+import { PlacementPrimitive } from '../schemas/PlacementPrimitive.js';
+import { PublisherPrimitive } from '../schemas/PublisherPrimitive.js';
+import { SaleValuePrimitive } from '../schemas/SaleValuePrimitive.js';
+import { SpendPrimitive } from '../schemas/SpendPrimitive.js';
+import { UrlPrimitive } from '../schemas/UrlPrimitive.js';
 
 const SpendSpecific = {
   'properties': {

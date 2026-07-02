@@ -12,7 +12,8 @@
 
 import type React from 'react';
 
-import type { StageContextType, StageProgressType } from '../machine/AppState.js';
+import type { StageContextType } from '../machine/StageContextType.js';
+import type { StageProgressType } from '../machine/StageProgressType.js';
 
 import { useAppState } from '../react/useAppState.js';
 

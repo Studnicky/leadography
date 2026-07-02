@@ -12,6 +12,7 @@ import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
+import { TierVocab } from '../vocab/TierVocab.js';
 import { EvidenceView } from './EvidenceView.js';
 
 type TierCountsType = Record<Protocol.LeadTierType, number>;
@@ -43,6 +44,7 @@ function tierBadgeClass(tier: Protocol.LeadTierType): string {
 
 function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Element {
   const dispatch = useDispatch();
+  const tierEntry = TierVocab.get(pocket.tier);
   return (
     <li
       role="option"
@@ -60,8 +62,11 @@ function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Elemen
       <span className="font-mono text-[11px] text-[var(--foreground-muted)]">{pocket.h3Cell}</span>
       <span className="text-[11px] text-[var(--foreground-muted)]">{pocket.source ?? 'all'} · {pocket.daypart ?? 'all day'}</span>
       <div className="flex items-center justify-between">
-        <Badge className={tierBadgeClass(pocket.tier)}>{pocket.tier}</Badge>
-        <span className="text-[11px] font-mono text-right text-[var(--foreground)]">{pocket.count.toLocaleString()} leads</span>
+        <Badge className={tierBadgeClass(pocket.tier)}>{tierEntry.label}</Badge>
+        <div className="flex flex-col items-end gap-0">
+          <span className="text-[11px] font-mono text-right text-[var(--foreground)]">{pocket.count.toLocaleString()} leads</span>
+          <span className="text-[10px] font-mono text-right text-[var(--foreground-muted)]">score {(pocket.score * 100).toFixed(0)}%</span>
+        </div>
       </div>
     </li>
   );
@@ -73,11 +78,15 @@ export function PocketsPanel(): React.JSX.Element {
   const tierCounts = TierCounts.compute(state.pockets);
   return (
     <section aria-label="Pockets">
-      <div className="flex gap-3 px-3 py-2 border-b border-[var(--border-subtle)]">
-        <Badge className="bg-[var(--tier-poison)]/20 text-[var(--tier-poison)] border-transparent">P {tierCounts.poison}</Badge>
-        <Badge className="bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent">S {tierCounts.scale}</Badge>
-        <Badge className="bg-[var(--tier-uncertain)]/20 text-[var(--tier-uncertain)] border-transparent">U {tierCounts.uncertain}</Badge>
-        <Badge className="bg-[var(--tier-watchlist)]/20 text-[var(--tier-watchlist)] border-transparent">W {tierCounts.watchlist}</Badge>
+      <div className="flex flex-wrap gap-x-3 gap-y-2 px-3 py-2 border-b border-[var(--border-subtle)]">
+        {TierVocab.all().map(({ action, label, tier }) => {return (
+          <div key={tier} className="flex flex-col items-start gap-0.5">
+            <Badge className={tierBadgeClass(tier)}>
+              {label} · {tierCounts[tier]}
+            </Badge>
+            <span className="text-[9px] text-[var(--foreground-muted)] leading-tight">{action}</span>
+          </div>
+        );})}
       </div>
       <ul role="listbox" aria-label="Flagged pockets" className="divide-y divide-[var(--border-subtle)] overflow-y-auto">
         {sortedPockets.map(pocket => {return (

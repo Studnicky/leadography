@@ -17,34 +17,32 @@
  */
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
-import {
-  CampaignIdPrimitive,
-  CityPrimitive,
-  ClickIdPrimitive,
-  CountryPrimitive,
-  FbclidPrimitive,
-  GclidPrimitive,
-  LatitudePrimitive,
-  LeadIdPrimitive,
-  LocalHourPrimitive,
-  LongitudePrimitive,
-  MsclkidPrimitive,
-  OfferIdPrimitive,
-  PlatformPrimitive,
-  PostalCodePrimitive,
-  RecordTypePrimitive,
-  RegionPrimitive,
-  SourceFileIdPrimitive,
-  SourceRowNumberPrimitive,
-  SourceSystemPrimitive,
-  SubidPrimitive,
-  TimestampPrimitive,
-  TimezonePrimitive,
-  TransactionIdPrimitive,
-  TtclidPrimitive,
-  UtcTimestampPrimitive,
-  WeekdayPrimitive
-} from './primitives.js';
+import { CampaignIdPrimitive } from './CampaignIdPrimitive.js';
+import { CityPrimitive } from './CityPrimitive.js';
+import { ClickIdPrimitive } from './ClickIdPrimitive.js';
+import { CountryPrimitive } from './CountryPrimitive.js';
+import { FbclidPrimitive } from './FbclidPrimitive.js';
+import { GclidPrimitive } from './GclidPrimitive.js';
+import { LatitudePrimitive } from './LatitudePrimitive.js';
+import { LeadIdPrimitive } from './LeadIdPrimitive.js';
+import { LocalHourPrimitive } from './LocalHourPrimitive.js';
+import { LongitudePrimitive } from './LongitudePrimitive.js';
+import { MsclkidPrimitive } from './MsclkidPrimitive.js';
+import { OfferIdPrimitive } from './OfferIdPrimitive.js';
+import { PlatformPrimitive } from './PlatformPrimitive.js';
+import { PostalCodePrimitive } from './PostalCodePrimitive.js';
+import { RecordTypePrimitive } from './RecordTypePrimitive.js';
+import { RegionPrimitive } from './RegionPrimitive.js';
+import { SourceFileIdPrimitive } from './SourceFileIdPrimitive.js';
+import { SourceRowNumberPrimitive } from './SourceRowNumberPrimitive.js';
+import { SourceSystemPrimitive } from './SourceSystemPrimitive.js';
+import { SubidPrimitive } from './SubidPrimitive.js';
+import { TimestampPrimitive } from './TimestampPrimitive.js';
+import { TimezonePrimitive } from './TimezonePrimitive.js';
+import { TransactionIdPrimitive } from './TransactionIdPrimitive.js';
+import { TtclidPrimitive } from './TtclidPrimitive.js';
+import { UtcTimestampPrimitive } from './UtcTimestampPrimitive.js';
+import { WeekdayPrimitive } from './WeekdayPrimitive.js';
 
 // ── GeoPointBlock ────────────────────────────────────────────────────────────
 // WGS-84 geo-point pattern from TRD §domain-model.

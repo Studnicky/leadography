@@ -13,7 +13,7 @@
  * @module
  */
 
+import { AllPrimitives } from './AllPrimitives.js';
 import { AllBlocks } from './blocks.js';
-import { AllPrimitives } from './primitives.js';
 
 export const AllReferences = [...AllPrimitives, ...AllBlocks];

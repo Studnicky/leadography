@@ -2,16 +2,20 @@ import type { GlobeViewState, MapViewState, PickingInfo } from '@deck.gl/core';
 
 import { _GlobeView, FlyToInterpolator, MapView } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
+import { DeckMapController } from '../dpad/DeckMapController.js';
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { useStageController } from '../stage/useStageController.js';
 import { DaypartFilter } from './DaypartFilter.js';
 import { GeoFilter } from './GeoFilter.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
+import { MapLegend } from './MapLegend.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WORLD_COUNTRIES } from './worldCountries.js';
 
@@ -27,26 +31,6 @@ const INITIAL_VIEW_STATE: ViewStateType = {
   'longitude': 0,
   'pitch': 0,
   'zoom': 1.2
-};
-
-// ── Toggle button style (stable reference) ────────────────────────────────────
-
-const TOGGLE_STYLE: React.CSSProperties = {
-  'background': 'color-mix(in srgb, var(--background) 85%, transparent)',
-  'border': '1px solid var(--border)',
-  'borderRadius': '4px',
-  'color': 'var(--primary)',
-  'cursor': 'pointer',
-  'fontFamily': 'monospace',
-  'fontSize': '11px',
-  'fontWeight': 'bold',
-  'letterSpacing': '0.08em',
-  'padding': '6px 14px',
-  'position': 'absolute',
-  'right': '12px',
-  'textTransform': 'uppercase',
-  'top': '12px',
-  'zIndex': 10
 };
 
 // ── Haversine-based transition duration ────────────────────────────────────
@@ -170,7 +154,7 @@ export function LeadoMap(): React.JSX.Element {
     });
   }, [is3D]);
 
-  const palette: PaletteArtifact['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
+  const palette: PaletteArtifactType['rgba'] | null = state.palette !== null ? state.palette.rgba : null;
   const layers = useMemo(
     () => { const result = LeadoLayerFactory.build({
       'animTimeMs': animTimeMs,
@@ -191,6 +175,34 @@ export function LeadoMap(): React.JSX.Element {
     [is3D]
   );
 
+  const setViewStateFn = useCallback(
+    (updater: (prev: ViewStateType) => ViewStateType) => { setViewState(updater); },
+    []
+  );
+
+  const mapController = useMemo(
+    () => {return new DeckMapController(
+      setViewStateFn,
+      () => { const result = pocketsRef.current; return result; }
+    );},
+    [setViewStateFn]
+  );
+
+  const globeController = useMemo(
+    () => {return new DeckGlobeController(
+      setViewStateFn,
+      () => { const result = pocketsRef.current; return result; }
+    );},
+    [setViewStateFn]
+  );
+
+  const stageController = useStageController();
+  useEffect(() => {
+    const ctrl = is3D ? globeController : mapController;
+    stageController?.set(ctrl);
+    return () => { stageController?.set(null); };
+  }, [is3D, mapController, globeController, stageController]);
+
   return (
     <div style={CONTAINER_STYLE}>
       <DeckGL
@@ -209,14 +221,7 @@ export function LeadoMap(): React.JSX.Element {
         viewState={viewState}
         views={view}
       />
-      <button
-        onClick={() => { const result = dispatch({ 'mode': is3D ? '2d' : '3d', 'type': 'SET_MAP_MODE' });
-          return result; }}
-        style={TOGGLE_STYLE}
-        type='button'
-      >
-        {is3D ? '2D' : '3D'}
-      </button>
+      <MapLegend />
     </div>
   );
 }

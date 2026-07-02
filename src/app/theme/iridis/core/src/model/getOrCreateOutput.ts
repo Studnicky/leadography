@@ -1,8 +1,8 @@
 /**
- * Fetch-or-init helpers for plugin output and metadata slots.
+ * Fetch-or-init helper for plugin output slots.
  *
- * Each plugin writes its own slot in state.outputs / state.metadata.
- * These helpers create the slot object on first access and return it
+ * Each plugin writes its own slot in state.outputs.
+ * This helper creates the slot object on first access and returns it
  * so subsequent emit tasks in the same plugin family share the same reference.
  *
  * The returned type is `Record<string, unknown>` — plugin tasks cast
@@ -22,18 +22,5 @@ export function getOrCreateOutput(
   }
   const fresh: Record<string, unknown> = {};
   state.outputs[key] = fresh;
-  return fresh;
-}
-
-export function getOrCreateMetadata(
-  state: PaletteStateInterface,
-  key:   string
-): Record<string, unknown> {
-  const existing = state.metadata[key];
-  if (existing !== null && existing !== undefined) {
-    return existing as Record<string, unknown>;
-  }
-  const fresh: Record<string, unknown> = {};
-  state.metadata[key] = fresh;
   return fresh;
 }

@@ -7,12 +7,16 @@
 
 import { useState } from 'react';
 
-import type { SourceDetectionType } from '../machine/AppState.js';
+import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 
 import { useAppState } from '../react/useAppState.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
+import { Select } from '../ui/Select.js';
+import { SelectContent } from '../ui/SelectContent.js';
+import { SelectItem } from '../ui/SelectItem.js';
+import { SelectTrigger } from '../ui/SelectTrigger.js';
+import { SelectValue } from '../ui/SelectValue.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 

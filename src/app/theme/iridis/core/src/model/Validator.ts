@@ -1,37 +1,37 @@
 import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
 
 import type {
-  ValidationErrorInterface,
-  ValidationResultInterface
+  ValidationErrorInterfaceType,
+  ValidationResultInterfaceType
 } from '../types/index.ts';
+import type { SchemaInterfaceType } from './SchemaInterfaceType.ts';
 
-import { ColorRecordSchema }  from './ColorRecordSchema.ts';
-import { InputSchema }        from './InputSchema.ts';
-import { PaletteStateSchema } from './PaletteStateSchema.ts';
-import { PluginSchema }       from './PluginSchema.ts';
-import { RoleSchemaSchema }   from './RoleSchemaSchema.ts';
-import { TaskManifestSchema } from './TaskManifestSchema.ts';
+import { ColorRecordSchema }      from './ColorRecordSchema.ts';
+import { InputSchema }            from './InputSchema.ts';
+import { PaletteStateSchema }     from './PaletteStateSchema.ts';
+import { PluginSchema }           from './PluginSchema.ts';
+import { RoleSchemaSchema }       from './RoleSchemaSchema.ts';
+import { TaskManifestSchema }     from './TaskManifestSchema.ts';
 
 /**
- * A JSON Schema object acceptable to this validator.
- * Kept for backwards-compatible surface of `SchemaInterface`.
+ * Builds a configured ajv instance with the shared schema registry.
  */
-export type SchemaInterface = Record<string, unknown>;
-
-function makeAjv(): Ajv {
-  const ajv = new Ajv({
-    'allErrors':        true,
-    'removeAdditional': false,
-    'strict':           false
-  });
-  // Register all cross-referenced schemas up front
-  ajv.addSchema(ColorRecordSchema);
-  ajv.addSchema(InputSchema);
-  ajv.addSchema(PaletteStateSchema);
-  ajv.addSchema(PluginSchema);
-  ajv.addSchema(RoleSchemaSchema);
-  ajv.addSchema(TaskManifestSchema);
-  return ajv;
+class AjvFactory {
+  static make(): Ajv {
+    const ajv = new Ajv({
+      'allErrors':        true,
+      'removeAdditional': false,
+      'strict':           false
+    });
+    // Register all cross-referenced schemas up front
+    ajv.addSchema(ColorRecordSchema);
+    ajv.addSchema(InputSchema);
+    ajv.addSchema(PaletteStateSchema);
+    ajv.addSchema(PluginSchema);
+    ajv.addSchema(RoleSchemaSchema);
+    ajv.addSchema(TaskManifestSchema);
+    return ajv;
+  }
 }
 
 /**
@@ -49,11 +49,11 @@ function normalisePath(instancePath: string, keyword: string, params: Record<str
     const missing = params['missingProperty'] as string | undefined;
     if (missing !== undefined) {
       const base = instancePath.replace(/^\//, '').replace(/\//g, '.');
-      return base ? `${base}.${missing}` : missing;
+      return base === '' ? missing : `${base}.${missing}`;
     }
   }
 
-  if (!instancePath) { return ''; }
+  if (instancePath === '') { return ''; }
 
   const segments = instancePath.replace(/^\//, '').split('/');
   let result = '';
@@ -66,6 +66,92 @@ function normalisePath(instancePath: string, keyword: string, params: Record<str
   }
   return result;
 }
+
+class AdditionalProperties {
+  static format(params: Record<string, unknown>, _value: unknown): string {
+    const prop = params['additionalProperty'] as string;
+    return `additional property "${prop}" is not allowed`;
+  }
+}
+
+class Enum {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const allowed = params['allowedValues'] as unknown[];
+    return `expected one of [${allowed.join(', ')}], got ${String(value)}`;
+  }
+}
+
+class Maximum {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const limit = params['limit'] as number;
+    return `${String(value)} is greater than maximum ${limit}`;
+  }
+}
+
+class MaxItems {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const limit  = params['limit'] as number;
+    const actual = Array.isArray(value) ? value.length : 0;
+    return `array length ${actual} is greater than maxItems ${limit}`;
+  }
+}
+
+class Minimum {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const limit = params['limit'] as number;
+    return `${String(value)} is less than minimum ${limit}`;
+  }
+}
+
+class MinItems {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const limit  = params['limit'] as number;
+    const actual = Array.isArray(value) ? value.length : 0;
+    return `array length ${actual} is less than minItems ${limit}`;
+  }
+}
+
+class Pattern {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const pattern = params['pattern'] as string;
+    return `value "${String(value)}" does not match pattern ${pattern}`;
+  }
+}
+
+class Required {
+  static format(params: Record<string, unknown>, _value: unknown): string {
+    const prop = params['missingProperty'] as string;
+    return `required property "${prop}" is missing`;
+  }
+}
+
+class Type {
+  static format(params: Record<string, unknown>, value: unknown): string {
+    const expected = (params['type'] as string | string[]);
+    const expectedStr = Array.isArray(expected) ? expected.join(' | ') : expected;
+    let actual: string;
+    if (value === null) {
+      actual = 'null';
+    } else if (Array.isArray(value)) {
+      actual = 'array';
+    } else {
+      actual = typeof value;
+    }
+    return `expected ${expectedStr}, got ${actual}`;
+  }
+}
+
+const MESSAGE_FORMATTERS: Record<string, (params: Record<string, unknown>, value: unknown) => string> = {
+  'additionalProperties': AdditionalProperties.format,
+  'enum':                 Enum.format,
+  'maximum':              Maximum.format,
+  'maxItems':             MaxItems.format,
+  'minimum':              Minimum.format,
+  'minItems':             MinItems.format,
+  'pattern':              Pattern.format,
+  'required':             Required.format,
+  'type':                 Type.format
+};
 
 /**
  * Normalise an ajv error message to the legacy format the existing tests
@@ -89,80 +175,30 @@ function normaliseMessage(
 ): string {
   const params = e.params as Record<string, unknown>;
 
-  switch (e.keyword) {
-    case 'additionalProperties': {
-      const prop = params['additionalProperty'] as string;
-      return `additional property "${prop}" is not allowed`;
-    }
-
-    case 'enum': {
-      const allowed = params['allowedValues'] as unknown[];
-      return `expected one of [${allowed.join(', ')}], got ${String(value)}`;
-    }
-
-    case 'maximum': {
-      const limit = params['limit'] as number;
-      return `${String(value)} is greater than maximum ${limit}`;
-    }
-
-    case 'maxItems': {
-      const limit  = params['limit'] as number;
-      const actual = Array.isArray(value) ? value.length : 0;
-      return `array length ${actual} is greater than maxItems ${limit}`;
-    }
-
-    case 'minimum': {
-      const limit = params['limit'] as number;
-      return `${String(value)} is less than minimum ${limit}`;
-    }
-
-    case 'minItems': {
-      const limit  = params['limit'] as number;
-      const actual = Array.isArray(value) ? value.length : 0;
-      return `array length ${actual} is less than minItems ${limit}`;
-    }
-
-    case 'pattern': {
-      const pattern = params['pattern'] as string;
-      return `value "${String(value)}" does not match pattern ${pattern}`;
-    }
-
-    case 'required': {
-      const prop = params['missingProperty'] as string;
-      return `required property "${prop}" is missing`;
-    }
-
-    case 'type': {
-      const expected = (params['type'] as string | string[]);
-      const expectedStr = Array.isArray(expected) ? expected.join(' | ') : expected;
-      const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
-      return `expected ${expectedStr}, got ${actual}`;
-    }
-
-    default:
-      return e.message ?? 'validation error';
-  }
+  return MESSAGE_FORMATTERS[e.keyword]?.(params, value) ?? e.message ?? 'validation error';
 }
 
 /**
- * Resolve the actual data value at the instancePath for an ajv error.
+ * Resolves the actual data value at the instancePath for an ajv error.
  * Used to produce legacy-style messages that reference the actual value.
  */
-function resolveValue(root: unknown, instancePath: string): unknown {
-  if (!instancePath) { return root; }
-  const segments = instancePath.replace(/^\//, '').split('/');
-  let current: unknown = root;
-  for (const seg of segments) {
-    if (current === null || current === undefined) { return undefined; }
-    if (typeof current === 'object' && !Array.isArray(current)) {
-      current = (current as Record<string, unknown>)[seg];
-    } else if (Array.isArray(current)) {
-      current = current[Number(seg)];
-    } else {
-      return undefined;
+class Value {
+  static resolve(root: unknown, instancePath: string): unknown {
+    if (instancePath === '') { return root; }
+    const segments = instancePath.replace(/^\//, '').split('/');
+    let current: unknown = root;
+    for (const seg of segments) {
+      if (current === null || current === undefined) { return undefined; }
+      if (typeof current === 'object' && !Array.isArray(current)) {
+        current = (current as Record<string, unknown>)[seg];
+      } else if (Array.isArray(current)) {
+        current = current[Number(seg)];
+      } else {
+        return undefined;
+      }
     }
+    return current;
   }
-  return current;
 }
 
 /**
@@ -180,11 +216,11 @@ export class Validator {
   private readonly cache: WeakMap<object, ValidateFunction>;
 
   constructor() {
-    this.ajv   = makeAjv();
+    this.ajv   = AjvFactory.make();
     this.cache = new WeakMap();
   }
 
-  validate(schema: SchemaInterface, value: unknown): ValidationResultInterface {
+  validate(schema: SchemaInterfaceType, value: unknown): ValidationResultInterfaceType {
     let fn = this.cache.get(schema);
     if (fn === undefined) {
       fn = this.ajv.compile(schema);
@@ -196,10 +232,10 @@ export class Validator {
       return { 'errors': [], 'valid': true };
     }
 
-    const errors: ValidationErrorInterface[] = (fn.errors ?? []).map((e) => {
+    const errors: ValidationErrorInterfaceType[] = (fn.errors ?? []).map((e) => {
       const params = e.params as Record<string, unknown>;
       const path   = normalisePath(e.instancePath, e.keyword, params);
-      const actual = resolveValue(value, e.instancePath);
+      const actual = Value.resolve(value, e.instancePath);
       const msg    = normaliseMessage(e, actual);
       return { 'message': msg, 'path': path };
     });
@@ -211,7 +247,7 @@ export class Validator {
    * Attempt to compile a schema to verify it is well-formed.
    * Returns true if the schema compiles without error, false otherwise.
    */
-  tryCompile(schema: SchemaInterface): boolean {
+  tryCompile(schema: SchemaInterfaceType): boolean {
     try {
       this.ajv.compile(schema);
       return true;
@@ -220,5 +256,3 @@ export class Validator {
     }
   }
 }
-
-export const validator = new Validator();

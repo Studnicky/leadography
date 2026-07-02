@@ -6,7 +6,7 @@ import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
 import { ArcLayer, GeoJsonLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
 
-import type { PaletteArtifact } from '../theme/paletteTypes.js';
+import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { GeoFilter } from './GeoFilter.js';
@@ -59,7 +59,7 @@ const FALLBACK_OCEAN: Color = [6, 12, 22, 255];
 const FALLBACK_LAND: Color = [17, 26, 41, 255];
 const FALLBACK_LAND_LINE: Color = [42, 58, 84, 160];
 /** Tier base or faint color from palette with FALLBACK_TIER fallback. */
-function nodeFill(pocket: PocketType, palette: PaletteArtifact['rgba']): Color {
+function nodeFill(pocket: PocketType, palette: PaletteArtifactType['rgba']): Color {
   const tierKey: Record<Protocol.LeadTierType, string> = {
     'poison': 'tier-poison-base',
     'scale': 'tier-scale-base',
@@ -77,7 +77,7 @@ function nodeFill(pocket: PocketType, palette: PaletteArtifact['rgba']): Color {
 }
 
 /** Tier base color from palette with FALLBACK_TIER fallback. */
-function tierColor(tier: Protocol.LeadTierType, palette: PaletteArtifact['rgba'] | null): Color {
+function tierColor(tier: Protocol.LeadTierType, palette: PaletteArtifactType['rgba'] | null): Color {
   if (palette === null) { return FALLBACK_TIER[tier]; }
   const key = `tier-${tier}-base`;
   return palette[key] ?? FALLBACK_TIER[tier];
@@ -102,7 +102,7 @@ export class LeadoLayerFactory {
     'countries': FeatureCollection<Geometry> | null;
     'currentTime': number;
     'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
-    'palette': PaletteArtifact['rgba'] | null;
+    'palette': PaletteArtifactType['rgba'] | null;
     'pockets': PocketType[];
     'selectedPocketId': string | null;
     'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
@@ -130,7 +130,7 @@ export class LeadoLayerFactory {
     return layers;
   }
 
-  static trips(trips: Protocol.TripPathType[], currentTime: number, palette: PaletteArtifact['rgba'] | null): Layer {
+  static trips(trips: Protocol.TripPathType[], currentTime: number, palette: PaletteArtifactType['rgba'] | null): Layer {
     const data: TripDatumType[] = trips.map((t) => {
       return {
         'path': [[t.fromLng, t.fromLat], [t.toLng, t.toLat]] as [number, number][],
@@ -154,7 +154,7 @@ export class LeadoLayerFactory {
   }
 
   /** Dark ocean sphere + country landmasses — the worldmonitor-style backdrop. */
-  static basemap(countries: FeatureCollection<Geometry> | null, palette: PaletteArtifact['rgba'] | null): Layer[] {
+  static basemap(countries: FeatureCollection<Geometry> | null, palette: PaletteArtifactType['rgba'] | null): Layer[] {
     const oceanColor: Color = palette?.['map-ocean'] ?? FALLBACK_OCEAN;
     const landColor: Color = palette?.['map-land'] ?? FALLBACK_LAND;
     const landLineColor: Color = palette?.['map-land-line'] ?? FALLBACK_LAND_LINE;
@@ -191,11 +191,11 @@ export class LeadoLayerFactory {
    */
   private static heatmap(
     pockets: PocketType[],
-    palette: PaletteArtifact['rgba'] | null
+    palette: PaletteArtifactType['rgba'] | null
   ): Layer[] {
     if (pockets.length === 0) { return []; }
-    const scaleColor: Color = palette?.['tier-scale-base'] ?? FALLBACK_TIER['scale'];
-    const poisonColor: Color = palette?.['tier-poison-base'] ?? FALLBACK_TIER['poison'];
+    const scaleColor: Color = palette?.['tier-scale-base'] ?? FALLBACK_TIER.scale;
+    const poisonColor: Color = palette?.['tier-poison-base'] ?? FALLBACK_TIER.poison;
     const [sr, sg, sb] = rgbOf(scaleColor);
     const [pr, pg, pb] = rgbOf(poisonColor);
     const scalePockets = pockets.filter((p) => { return p.tier !== 'poison'; });
@@ -206,7 +206,8 @@ export class LeadoLayerFactory {
         'colorRange': [[sr, sg, sb, 0], [sr, sg, sb, 128], [sr, sg, sb, 210]],
         'data': scalePockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
-        'getWeight': (d: PocketType) => { return Math.log1p(d.count); },
+        'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
+          return result; },
         'id': 'heat-scale',
         'radiusPixels': 40
       }));
@@ -216,7 +217,8 @@ export class LeadoLayerFactory {
         'colorRange': [[pr, pg, pb, 0], [pr, pg, pb, 128], [pr, pg, pb, 210]],
         'data': poisonPockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
-        'getWeight': (d: PocketType) => { return Math.log1p(d.count); },
+        'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
+          return result; },
         'id': 'heat-poison',
         'radiusPixels': 40
       }));
@@ -229,7 +231,7 @@ export class LeadoLayerFactory {
    * always visible when zoomed out, scaling up as the user zooms in. Inferred
    * geo is fainter and ring-outlined so it never reads as a precise pocket.
    */
-  static nodes(pockets: PocketType[], palette: PaletteArtifact['rgba'] | null): Layer {
+  static nodes(pockets: PocketType[], palette: PaletteArtifactType['rgba'] | null): Layer {
     const pal = palette ?? {};
     const props: ScatterplotLayerProps<PocketType> = {
       'data': pockets,
@@ -248,7 +250,7 @@ export class LeadoLayerFactory {
     return new ScatterplotLayer(props);
   }
 
-  static arcs(pockets: PocketType[], palette: PaletteArtifact['rgba'] | null): Layer {
+  static arcs(pockets: PocketType[], palette: PaletteArtifactType['rgba'] | null): Layer {
     const data = LeadoLayerFactory.arcData(pockets);
     const props: ArcLayerProps<ArcDatumType> = {
       'data': data,
@@ -293,7 +295,7 @@ export class LeadoLayerFactory {
     buckets: Protocol.TimelineBucketType[],
     animTimeMs: number,
     range: { 'maxMs': number; 'minMs': number },
-    palette: PaletteArtifact['rgba'] | null
+    palette: PaletteArtifactType['rgba'] | null
   ): Layer {
     const halfLifeMs = (range.maxMs - range.minMs) / 12;
     const data: TimelineCentroidDatumType[] = [];
@@ -327,7 +329,7 @@ export class LeadoLayerFactory {
    * in cyan above the normal pocket nodes. Visible only when drilldownMapScope
    * is non-null (i.e. a drilldown:map result has arrived).
    */
-  static drilldownScopeLayer(points: Protocol.MapPointType[], palette: PaletteArtifact['rgba'] | null): Layer {
+  static drilldownScopeLayer(points: Protocol.MapPointType[], palette: PaletteArtifactType['rgba'] | null): Layer {
     const props: ScatterplotLayerProps<Protocol.MapPointType> = {
       'data': points,
       'getFillColor': palette?.['map-drilldown-scope'] ?? [0, 220, 255, 200],

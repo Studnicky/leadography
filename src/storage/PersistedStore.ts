@@ -7,7 +7,7 @@
  *
  * Lifecycle:
  *   - `subscribe(listener)` — registers a listener; returns an unsubscribe fn.
- *   - Listeners receive a `StoreEvent<T>` on every `set` and `clear`.
+ *   - Listeners receive a `StoreEventType<T>` on every `set` and `clear`.
  *
  * Static utilities:
  *   - `PersistedStore.clearAll()` — removes every app localStorage key in
@@ -17,17 +17,22 @@
  * @module
  */
 
+import type { StoreEventType } from './StoreEventType.js';
+import type { StoreListenerType } from './StoreListenerType.js';
+
 import { StorageKeys } from './StorageKeys.js';
 
-export type StoreEvent<T> =
-  | { readonly 'type': 'set'; readonly 'value': T }
-  | { readonly 'type': 'clear' };
-
-export type StoreListener<T> = (event: StoreEvent<T>) => void;
+const removeStorageKey = (key: string): void => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // localStorage unavailable — nothing to clear
+  }
+};
 
 export class PersistedStore<T> {
   readonly #key: string;
-  readonly #listeners: Set<StoreListener<T>> = new Set();
+  readonly #listeners: Set<StoreListenerType<T>> = new Set();
 
   constructor(key: string) {
     this.#key = key;
@@ -61,12 +66,12 @@ export class PersistedStore<T> {
     this.#notify({ 'type': 'clear' });
   }
 
-  subscribe(listener: StoreListener<T>): () => void {
+  subscribe(listener: StoreListenerType<T>): () => void {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   }
 
-  #notify(event: StoreEvent<T>): void {
+  #notify(event: StoreEventType<T>): void {
     for (const listener of this.#listeners) {
       listener(event);
     }
@@ -80,11 +85,7 @@ export class PersistedStore<T> {
    */
   static clearAll(): void {
     for (const key of Object.values(StorageKeys)) {
-      try {
-        localStorage.removeItem(key);
-      } catch {
-        // localStorage unavailable — nothing to clear
-      }
+      removeStorageKey(key);
     }
   }
 }

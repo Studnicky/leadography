@@ -16,7 +16,11 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, SchemaMappingProposalType, SourceDetectionType, TableViewStateType, ToastType } from './AppState.js';
+import type { AppStateType } from './AppStateType.js';
+import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
+import type { SourceDetectionType } from './SourceDetectionType.js';
+import type { TableViewStateType } from './TableViewStateType.js';
+import type { ToastType } from './ToastType.js';
 
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
@@ -37,11 +41,13 @@ class InitialState {
     return {
       'anomalies': [],
       'askHits': [],
+      'cameraCommand': null,
       'cameraTarget': null,
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
+      'drilldownCounters': null,
       'drilldownMapScope': null,
       'drilldownPocketId': null,
       'drilldownTree': null,
@@ -49,6 +55,7 @@ class InitialState {
       'experimentPending': null,
       'experimentResult': null,
       'genConfig': GenConfigEntity.DEFAULTS,
+      'graphFocusRequest': null,
       'groupBy': [],
       'ingestProgress': new Map(),
       'insightCatalog': [],
@@ -141,6 +148,14 @@ const REDUCERS: ReducerMapType = {
     return { 'effects': [{ 'message': message, 'variant': 'sendWorker' }], 'state': state };
   },
 
+  'CAMERA_CONTROL': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'cameraCommand': { 'action': event.action, 'nonce': state.cameraCommand === null ? 1 : state.cameraCommand.nonce + 1 }
+    }
+  };},
+
   'CLEAR': (state) => {return {
     'effects': [{ 'message': { 'type': 'clear' }, 'variant': 'sendWorker' }],
     'state': { ...state, 'cameraTarget': null }
@@ -173,7 +188,7 @@ const REDUCERS: ReducerMapType = {
 
   'CLOSE_DRILLDOWN': (state) => {return {
     'effects': [],
-    'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
+    'state': { ...state, 'drilldownCounters': null, 'drilldownMapScope': null, 'drilldownPocketId': null, 'drilldownTree': null }
   };},
 
   'CONFIRM_MAPPING': (state, event) => {
@@ -239,7 +254,7 @@ const REDUCERS: ReducerMapType = {
     }
     return {
       'effects': [],
-      'state': { ...state, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
+      'state': { ...state, 'drilldownCounters': payload.counters, 'drilldownMapScope': null, 'drilldownPocketId': payload.pocketId, 'drilldownTree': payload.groupRoot }
     };
   },
 
@@ -282,6 +297,14 @@ const REDUCERS: ReducerMapType = {
   'FLY_TO': (state, event) => {return {
     'effects': [],
     'state': { ...state, 'cameraTarget': { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom } }
+  };},
+
+  'FOCUS_POCKET': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'graphFocusRequest': { 'nonce': (state.graphFocusRequest?.nonce ?? 0) + 1, 'pocketId': event.pocketId }
+    }
   };},
 
   'GEN_CONFIG_CHANGE': (state, event) => {

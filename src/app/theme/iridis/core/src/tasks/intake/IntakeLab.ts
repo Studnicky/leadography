@@ -1,9 +1,9 @@
 import type {
-  ColorRecordInterface,
+  ColorRecordInterfaceType,
   PaletteStateInterface,
   PipelineContextInterface,
   TaskInterface,
-  TaskManifestInterface
+  TaskManifestInterfaceType
 } from '../../types/index.ts';
 
 import { clamp01 } from '../../math/Clamp01.ts';
@@ -68,6 +68,18 @@ function labToRgb(l: number, a: number, b: number): [number, number, number] {
 }
 
 /**
+ * Attempts to parse a single color record, returning `null` on failure.
+ * Extracted so the run() loop contains no try/catch (V8 optimization).
+ */
+function tryParseLabEntry(task: IntakeLab, raw: unknown): ColorRecordInterfaceType | null {
+  try {
+    return task.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Intake task that consumes `{l, a, b}` CIE Lab literals (D65 white
  * point) and converts them through XYZ → linear sRGB → gamma-encoded
  * sRGB. The disambiguation guard rejects entries that also carry HSL
@@ -75,10 +87,10 @@ function labToRgb(l: number, a: number, b: number): [number, number, number] {
  * intakes. Non-Lab input throws when using the strict `intake:lab`
  * task. Use `intake:any` for tolerant dispatch.
  */
-export class IntakeLab implements TaskInterface {
+class IntakeLab implements TaskInterface {
   readonly 'name' = 'intake:lab';
 
-  readonly 'manifest': TaskManifestInterface = {
+  readonly 'manifest': TaskManifestInterfaceType = {
     'description': 'Parses {l,a,b} CIE Lab D65 into ColorRecord entries. Throws on non-Lab input.',
     'name':        'intake:lab',
     'reads':       ['input.colors'],
@@ -90,23 +102,21 @@ export class IntakeLab implements TaskInterface {
    * a valid `{l,a,b}` object or carries conflicting format keys.
    * Used by IntakeAny for format dispatch (via try/catch).
    */
-  parse(raw: unknown): ColorRecordInterface {
+  parse(raw: unknown): ColorRecordInterfaceType {
     if (!isLabInput(raw)) {
       throw new Error(`intake:lab — expected {l,a,b} object, got ${typeof raw}`);
     }
 
     const { a, b, l } = raw;
     const [r, g, bv] = labToRgb(l, a, b);
-    return colorRecordFactory.fromRgb(r, g, bv, 1, 'lab');
+    return colorRecordFactory.fromRgb(r, g, bv, { 'alpha': 1, 'sourceFormat': 'lab' });
   }
 
   run(state: PaletteStateInterface, ctx: PipelineContextInterface): void {
     for (let i = 0; i < state.input.colors.length; i++) {
       const raw = state.input.colors[i];
-      let record: ColorRecordInterface;
-      try {
-        record = this.parse(raw);
-      } catch {
+      const record = tryParseLabEntry(this, raw);
+      if (record === null) {
         throw new Error(
           `intake:lab — entry at index ${i} is not a CIE Lab object. ` +
           'Expected {l, a, b} without conflicting format keys (r, s, c, h). ' +

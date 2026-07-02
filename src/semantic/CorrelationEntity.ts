@@ -16,7 +16,9 @@ import type { FromSchema } from '../schemas/FromSchema.js';
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
-import { CountPrimitive, LabelPrimitive, NormalizedScorePrimitive } from '../schemas/primitives.js';
+import { CountPrimitive } from '../schemas/CountPrimitive.js';
+import { LabelPrimitive } from '../schemas/LabelPrimitive.js';
+import { NormalizedScorePrimitive } from '../schemas/NormalizedScorePrimitive.js';
 import { ProvenanceEntity } from './ProvenanceEntity.js';
 
 // ---------------------------------------------------------------------------

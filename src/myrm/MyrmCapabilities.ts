@@ -240,18 +240,23 @@ export namespace MyrmCapabilities {
         'description': 'Args for the trace-lineage query capability.',
         'examples': [
           { 'entityIri': 'urn:leadography:record:click:abc123' },
-          { 'entityIri': 'urn:leadography:record:lead:xyz789' }
+          { 'entityIri': 'urn:leadography:record:lead:xyz789' },
+          { 'pocketId': 'geo:us:tx:dallas' }
         ],
         'properties': {
           'entityIri': {
             'description': 'Absolute IRI of the entity or record to trace. Returns its identity cluster (transitive owl:sameAs) and provenance lineage (transitive prov:wasDerivedFrom ancestors).',
             'type': 'string'
+          },
+          'pocketId': {
+            'description': 'A pocket identifier the user can see in the UI (e.g. from the Pockets tab or a map click). When entityIri is omitted, the capability resolves a sample record IRI from this pocket automatically.',
+            'type': 'string'
           }
         },
-        'required': ['entityIri'],
+        'required': [],
         'type': 'object'
       },
-      'description': 'Use when the user wants to understand how a record or entity relates to others — which records are coreferent (the same entity via owl:sameAs) and which records this record was derived from (the provenance ancestry chain). Queries the identity and provenance named graphs using transitive property paths.',
+      'description': 'Use when the user wants to understand how a record or entity relates to others — which records are coreferent (the same entity via owl:sameAs) and which records this record was derived from (the provenance ancestry chain). Pass either an explicit entityIri, or a pocketId (the capability resolves a sample record IRI from that pocket automatically — prefer pocketId since users can see pocket ids but not raw entity IRIs). Queries the identity and provenance named graphs using transitive property paths.',
       'name': 'trace-lineage',
       'type': 'query'
     },
@@ -378,19 +383,95 @@ export namespace MyrmCapabilities {
         '$id': 'urn:leadography:myrm:args:set-map-mode',
         'additionalProperties': false,
         'description': 'Args for the set-map-mode command capability.',
-        'examples': [{ 'mode': '3d' }, { 'mode': '2d' }],
+        'examples': [{ 'mode': '3d' }, { 'mode': '2d' }, { 'mode': 'graph' }],
         'properties': {
           'mode': {
-            'description': 'Map display mode: 2d for flat top-down view, 3d for perspective globe view.',
-            'enum': ['2d', '3d'],
+            'description': 'Map display mode: 2d for flat top-down view, 3d for perspective globe view, graph for the data-relationship graph explorer.',
+            'enum': ['2d', '3d', 'graph'],
             'type': 'string'
           }
         },
         'required': ['mode'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to switch the map between flat (2D) and perspective globe (3D) view. Pass mode 2d or 3d.',
+      'description': 'Use when the user wants to switch the main stage between flat map (2d), perspective globe (3d), and data-graph explorer (graph) views. Pass mode 2d, 3d, or graph.',
       'name': 'set-map-mode',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:fit-view',
+        'additionalProperties': false,
+        'description': 'Args for the fit-view command capability.',
+        'examples': [{}],
+        'properties': {},
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to fit or frame all visible data in the active stage view (2d map, 3d globe, or graph explorer). Takes no args.',
+      'name': 'fit-view',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:focus-pocket',
+        'additionalProperties': false,
+        'description': 'Args for the focus-pocket command capability.',
+        'examples': [{ 'pocketId': 'geo:us:tx:dallas' }],
+        'properties': {
+          'pocketId': {
+            'description': 'The pocket identifier whose node to center and zoom on in the graph explorer.',
+            'type': 'string'
+          }
+        },
+        'required': ['pocketId'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to center and zoom the graph explorer on a specific pocket\'s node. Only takes effect in graph mode.',
+      'name': 'focus-pocket',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:pan-view',
+        'additionalProperties': false,
+        'description': 'Args for the pan-view command capability.',
+        'examples': [{ 'direction': 'up' }, { 'direction': 'left' }],
+        'properties': {
+          'direction': {
+            'description': 'The direction to pan the active stage view one step.',
+            'enum': ['down', 'left', 'right', 'up'],
+            'type': 'string'
+          }
+        },
+        'required': ['direction'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to pan the active stage view (map, globe, or graph) one step up, down, left, or right.',
+      'name': 'pan-view',
+      'type': 'command'
+    },
+
+    {
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:zoom-view',
+        'additionalProperties': false,
+        'description': 'Args for the zoom-view command capability.',
+        'examples': [{ 'direction': 'in' }, { 'direction': 'out' }],
+        'properties': {
+          'direction': {
+            'description': 'Zoom the active stage view in or out one step.',
+            'enum': ['in', 'out'],
+            'type': 'string'
+          }
+        },
+        'required': ['direction'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to zoom the active stage view (map, globe, or graph) in or out one step.',
+      'name': 'zoom-view',
       'type': 'command'
     },
 

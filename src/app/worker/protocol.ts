@@ -472,6 +472,88 @@ export namespace Protocol {
   };
 
   /**
+   * A typed node in a graph subgraph — ontology class, human label, optional
+   * decoded recordType discriminator, and a property bag for inspector rendering.
+   */
+  export type GraphNodeType = {
+    /** Ontology entity class IRI (e.g. `urn:leadography:entity:click`). */
+    'class': string;
+    /** Subject IRI. */
+    'iri': string;
+    /** Human-readable label built from the entity's key field. */
+    'label': string;
+    /** Decoded property bag; present when the entity decoded cleanly. */
+    'properties'?: Record<string, null | number | string>;
+    /** Fast recordType discriminator (e.g. `click_fact`); absent for unknown nodes. */
+    'recordType'?: string;
+  };
+
+  /** A typed edge in a graph subgraph — source, destination, predicate, and human label. */
+  export type GraphEdgeType = {
+    /** Destination subject IRI. */
+    'dst': string;
+    /** Predicate IRI. */
+    'predicate': string;
+    /** Short human relation label (e.g. `"identity"`, `"click"`, `"campaign"`). */
+    'predicateLabel': string;
+    /** Source subject IRI. */
+    'src': string;
+  };
+
+  /**
+   * A typed subgraph around a root entity — nodes with ontology class and human
+   * label, edges with predicate IRI and human relation label.
+   */
+  export type GraphSubgraphType = {
+    /** BFS depth actually traversed (≤ the requested depth). */
+    'depth': number;
+    /** Typed, labeled edges discovered during BFS. */
+    'edges': GraphEdgeType[];
+    /** Typed, labeled nodes (deduplicated by IRI). */
+    'nodes': GraphNodeType[];
+    /** Total IRIs visited during BFS (may exceed `nodes.length` when limit applies). */
+    'nodesExplored': number;
+  };
+
+  /**
+   * UI→Worker: retrieve a typed subgraph around a root entity IRI via BFS over
+   * identity, provenance, and join-key edges. The worker responds with a
+   * `graph:result` message.
+   */
+  export type GraphQueryMsgType = {
+    /** BFS depth cap: 0 = root only, max 3. */
+    'depth': number;
+    /**
+     * Optional predicate include/exclude lists. When `predicates` is set, only
+     * those predicates are followed. When `excludePredicates` is set, those
+     * predicates are skipped. Both may be set simultaneously.
+     */
+    'edgeFilter'?: {
+      'excludePredicates'?: string[];
+      'predicates'?: string[];
+    };
+    /** Root entity or record IRI to expand. */
+    'entityIri': string;
+    /** Max returned nodes (default 500). BFS stops adding when limit is reached. */
+    'limit'?: number;
+    /**
+     * Restrict returned nodes to these entity class IRIs.
+     * Edges still traverse through filtered-out nodes; only the node
+     * representation is suppressed.
+     */
+    'nodeTypeFilter'?: string[];
+    'queryId': string;
+    'type': 'graph:query';
+  };
+
+  /** Worker→UI: typed subgraph result for a `graph:query` request. */
+  export type GraphResultMsgType = {
+    'queryId': string;
+    'subgraph': GraphSubgraphType;
+    'type': 'graph:result';
+  };
+
+  /**
    * A single rejected-row entry from the dead-letter graph.
    * Populated by `RejectsGraph.write` during the load and reify stages.
    */
@@ -526,6 +608,7 @@ export namespace Protocol {
     | AggregateDeltaMsgType
     | AnomalyDetectedMsgType
     | ClearedMsgType
+    | GraphResultMsgType
     | DataGapsMsgType
     | DrilldownMapResultMsgType
     | EmbedCompleteMsgType
@@ -774,6 +857,7 @@ export namespace Protocol {
     | ConfirmSourceMsgType
     | ClearMsgType
     | ExperimentQueryMsgType
+    | GraphQueryMsgType
     | ExplainBadDataQueryMsgType
     | InsightListMsgType
     | InsightQueryMsgType

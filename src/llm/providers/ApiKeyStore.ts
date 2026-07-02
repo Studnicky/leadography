@@ -7,11 +7,11 @@
  * @module
  */
 
+import type { StoreListenerType } from '../../storage/StoreListenerType.js';
 import type { ProviderIdType } from './ProviderId.js';
 
 import { PersistedStore } from '../../storage/PersistedStore.js';
 import { StorageKeys } from '../../storage/StorageKeys.js';
-import type { StoreEvent, StoreListener } from '../../storage/PersistedStore.js';
 
 const VALID_IDS: readonly string[] = [
   'gemini-nano',
@@ -31,7 +31,8 @@ export class ApiKeyStore {
   static readonly #VALID_ID_SET: ReadonlySet<string> = new Set(VALID_IDS);
 
   static isProviderId(value: string): value is ProviderIdType {
-    return ApiKeyStore.#VALID_ID_SET.has(value);
+    const result = ApiKeyStore.#VALID_ID_SET.has(value);
+    return result;
   }
 
   static load(): Partial<Record<ProviderIdType, string>> {
@@ -54,9 +55,8 @@ export class ApiKeyStore {
     _store.clear();
   }
 
-  static subscribe(listener: StoreListener<Partial<Record<ProviderIdType, string>>>): () => void {
-    return _store.subscribe(listener);
+  static subscribe(listener: StoreListenerType<Partial<Record<ProviderIdType, string>>>): () => void {
+    const result = _store.subscribe(listener);
+    return result;
   }
 }
-
-export type { StoreEvent, StoreListener };

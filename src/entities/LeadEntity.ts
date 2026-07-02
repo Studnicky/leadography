@@ -19,14 +19,12 @@ import {
   SourceBlock,
   TemporalBlock
 } from '../schemas/blocks.js';
-import {
-  BooleanFlagPrimitive,
-  EmailPrimitive,
-  LifecycleStagePrimitive,
-  PhonePrimitive,
-  StatusPrimitive,
-  UrlPrimitive
-} from '../schemas/primitives.js';
+import { BooleanFlagPrimitive } from '../schemas/BooleanFlagPrimitive.js';
+import { EmailPrimitive } from '../schemas/EmailPrimitive.js';
+import { LifecycleStagePrimitive } from '../schemas/LifecycleStagePrimitive.js';
+import { PhonePrimitive } from '../schemas/PhonePrimitive.js';
+import { StatusPrimitive } from '../schemas/StatusPrimitive.js';
+import { UrlPrimitive } from '../schemas/UrlPrimitive.js';
 
 const LeadSpecific = {
   'properties': {

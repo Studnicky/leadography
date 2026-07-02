@@ -28,7 +28,7 @@ import { LeadographyRegistry } from '../../src/ontology/LeadographyRegistry.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
-import { JunkNull } from '../../src/entities/JunkNull.js';
+import { JunkNull } from '../../src/nodes/normalize/JunkNull.js';
 
 // ── (a) Unknown-vendor CSV: no data-graph records ────────────────────────────
 
