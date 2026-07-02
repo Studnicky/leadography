@@ -11,6 +11,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { DualSlider } from '../ui/DualSlider.js';
 import { Spinner } from '../ui/Spinner.js';
 import { TimelineChart } from './TimelineChart.js';
 
@@ -45,7 +46,7 @@ export function TimelinePanel(): React.JSX.Element {
   if (timelineStatus.status === 'error') {
     return (
       <MapOverlayControl position='center'>
-        <p className='text-[11px] text-[var(--severity-critical)]'>Timeline failed: {timelineStatus.message}</p>
+        <p className='type-label text-[var(--severity-critical)]!'>Timeline failed: {timelineStatus.message}</p>
       </MapOverlayControl>
     );
   }
@@ -105,18 +106,20 @@ export function TimelinePanel(): React.JSX.Element {
         >
           ⏹
         </Button>
-        <input
-          aria-label='Timeline playback position'
-          className='w-32 accent-[var(--primary)]'
+        <DualSlider
+          className='w-32'
           max={range.maxMs}
           min={range.minMs}
-          onChange={(e) => {
-            dispatch({ 'cursorMs': Number(e.target.value), 'type': 'SEEK' });
+          onValueChange={(values) => {
+            const [cursorMs] = values;
+            if (cursorMs !== undefined) {
+              dispatch({ 'cursorMs': cursorMs, 'type': 'SEEK' });
+            }
           }}
-          type='range'
-          value={playCursorMs}
+          thumbLabels={['Timeline playback position']}
+          value={[playCursorMs]}
         />
-        <span className='text-[10px] font-mono text-[var(--foreground-muted)] ml-1 whitespace-nowrap'>{dateLabel}</span>
+        <span className='type-value ml-1 whitespace-nowrap'>{dateLabel}</span>
       </div>
     </div>
   );

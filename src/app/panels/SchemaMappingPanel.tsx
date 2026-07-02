@@ -125,23 +125,23 @@ function ProposalForm({ proposal, vendorSelection }: ProposalFormProps): React.J
         <span className="text-[var(--foreground-muted)]">File:</span> {proposal.fileName}
       </p>
       {bestVendorMatch !== null && (
-        <p className="text-[11px] text-[var(--foreground-muted)]">
+        <p className="type-label">
           Best vendor match: <span className="text-[var(--foreground)]">{VendorVocabulary.label(bestVendorMatch)}</span>
         </p>
       )}
       <table className="w-full text-[11px] border-collapse">
         <thead>
           <tr>
-            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Column</th>
-            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1 pr-2">Maps to</th>
-            <th className="text-left text-[var(--foreground-muted)] font-medium pb-1">Confidence</th>
+            <th className="text-left type-section pb-1 pr-2">Column</th>
+            <th className="text-left type-section pb-1 pr-2">Maps to</th>
+            <th className="text-left type-section pb-1">Confidence</th>
           </tr>
         </thead>
         <tbody>
           {proposal.columns.map(col => {return (
             <tr key={col.column} className="border-t border-[var(--border-subtle)]">
-              <td className="py-1 pr-2 text-[var(--foreground)] font-mono align-middle">{col.column}</td>
-              <td className="py-1 pr-2 align-middle">
+              <td className="py-1 pr-2 align-middle type-value">{col.column}</td>
+              <td className="py-1 pr-2 align-middle min-w-0">
                 <Select
                   value={mapping[col.column] ?? SKIP_VALUE}
                   onValueChange={v => { handleChange(col.column, v); }}
@@ -157,7 +157,7 @@ function ProposalForm({ proposal, vendorSelection }: ProposalFormProps): React.J
                   </SelectContent>
                 </Select>
                 {mapping[col.column] !== SKIP_VALUE ? (
-                  <div className="text-[9px] text-[var(--foreground-faint)] font-mono mt-0.5 truncate">
+                  <div className="type-hint font-mono mt-0.5 min-w-0 break-words">
                     {mapping[col.column]}
                   </div>
                 ) : null}

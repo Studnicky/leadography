@@ -93,10 +93,10 @@ type MetricCellPropsType = {
 function MetricCell({ label, term, value }: MetricCellPropsType): React.JSX.Element {
   return (
     <div className='flex flex-col items-center min-w-[64px]'>
-      <span className='text-[10px] text-[var(--foreground-muted)] font-semibold uppercase tracking-wide'>
+      <span className='type-label'>
         {term !== undefined ? <TermHint term={term}>{label}</TermHint> : label}
       </span>
-      <span className='text-[13px] font-mono text-[var(--foreground)] mt-0.5'>
+      <span className='type-value mt-0.5'>
         {value ?? <span className='text-[var(--foreground-muted)]'>&mdash;</span>}
       </span>
     </div>
@@ -200,10 +200,10 @@ function GroupByPicker(): React.JSX.Element {
 
   return (
     <div className='mt-3 pt-3 border-t border-[var(--border-subtle)]'>
-      <h4 className='text-[11px] font-semibold text-[var(--foreground-muted)] mb-1'>Group order</h4>
+      <h4 className='type-section mb-1'>Group order</h4>
       {groupBy.map((prop, i) => {return (
         <div key={prop} className='flex items-center gap-1 py-0.5'>
-          <span className='text-[12px] font-mono text-[var(--foreground)] flex-1'>{Humanize.label(prop)}</span>
+          <span className='type-value flex-1'>{Humanize.label(prop)}</span>
           <Button
             type="button"
             variant='ghost'
@@ -296,37 +296,37 @@ function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.El
               </Button>
             )}
             {!hasChildren && <span className='w-3 shrink-0' />}
-            <span className='text-[11px] text-[var(--foreground-muted)]'>{propertyLabel}</span>
-            <span className='text-[12px] font-mono text-[var(--foreground)]'>{label}</span>
+            <span className='type-label'>{propertyLabel}</span>
+            <span className='type-value'>{label}</span>
           </span>
         </td>
         <td className='py-1 text-right'>
-          <Badge variant='outline' className='text-[10px] font-mono'>
+          <Badge variant='outline' className='type-value'>
             {node.recordCount.toLocaleString()}
           </Badge>
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+          <span className='type-value'>
             {sharePercent ?? <span>&mdash;</span>}
           </span>
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+          <span className='type-value'>
             {cpl !== null ? DrilldownMetrics.formatCurrency(cpl) : <span>&mdash;</span>}
           </span>
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+          <span className='type-value'>
             {node.counters.spend > 0 ? DrilldownMetrics.formatCurrency(node.counters.spend) : <span>&mdash;</span>}
           </span>
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+          <span className='type-value'>
             {approvedRate !== null ? DrilldownMetrics.formatRate(approvedRate) : <span>&mdash;</span>}
           </span>
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='text-[10px] font-mono text-[var(--foreground-muted)]'>
+          <span className='type-value'>
             {margin !== null ? DrilldownMetrics.formatRate(margin) : <span>&mdash;</span>}
           </span>
         </td>
@@ -447,13 +447,13 @@ export function DrilldownPanel(): React.JSX.Element {
             <table className='w-full text-left border-collapse'>
               <thead>
                 <tr className='border-b border-[var(--border-subtle)]'>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1'>Group</th>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right'>Records</th>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'>Share</th>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='cpl'>CPL</TermHint></th>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='spend'>Spend</TermHint></th>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='approvedLeadRate'>Appr %</TermHint></th>
-                  <th className='text-[11px] font-semibold text-[var(--foreground-muted)] pb-1 text-right pl-2'><TermHint term='margin'>Margin</TermHint></th>
+                  <th className='type-section pb-1'>Group</th>
+                  <th className='type-section pb-1 text-right'>Records</th>
+                  <th className='type-section pb-1 text-right pl-2'>Share</th>
+                  <th className='type-section pb-1 text-right pl-2'><TermHint term='cpl'>CPL</TermHint></th>
+                  <th className='type-section pb-1 text-right pl-2'><TermHint term='spend'>Spend</TermHint></th>
+                  <th className='type-section pb-1 text-right pl-2'><TermHint term='approvedLeadRate'>Appr %</TermHint></th>
+                  <th className='type-section pb-1 text-right pl-2'><TermHint term='margin'>Margin</TermHint></th>
                 </tr>
               </thead>
               <tbody>
@@ -465,7 +465,7 @@ export function DrilldownPanel(): React.JSX.Element {
       }
       chart={hasChildren && drilldownTree !== null ? (
         <div>
-          <h4 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide mb-1.5'>Group overview</h4>
+          <h4 className='type-section mb-1.5'>Group overview</h4>
           <DrilldownChart siblings={SiblingSeries.of(drilldownTree.grouped ?? [])} />
         </div>
       ) : undefined}

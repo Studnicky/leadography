@@ -83,8 +83,8 @@ export function LeftPanel(): React.JSX.Element {
         {/* Retained Records Cap */}
         <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
           <div className='flex items-center justify-between mb-1'>
-            <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>Retained records cap</Label>
-            <span className='font-mono text-[11px] text-[var(--foreground)]'>{recordCount.toLocaleString()} retained / {cap.toLocaleString()} cap</span>
+            <Label className='type-section'>Retained records cap</Label>
+            <span className='type-value'>{recordCount.toLocaleString()} retained / {cap.toLocaleString()} cap</span>
           </div>
           <div className='flex items-center gap-2'>
             <input
@@ -103,17 +103,17 @@ export function LeftPanel(): React.JSX.Element {
               max={config.performance.recordClampMax}
               step={1_000}
               value={cap}
-              className='w-24 h-7 shrink-0 text-[11px]'
+              className='w-24 h-7 shrink-0 type-value'
               onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
             />
           </div>
-          <p className='text-[11px] text-[var(--foreground-muted)] mt-1'>
+          <p className='type-label mt-1'>
             Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The{' '}
             <Button
               type='button'
               variant='link'
               size='sm'
-              className='h-auto p-0 text-[11px] align-baseline'
+              className='h-auto p-0 type-label align-baseline text-primary!'
               onClick={() => { dispatch({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' }); }}
             >
               &ldquo;Retention cap&rdquo;
@@ -128,7 +128,7 @@ export function LeftPanel(): React.JSX.Element {
       <div className='border-t border-[var(--border)] px-3 py-2.5 flex-shrink-0 space-y-2'>
         {pendingClear ? (
           <div className='space-y-1.5'>
-            <p className='text-[11px] text-[var(--foreground-muted)]'>Remove all ingested records?</p>
+            <p className='type-label'>Remove all ingested records?</p>
             <div className='flex gap-2'>
               <Button type='button' variant='destructive' size='sm' className='flex-1' onClick={() => { setPendingClear(false); dispatch({ 'type': 'CLEAR' }); }}>Confirm clear</Button>
               <Button type='button' variant='outline' size='sm' className='flex-1' onClick={() => { setPendingClear(false); }}>Cancel</Button>

@@ -50,7 +50,7 @@ function PhaseRow({ label, phase, progress, unit, visibleIn }: PhaseRowPropsType
   }
   const counts = Progress.format(progress);
   return (
-    <p className="font-mono text-[11px] text-[var(--foreground)] py-0.5">
+    <p className="type-value py-0.5">
       <strong className="font-semibold">{label}</strong>{counts !== '' ? ` — ${counts} ${unit}` : '…'}
     </p>
   );
@@ -71,7 +71,7 @@ export function StageStatus(): React.JSX.Element | null {
 
   return (
     <section aria-label="Pipeline status" className="border-b border-[var(--border-subtle)] px-3 py-2.5">
-      <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] mb-2">Pipeline</h4>
+      <h4 className="type-section mb-2">Pipeline</h4>
 
       <PhaseRow
         label="Loading"

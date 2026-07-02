@@ -50,8 +50,11 @@ function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Ele
   const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="mt-3">
-      <CollapsibleTrigger className="w-full flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)] hover:text-[var(--foreground)] py-1">
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.1em]">Advanced</h3>
+      <CollapsibleTrigger className="w-full flex items-center justify-between type-section hover:text-[var(--foreground)]! py-1">
+        {/* text-[inherit]! carries the trigger's hover color down through
+         * the heading's own .type-section rule (an unlayered utility, so
+         * it otherwise wins over the parent's layered hover: color). */}
+        <h3 className="type-section text-[inherit]!">Advanced</h3>
         <span className="text-[var(--foreground-faint)]">{open ? '−' : '+'}</span>
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-3 pt-2">
@@ -121,13 +124,13 @@ export function DemoDataPanel(): React.JSX.Element {
               const sel = gc.selections.find(s => { return s.platform === p.id; });
               const checked = sel !== undefined;
               return checked && sel !== undefined ? (
-                <div key={p.id} className="flex items-center gap-2 pl-1">
-                  <span className="text-[11px] text-[var(--foreground-muted)] w-24 truncate">{p.label}</span>
+                <div key={p.id} className="flex items-center gap-2 pl-1 min-w-0">
+                  <span className="type-label min-w-0 flex-1 break-words">{p.label}</span>
                   <Select
                     value={sel.format}
                     onValueChange={(v) => { handleFormat(p.id, v as FileFormat.Type); }}
                   >
-                    <SelectTrigger size="sm" disabled={isIngesting} className="w-24 text-[11px]">
+                    <SelectTrigger size="sm" disabled={isIngesting} className="w-24 type-label">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -139,10 +142,10 @@ export function DemoDataPanel(): React.JSX.Element {
                     min={1}
                     value={sel.weightPct}
                     disabled={isIngesting}
-                    className="w-14 h-8 text-[11px]"
+                    className="w-14 h-8 type-value"
                     onChange={e => { handleWeight(p.id, Number(e.target.value)); }}
                   />
-                  <span className="text-[11px] text-[var(--foreground-muted)]">%</span>
+                  <span className="type-label">%</span>
                 </div>
               ) : null;
             })}
@@ -153,10 +156,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Total rows */}
           <div title="How many synthetic records to generate in total, split across the selected platforms.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Total rows
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.count.toLocaleString()}</span>
+              <span className="type-value">{gc.count.toLocaleString()}</span>
             </div>
             <input
               type='range'
@@ -173,7 +176,7 @@ export function DemoDataPanel(): React.JSX.Element {
 
           {/* Seed */}
           <div title="Deterministic random seed — the same seed and row count always reproduce identical output.">
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
+            <Label className="type-section mb-1 block">
               Seed
             </Label>
             <Input
@@ -182,7 +185,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={2147483647}
               value={gc.seed}
               disabled={isIngesting}
-              className="w-full h-8 text-[11px]"
+              className="w-full h-8 type-value"
               onChange={e => { dispatch({ 'genConfig': { 'seed': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
             />
           </div>
@@ -195,12 +198,12 @@ export function DemoDataPanel(): React.JSX.Element {
               disabled={isIngesting}
               onCheckedChange={(checked) => { dispatch({ 'genConfig': { 'gzip': checked === true }, 'type': 'GEN_CONFIG_CHANGE' }); }}
             />
-            <Label htmlFor="gzip" className="text-[12px] text-[var(--foreground)] font-normal">Gzip output</Label>
+            <Label htmlFor="gzip" className="type-label">Gzip output</Label>
           </div>
 
           {/* Target countries */}
           <div>
-            <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold mb-1 block">
+            <Label className="type-section mb-1 block">
               Target countries
             </Label>
             <MultiSelect
@@ -215,10 +218,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Geo cluster probability */}
           <div title="Chance that generated records cluster into fewer geo regions instead of spreading evenly across all target countries.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Geo cluster prob
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.geoClusterProb.toFixed(2)}</span>
+              <span className="type-value">{gc.geoClusterProb.toFixed(2)}</span>
             </div>
             <input
               type='range'
@@ -236,10 +239,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Geo tier bias */}
           <div title="Skews which geo cluster a record lands in toward higher-tier (denser, higher-value) regions.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Geo tier bias
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.geoTierBias.toFixed(2)}</span>
+              <span className="type-value">{gc.geoTierBias.toFixed(2)}</span>
             </div>
             <input
               type='range'
@@ -257,10 +260,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Anchor jitter */}
           <div title="Random scatter, in degrees, applied around each record's geo anchor point — higher values spread records further from the anchor.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Anchor jitter (°)
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.anchorJitterDeg.toFixed(2)}</span>
+              <span className="type-value">{gc.anchorJitterDeg.toFixed(2)}</span>
             </div>
             <input
               type='range'
@@ -278,10 +281,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Empty rate min/max */}
           <div title="Range for how many optional fields are left blank per row, simulating real-world data gaps.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Empty rate
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">
+              <span className="type-value">
                 {gc.emptyRateMin.toFixed(2)} – {gc.emptyRateMax.toFixed(2)}
               </span>
             </div>
@@ -304,10 +307,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Blank fill rate */}
           <div title="What percentage of optional fields the generator leaves empty — the same 'leave optional fields blank' concept as Empty rate, expressed as one fixed percentage instead of a per-run random range.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Blank fill
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">
+              <span className="type-value">
                 {gc.blankFillRate === null ? '10%' : `${Math.round(gc.blankFillRate * 100)}%`}
               </span>
             </div>
@@ -327,10 +330,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Approval rates */}
           <div title="Simulated buyer approval rate for Tier A countries (US) — the fraction of submitted leads accepted.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Approval Tier A (US)
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.approvalRateTierA.toFixed(2)}</span>
+              <span className="type-value">{gc.approvalRateTierA.toFixed(2)}</span>
             </div>
             <input
               type='range'
@@ -347,10 +350,10 @@ export function DemoDataPanel(): React.JSX.Element {
 
           <div title="Simulated buyer approval rate for Tier B countries (CA/GB/AU) — the fraction of submitted leads accepted.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Approval Tier B (CA/GB/AU)
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">{gc.approvalRateTierB.toFixed(2)}</span>
+              <span className="type-value">{gc.approvalRateTierB.toFixed(2)}</span>
             </div>
             <input
               type='range'
@@ -368,10 +371,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Payout range */}
           <div title="Range for the affiliate payout per approved lead (cost per lead) assigned to generated records.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Payout ($)
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">
+              <span className="type-value">
                 {gc.payoutMin.toFixed(0)} – {gc.payoutMax.toFixed(0)}
               </span>
             </div>
@@ -394,10 +397,10 @@ export function DemoDataPanel(): React.JSX.Element {
           {/* Revenue range */}
           <div title="Range for the gross revenue attributed to each approved lead in generated records.">
             <div className="flex items-center justify-between mb-1">
-              <Label className="text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold">
+              <Label className="type-section">
                 Revenue ($)
               </Label>
-              <span className="font-mono text-[11px] text-[var(--foreground)]">
+              <span className="type-value">
                 {gc.revenueMin.toFixed(0)} – {gc.revenueMax.toFixed(0)}
               </span>
             </div>

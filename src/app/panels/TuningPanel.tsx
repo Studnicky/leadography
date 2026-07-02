@@ -231,7 +231,7 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
           checked={value as boolean}
           onCheckedChange={(checked) => { dispatch(_buildSetConfig(field.path, checked === true, configRef.current)); }}
         />
-        <Label className="text-[12px] text-[var(--foreground)] font-normal">{field.label}</Label>
+        <Label className="type-label">{field.label}</Label>
       </div>
     );
   }
@@ -248,8 +248,8 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
       return (
         <div className="space-y-0.5 py-0.5" title={help}>
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[var(--foreground-muted)]">{field.label}</span>
-            <span className="font-mono text-[11px] text-[var(--foreground)]">{Humanize.duration(localNumber)}</span>
+            <span className="type-label">{field.label}</span>
+            <span className="type-value">{Humanize.duration(localNumber)}</span>
           </div>
           <Input
             type='number'
@@ -258,7 +258,7 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
             step={1}
             aria-label={field.label}
             value={minutes}
-            className='w-full h-7 text-[11px]'
+            className='w-full h-7 type-value'
             onChange={(e) => { setLocalNumber(DurationField.toMs(Number(e.target.value))); }}
           />
         </div>
@@ -268,8 +268,8 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
     return (
       <div className="space-y-0.5 py-0.5" title={help}>
         <div className="flex items-center justify-between">
-          <span className="text-[11px] text-[var(--foreground-muted)]">{field.label}</span>
-          <span className="font-mono text-[11px] text-[var(--foreground)]">
+          <span className="type-label">{field.label}</span>
+          <span className="type-value">
             {localNumber.toFixed(step < 1 ? 2 : 0)}
           </span>
         </div>
@@ -291,7 +291,7 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
             min={ctrl.min}
             step={step}
             value={localNumber}
-            className='w-full h-7 text-[11px]'
+            className='w-full h-7 type-value'
             onChange={(e) => { setLocalNumber(Number(e.target.value)); }}
           />
         )}
@@ -302,9 +302,9 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
   if (ctrl.type === 'enum') {
     return (
       <div className="space-y-0.5 py-0.5" title={help}>
-        <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
+        <Label className="type-label">{field.label}</Label>
         <Select value={value as string} onValueChange={(v) => { dispatch(_buildSetConfig(field.path, v, configRef.current)); }}>
-          <SelectTrigger size='sm' className='w-full text-[11px]'>
+          <SelectTrigger size='sm' className='w-full type-label'>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -318,11 +318,11 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
   // string
   return (
     <div className="space-y-0.5 py-0.5" title={help}>
-      <Label className="text-[11px] text-[var(--foreground-muted)] font-normal">{field.label}</Label>
+      <Label className="type-label">{field.label}</Label>
       <Input
         type='text'
         value={value as string}
-        className="w-full h-7 text-[11px]"
+        className="w-full h-7 type-label"
         onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, configRef.current)); }}
       />
     </div>
@@ -349,7 +349,7 @@ function _renderSubGrouped(
     const subFields = byMid.get(mid) ?? [];
     return (
       <fieldset key={mid} className="border border-[var(--border-subtle)] rounded p-2 mb-1.5">
-        <legend className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--foreground-muted)] px-1">{Humanize.label(mid)}</legend>
+        <legend className="type-section px-1">{Humanize.label(mid)}</legend>
         {subFields.map((f) => { return <_TuningField key={f.path} config={config} configRef={configRef} dispatch={dispatch} field={f} />; })}
       </fieldset>
     );
@@ -397,8 +397,8 @@ function _TuningDualSlider({ config, dispatch, groupKey, maxField, minField, sec
   return (
     <div className='space-y-1 py-1.5'>
       <div className='flex items-center justify-between'>
-        <Label className='text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-muted)] font-semibold'>{sectionLabel}</Label>
-        <span className='font-mono text-[11px] text-[var(--foreground)]'>{format(localMin)}{' – '}{format(localMax)}</span>
+        <Label className='type-section'>{sectionLabel}</Label>
+        <span className='type-value'>{format(localMin)}{' – '}{format(localMax)}</span>
       </div>
       <DualSlider
         min={minBound}
@@ -412,7 +412,7 @@ function _TuningDualSlider({ config, dispatch, groupKey, maxField, minField, sec
           setLocalRange([nextMin, nextMax]);
         }}
       />
-      <div className='flex items-center justify-between text-[10px] text-[var(--foreground-faint)]'>
+      <div className='flex items-center justify-between type-hint'>
         <span title={minField.description}>{minField.label}</span>
         <span title={maxField.description}>{maxField.label}</span>
       </div>
@@ -425,7 +425,7 @@ function _TuningDualSlider({ config, dispatch, groupKey, maxField, minField, sec
 function _GroupHint({ group }: { 'group': string }): React.JSX.Element | null {
   const hint = GROUP_HINT_OVERRIDES[group];
   if (hint === undefined) { return null; }
-  return <p className='text-[10px] text-[var(--foreground-faint)] italic px-3 pt-1.5'>{hint}</p>;
+  return <p className='type-hint px-3 pt-1.5'>{hint}</p>;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -440,7 +440,7 @@ export function TuningPanel(): React.JSX.Element {
   return (
     <div className='flex flex-col h-full'>
       <div className='flex items-center justify-between px-3 py-2 border-b border-[var(--border)] flex-shrink-0'>
-        <h2 className='text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--foreground-muted)]'>Tuning</h2>
+        <h2 className='type-section'>Tuning</h2>
         <Button
           type='button'
           variant='outline'

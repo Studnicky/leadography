@@ -40,7 +40,10 @@ import { ReadoutTab } from './ReadoutTab.js';
 import { RejectPanel } from './RejectPanel.js';
 import { TuningPanel } from './TuningPanel.js';
 
-const TAB_TRIGGER_CLASS = 'px-4 py-2 h-full rounded-none text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted)] hover:text-[var(--foreground)] border-b-2 border-transparent data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-[var(--primary)] data-[state=active]:text-[var(--primary)]';
+// hover: and data-[state=active]: color overrides carry `!` so they beat
+// .type-section's own (unlayered) color rule, which otherwise wins over any
+// layered Tailwind utility regardless of specificity or source order.
+const TAB_TRIGGER_CLASS = 'type-section px-4 py-2 h-full rounded-none hover:text-[var(--foreground)]! border-b-2 border-transparent data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-[var(--primary)] data-[state=active]:text-[var(--primary)]!';
 
 const TAB_CONTENT_CLASS = 'h-full m-0';
 

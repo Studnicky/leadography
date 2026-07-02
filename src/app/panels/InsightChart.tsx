@@ -57,10 +57,10 @@ export function InsightChart({ columns, rows, title }: PropsType): React.JSX.Ele
   return (
     <div aria-label="Insight result chart">
       {title !== undefined && (
-        <h4 className='text-[11px] font-semibold text-[var(--foreground-muted)] uppercase tracking-wide mb-1'>{title}</h4>
+        <h4 className='type-section mb-1'>{title}</h4>
       )}
       {series.totalCount > series.shownCount && (
-        <p className='text-[10px] text-[var(--foreground-muted)] mb-1.5'>
+        <p className='type-hint mb-1.5'>
           Showing top {series.shownCount} of {series.totalCount.toLocaleString()}
         </p>
       )}

@@ -26,13 +26,13 @@ export function DataGapPanel(): React.JSX.Element {
   const hasWarnings = dataGlobalWarnings.length > 0;
   const hasGaps = dataGaps.size > 0;
 
-  const header = <h2 className='text-[13px] font-semibold text-[var(--foreground)]'>Data Gaps</h2>;
+  const header = <h2 className='type-section'>Data Gaps</h2>;
 
   if (!hasWarnings && !hasGaps) {
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='text-[11px] text-[var(--foreground-muted)]'>No surface warnings.</span>}
+        utility={<span className='type-label'>No surface warnings.</span>}
         table={
           <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[12px]'>
             No data gaps detected.
@@ -47,7 +47,7 @@ export function DataGapPanel(): React.JSX.Element {
       header={header}
       utility={
         <div>
-          <h3 className='text-[12px] font-semibold normal-case tracking-normal text-[var(--foreground)] mb-1'>Surface Warnings</h3>
+          <h3 className='type-section mb-1'>Surface Warnings</h3>
           {hasWarnings ? (
             <ul className='divide-y divide-[var(--border-subtle)]'>
               {dataGlobalWarnings.map((w, i) => {return (
@@ -58,19 +58,19 @@ export function DataGapPanel(): React.JSX.Element {
               );})}
             </ul>
           ) : (
-            <span className='text-[11px] text-[var(--foreground-muted)]'>None.</span>
+            <span className='type-label'>None.</span>
           )}
         </div>
       }
       table={
         hasGaps ? (
           <div>
-            <h3 className='text-[12px] font-semibold normal-case tracking-normal text-[var(--foreground)] mb-1'>Per-Pocket Gaps</h3>
+            <h3 className='type-section mb-1'>Per-Pocket Gaps</h3>
             <ul className='divide-y divide-[var(--border-subtle)]'>
               {[...dataGaps.entries()].map(([pocketId, gaps]) => {return (
                 <li key={pocketId} className='py-1.5 text-[12px]'>
                   <div className='flex items-center gap-2 mb-1'>
-                    <span className='font-mono font-semibold text-[var(--foreground)]'>{pocketId}</span>
+                    <span className='type-value font-semibold'>{pocketId}</span>
                     {lowSamplePocketIds.has(pocketId) && (
                       <span className='text-[10px] px-1.5 py-0.5 rounded bg-[var(--severity-medium)]/20 text-[var(--severity-medium)]'>
                         low-sample
