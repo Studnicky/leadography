@@ -4,6 +4,9 @@ import type { ViewControllerInterface } from '../../interfaces/ViewControllerInt
 
 import { useStageController } from '../stage/useStageController.js';
 import { Button } from '../ui/button.js';
+import { Tooltip } from '../ui/Tooltip.js';
+import { TooltipContent } from '../ui/TooltipContent.js';
+import { TooltipTrigger } from '../ui/TooltipTrigger.js';
 
 const PAN_STEP = 100;
 const ZOOM_IN = 2;
@@ -38,6 +41,30 @@ const BTN_STYLE: React.CSSProperties = {
 // the specialized 32×32 grid-cell layout survives the swap.
 const _DPAD_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
 
+/**
+ * One D-pad grid cell: a themed Button wrapped in the shared Tooltip
+ * primitive (replaces a native `title=` attribute — `Tooltip`/`TooltipRoot`
+ * render no DOM node of their own, so the Button stays the direct CSS Grid
+ * item `CONTAINER_STYLE` expects). `label` is both the accessible name and
+ * the tooltip text.
+ */
+function DpadButton({ children, label, onClick }: {
+  readonly 'children': React.ReactNode;
+  readonly 'label': string;
+  readonly 'onClick': () => void;
+}): React.JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button aria-label={label} className={_DPAD_BUTTON_CLASS} onClick={onClick} style={BTN_STYLE} type='button' variant='ghost'>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function Dpad(): React.JSX.Element {
   const stageController = useStageController();
 
@@ -51,15 +78,15 @@ export function Dpad(): React.JSX.Element {
 
   return (
     <div aria-label='Map navigation controls' role='group' style={CONTAINER_STYLE}>
-      <Button aria-label='Zoom in' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.zoomBy(ZOOM_IN); }); }} style={BTN_STYLE} title='Zoom in' type='button'>+</Button>
-      <Button aria-label='Pan up' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(0, -PAN_STEP); }); }} style={BTN_STYLE} title='Pan up' type='button'>↑</Button>
-      <Button aria-label='Zoom out' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.zoomBy(ZOOM_OUT); }); }} style={BTN_STYLE} title='Zoom out' type='button'>−</Button>
-      <Button aria-label='Pan left' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(-PAN_STEP, 0); }); }} style={BTN_STYLE} title='Pan left' type='button'>←</Button>
-      <Button aria-label='Center on data' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.center(); }); }} style={BTN_STYLE} title='Center on data' type='button'>⊙</Button>
-      <Button aria-label='Pan right' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(PAN_STEP, 0); }); }} style={BTN_STYLE} title='Pan right' type='button'>→</Button>
+      <DpadButton label='Zoom in' onClick={() => { call((c) => { c.zoomBy(ZOOM_IN); }); }}>+</DpadButton>
+      <DpadButton label='Pan up' onClick={() => { call((c) => { c.pan(0, -PAN_STEP); }); }}>↑</DpadButton>
+      <DpadButton label='Zoom out' onClick={() => { call((c) => { c.zoomBy(ZOOM_OUT); }); }}>−</DpadButton>
+      <DpadButton label='Pan left' onClick={() => { call((c) => { c.pan(-PAN_STEP, 0); }); }}>←</DpadButton>
+      <DpadButton label='Center on data' onClick={() => { call((c) => { c.center(); }); }}>⊙</DpadButton>
+      <DpadButton label='Pan right' onClick={() => { call((c) => { c.pan(PAN_STEP, 0); }); }}>→</DpadButton>
       <div />
-      <Button aria-label='Pan down' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }} style={BTN_STYLE} title='Pan down' type='button'>↓</Button>
-      <Button aria-label='Fit all data' variant='ghost' className={_DPAD_BUTTON_CLASS} onClick={() => { call((c) => { c.fit(); }); }} style={BTN_STYLE} title='Fit all data' type='button'>⊞</Button>
+      <DpadButton label='Pan down' onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }}>↓</DpadButton>
+      <DpadButton label='Fit all data' onClick={() => { call((c) => { c.fit(); }); }}>⊞</DpadButton>
     </div>
   );
 }

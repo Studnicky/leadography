@@ -4,8 +4,13 @@ import { LinearInterpolator } from '@deck.gl/core';
 
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 
+import { MajorityFit } from './MajorityFit.js';
+
 type ViewStateType = GlobeViewState | MapViewState;
-type PocketPoint = { readonly 'lat': number; readonly 'lng': number };
+// Derived from MajorityFit.compute's own parameter shape (not re-declared)
+// so this can never structurally drift from what the majority-fit heuristic
+// actually consumes.
+type PocketPoint = Parameters<typeof MajorityFit.compute>[0][number];
 
 const DEG_PER_PX = 0.3;
 const ZOOM_MIN = 0;
@@ -64,15 +69,31 @@ export class DeckGlobeController implements ViewControllerInterface {
     });
   }
 
+  /**
+   * Fit the globe to the MAJORITY of the data (not its full extent) — the
+   * pure math (count-weighted centroid + majority radius) lives in
+   * `MajorityFit.compute`, kept deck.gl-free so it has direct unit-test
+   * coverage. Zoom is chosen so `MajorityFit.COVERAGE` (80%) of the weighted
+   * pocket mass fills the view: doubling the majority radius drops zoom by
+   * one level (`log2`, the same doubling-per-level convention `zoomBy` uses
+   * above) relative to `GLOBE_FIT_ZOOM`, the whole-world reference zoom used
+   * for the empty-data fallback. A handful of outlier pockets on the far
+   * side of the globe no longer force the camera out to a near-whole-earth
+   * view just to include them.
+   */
   fit(): void {
     const pts = Plottable.filter(this.#getPockets());
-    const lat = pts.length > 0 ? pts.reduce((s, p) => {return s + p.lat;}, 0) / pts.length : 20;
-    const lng = pts.length > 0 ? pts.reduce((s, p) => {return s + p.lng;}, 0) / pts.length : 0;
+    const majority = MajorityFit.compute(pts);
+    if (majority === null) {
+      this.#setViewState((prev) => {return { ...prev, 'latitude': 20, 'longitude': 0, 'zoom': GLOBE_FIT_ZOOM };});
+      return;
+    }
+    const zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, GLOBE_FIT_ZOOM + Math.log2(180 / majority.radiusDeg)));
     this.#setViewState((prev) => {return {
       ...prev,
-      'latitude': lat,
-      'longitude': lng,
-      'zoom': GLOBE_FIT_ZOOM
+      'latitude': majority.lat,
+      'longitude': majority.lng,
+      'zoom': zoom
     };});
   }
 

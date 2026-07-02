@@ -19,6 +19,7 @@ import { GeoFilter } from './GeoFilter.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
 import { MapLegend } from './MapLegend.js';
 import { MapLibreCanvas } from './MapLibreCanvas.js';
+import { PocketGrouping } from './PocketGrouping.js';
 import { TierFilter } from './TierFilter.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WorldCountries } from './worldCountries.js';
@@ -115,6 +116,26 @@ export function LeadoMap(): React.JSX.Element {
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
 
+  // Level-of-detail (F-LOD-1): `pockets` above stays the full, ungrouped set —
+  // fit()/center() and the arc/evidence machinery all need TRUE per-pocket
+  // extents, never a coarsened approximation. `displayPockets` is the
+  // zoom-bucketed set actually handed to the layer factory: grouped into
+  // coarser geohash cells while zoomed out, expanding back to individual
+  // pockets once zoom reaches the data's native geohash-3 precision (see
+  // PocketGrouping's module doc for the full zoom→precision table and the
+  // aggregation weights). `precision` is a step function of zoom (only 3
+  // possible values), so this only recomputes when zoom actually crosses a
+  // breakpoint, not on every pixel of pan/zoom.
+  const precision = PocketGrouping.precisionForZoom(viewState.zoom);
+  const displayPockets = useMemo(
+    () => {
+      if (precision === null) { return pockets; }
+      const { plottable, unresolvable } = GeoFilter.partition(pockets);
+      return [...PocketGrouping.group(plottable, precision), ...unresolvable];
+    },
+    [pockets, precision]
+  );
+
   // Camera fly-to when FLY_TO sets a target (e.g. a semantic-search hit). Gated
   // on mapReady (deck onLoad → MAP_READY): a fly-to that arrives before the map
   // is ready waits, then fires once MAP_READY flips mapReady true.
@@ -202,13 +223,13 @@ export function LeadoMap(): React.JSX.Element {
       'countryPolygons': WorldCountries.landPolygons,
       'drilldownMapScope': drilldownMapScope,
       'palette': palette,
-      'pockets': pockets,
+      'pockets': displayPockets,
       // 2D's basemap comes from MapLibreCanvas's vector tiles, not a deck
       // layer — only the 3D globe needs LeadoLayerFactory's own basemap.
       'renderBasemap': is3D,
       'selectedPocketId': selectedPocketId
     }); return result; },
-    [drilldownMapScope, is3D, palette, pockets, selectedPocketId]
+    [displayPockets, drilldownMapScope, is3D, palette, selectedPocketId]
   );
   const dynamicLayers = LeadoLayerFactory.buildDynamic({
     'animTimeMs': animTimeMs,
@@ -229,6 +250,14 @@ export function LeadoMap(): React.JSX.Element {
 
   const handlePocketClick = useCallback((info: PickingInfo) => {
     const id = LeadoLayerFactory.pickedPocketId(info);
+    // A LOD group marker (PocketGrouping.group's synthetic `grp:` id) has no
+    // matching worker-side pocket — evidence/drilldown/select would just
+    // look up an id the worker has never seen. Zooming in (LOD's own
+    // zoom-driven expansion) is how a group's individual pockets surface;
+    // a click on the group itself is a no-op rather than a dead dispatch.
+    if (id !== null && PocketGrouping.isGroupPocketId(id)) {
+      return;
+    }
     if (id !== null) {
       dispatchRef.current({ 'pocketId': id, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
       dispatchRef.current({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });

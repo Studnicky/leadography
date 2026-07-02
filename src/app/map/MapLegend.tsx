@@ -27,10 +27,16 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { Collapsible } from '../ui/Collapsible.js';
+import { CollapsibleContent } from '../ui/CollapsibleContent.js';
+import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
 import { TabsTrigger } from '../ui/TabsTrigger.js';
+import { Tooltip } from '../ui/Tooltip.js';
+import { TooltipContent } from '../ui/TooltipContent.js';
+import { TooltipTrigger } from '../ui/TooltipTrigger.js';
 import { Legend } from '../vocab/Legend.js';
 import { TierVocab } from '../vocab/TierVocab.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
@@ -116,25 +122,30 @@ function TierRow({ enabled, palette, tier }: {
   const dispatch = useDispatch();
   const entry = TierVocab.get(tier);
   const rgba = TierVocab.resolve(tier, palette);
+  const hint = enabled ? `Hide ${entry.label} pockets on the map` : `Show ${entry.label} pockets on the map`;
   return (
-    <Button
-      aria-pressed={enabled}
-      className='flex h-auto w-full items-start justify-start gap-2 rounded px-1 py-0.5 text-left font-normal hover:bg-accent'
-      onClick={() => { dispatch({ 'enabled': !enabled, 'tier': tier, 'type': 'SET_TIER_FILTER' }); }}
-      style={enabled ? TIER_ROW_ENABLED_STYLE : TIER_ROW_DISABLED_STYLE}
-      title={enabled ? `Hide ${entry.label} pockets on the map` : `Show ${entry.label} pockets on the map`}
-      type='button'
-      variant='ghost'
-    >
-      <span
-        className='mt-0.5 h-2.5 w-2.5 shrink-0 rounded-sm'
-        style={{ 'backgroundColor': tierSwatchCss(rgba) }}
-      />
-      <span className='flex flex-col gap-0'>
-        <span className='text-[var(--foreground)] text-xs leading-none'>{entry.label}</span>
-        <span className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>{entry.meaning}</span>
-      </span>
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          aria-pressed={enabled}
+          className='flex h-auto w-full items-start justify-start gap-2 rounded px-1 py-0.5 text-left font-normal hover:bg-accent'
+          onClick={() => { dispatch({ 'enabled': !enabled, 'tier': tier, 'type': 'SET_TIER_FILTER' }); }}
+          style={enabled ? TIER_ROW_ENABLED_STYLE : TIER_ROW_DISABLED_STYLE}
+          type='button'
+          variant='ghost'
+        >
+          <span
+            className='mt-0.5 h-2.5 w-2.5 shrink-0 rounded-sm'
+            style={{ 'backgroundColor': tierSwatchCss(rgba) }}
+          />
+          <span className='flex flex-col gap-0'>
+            <span className='text-[var(--foreground)] text-xs leading-none'>{entry.label}</span>
+            <span className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>{entry.meaning}</span>
+          </span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -243,27 +254,34 @@ export function MapLegend(): React.JSX.Element {
     };
   }, []);
 
+  const toggleLabel = open ? 'Hide map legend' : 'Show map legend';
+
   return (
     <MapOverlayControl position='left' ref={overlayRef} topPx={LEGEND_TOGGLE_TOP_PX}>
-      <Button
-        aria-label={open ? 'Hide map legend' : 'Show map legend'}
-        className='h-full w-full rounded-full px-0 text-[var(--foreground)]'
-        onClick={() => {
-          setOpen((v) => {
-            const next = !v;
-            _legendOpenStore.set(next);
-            return next;
-          });
+      <Collapsible
+        onOpenChange={(next) => {
+          setOpen(next);
+          _legendOpenStore.set(next);
         }}
-        ref={toggleRef}
-        title={open ? 'Hide map legend' : 'Show map legend'}
-        type='button'
-        variant='ghost'
+        open={open}
       >
-        <Layers aria-hidden='true' size={16} />
-      </Button>
-      {open && (
-        <div style={{ ...PANEL_STYLE, 'maxHeight': panelMaxHeightPx }}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <CollapsibleTrigger asChild>
+              <Button
+                aria-label={toggleLabel}
+                className='h-full w-full rounded-full px-0 text-[var(--foreground)]'
+                ref={toggleRef}
+                type='button'
+                variant='ghost'
+              >
+                <Layers aria-hidden='true' size={16} />
+              </Button>
+            </CollapsibleTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{toggleLabel}</TooltipContent>
+        </Tooltip>
+        <CollapsibleContent style={{ ...PANEL_STYLE, 'maxHeight': panelMaxHeightPx }}>
           <Tabs
             className='gap-0'
             onValueChange={(value) => {
@@ -284,8 +302,8 @@ export function MapLegend(): React.JSX.Element {
               <Legend items={ENCODING_ITEMS} />
             </TabsContent>
           </Tabs>
-        </div>
-      )}
+        </CollapsibleContent>
+      </Collapsible>
     </MapOverlayControl>
   );
 }
