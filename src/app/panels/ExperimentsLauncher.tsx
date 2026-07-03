@@ -4,9 +4,12 @@
  *
  * Experiments is the app's one action-producing region (run a test → get a
  * recommendation), not a passive readout a user can flip through like the six
- * drawer tabs, so it lives in the stage chrome next to `StageModeControl`
- * rather than as a same-weight bottom-drawer tab or a button embedded in the
- * drawer's own tab bar.
+ * drawer tabs, so it lives in the stage chrome's top-right stack — below
+ * `StageModeControl` (top 12, 32px tall) and the D-pad (top 52, ~100px tall),
+ * at topPx 160 continuing the stack's 8px stacking rhythm — rendered through
+ * the shared `MapOverlayControl` pill so it reads as one family with the
+ * stage's other floating controls, rather than as a same-weight bottom-drawer
+ * tab or a button embedded in the drawer's own tab bar.
  *
  * Opening still dispatches the unchanged `SET_BOTTOM_TAB` event with
  * `tab: 'experiments'` — the same event Myrm's `set-bottom-tab` capability
@@ -20,6 +23,7 @@
 
 import type React from 'react';
 
+import { MapOverlayControl } from '../map/MapOverlayControl.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -31,12 +35,10 @@ import { DialogTitle } from '../ui/DialogTitle.js';
 import { ExperimentsPanel } from './ExperimentsPanel.js';
 import { useLastReadoutTab } from './useLastReadoutTab.js';
 
-const CONTAINER_STYLE: React.CSSProperties = {
-  'left': '12px',
-  'position': 'absolute',
-  'top': '12px',
-  'zIndex': 10
-};
+// Top offset in the stage's top-right control stack: StageModeControl at 12
+// (32px tall), Dpad at 52 (~100px tall), then this launcher at 160 — the
+// stack's 8px rhythm.
+const LAUNCHER_TOP_PX = 160;
 
 export function ExperimentsLauncher(): React.JSX.Element {
   const { bottomTab, experimentPending, experimentResult } = useAppSelector(
@@ -57,29 +59,34 @@ export function ExperimentsLauncher(): React.JSX.Element {
   };
 
   return (
-    <div style={CONTAINER_STYLE}>
-      <Button
-        type='button'
-        size='sm'
-        variant={isOpen ? 'default' : 'outline'}
-        onClick={() => { handleOpenChange(true); }}
-        aria-label='Run Experiment — holdout tests, creative correlation, landing-page comparisons'
-        className='gap-1.5'
+    <>
+      <MapOverlayControl
+        className={isOpen ? 'border-[var(--primary)]' : ''}
+        position='right'
+        topPx={LAUNCHER_TOP_PX}
       >
-        Run Experiment
-        {experimentPending !== null && (
-          <Badge aria-label='An experiment is running' className='text-[9px] px-1 py-0 leading-none' variant='outline'>…</Badge>
-        )}
-        {experimentPending === null && experimentResult !== null && !isOpen && (
-          <Badge aria-label='A past experiment result is available' className='text-[9px] px-1 py-0 leading-none' variant='outline'>•</Badge>
-        )}
-      </Button>
+        <Button
+          type='button'
+          variant='ghost'
+          onClick={() => { handleOpenChange(true); }}
+          aria-label='Run Experiment — holdout tests, creative correlation, landing-page comparisons'
+          className={`h-full w-full gap-1.5 rounded-full px-0 text-[11px] font-mono whitespace-nowrap ${isOpen ? 'text-[var(--primary)]' : 'text-[var(--foreground)]'}`}
+        >
+          Run Experiment
+          {experimentPending !== null && (
+            <Badge aria-label='An experiment is running' className='text-[9px] px-1 py-0 leading-none' variant='outline'>…</Badge>
+          )}
+          {experimentPending === null && experimentResult !== null && !isOpen && (
+            <Badge aria-label='A past experiment result is available' className='text-[9px] px-1 py-0 leading-none' variant='outline'>•</Badge>
+          )}
+        </Button>
+      </MapOverlayControl>
       <Dialog open={isOpen} onOpenChange={handleOpenChange}>
         <DialogContent className='max-w-4xl max-h-[85vh] overflow-y-auto'>
           <DialogTitle className='sr-only'>Experiments</DialogTitle>
           <ExperimentsPanel />
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }
