@@ -728,6 +728,7 @@ export namespace Protocol {
     | AnomalyDetectedMsgType
     | ArcAssociationsResultMsgType
     | ClearedMsgType
+    | ComposeSparqlResultMsgType
     | GraphResultMsgType
     | DataGapsMsgType
     | DrilldownMapResultMsgType
@@ -884,6 +885,36 @@ export namespace Protocol {
     'queryId': string;
     'rows': InsightRowType[];
     'type': 'query-graph:result';
+  };
+
+  /**
+   * UI→Worker: execute a Myrm-authored SPARQL 1.1 SELECT query against the
+   * data graph (F-Y-13). `query` is guarded worker-side by `SparqlGuard`
+   * (`ComposeSparqlHandler.ts`) before execution — SELECT-only, no
+   * UPDATE/DELETE/INSERT/DROP/SERVICE, a query-length cap, and a LIMIT
+   * ceiling. Use `query-graph:query` instead for a single filtered/grouped
+   * entity type; this message is for aggregations, multi-hop joins, and
+   * predicate combinations that shape cannot express.
+   */
+  export type ComposeSparqlQueryMsgType = {
+    'query': string;
+    'queryId': string;
+    'type': 'compose-sparql:query';
+  };
+
+  /**
+   * Result of a `compose-sparql:query`. `columns` is the ordered, deduplicated
+   * union of every SPARQL variable bound across the returned rows — the
+   * variable list is not known ahead of time since the query is authored
+   * freely. `error` is non-null when the query was rejected by the guard or
+   * failed to execute; `columns`/`rows` are empty in that case.
+   */
+  export type ComposeSparqlResultMsgType = {
+    'columns': string[];
+    'error': string | null;
+    'queryId': string;
+    'rows': InsightRowType[];
+    'type': 'compose-sparql:result';
   };
 
   /**
@@ -1047,6 +1078,7 @@ export namespace Protocol {
 
   export type UiToWorkerMsgType =
     | ArcAssociationsQueryMsgType
+    | ComposeSparqlQueryMsgType
     | ConfirmMappingMsgType
     | ConfirmSourceMsgType
     | ClearMsgType

@@ -72,6 +72,7 @@ import { SpendAttribution } from '../scoring/SpendAttribution.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { BusEmbedRunner } from './BusEmbedRunner.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
+import { ComposeSparqlHandler } from './ComposeSparqlHandler.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
 import { CorefStage } from './CorefStage.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
@@ -1780,6 +1781,24 @@ class QueryGraphQuery {
   }
 }
 
+class ComposeSparqlQuery {
+  static async handle(msg: Protocol.ComposeSparqlQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    const result = await ComposeSparqlHandler.run({
+      'graphStore': services?.graphStore ?? null,
+      'query': msg.query
+    });
+
+    ctx.postMessage({
+      'columns': result.columns,
+      'error': result.error,
+      'queryId': msg.queryId,
+      'rows': result.rows,
+      'type': 'compose-sparql:result'
+    } satisfies Protocol.ComposeSparqlResultMsgType);
+  }
+}
+
 class InsightList {
   static handle(msg: Protocol.InsightListMsgType, ctx: WorkerContextType): void {
     const presets = Insights.list();
@@ -2563,6 +2582,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
   }
   if (msg.type === 'query-graph:query') {
     void QueryGraphQuery.handle(msg, workerContext);
+    return;
+  }
+  if (msg.type === 'compose-sparql:query') {
+    void ComposeSparqlQuery.handle(msg, workerContext);
     return;
   }
   if (msg.type === 'insight:list') {

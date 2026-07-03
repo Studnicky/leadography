@@ -52,9 +52,12 @@ function makeState(
 
 type LineageCallType = { 'entityIri': string };
 type QueryGraphCallType = Omit<Protocol.QueryGraphQueryMsgType, 'queryId' | 'type'>;
+type ComposeSparqlCallType = Omit<Protocol.ComposeSparqlQueryMsgType, 'queryId' | 'type'>;
 
 function makeDeps(overrides?: {
+  'composeSparqlResult'?: Protocol.ComposeSparqlResultMsgType;
   'lineageResult'?: Protocol.LineageResultMsgType;
+  'onComposeSparql'?: (args: ComposeSparqlCallType) => void;
   'onLineage'?: (args: LineageCallType) => void;
   'onQueryGraph'?: (args: QueryGraphCallType) => void;
   'queryGraphResult'?: Protocol.QueryGraphResultMsgType;
@@ -64,6 +67,7 @@ function makeDeps(overrides?: {
   'lookup': () => null;
   'makeQueryId': () => string;
   'queryClient': {
+    'composeSparql': (args: ComposeSparqlCallType) => Promise<Protocol.ComposeSparqlResultMsgType>;
     'explainBadData': () => Promise<never>;
     'graph': () => Promise<never>;
     'insight': () => Promise<never>;
@@ -90,11 +94,22 @@ function makeDeps(overrides?: {
     'rows': [],
     'type': 'query-graph:result'
   };
+  const composeSparqlResult: Protocol.ComposeSparqlResultMsgType = overrides?.composeSparqlResult ?? {
+    'columns': [],
+    'error': null,
+    'queryId': 'q1',
+    'rows': [],
+    'type': 'compose-sparql:result'
+  };
   return {
     'llm': { 'chat': () => { return Promise.reject(new Error('not implemented')); } },
     'lookup': () => { return null; },
     'makeQueryId': () => { return 'q1'; },
     'queryClient': {
+      'composeSparql': (args: ComposeSparqlCallType) => {
+        overrides?.onComposeSparql?.(args);
+        return Promise.resolve(composeSparqlResult);
+      },
       'explainBadData': () => { return Promise.reject(new Error('not implemented')); },
       'graph': () => { return Promise.reject(new Error('not implemented')); },
       'insight': () => { return Promise.reject(new Error('not implemented')); },
@@ -416,5 +431,59 @@ describe('MyrmCapabilityExecutor query-graph', () => {
     const result = await executor.execute('query-graph', { 'filters': [] }, state, deps);
 
     assert.strictEqual(result, 'query-graph: missing entityType arg');
+  });
+});
+
+describe('MyrmCapabilityExecutor compose-sparql', () => {
+  it('forwards the authored query to queryClient.composeSparql and formats the result', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    let captured: ComposeSparqlCallType | null = null;
+    const query = 'SELECT ?platform (COUNT(?rec) AS ?count) WHERE { GRAPH <urn:leadography:graph:data> { ?rec <urn:leadography:predicate:recordType> "click_fact" . ?rec <urn:leadography:predicate:platform> ?platform . } } GROUP BY ?platform LIMIT 20';
+    const deps = makeDeps({
+      'composeSparqlResult': {
+        'columns': ['platform', 'count'],
+        'error': null,
+        'queryId': 'q1',
+        'rows': [{ 'platform': 'everflow', 'count': 42 }],
+        'type': 'compose-sparql:result'
+      },
+      'onComposeSparql': (args) => { captured = args; }
+    });
+
+    const result = await executor.execute('compose-sparql', { 'query': query }, state, deps);
+
+    assert.deepStrictEqual(captured, { 'query': query });
+    assert.match(result, /compose-sparql \(2 cols, 1 rows\)/);
+    assert.match(result, /platform \| count/);
+    assert.match(result, /everflow \| 42/);
+  });
+
+  it('returns a missing-arg message when query is absent', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps();
+
+    const result = await executor.execute('compose-sparql', {}, state, deps);
+
+    assert.strictEqual(result, 'compose-sparql: missing query arg');
+  });
+
+  it('surfaces a guard rejection as a rejected message rather than throwing', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([]);
+    const deps = makeDeps({
+      'composeSparqlResult': {
+        'columns': [],
+        'error': 'query contains forbidden keyword "INSERT" — only non-destructive, non-federated SELECT queries are allowed',
+        'queryId': 'q1',
+        'rows': [],
+        'type': 'compose-sparql:result'
+      }
+    });
+
+    const result = await executor.execute('compose-sparql', { 'query': 'INSERT DATA { }' }, state, deps);
+
+    assert.strictEqual(result, 'compose-sparql: rejected — query contains forbidden keyword "INSERT" — only non-destructive, non-federated SELECT queries are allowed');
   });
 });
