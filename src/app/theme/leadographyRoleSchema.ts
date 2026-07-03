@@ -22,6 +22,11 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     { 'algorithm': 'wcag21', 'background': 'background',     'foreground': 'foreground-faint', 'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'surface',        'foreground': 'foreground-faint', 'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'surface-raised', 'foreground': 'foreground-faint', 'minRatio': 7.0 },
+    // ToastHost renders its full-strength message text directly on
+    // `surface-raised` (every severity shares one uniform surface/text base,
+    // with severity confined to a non-text left accent border) — this is
+    // the pair the guarantee relies on.
+    { 'algorithm': 'wcag21', 'background': 'surface-raised', 'foreground': 'foreground',        'minRatio': 7.0 },
     // `primary` also renders as inline/hover text (AnomalyPanel, TripsToggle,
     // BottomTabBar active tab), not just as a filled button background.
     { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'primary', 'minRatio': 7.0 },

@@ -9,6 +9,7 @@
 
 import type React from 'react';
 
+import { Layers } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from '../ui/button.js';
@@ -72,13 +73,13 @@ export function GraphLegend({ palette = null }: GraphLegendProps): React.JSX.Ele
       <CollapsibleTrigger asChild>
         <Button
           aria-label={open ? 'Hide legend' : 'Show legend'}
-          className='h-auto w-auto rounded px-2 py-0.5 type-section hover:bg-transparent'
+          className='h-7 w-7 rounded-full p-0 text-[var(--foreground)] hover:bg-transparent'
           style={TOGGLE_BACKGROUND_STYLE}
           title={open ? 'Hide legend' : 'Show legend'}
           type='button'
           variant='ghost'
         >
-          Legend
+          <Layers aria-hidden='true' size={16} />
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent

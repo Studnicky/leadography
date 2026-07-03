@@ -20,14 +20,18 @@ import { Button } from '../ui/button.js';
 
 const TOAST_TTL_MS = 6000;
 
-function severityClass(severity: string | undefined): string {
+// Severity is expressed only as a left accent border stripe, never as
+// background or text color — the toast surface/text always resolves to the
+// declared `surface-raised`/`foreground` contrast pair (leadographyRoleSchema's
+// contrastPairs), so severity coloring can never break AAA text contrast.
+function severityAccentBorderClass(severity: string | undefined): string {
   if (severity === 'critical') {
-    return 'bg-[var(--severity-critical)]/15 border-[var(--severity-critical)]/40 text-[var(--foreground)]';
+    return 'border-l-[var(--severity-critical)]';
   }
   if (severity === 'high') {
-    return 'bg-[var(--severity-high)]/15 border-[var(--severity-high)]/40 text-[var(--foreground)]';
+    return 'border-l-[var(--severity-high)]';
   }
-  return 'bg-[var(--surface-raised)] border-[var(--border)] text-[var(--foreground)]';
+  return 'border-l-transparent';
 }
 
 export function ToastHost(): React.JSX.Element {
@@ -87,14 +91,15 @@ export function ToastHost(): React.JSX.Element {
             data-severity={toast.severity}
             role='alert'
             className={[
-              'flex items-center justify-between gap-3 px-4 py-3 rounded-lg shadow-lg border text-[13px]',
-              severityClass(toast.severity)
+              'flex items-center justify-between gap-3 px-4 py-3 rounded-lg shadow-lg border border-l-4 text-[13px]',
+              'bg-[var(--surface-raised)] border-[var(--border)] text-[var(--foreground)]',
+              severityAccentBorderClass(toast.severity)
             ].join(' ')}
           >
             <Button
               type='button'
               variant='ghost'
-              className={['flex-1 justify-start h-auto p-0 min-w-0 whitespace-normal break-words text-left hover:bg-transparent', isNavigable ? 'cursor-pointer' : 'cursor-default'].join(' ')}
+              className={['flex-1 justify-start h-auto p-0 min-w-0 whitespace-normal break-words text-left hover:bg-transparent hover:text-[var(--foreground)]', isNavigable ? 'cursor-pointer' : 'cursor-default'].join(' ')}
               onClick={() => { handleToastClick(toast); }}
             >
               {toast.message}

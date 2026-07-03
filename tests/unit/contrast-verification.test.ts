@@ -45,6 +45,21 @@ describe('F-A-6: --foreground-muted on --background contrast', () => {
   });
 });
 
+describe('ToastHost: --foreground on --surface-raised contrast', () => {
+  it('clears the WCAG AAA 7:1 normal-text threshold with real margin', () => {
+    const background = colorRecordFactory.fromOklch(0.17, 0.015, 220);
+    const text = colorRecordFactory.fromOklch(0.93, 0.01, 220);
+    const ratio = contrastWcag21.apply(background, text);
+
+    // Real measured value (~15.57:1), asserted with a tight band so this
+    // test breaks if either literal ever drifts back toward the 7:1 edge —
+    // this is the exact pair ToastHost's uniform surface/text base (severity
+    // confined to a non-text left accent border) now relies on.
+    assert.ok(ratio > 15.3 && ratio < 15.8, `expected ratio in (15.3, 15.8), got ${ratio}`);
+    assert.ok(ratio >= 7.0, `expected the AAA normal-text threshold (7:1) to clear, got ${ratio}`);
+  });
+});
+
 describe('F-U-6: AAA (7:1) contrast is the enforced floor for every text-bearing role pair, every preset, both framings', () => {
   // schema.contrastPairs with minRatio >= 7.0 are exactly the text-bearing
   // pairs (foreground/foreground-muted/foreground-faint on background/
