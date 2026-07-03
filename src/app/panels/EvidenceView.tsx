@@ -186,7 +186,7 @@ export function EvidenceView(): React.JSX.Element {
       {ev.status === 'loaded' && (
         <>
           <dl>
-            <dt className='type-label'>Tier</dt>
+            <dt className='type-label'><TermHint term='tier'>Tier</TermHint></dt>
             <dd>
               <TermHint term={ev.evidence.tier}>
                 {TierVocab.get(ev.evidence.tier).label}

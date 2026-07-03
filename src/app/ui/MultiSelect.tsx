@@ -63,7 +63,7 @@ export function MultiSelect({
           type='button'
           variant='outline'
           className={cn(
-            'w-full cursor-pointer justify-between gap-2 border-input bg-transparent px-2 font-normal hover:bg-transparent dark:bg-input/30 dark:hover:bg-input/50'
+            'w-full cursor-pointer justify-between gap-2 border-input bg-input/30 px-2 font-normal hover:bg-input/50'
           )}
         >
           <span

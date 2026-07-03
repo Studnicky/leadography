@@ -25,6 +25,7 @@ import { TableCell } from '../ui/TableCell.js';
 import { TableHead } from '../ui/TableHead.js';
 import { TableHeader } from '../ui/TableHeader.js';
 import { TableRow } from '../ui/TableRow.js';
+import { TermHint } from '../vocab/TermHint.js';
 import { BottomPanelLayout } from './BottomPanelLayout.js';
 import { InsightChart } from './InsightChart.js';
 import { InsightChartData } from './InsightChartData.js';
@@ -172,7 +173,11 @@ export function AskPanel(): React.JSX.Element {
               <h4 className="type-section pb-1">{state.insightResult.preset}</h4>
               {state.insightResult.ready
                 ? <InsightTable columns={state.insightResult.columns} rows={state.insightResult.rows} />
-                : <p className="type-label py-1">Graph index still building — reify/embed haven&apos;t finished this ingest yet. Try this preset again in a moment.</p>}
+                : (
+                  <p className="type-label py-1">
+                    Graph index still building — <TermHint term="reify">reify</TermHint>/<TermHint term="embed">embed</TermHint> haven&apos;t finished this ingest yet. Try this preset again in a moment.
+                  </p>
+                )}
             </section>
           )}
 

@@ -13,9 +13,12 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
+import { Spinner } from '../ui/Spinner.js';
+import { TermHint } from '../vocab/TermHint.js';
 import { TierVocab } from '../vocab/TierVocab.js';
 import { BottomPanelLayout } from './BottomPanelLayout.js';
 import { EvidenceView } from './EvidenceView.js';
+import { IngestLoadState } from './IngestLoadState.js';
 
 type TierCountsType = Record<Protocol.LeadTierType, number>;
 
@@ -75,8 +78,8 @@ function PocketRow({ isSelected, pocket }: PocketRowPropsType): React.JSX.Elemen
 }
 
 export function PocketsPanel(): React.JSX.Element {
-  const { pockets, selectedPocketId } = useAppSelector(
-    (s) => {return { 'pockets': s.pockets, 'selectedPocketId': s.selectedPocketId };},
+  const { phase, pockets, selectedPocketId } = useAppSelector(
+    (s) => {return { 'phase': s.stage.phase, 'pockets': s.pockets, 'selectedPocketId': s.selectedPocketId };},
     shallowEqual
   );
   const sortedPockets = useMemo(
@@ -90,11 +93,29 @@ export function PocketsPanel(): React.JSX.Element {
     const result = TierCounts.compute(pockets);
     return result;
   }, [pockets]);
+
+  if (pockets.size === 0) {
+    const isLoading = IngestLoadState.isLoading(phase);
+    return (
+      <BottomPanelLayout
+        utility={<span className="type-label">{isLoading ? 'Scoring pockets…' : 'No pockets yet.'}</span>}
+        table={
+          <div className="flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]">
+            {isLoading ? <Spinner label="Loading pockets…" /> : <p>No pockets flagged yet.</p>}
+          </div>
+        }
+      />
+    );
+  }
+
   return (
     <BottomPanelLayout
       chart={<EvidenceView />}
       utility={
-        <div className="flex flex-col gap-2" aria-label="Tier summary">
+        <div className="flex flex-col gap-2">
+          <h3 className="type-section">
+            <TermHint term="pocket">Pockets</TermHint> by <TermHint term="tier">Tier</TermHint>
+          </h3>
           {TierVocab.all().map(({ action, label, tier }) => {return (
             <div key={tier} className="flex flex-col items-start gap-0.5">
               <Badge className={tierBadgeClass(tier)}>

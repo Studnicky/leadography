@@ -19,9 +19,11 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
 import { BottomPanelLayout } from './BottomPanelLayout.js';
+import { IngestLoadState } from './IngestLoadState.js';
 
 const SEVERITY_ORDER: readonly Anomaly.Type['severity'][] = ['critical', 'high', 'medium'];
 
@@ -135,8 +137,8 @@ function AnomalyRow({ anomaly, dispatch, pocket }: AnomalyRowProps): React.JSX.E
 }
 
 export function AnomalyPanel(): React.JSX.Element {
-  const { anomalies, pockets } = useAppSelector(
-    (s) => {return { 'anomalies': s.anomalies, 'pockets': s.pockets };},
+  const { anomalies, phase, pockets } = useAppSelector(
+    (s) => {return { 'anomalies': s.anomalies, 'phase': s.stage.phase, 'pockets': s.pockets };},
     shallowEqual
   );
   const dispatch = useDispatch();
@@ -168,20 +170,21 @@ export function AnomalyPanel(): React.JSX.Element {
         <Badge variant='outline' className='type-value'>{anomalies.length}</Badge>
       </h2>
       <p className='type-label'>
-        Flagged by <TermHint term='z-score' /> analysis — pockets whose metric deviates from the session cohort.
+        Flagged by <TermHint term='z-score' /> analysis — <TermHint term='pocket'>pockets</TermHint> whose metric deviates from the session cohort.
       </p>
     </div>
   );
 
   if (anomalies.length === 0) {
+    const isLoading = IngestLoadState.isLoading(phase);
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='type-label'>No anomalies to group by yet.</span>}
+        utility={<span className='type-label'>{isLoading ? 'Watching for anomalies…' : 'No anomalies to group by yet.'}</span>}
         table={
-          <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
-            No anomalies detected.
-          </p>
+          <div className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
+            {isLoading ? <Spinner label="Loading anomalies…" /> : <p>No anomalies detected.</p>}
+          </div>
         }
       />
     );

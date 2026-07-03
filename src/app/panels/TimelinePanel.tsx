@@ -75,18 +75,24 @@ export function TimelinePanel(): React.JSX.Element {
   const transportLabel = isPlaying ? 'Pause timeline' : 'Play timeline';
 
   return (
-    <div className='absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-stretch gap-1 w-80'>
-      <div className='rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'>
+    <>
+      {/* Chart sits above the transport pill — stacked via the same
+        * bottomPx-offset convention MapOverlayControl's own doc comment
+        * describes for a second control above another (36px pill height +
+        * 12px default margin + 8px gap = 56px). */}
+      <div
+        className='absolute z-10 left-1/2 -translate-x-1/2 w-80 rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'
+        style={{ 'bottom': '56px' }}
+      >
         <TimelineChart
           buckets={buckets}
           onSeek={(tMs) => { dispatch({ 'cursorMs': tMs, 'type': 'SEEK' }); }}
           playCursorMs={playCursorMs}
         />
       </div>
-      <div className='flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg'>
+      <MapOverlayControl position='center'>
         <Button
           aria-label={transportLabel}
-          className='h-6 w-6'
           onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
           size='icon'
           title={transportLabel}
@@ -97,7 +103,6 @@ export function TimelinePanel(): React.JSX.Element {
         </Button>
         <Button
           aria-label='Stop timeline'
-          className='h-6 w-6'
           onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}
           size='icon'
           title='Stop timeline'
@@ -120,7 +125,7 @@ export function TimelinePanel(): React.JSX.Element {
           value={[playCursorMs]}
         />
         <span className='type-value ml-1 whitespace-nowrap'>{dateLabel}</span>
-      </div>
-    </div>
+      </MapOverlayControl>
+    </>
   );
 }

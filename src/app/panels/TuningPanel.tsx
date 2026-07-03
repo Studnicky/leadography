@@ -35,9 +35,11 @@ import { SelectContent } from '../ui/SelectContent.js';
 import { SelectItem } from '../ui/SelectItem.js';
 import { SelectTrigger } from '../ui/SelectTrigger.js';
 import { SelectValue } from '../ui/SelectValue.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { AccordionSection } from './AccordionSection.js';
 import { DurationField } from './DurationField.js';
+import { IngestLoadState } from './IngestLoadState.js';
 
 // Debounce window for high-frequency numeric drag controls — long enough to
 // collapse a drag gesture into one commit, short enough that a deliberate
@@ -431,38 +433,17 @@ function _GroupHint({ group }: { 'group': string }): React.JSX.Element | null {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function TuningPanel(): React.JSX.Element {
-  const config = useAppSelector((s) => { const result = s.config;
-    return result; }, shallowEqual);
+  const { config, phase } = useAppSelector((s) => {return { 'config': s.config, 'phase': s.stage.phase };}, shallowEqual);
   const dispatch = useDispatch();
   const configRef = useRef(config);
   useEffect(() => { configRef.current = config; }, [config]);
+  const isLoading = IngestLoadState.isLoading(phase);
 
   return (
     <div className='flex flex-col h-full'>
       <div className='flex items-center justify-between px-3 py-2 border-b border-[var(--border)] flex-shrink-0'>
         <h2 className='type-section'>Tuning</h2>
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          onClick={() => {
-            dispatch({
-              'config': {
-                'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
-                'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
-                'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
-                'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
-                'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
-                'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
-                'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
-              },
-              'type': 'SET_CONFIG'
-            });
-            dispatch({ 'type': 'RETUNE' });
-          }}
-        >
-          Reset to defaults
-        </Button>
+        {isLoading && <Spinner label="Recalculating as data loads…" />}
       </div>
       <ScrollArea className='flex-1 min-h-0'>
         {CONFIG_GROUPS.map((group) => {
@@ -534,6 +515,36 @@ export function TuningPanel(): React.JSX.Element {
           );
         })}
       </ScrollArea>
+
+      {/* Sticky footer — same idiom as LeftPanel's Clear-data footer: a
+        * flex-shrink-0 sibling after the scroll area, always visible
+        * regardless of accordion scroll. Reset re-scores live (RETUNE), no
+        * Apply step — every slider above already dispatches on change. */}
+      <div className='border-t border-[var(--border)] px-3 py-2.5 flex-shrink-0'>
+        <Button
+          type='button'
+          variant='outline'
+          size='sm'
+          className='w-full'
+          onClick={() => {
+            dispatch({
+              'config': {
+                'identity': ConfigEntity.CONFIG_DEFAULTS.identity,
+                'llm': ConfigEntity.CONFIG_DEFAULTS.llm,
+                'performance': ConfigEntity.CONFIG_DEFAULTS.performance,
+                'signals': ConfigEntity.CONFIG_DEFAULTS.signals,
+                'sourceEval': ConfigEntity.CONFIG_DEFAULTS.sourceEval,
+                'tierThresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
+                'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
+              },
+              'type': 'SET_CONFIG'
+            });
+            dispatch({ 'type': 'RETUNE' });
+          }}
+        >
+          Reset to defaults
+        </Button>
+      </div>
     </div>
   );
 }

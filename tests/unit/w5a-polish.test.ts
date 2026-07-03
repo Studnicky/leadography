@@ -37,4 +37,11 @@ describe('Glossary: new W5a entries', () => {
     assert.ok(Glossary.has('llm'));
     assert.ok(Glossary.define('llm')?.length ?? 0 > 0);
   });
+
+  it('defines every term the panel jargon sweep hover-wraps (pocket, tier, reify, embed, z-score)', () => {
+    for (const key of ['pocket', 'tier', 'reify', 'embed', 'z-score']) {
+      assert.ok(Glossary.has(key), `expected a glossary entry for '${key}'`);
+      assert.ok((Glossary.define(key)?.length ?? 0) > 0, `expected a non-empty definition for '${key}'`);
+    }
+  });
 });
