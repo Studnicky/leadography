@@ -367,7 +367,7 @@ export function DrilldownPanel(): React.JSX.Element {
   if (selectedPocketId === null) {
     return (
       <div className='h-full flex items-center justify-center'>
-        <p className='text-[var(--foreground-muted)] text-[13px]'>Select a pocket to drill down.</p>
+        <p className='text-[var(--foreground-muted)] text-[13px]'>Select a <TermHint term='pocket'>pocket</TermHint> to drill down.</p>
       </div>
     );
   }
@@ -441,7 +441,7 @@ export function DrilldownPanel(): React.JSX.Element {
             <RetentionCapBanner retained={drilldownRetainedCount ?? 0} total={totalCount} />
           )}
           {drilldownTree === null && !isPartiallyRetained && (
-            <p className='text-center text-[var(--foreground-muted)] text-[13px] py-4'>No records in this pocket.</p>
+            <p className='text-center text-[var(--foreground-muted)] text-[13px] py-4'>No records in this <TermHint term='pocket'>pocket</TermHint>.</p>
           )}
           {drilldownTree !== null && (
             <table className='w-full text-left border-collapse'>

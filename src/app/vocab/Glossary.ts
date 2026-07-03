@@ -19,6 +19,7 @@ const GLOSSARY_MAP: ReadonlyMap<string, string> = new Map<string, string>([
   ['daypart',           'Time-of-day segment (morning, afternoon, evening, night) used to slice performance data.'],
   ['delayedvalue',      'Signal: penalty subtracted for slow approval latency relative to a 7-day reference window — fast approvals score better.'],
   ['drilldown',         'An interactive breakdown that filters the dataset by a specific dimension to reveal sub-segment performance.'],
+  ['embed',             'To convert a record into a numeric vector so semantically similar records end up near each other, enabling similarity search.'],
   ['geohash',           'A short alphanumeric code representing a geographic bounding box; higher precision = smaller area.'],
   ['holdout',           'A portion of traffic deliberately excluded from an experiment to serve as a clean control group.'],
   ['kalman',            'Kalman filter — a recursive estimator that blends a prior prediction with a noisy observation to track a signal over time.'],

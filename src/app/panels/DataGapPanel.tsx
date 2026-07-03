@@ -9,16 +9,19 @@
 
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
 import { BottomPanelLayout } from './BottomPanelLayout.js';
+import { IngestLoadState } from './IngestLoadState.js';
 
 export function DataGapPanel(): React.JSX.Element {
-  const { dataGaps, dataGlobalWarnings, lowSamplePocketIds } = useAppSelector(
+  const { dataGaps, dataGlobalWarnings, lowSamplePocketIds, phase } = useAppSelector(
     (s) => {return {
       'dataGaps': s.dataGaps,
       'dataGlobalWarnings': s.dataGlobalWarnings,
-      'lowSamplePocketIds': s.lowSamplePocketIds
+      'lowSamplePocketIds': s.lowSamplePocketIds,
+      'phase': s.stage.phase
     };},
     shallowEqual
   );
@@ -29,14 +32,15 @@ export function DataGapPanel(): React.JSX.Element {
   const header = <h2 className='type-section'>Data Gaps</h2>;
 
   if (!hasWarnings && !hasGaps) {
+    const isLoading = IngestLoadState.isLoading(phase);
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='type-label'>No surface warnings.</span>}
+        utility={<span className='type-label'>{isLoading ? 'Checking for surface warnings…' : 'No surface warnings.'}</span>}
         table={
-          <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[12px]'>
-            No data gaps detected.
-          </p>
+          <div className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[12px]'>
+            {isLoading ? <Spinner label="Loading data gaps…" /> : <p>No data gaps detected.</p>}
+          </div>
         }
       />
     );
@@ -65,7 +69,7 @@ export function DataGapPanel(): React.JSX.Element {
       table={
         hasGaps ? (
           <div>
-            <h3 className='type-section mb-1'>Per-Pocket Gaps</h3>
+            <h3 className='type-section mb-1'>Per-<TermHint term="pocket">Pocket</TermHint> Gaps</h3>
             <ul className='divide-y divide-[var(--border-subtle)]'>
               {[...dataGaps.entries()].map(([pocketId, gaps]) => {return (
                 <li key={pocketId} className='py-1.5 text-[12px]'>
@@ -92,7 +96,7 @@ export function DataGapPanel(): React.JSX.Element {
           </div>
         ) : (
           <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[12px]'>
-            No per-pocket data gaps.
+            No per-<TermHint term="pocket">pocket</TermHint> data gaps.
           </p>
         )
       }

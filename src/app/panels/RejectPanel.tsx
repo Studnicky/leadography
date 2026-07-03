@@ -30,8 +30,10 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { BottomPanelLayout } from './BottomPanelLayout.js';
+import { IngestLoadState } from './IngestLoadState.js';
 
 /**
  * Mirrors AppMachine.ts's `REJECTS_CAP` — the FSM only retains the newest
@@ -219,6 +221,7 @@ function RejectEntry({ row }: RejectEntryPropsType): React.JSX.Element {
 
 export function RejectPanel(): React.JSX.Element {
   const rejects = useAppSelector((s) => { const result = s.rejects; return result; });
+  const phase = useAppSelector((s) => { const result = s.stage.phase; return result; });
   const tableViewSlice = useAppSelector((s) => { const result = s.tableViews['rejects'] ?? DEFAULT_TABLE_VIEW; return result; });
   const dispatch = useDispatch();
   const binding = tableView('rejects', tableViewSlice, dispatch);
@@ -271,14 +274,15 @@ export function RejectPanel(): React.JSX.Element {
   );
 
   if (total === 0) {
+    const isLoading = IngestLoadState.isLoading(phase);
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='type-label'>No reasons to group by yet.</span>}
+        utility={<span className='type-label'>{isLoading ? 'Watching for rejected rows…' : 'No reasons to group by yet.'}</span>}
         table={
-          <p className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
-            No rejected rows.
-          </p>
+          <div className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
+            {isLoading ? <Spinner label="Loading rejects…" /> : <p>No rejected rows.</p>}
+          </div>
         }
       />
     );

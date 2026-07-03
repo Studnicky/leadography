@@ -1326,10 +1326,11 @@ full per-finding record. Ranked, S0 first:
 6. **F-U-5 — typography system, Roboto/Source Sans Pro/monospace (S1) — FIXED.**
    Task #54 (U-TYPE) landed and is live-verified; see its finding entry. One
    remnant (MyrmSprite's embedded glyph font) folded into task #56.
-7. **F-U-3 — Apply/Reset stacked with Clear at rail bottom (S1) + F-U-4 unreadable
-   caption (S1) — FIXED, both.** Task #55 (U-RAIL) landed and is verified across
-   three subsequent whole-tree green runs; see its finding entries in §12. Bonus:
-   closed F-S-4's remaining jump-link half in the same pass.
+7. **F-U-3 — Reset in its own sticky bottom footer (S1) + F-U-4 unreadable
+   caption (S1) — FIXED, both.** Reset lives in `TuningPanel`'s own bottom
+   footer (no Apply button anywhere — Tuning re-scores live on every change);
+   Clear data keeps its own separate footer in `LeftPanel`. See finding entries
+   in §12. Bonus: closed F-S-4's remaining jump-link half in the same pass.
 8. **F-U-2 — theme picker must enable real color selection, not just presets
    (S1) — FIXED.** Task #57 (U-PICKER) landed and is live-verified — full suite
    926/926; see its finding entry in §12. Also flips H4 back to PASS.
@@ -1755,27 +1756,25 @@ U-SEMANTIC) — gaps that review surfaces land in this section too, as they're f
   mandate's explicit intent (H4) — not merely a name from a curated list.
 - **Fix, verified (task #57, U-PICKER):** `ColorSeedPicker` (`src/app/theme/ColorSeedPicker.tsx` + `ColorSeed.ts`'s pure logic) replaces the preset-only `Select` in `MyrmPanel`'s theme switcher — a schema select sourced live from `RoleSchemaRegistry` keys, a native OS color input plus a validated hex field, and 12 generated hue swatches; the 9 curated presets are demoted to exact-match-highlighted shortcuts rather than the only option. The prior `PALETTE_PRESETS.find(...) ?? presets[0]` fallback — which silently erased a custom seed on reload — is deleted. Live-proven round-trip: a custom seed (`#9edd5f`, matching no preset) repaints the whole app via CSS custom properties, persists through reload via `ThemePreference`, with zero presets falsely highlighted and the schema switching independently of the seed. One render-sync bug (a stale hex draft on an external seed change) was found in live verification and fixed with a resync effect. Suite 926/926. This also reopens H4's REOPENED verdict back to PASS (AUDIT.md §6) — a user picks actual colors now, not just a name from a curated list.
 
-### F-U-3 — Apply/Reset must be stacked with the Clear button(s) at the bottom of the left rail — FIXED
-- **Surface:** `LeftPanel.tsx`'s left rail
+### F-U-3 — Reset sits in its own sticky bottom action footer — FIXED
+- **Surface:** `TuningPanel.tsx`'s bottom-drawer footer (Reset); `LeftPanel.tsx`'s
+  left-rail footer (Clear data)
 - **Lens:** V5 Information architecture
 - **Severity:** S1 (explicit product directive)
-- **Verdict:** CONFIRMED by the product owner; extends F-S-5's left-rail-shape work
-  (the rail's flat 12-section structure was consolidated to 2 top-level items, but
-  action-button placement within that structure is a distinct concern the owner is
-  now raising directly). FIXED (task #55, U-RAIL).
-- **Observed:** Apply/Reset are positioned mid-rail relative to the Clear button(s),
-  not grouped together as one bottom action stack.
-- **Expected:** Apply/Reset stack together with Clear data at the very bottom of the
-  left rail, always visible regardless of accordion scroll position.
-- **Fix, verified:** Apply/Reset moved out of the scrollable rail region into the
-  existing sticky footer alongside Clear data (`LeftPanel.tsx`, `border-t
-  flex-shrink-0` outside the `ScrollArea`), always visible regardless of accordion
-  scroll. Grouping now reads at a glance: Apply (default/primary), Reset
-  (outline), Clear data (destructive at rest — previously outline until first
-  click). The two-step confirm flow ("Remove all ingested records?" → Confirm
-  clear/destructive, Cancel/outline) is preserved unchanged; dispatch behavior is
-  byte-identical (`RETUNE`; `SET_CONFIG` defaults + `RETUNE`; `CLEAR`). Verified
-  in tree across three subsequent whole-tree green runs.
+- **Verdict:** FIXED.
+- **Shipped state:** There is no Apply button anywhere in the app — every Tuning
+  control re-scores already-ingested data live on change (each slider/input
+  debounces its own dispatch ~300ms after the last drag tick), so a separate
+  commit step is never load-bearing. Reset to defaults lives in `TuningPanel`'s
+  own sticky bottom footer — a `border-t flex-shrink-0` sibling rendered after
+  the `ScrollArea`, the same idiom `LeftPanel` uses for Clear data — always
+  visible regardless of accordion scroll. TuningPanel (bottom-drawer analytics
+  surface) and LeftPanel (left-rail data-in surface) are two different surfaces,
+  so Reset and Clear data are two separate footers, one per surface, not one
+  shared stack. Clear data keeps its own two-step confirm flow ("Remove all
+  ingested records?" → Confirm clear/destructive, Cancel/outline) in LeftPanel's
+  footer, unchanged. Reset dispatches `SET_CONFIG` with every group's
+  `ConfigEntity.CONFIG_DEFAULTS` plus `RETUNE` — only its position moved.
 
 ### F-U-4 — The caption under "Retained records cap" (and equivalent captions) is nearly unreadable — FIXED
 - **Surface:** `LeftPanel.tsx`'s Retained-records-cap caption; any equivalent
@@ -2120,8 +2119,9 @@ app, not just the test suite:
   records, "Index ready" immediately, graph loads.
 - **F-U-2:** the schema + seed color-picker UI is live, with a custom hex value
   visible and applied.
-- **F-U-3:** the rail's bottom action stack (Apply/Reset/Clear) confirmed, with
-  Clear rendering destructive at rest and its two-step confirm flow intact.
+- **F-U-3:** Reset confirmed in TuningPanel's own sticky bottom footer; the
+  left rail's separate footer holds Clear data, rendering destructive at rest
+  with its two-step confirm flow intact.
 - **F-U-4:** the Retained Records Cap caption confirmed readable.
 - **F-U-5:** typography confirmed via computed styles — Source Sans 3 for body
   text, Roboto for `h2`.
