@@ -132,6 +132,21 @@ export class WorkerQueryClient {
     );
   }
 
+  /** Execute a Myrm-authored SPARQL SELECT query, guarded worker-side by ComposeSparqlHandler. */
+  composeSparql(
+    args: Omit<Protocol.ComposeSparqlQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.ComposeSparqlResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.ComposeSparqlQueryMsgType = { ...args, 'queryId': queryId, 'type': 'compose-sparql:query' };
+    return this._request(
+      msg,
+      (m): m is Protocol.ComposeSparqlResultMsgType =>
+      {return m.type === 'compose-sparql:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
   insightList(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Protocol.InsightCatalogMsgType> {
     const queryId = this._makeQueryId();
     const msg: Protocol.InsightListMsgType = { 'queryId': queryId, 'type': 'insight:list' };

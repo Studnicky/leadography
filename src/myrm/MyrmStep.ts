@@ -60,7 +60,7 @@ export namespace MyrmStep {
                 'type': 'object'
               },
               'capability': {
-                'description': 'The registered capability name to invoke. Must be one of the 40 registered Myrm capabilities (13 queries, 27 commands).',
+                'description': 'The registered capability name to invoke. Must be one of the 41 registered Myrm capabilities (14 queries, 27 commands).',
                 'enum': [
                   'evidence',
                   'drilldown',
@@ -74,6 +74,7 @@ export namespace MyrmStep {
                   'explain-pocket',
                   'trace-lineage',
                   'query-graph',
+                  'compose-sparql',
                   'explain-bad-data',
                   'navigate',
                   'select',

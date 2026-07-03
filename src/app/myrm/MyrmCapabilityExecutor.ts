@@ -120,6 +120,20 @@ const confirmArgsResolvers: Record<string, (args: Record<string, unknown>, state
 
 const queryHandlers: Record<string, HandlerFnType> = {
 
+  'compose-sparql': async (args, _state, deps): Promise<string> => {
+    const query = typeof args['query'] === 'string' ? args['query'] : null;
+    if (query === null) {
+      return 'compose-sparql: missing query arg';
+    }
+    const result = await deps.queryClient.composeSparql({ 'query': query });
+    if (result.error !== null) {
+      return `compose-sparql: rejected — ${result.error}`;
+    }
+    const cols = result.columns.join(' | ');
+    const rows = result.rows.slice(0, 10).map(r => { const line = Object.values(r).join(' | '); return line; }).join('\n');
+    return `compose-sparql (${result.columns.length} cols, ${result.rows.length} rows):\n${cols}\n${rows}`;
+  },
+
   'describe-schema': (_args, _state, _deps): Promise<string> => {
     const configGroups = SchemaIntrospect.configFields();
     const fieldDescs = SchemaIntrospect.fields({ 'schema': TrafficPocketScore.Schema });

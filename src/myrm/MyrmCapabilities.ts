@@ -322,6 +322,29 @@ export namespace MyrmCapabilities {
 
     {
       'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:compose-sparql',
+        'additionalProperties': false,
+        'description': 'Args for the compose-sparql query capability.',
+        'examples': [
+          { 'query': 'SELECT ?platform (COUNT(?rec) AS ?count) WHERE { GRAPH <urn:leadography:graph:data> { ?rec <urn:leadography:predicate:recordType> "click_fact" . ?rec <urn:leadography:predicate:platform> ?platform . } } GROUP BY ?platform ORDER BY DESC(?count) LIMIT 20' },
+          { 'query': 'SELECT ?record ?country WHERE { GRAPH <urn:leadography:graph:data> { ?record <urn:leadography:predicate:recordType> "lead_fact" . ?record <urn:leadography:predicate:country> ?country . ?record <urn:leadography:predicate:offerId> ?offerId . } } LIMIT 100' }
+        ],
+        'properties': {
+          'query': {
+            'description': 'A complete SPARQL 1.1 SELECT query string against the leadography graph. Must start with SELECT and include a LIMIT of 500 or fewer.',
+            'type': 'string'
+          }
+        },
+        'required': ['query'],
+        'type': 'object'
+      },
+      'description': 'Use for a data question query-graph\'s single-entity-type + up-to-5-filters shape cannot express — aggregations (COUNT/SUM/AVG with GROUP BY), multi-hop joins across entity types (e.g. spend_fact joined to postback_fact by campaignId), or arbitrary predicate combinations. AUTHOR a full SPARQL 1.1 SELECT query string yourself: every entity lives in graph <urn:leadography:graph:data>, carries rdf:type <ontology class IRI> and a record-type discriminator triple `?record <urn:leadography:predicate:recordType> "click_fact"` (values: campaign_fact, click_fact, lead_fact, postback_fact, quality_fact, spend_fact), and every field is a triple `?record <urn:leadography:predicate:{field}> ?value` (e.g. ...platform, ...campaignId, ...country, ...device). Worked example — count click_fact records per platform: `SELECT ?platform (COUNT(?rec) AS ?count) WHERE { GRAPH <urn:leadography:graph:data> { ?rec <urn:leadography:predicate:recordType> "click_fact" . ?rec <urn:leadography:predicate:platform> ?platform . } } GROUP BY ?platform ORDER BY DESC(?count) LIMIT 20`. SELECT-only and non-destructive: the query is rejected if it contains INSERT/DELETE/DROP/UPDATE/SERVICE or any other federation/mutation keyword, exceeds 4000 characters, or omits a LIMIT of 500 or fewer. Prefer query-graph for a single filtered/grouped entity type, and insight-rows when a named preset already answers the question — reach for compose-sparql only when those cannot express the question.',
+      'name': 'compose-sparql',
+      'type': 'query'
+    },
+
+    {
+      'argsSchema': {
         '$id': 'urn:leadography:myrm:args:explain-bad-data',
         'additionalProperties': false,
         'description': 'Args for the explain-bad-data query capability.',
