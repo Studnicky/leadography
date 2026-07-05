@@ -12,7 +12,7 @@
  *
  * Wave 2 additions:
  *   - DrilldownGroupNodeType: serialisable GroupNode tree for the drilldown panel.
- *   - DrilldownPayloadType.groupRoot: the DrillDown tree for the pocket.
+ *   - DrilldownPayloadType.groupRoot: the DrillDown tree for the active scope.
  *   - DrilldownQueryMsgType.drilldownConfig: the complete DrillDown config that drives a drilldown.
  *   - InsightQueryMsgType / InsightResultMsgType: run a named SPARQL preset.
  *   - InsightListMsgType / InsightCatalogMsgType: fetch the preset catalog.
@@ -49,7 +49,7 @@
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
-import type { GroupNodeValueType } from '../../drilldown/types/index.js';
+import type { GroupNodeValueType, PropertyInfoType } from '../../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
@@ -70,6 +70,8 @@ export namespace Protocol {
    */
   export type GeoSegmentMetricsType = {
     'count': number;
+    /** ISO 3166-1 alpha-2 country code from geo enrichment; 'ZZ' when unresolved. */
+    'country': string;
     'daypart': null | string;
     'device': null | string;
     'geoType': GeoType;
@@ -158,23 +160,78 @@ export namespace Protocol {
     'value': null | string;
   };
 
-  /** Drilldown payload: sample IRIs, counters, and hierarchical group tree. */
+  export type DrilldownProjectionScopeType = {
+    'field': string;
+    'panel': 'anomalies' | 'data-gaps' | 'experiments' | 'insights' | 'pockets' | 'rejects';
+    'values': string[];
+  };
+
+  export type DrilldownFilterScopeType = {
+    'country': string[] | null;
+    'device': string[] | null;
+    'geo': string[] | null;
+    'kind': 'filters';
+    'projection': DrilldownProjectionScopeType | null;
+    'source': string[] | null;
+    'tier': LeadTierType[] | null;
+  };
+
+  export type DrilldownPocketSetScopeType = {
+    'country': string[] | null;
+    'device': string[] | null;
+    'geo': string[] | null;
+    'kind': 'pockets';
+    'pocketIds': string[];
+    'projection': DrilldownProjectionScopeType | null;
+    'source': string[] | null;
+    'tier': LeadTierType[] | null;
+  };
+
+  export type DrilldownPocketScopeType = {
+    'kind': 'pocket';
+    'pocketId': string;
+    'projection'?: DrilldownProjectionScopeType | null;
+  };
+
+  export type DrilldownScopeType =
+    | DrilldownFilterScopeType
+    | DrilldownPocketSetScopeType
+    | DrilldownPocketScopeType;
+
+  export type DrilldownPropertyValueOptionType = {
+    'count': number;
+    'value': string;
+  };
+
+  export type DrilldownPropertyType = Pick<PropertyInfoType, 'bounds' | 'cardinality' | 'coverage' | 'name' | 'nullCount' | 'type'> & {
+    'valueOptions'?: DrilldownPropertyValueOptionType[];
+  };
+
+  export type DrilldownDiscoveryType = {
+    'availableProperties': DrilldownPropertyType[];
+    'recommendedGrouping': string[];
+    'selectedGrouping': string[];
+    'totalRecords': number;
+  };
+
+  /** Drilldown payload: scope, discovered fields, sample IRIs, counters, and hierarchical group tree. */
   export type DrilldownPayloadType = {
     'counters': DrilldownCountersType;
+    'discovery': DrilldownDiscoveryType;
     /** Root of the DrillDown tree; null when no records are available. */
     'groupRoot': DrilldownGroupNodeType | null;
-    'pocketId': string;
     /**
-     * Number of this pocket's records actually found in the graph and fed
-     * into `groupRoot` — distinct from `counters.totalCount` (the pocket's
+     * Number of this scope's records actually found in the graph and fed
+     * into `groupRoot` — distinct from `counters.totalCount` (the scope's
      * full, uncapped record count from the fold accumulator). The two only
-     * diverge when the session's retention cap evicted some of this pocket's
+     * diverge when the session's retention cap evicted some of this scope's
      * records before they were ever reified (F-U-11) — the panel uses this
      * to render an honest "Showing N of M records" state instead of a false
-     * "No records in this pocket" claim.
+     * "No records in this scope" claim.
      */
     'retainedCount': number;
     'sampleIris': string[];
+    'scope': DrilldownScopeType;
   };
 
   /**
@@ -201,6 +258,11 @@ export namespace Protocol {
     'embeddingText': string | undefined;
     /** Vector store item id (record IRI). */
     'id': string;
+    /** Resolved coordinate of the pocket this hit's record belongs to; undefined when unresolvable. */
+    'lat': number | undefined;
+    'lng': number | undefined;
+    /** Pocket the hit's record IRI was sampled into, when resolvable; undefined otherwise. */
+    'pocketId': string | undefined;
     /** Fused RRF score from the dense + keyword arms. */
     'score': number;
   };
@@ -226,6 +288,31 @@ export namespace Protocol {
   export type TimelineBucketType = {
     'centroids': TimelineCentroidType[];
     'tMs': number;
+  };
+
+  /**
+   * A single geohash-3 density cell within a `pockets:windowed` result.
+   * Count-only — no tier, no revenue. Reconstructing a scored pocket for an
+   * arbitrary absolute-date sub-window would require re-running the whole
+   * per-record scoring pipeline, which is out of scope for this query.
+   */
+  export type WindowedPocketDensityType = {
+    'count': number;
+    'lat': number;
+    'lng': number;
+    'pocketId': string;
+  };
+
+  /**
+   * A single geohash cell within a `pockets:geohash-lod` result — count +
+   * centroid, aggregated at a caller-specified geohash precision, filtered to
+   * cells whose centroid falls within the requesting viewport's bounding box.
+   */
+  export type GeohashLodCellType = {
+    'cellId': string;
+    'count': number;
+    'lat': number;
+    'lng': number;
   };
 
   /** Per-column schema mapping proposal item. */
@@ -373,6 +460,23 @@ export namespace Protocol {
     'type': 'semantic:result';
   };
 
+  export type MyrmIntentHitType = {
+    'capabilityName': string;
+    'cosineScore': number;
+    'lexicalScore': number;
+    'score': number;
+  };
+
+  /** Ranked MYRM capability shortlist returned by the registry-derived skill classifier. */
+  export type MyrmIntentResultMsgType = {
+    'capabilityNames': string[];
+    'hits': MyrmIntentHitType[];
+    'indexHash': string;
+    'method': 'lexical' | 'vector';
+    'queryId': string;
+    'type': 'myrm:intent:result';
+  };
+
   /**
    * Result of a named insight preset query (columns + typed rows).
    *
@@ -486,6 +590,24 @@ export namespace Protocol {
     'queryId': string;
     'range': { 'maxMs': number; 'minMs': number };
     'type': 'timeline:result';
+  };
+
+  /**
+   * Worker→UI: geohash-3 density cells for an arbitrary absolute [start,end]
+   * time window, from a `pockets:windowed` request. One flat pass, no
+   * bucketing over time — count + centroid per non-empty cell only.
+   */
+  export type WindowedPocketsResultMsgType = {
+    'densities': WindowedPocketDensityType[];
+    'queryId': string;
+    'type': 'pockets:windowed:result';
+  };
+
+  /** Worker→UI: geohash cells for a `pockets:geohash-lod` request. */
+  export type GeohashLodResultMsgType = {
+    'cells': GeohashLodCellType[];
+    'queryId': string;
+    'type': 'pockets:geohash-lod:result';
   };
 
   /**
@@ -620,6 +742,8 @@ export namespace Protocol {
   export type GraphQueryMsgType = {
     /** BFS depth cap: 0 = root only, max 3. */
     'depth': number;
+    /** Active drilldown configuration; graph queries render the same filtered row set drilldown derives. */
+    'drilldownConfig': DrillDownConfig.Type;
     /**
      * Optional predicate include/exclude lists. When `predicates` is set, only
      * those predicates are followed. When `excludePredicates` is set, those
@@ -640,6 +764,8 @@ export namespace Protocol {
      */
     'nodeTypeFilter'?: string[];
     'queryId': string;
+    /** Active drilldown scope; graph query records are restricted through the same FSM scope. */
+    'scope': DrilldownScopeType;
     'type': 'graph:query';
   };
 
@@ -736,6 +862,7 @@ export namespace Protocol {
     | EmbedProgressMsgType
     | ExperimentResultMsgType
     | ExplainBadDataResultMsgType
+    | GeohashLodResultMsgType
     | IngestErrorMsgType
     | IngestProgressMsgType
     | LineageResultMsgType
@@ -744,6 +871,7 @@ export namespace Protocol {
     | LoadCompleteMsgType
     | LoadProgressMsgType
     | MyrmContextMsgType
+    | MyrmIntentResultMsgType
     | PreparePhaseMsgType
     | QueryErrorMsgType
     | QueryGraphResultMsgType
@@ -757,6 +885,7 @@ export namespace Protocol {
     | TimelineResultMsgType
     | TripsResultMsgType
     | ViewportRecordsResultMsgType
+    | WindowedPocketsResultMsgType
     | WorkerLogMsgType;
 
   // ── UI → Worker messages ────────────────────────────────────────────────
@@ -785,19 +914,19 @@ export namespace Protocol {
   };
 
   /**
-   * Drilldown query for a pocket. A drilldown is driven by exactly one thing — a
-   * complete `DrillDownConfig`. There is no `groupBy` shorthand and no fallback:
-   * the config is required and used verbatim by the worker's DrillDown engine.
+   * Drilldown query for a scope. A drilldown is driven by a complete
+   * `DrillDownConfig`; when propertyPriority is omitted the worker runs the
+   * engine's automatic field discovery against the decoded records in scope.
    */
   export type DrilldownQueryMsgType = {
     'drilldownConfig': DrillDownConfig.Type;
-    'pocketId': string;
     'queryId': string;
     'queryVariant': 'drilldown';
+    'scope': DrilldownScopeType;
     'type': 'query';
   };
 
-  /** Pocket-specific evidence/provenance or drilldown query. */
+  /** Pocket-specific evidence/provenance query or scope-specific drilldown query. */
   export type QueryMsgType = DrilldownQueryMsgType | EvidenceQueryMsgType;
 
   /**
@@ -811,6 +940,15 @@ export namespace Protocol {
     /** Number of results to return. Defaults to 10 when absent. */
     'topK'?: number;
     'type': 'semantic:query';
+  };
+
+  export type MyrmIntentQueryMsgType = {
+    'pendingSchemaMapping'?: boolean;
+    'pendingSourceConfirm'?: boolean;
+    'queryId': string;
+    'queryText': string;
+    'topK'?: number;
+    'type': 'myrm:intent:query';
   };
 
   export type RetuneMsgType = {
@@ -994,8 +1132,42 @@ export namespace Protocol {
 
   /** UI→Worker: request timeline buckets from the data graph. */
   export type TimelineQueryMsgType = {
+    /** Active drilldown configuration; timeline buckets render the same filtered row set drilldown derives. */
+    'drilldownConfig': DrillDownConfig.Type;
     'queryId': string;
+    /** Active drilldown scope; timeline buckets are restricted through the same FSM scope. */
+    'scope': DrilldownScopeType;
     'type': 'timeline:query';
+  };
+
+  /**
+   * UI→Worker: request geohash-3 density cells for an arbitrary absolute
+   * [start,end] epoch-ms time window (F-map date-range slider). Unlike
+   * `timeline:query`, this is a single flat pass with no bucketing — count +
+   * centroid per non-empty cell, no tier, no revenue.
+   */
+  export type WindowedPocketsQueryMsgType = {
+    'end': number;
+    'queryId': string;
+    'start': number;
+    'type': 'pockets:windowed';
+  };
+
+  /**
+   * UI→Worker: request geohash cells at `precision` within a viewport bounding
+   * box (F-map-geohash-lod). Unlike `pockets:windowed`, this has no time
+   * dimension — it aggregates ALL records into cells at the given precision,
+   * then returns only cells whose centroid falls inside [minLat,maxLat] x
+   * [minLng,maxLng].
+   */
+  export type GeohashLodQueryMsgType = {
+    'maxLat': number;
+    'maxLng': number;
+    'minLat': number;
+    'minLng': number;
+    'precision': number;
+    'queryId': string;
+    'type': 'pockets:geohash-lod';
   };
 
   /**
@@ -1065,6 +1237,14 @@ export namespace Protocol {
    * bucket sharing the same geohash cell.
    */
   export type ViewportRecordsQueryMsgType = {
+    /**
+     * Absolute epoch-ms [start,end] filter over each record's own
+     * `occurredAtUtc`. Absent or `null` means unfiltered — every matching
+     * record is returned regardless of date, same as today. Optional so
+     * existing callers built before the date-range slider (a later wave)
+     * keep compiling unchanged.
+     */
+    'dateWindow'?: { 'end': number | null; 'start': number | null; } | null;
     'pocketIds': string[];
     'queryId': string;
     'type': 'records:viewport';
@@ -1085,10 +1265,12 @@ export namespace Protocol {
     | ExperimentQueryMsgType
     | GraphQueryMsgType
     | ExplainBadDataQueryMsgType
+    | GeohashLodQueryMsgType
     | InsightListMsgType
     | InsightQueryMsgType
     | LineageQueryMsgType
     | MyrmClearContextMsgType
+    | MyrmIntentQueryMsgType
     | MyrmLoadContextMsgType
     | MyrmSaveTurnMsgType
     | QueryGraphQueryMsgType
@@ -1103,6 +1285,7 @@ export namespace Protocol {
     | TimelineQueryMsgType
     | TripsQueryMsgType
     | UploadMsgType
-    | ViewportRecordsQueryMsgType;
+    | ViewportRecordsQueryMsgType
+    | WindowedPocketsQueryMsgType;
 
 }

@@ -1,0 +1,152 @@
+import { RotateCcwIcon } from 'lucide-react';
+import * as React from 'react';
+
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import type { Protocol } from '../worker/protocol.js';
+
+import { MapOverlayControl } from '../map/MapOverlayControl.js';
+import { shallowEqual } from '../react/shallowEqual.js';
+import { useAppSelector } from '../react/useAppSelector.js';
+import { useDispatch } from '../react/useDispatch.js';
+import { Button } from '../ui/button.js';
+import { DualSlider } from '../ui/DualSlider.js';
+
+type DateFilterRuleType = Extract<NonNullable<DrillDownConfig.Type['filter']>[number], { 'type': 'date' }>;
+
+class DateWindowLabel {
+  static format(ms: number): string {
+    const result = new Date(ms).toLocaleDateString(undefined, { 'day': 'numeric', 'month': 'short', 'year': 'numeric' });
+    return result;
+  }
+}
+
+class DateRange {
+  static boundsMs(property: Protocol.DrilldownPropertyType): { 'end': number; 'start': number } | null {
+    const bounds = property.bounds;
+    if (bounds?.type !== 'date') {
+      return null;
+    }
+    const start = new Date(bounds.min).getTime();
+    const end = new Date(bounds.max).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) {
+      return null;
+    }
+    return { 'end': end, 'start': start };
+  }
+
+  static currentFilter(config: DrillDownConfig.Type, property: string): DateFilterRuleType | null {
+    const filter = config.filter?.find((candidate): candidate is DateFilterRuleType => {
+      return candidate.type === 'date' && candidate.property === property;
+    });
+    return filter ?? null;
+  }
+
+  static currentValue(config: DrillDownConfig.Type, property: Protocol.DrilldownPropertyType): [number, number] | null {
+    const bounds = DateRange.boundsMs(property);
+    if (bounds === null) {
+      return null;
+    }
+    const filter = DateRange.currentFilter(config, property.name);
+    const start = filter?.min === undefined ? bounds.start : new Date(filter.min).getTime();
+    const end = filter?.max === undefined ? bounds.end : new Date(filter.max).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end)) {
+      return [bounds.start, bounds.end];
+    }
+    return [Math.max(bounds.start, start), Math.min(bounds.end, end)];
+  }
+
+  static defaultProperty(properties: readonly Protocol.DrilldownPropertyType[], config: DrillDownConfig.Type): Protocol.DrilldownPropertyType | null {
+    const active = config.filter?.find((candidate): candidate is DateFilterRuleType => { return candidate.type === 'date'; })?.property ?? null;
+    const match = properties.find((property) => { return property.name === active; });
+    return match ?? properties[0] ?? null;
+  }
+}
+
+export function DateRangeScrubber(): React.JSX.Element {
+  const { drilldownConfig, drilldownDiscovery, drilldownStatus } = useAppSelector(
+    (s) => { return {
+      'drilldownConfig': s.drilldownConfig,
+      'drilldownDiscovery': s.drilldownDiscovery,
+      'drilldownStatus': s.drilldownStatus
+    }; },
+    shallowEqual
+  );
+  const dispatch = useDispatch();
+  const dateProperties = (drilldownDiscovery?.availableProperties ?? []).filter((property) => {
+    return property.type === 'date' && DateRange.boundsMs(property) !== null;
+  });
+  const activeProperty = DateRange.defaultProperty(dateProperties, drilldownConfig);
+  const sliderValue = activeProperty === null ? null : DateRange.currentValue(drilldownConfig, activeProperty);
+  const [localValue, setLocalValue] = React.useState<[number, number] | null>(sliderValue);
+  const disabled = activeProperty === null || sliderValue === null || drilldownStatus.status === 'loading';
+
+  React.useEffect(() => {
+    setLocalValue((current) => {
+      if (sliderValue === null) { return null; }
+      if (current !== null && current[0] === sliderValue[0] && current[1] === sliderValue[1]) { return current; }
+      return sliderValue;
+    });
+  }, [sliderValue?.[0], sliderValue?.[1]]);
+
+  if (activeProperty === null || sliderValue === null || localValue === null) {
+    return (
+      <MapOverlayControl embedded>
+        <span className='type-value min-w-[180px] text-[var(--foreground-muted)]'>No discovered date range.</span>
+      </MapOverlayControl>
+    );
+  }
+  const currentProperty = activeProperty;
+  const currentValue = localValue;
+
+  function commitRange(next: readonly number[]): void {
+    const start = next[0] ?? currentValue[0];
+    const end = next[1] ?? currentValue[1];
+    dispatch({
+      'end': end,
+      'property': currentProperty.name,
+      'queryId': `dd-date-${Date.now()}`,
+      'start': start,
+      'type': 'SET_DRILLDOWN_DATE_RANGE'
+    });
+  }
+
+  function resetRange(): void {
+    dispatch({
+      'end': null,
+      'property': currentProperty.name,
+      'queryId': `dd-date-reset-${Date.now()}`,
+      'start': null,
+      'type': 'SET_DRILLDOWN_DATE_RANGE'
+    });
+  }
+
+  return (
+    <MapOverlayControl embedded className='w-[min(460px,calc(100vw-2rem))] min-w-[300px]'>
+      <span className='type-label'>Date range</span>
+      <span className='type-value min-w-[72px]'>{DateWindowLabel.format(currentValue[0])}</span>
+      <DualSlider
+        className='min-w-[96px] flex-1'
+        disabled={disabled}
+        max={DateRange.boundsMs(currentProperty)?.end ?? currentValue[1]}
+        min={DateRange.boundsMs(currentProperty)?.start ?? currentValue[0]}
+        step={86_400_000}
+        value={currentValue}
+        thumbLabels={['Date range start', 'Date range end']}
+        onValueChange={(next) => { setLocalValue([next[0] ?? currentValue[0], next[1] ?? currentValue[1]]); }}
+        onValueCommit={commitRange}
+      />
+      <span className='type-value min-w-[72px]'>{DateWindowLabel.format(currentValue[1])}</span>
+      <Button
+        type='button'
+        variant='ghost'
+        size='sm'
+        className='h-7 w-7 p-0'
+        onClick={resetRange}
+        aria-label='Reset date range'
+        title='Reset date range'
+      >
+        <RotateCcwIcon className='h-3.5 w-3.5' />
+      </Button>
+    </MapOverlayControl>
+  );
+}

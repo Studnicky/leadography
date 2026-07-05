@@ -178,10 +178,10 @@ pure and liftable.
 - **Greenfield media metrics** — CPL, RPC, revenue-per-lead, delayed-value ratio,
   estimated margin do not exist in the workspace; they are authored natively as
   calculation nodes that feed the dimensions above.
-- **Drilldown grouping** — `DrillDown` (with `dimensions/time.ts` temporal
-  bucketing, CIDR/semver/range/date buckets) is the live drilldown path in
-  `worker.ts drilldownFromGraph`. A pure, dependency-free module from the
-  leftovers drilldown library.
+- **Drilldown grouping** — `DrillDown` (with temporal bucketing,
+  CIDR/semver/range/date buckets, and generic faceted discovery) is the live
+  drilldown path in `worker.ts drilldownFromRetained`. A pure, dependency-free
+  module from the leftovers drilldown library.
 
 Every score emits a deterministic **evidence block**: the inputs, the sample size,
 the confidence, and the threshold it crossed.
@@ -196,31 +196,37 @@ the confidence, and the threshold it crossed.
   it is never the system of record for a score; with no evidence, it has nothing to say.
 - **Map UI.** The terminus is a WebGL map. `worldmonitor` is a **visual/interaction
   reference only** — it is AGPL-3.0, so no code is ported; Leadography reproduces the
-  look with a fresh `LeadoMap` (MIT stack only): `@deck.gl/react` `<DeckGL>` with
-  `MapView` (2D mercator) and the experimental `_GlobeView` (3D globe), toggled via the
-  `views` prop on `SET_MAP_MODE`. Basemap: deck.gl `GeoJsonLayer` of bundled
-  `world-atlas` country polygons over a dark-ocean `SolidPolygonLayer` — no maplibre,
-  no PMTiles, no tile server. Data layers: `ScatterplotLayer` nodes with pixel-clamped
-  LOD (`radiusUnits:'meters'` + `radiusMinPixels`/`radiusMaxPixels`, radius ∝ √count)
-  so nodes stay visible at any zoom; `ArcLayer` flows; highlight ring for the selected
-  pocket. `MAP_READY` fires from deck's `onLoad`; `FLY_TO` is gated on `mapReady`; the
-  globe reframes onto the data centroid on 3D toggle. Map files:
-  `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`.
+  look with permissive primitives. The 2D map uses `maplibre-gl` with OpenFreeMap vector
+  tiles and `@deck.gl/mapbox` `MapboxOverlay` for Leadography overlays. The 3D globe uses
+  deck.gl `_GlobeView` with a deck-rendered earth/country fallback. Data layers include
+  `ScatterplotLayer`, `ArcLayer`, dual `HeatmapLayer` density passes, `TripsLayer`,
+  selected-pocket and drilldown overlays, record LOD, geohash LOD, gated pulse rings,
+  and timeline/windowed-density overlays. `MAP_READY` fires when the active renderer
+  loads; `FLY_TO` is gated on `mapReady`; stage view state is cached across mode
+  switches. Map files:
+  `src/app/map/{LeadoMap.tsx, MapLibreCanvas.tsx, LeadoLayerFactory.ts,
+  BasemapStyleTheme.ts, worldCountries.ts, worldAtlas.d.ts}`.
 - **Conversational agent — Myrm.** `src/myrm/` + `src/app/myrm/`.
   A bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
-  registry (`MyrmCapabilities`) of 11 query capabilities (evidence, drilldown,
-  provenance, semantic-search, insight-rows, list-insights, list-pockets,
-  describe-schema, list-anomalies, explain-pocket, trace-lineage) and 12 command
-  capabilities (navigate, select, open-drilldown, set-group-by, set-map-mode,
-  show-insight, show-search, tune-config, set-thresholds, retune, export-download,
-  run-experiment) that map to `AppEvents` via `MyrmActions`. Non-destructive —
-  never clears, uploads, generates, or caps state. The chat surface is `MyrmPanel`;
+  registry (`MyrmCapabilities`) of 14 query capabilities and 26 command
+  capabilities that map to `AppEvents` via `MyrmActions`. Visual answers are
+  command-driven: `show-insight`/`show-search` open Insights, `run-experiment`
+  writes an Experiments drilldown projection and opens Experiments, `open-drilldown`
+  opens Drilldown, and deterministic business routes open Pockets, Rejects, Data
+  Gaps, or Anomalies from the question context. Myrm-only query tools read into the
+  scratchpad: guarded `compose-sparql`, structured `query-graph`, `trace-lineage`,
+  and `describe-schema`.
+  Non-destructive: it does not clear data, upload user files, or cap state; demo
+  generation uses the visible `GenConfigEntity` state and dispatches through the
+  same FSM as the Demo Data panel. The chat surface is `MyrmPanel`;
   the agent runs on the main thread, reads worker data through `WorkerQueryClient`,
   and dispatches its command events through the runtime. With no LLM backend present
-  it degrades to a deterministic top-pocket summary.
+  it degrades to deterministic ranking, anomaly, data-quality, data-gap, lead-volume,
+  dimension, and experiment routing before falling through to semantic search.
 - **Operator shell.** Map-first canvas framed by dense, readable panels: left
-  (upload / schema map / filters), right (flagged pockets / evidence /
-  recommendations), bottom (drilldown table). Progressive disclosure on zoom;
+  (upload / schema map / filters / Drilldown controls), right (flagged pockets /
+  evidence / recommendations), bottom (consumer analysis panels and Drilldown readout).
+  Progressive disclosure on zoom;
   visible status for live / cached / low-confidence states; compact counters
   (mapped leads, profitable regions, poison regions, unknown regions).
 
@@ -233,7 +239,7 @@ clean seams for the roadmap — the "extensible architecture" the contest reward
 canonical records · browser-safe geo/timezone enrich · key-based join · `oneTier` graph ·
 7-signal configurable deterministic scoring · evidence blocks · in-browser LLM (forced-tool
 classification + explanation) · real-time in-browser embedding + semantic "ask-your-data"
-search · deck.gl `MapView`/`_GlobeView` map (no maplibre) + panels · sample-dataset loader.
+search · MapLibre/deck.gl 2D map + deck.gl `_GlobeView` globe + panels · sample-dataset loader.
 
 **Left open by the architecture (roadmap):**
 

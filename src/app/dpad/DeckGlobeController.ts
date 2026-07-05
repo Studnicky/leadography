@@ -13,8 +13,6 @@ type ViewStateType = GlobeViewState | MapViewState;
 type PocketPoint = Parameters<typeof MajorityFit.compute>[0][number];
 
 const DEG_PER_PX = 0.3;
-const ZOOM_MIN = 0;
-const ZOOM_MAX = 22;
 const GLOBE_FIT_ZOOM = 0.4;
 const TRANSITION_MS = 250;
 const LAT_MAX = 85;
@@ -30,6 +28,13 @@ class Plottable {
 }
 
 export class DeckGlobeController implements ViewControllerInterface {
+  // Public so LeadoMap.tsx can set the SAME bounds on the GlobeViewState
+  // (`minZoom`/`maxZoom`) that deck.gl's own GlobeController clamps live
+  // mouse-wheel/pinch zoom against — without this, direct-interaction zoom
+  // and the D-pad's button-driven zoom (clamped below) could drift apart.
+  static readonly ZOOM_MIN = 0;
+  static readonly ZOOM_MAX = 22;
+
   readonly capabilities = { 'rotate': true as const };
 
   readonly #setViewState: (updater: (prev: ViewStateType) => ViewStateType) => void;
@@ -59,7 +64,7 @@ export class DeckGlobeController implements ViewControllerInterface {
 
   zoomBy(factor: number): void {
     this.#setViewState((prev) => {
-      const newZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, prev.zoom + Math.log2(factor)));
+      const newZoom = Math.max(DeckGlobeController.ZOOM_MIN, Math.min(DeckGlobeController.ZOOM_MAX, prev.zoom + Math.log2(factor)));
       return {
         ...prev,
         'transitionDuration': TRANSITION_MS,
@@ -88,7 +93,7 @@ export class DeckGlobeController implements ViewControllerInterface {
       this.#setViewState((prev) => {return { ...prev, 'latitude': 20, 'longitude': 0, 'zoom': GLOBE_FIT_ZOOM };});
       return;
     }
-    const zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, GLOBE_FIT_ZOOM + Math.log2(180 / majority.radiusDeg)));
+    const zoom = Math.max(DeckGlobeController.ZOOM_MIN, Math.min(DeckGlobeController.ZOOM_MAX, GLOBE_FIT_ZOOM + Math.log2(180 / majority.radiusDeg)));
     this.#setViewState((prev) => {return {
       ...prev,
       'latitude': majority.lat,

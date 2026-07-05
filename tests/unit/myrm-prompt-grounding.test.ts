@@ -27,11 +27,13 @@ import type { SchemaMappingProposalType } from '../../src/app/machine/SchemaMapp
 import type { SourceDetectionType } from '../../src/app/machine/SourceDetectionType.js';
 import type { WorkerQueryClient } from '../../src/app/runtime/WorkerQueryClient.js';
 
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../../src/app/myrm/MyrmPrompts.js';
 import { MyrmState } from '../../src/app/myrm/MyrmState.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { MyrmCapabilities } from '../../src/myrm/MyrmCapabilities.js';
+import { MyrmSkillIndex } from '../../src/myrm/MyrmSkillIndex.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
@@ -39,15 +41,19 @@ const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
 function makeState(overrides?: {
   'pendingSchemaMapping'?: Map<string, SchemaMappingProposalType>;
   'pendingSourceConfirm'?: Map<string, SourceDetectionType>;
+  'question'?: string;
 }): MyrmState {
   return MyrmState.create({
     'anomalies': [],
     'config': ConfigEntity.CONFIG_DEFAULTS,
     'conversation': [],
+    'drilldownConfig': DrillDownConfig.DEFAULT,
+    'drilldownScope': DrilldownScope.all(),
+    'groupBy': [],
     'pendingSchemaMapping': overrides?.pendingSchemaMapping ?? new Map(),
     'pendingSourceConfirm': overrides?.pendingSourceConfirm ?? new Map(),
     'pockets': [],
-    'question': 'test'
+    'question': overrides?.question ?? 'test'
   });
 }
 
@@ -137,6 +143,8 @@ describe('drilldown / open-drilldown capability descriptions carry a worked exam
     assert.match(drilldown.description, /Example:/);
     assert.match(openDrilldown.description, /propertyPriority/);
     assert.match(openDrilldown.description, /Example:/);
+    assert.match(openDrilldown.description, /campaignId/);
+    assert.match(openDrilldown.description, /view=graph/);
   });
 
   it('the pre-existing argsSchema.examples config for drilldown is schema-valid (grounds the worked example in real data)', () => {
@@ -149,6 +157,79 @@ describe('drilldown / open-drilldown capability descriptions carry a worked exam
     });
     assert.ok(withConfig !== undefined, 'expected at least one drilldown example carrying a config');
     assert.equal(DrillDownConfig.validate(withConfig.config), true);
+  });
+});
+
+// ── Visualization policy — ReAct loop prefers app-rendered visual surfaces ───
+
+describe('MyrmPrompts.visualizationPolicy', () => {
+  it('can render the full visual policy when no shortlist is supplied', () => {
+    const policy = MyrmPrompts.visualizationPolicy();
+    assert.match(policy, /show-insight/);
+    assert.match(policy, /show-search/);
+    assert.match(policy, /open-drilldown/);
+    assert.match(policy, /view=graph/);
+    assert.match(policy, /set-date-window/);
+    assert.match(policy, /show-timeline/);
+    assert.match(policy, /play-timeline/);
+    assert.match(policy, /seek-timeline/);
+    assert.match(policy, /set-map-layer/);
+    assert.match(policy, /set-geohash-lod/);
+    assert.match(policy, /reset-drilldown/);
+    assert.match(policy, /set-table-view/);
+    assert.match(policy, /explain-context/);
+    assert.match(policy, /run-experiment/);
+    assert.match(policy, /set-bottom-tab/);
+  });
+
+  it('narrows the step prompt to the registry-derived capability shortlist for the question', () => {
+    const prompt = MyrmPrompts.step(makeState({ 'question': 'show campaign spread over time on the globe' }), { 'forceFinal': false });
+    assert.match(prompt, /Visualization Policy/);
+    assert.match(prompt, /Capability: show-timeline/);
+    assert.match(prompt, /Use show-timeline/);
+    assert.doesNotMatch(prompt, /Capability: set-theme/);
+    assert.doesNotMatch(prompt, /Use set-theme/);
+  });
+
+  it('uses a reduced context set and direct one-tool instruction for cheap models', () => {
+    const prompt = MyrmPrompts.step(makeState({ 'question': 'show campaign spread over time on the globe' }), { 'forceFinal': false });
+    assert.match(prompt, /Allowed Capabilities/);
+    assert.match(prompt, /Reduced Pocket Context/);
+    assert.match(prompt, /Choose exactly one next move/);
+    assert.match(prompt, /capability name from the Capability Catalog only/);
+    assert.match(prompt, /Return JSON only/);
+  });
+});
+
+// ── Registry-derived skill frontmatter — prompt and vectorizer share text ───
+
+describe('MyrmSkillIndex registry-derived frontmatter', () => {
+  it('derives documents from every registered capability', () => {
+    const documentNames = MyrmSkillIndex.documents.map((doc) => { return doc.capabilityName; });
+    assert.deepEqual(documentNames, MyrmCapabilities.names);
+  });
+
+  it('renders the same frontmatter in the prompt catalog that the classifier embeds', () => {
+    const setTheme = MyrmCapabilities.byName('set-theme');
+    assert.ok(setTheme !== undefined);
+    const frontmatter = MyrmSkillIndex.frontmatter(setTheme);
+    const catalog = MyrmPrompts.catalog(['set-theme']);
+    assert.match(frontmatter, /Capability: set-theme/);
+    assert.match(frontmatter, /Aliases: .*sauron/);
+    assert.match(catalog, /Capability: set-theme/);
+    assert.match(catalog, /Aliases: .*sauron/);
+  });
+
+  it('uses vector similarity to rank the same registry-derived documents when vectors are supplied', () => {
+    const vectors = MyrmSkillIndex.documents.map((doc) => {
+      return {
+        'capabilityName': doc.capabilityName,
+        'vector': doc.capabilityName === 'set-theme' ? [1, 0] : [0, 1]
+      };
+    });
+    const classification = MyrmSkillIndex.classifyVector('make it black and red', [1, 0], vectors, { 'topK': 3 });
+    assert.equal(classification.method, 'vector');
+    assert.equal(classification.capabilityNames[0], 'set-theme');
   });
 });
 
@@ -182,6 +263,7 @@ describe('MyrmState / MyrmAgent maxSteps is configurable', () => {
   it('MyrmState.create defaults maxSteps to 6 when omitted', () => {
     const state = MyrmState.create({
       'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': DrilldownScope.all(), 'groupBy': [],
       'pendingSchemaMapping': new Map(), 'pendingSourceConfirm': new Map(), 'pockets': [], 'question': 'x'
     });
     assert.equal(state.maxSteps, 6);
@@ -189,7 +271,8 @@ describe('MyrmState / MyrmAgent maxSteps is configurable', () => {
 
   it('MyrmState.create honors an explicit maxSteps override', () => {
     const state = MyrmState.create({
-      'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [], 'maxSteps': 2,
+      'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': DrilldownScope.all(), 'groupBy': [], 'maxSteps': 2,
       'pendingSchemaMapping': new Map(), 'pendingSourceConfirm': new Map(), 'pockets': [], 'question': 'x'
     });
     assert.equal(state.maxSteps, 2);
@@ -208,7 +291,8 @@ describe('MyrmState / MyrmAgent maxSteps is configurable', () => {
     };
     const agent = MyrmAgent.build({ 'llm': llm, 'queryClient': {} as WorkerQueryClient });
     await agent.run({
-      'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [], 'maxSteps': 1,
+      'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': DrilldownScope.all(), 'groupBy': [], 'maxSteps': 1,
       'pendingSchemaMapping': new Map(), 'pendingSourceConfirm': new Map(), 'pockets': [], 'question': 'x'
     });
     // forceFinal triggers when stepCount >= maxSteps, so the last of at most

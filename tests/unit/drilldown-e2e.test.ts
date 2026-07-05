@@ -918,20 +918,20 @@ describe('DrilldownQuery — typed decode round-trip yields non-empty tree', () 
 describe('AppMachine — drilldown FSM event flow', () => {
   const POCKET_ID = '{"country":"ZZ","daypart":0,"device":"desktop","geohash":"000","page":null}';
 
-  it('RUN_DRILLDOWN emits a sendWorker effect carrying queryVariant=drilldown and the pocket ID', () => {
+  it('RUN_DRILLDOWN emits a sendWorker effect carrying queryVariant=drilldown and the scope', () => {
     const machine = new AppMachine();
     const state0 = machine.getInitialState();
+    const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': POCKET_ID };
 
     const { effects, state: state1 } = machine.reduce(state0, {
       'drilldownConfig': DrillDownConfig.DEFAULT,
-      'pocketId': POCKET_ID,
       'queryId': 'q-test-dd',
+      'scope': scope,
       'type': 'RUN_DRILLDOWN'
     });
 
-    // FSM state must be unchanged — RUN_DRILLDOWN only enqueues a side-effect.
-    assert.deepEqual(state1.drilldownPocketId, state0.drilldownPocketId,
-      'RUN_DRILLDOWN must not mutate drilldownPocketId — only the arriving DRILLDOWN_RESULT does');
+    assert.deepEqual(state1.drilldownScope, scope,
+      'RUN_DRILLDOWN must record the active drilldown scope while the query is loading');
 
     // Exactly one sendWorker effect must be emitted.
     const workerEffect = effects.find(
@@ -948,19 +948,20 @@ describe('AppMachine — drilldown FSM event flow', () => {
       assert.fail(`expected queryVariant=drilldown; got type=${msg.type}, queryVariant=${(msg as { queryVariant?: string }).queryVariant ?? 'none'}`);
     }
     assert.equal(msg.queryVariant, 'drilldown', 'sendWorker message must carry queryVariant=drilldown');
-    assert.equal(msg.pocketId, POCKET_ID, 'sendWorker message must carry the original pocketId');
+    assert.deepEqual(msg.scope, scope, 'sendWorker message must carry the requested scope');
   });
 
-  it('DRILLDOWN_RESULT with non-null payload sets drilldownPocketId and drilldownTree', () => {
+  it('DRILLDOWN_RESULT with non-null payload sets drilldownScope and drilldownTree', () => {
     const machine = new AppMachine();
     const state0 = machine.getInitialState();
+    const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': POCKET_ID };
 
     // F-S-10: DRILLDOWN_RESULT only applies when its queryId matches the most
     // recently issued RUN_DRILLDOWN — dispatch that first to record it as pending.
     const pending = machine.reduce(state0, {
       'drilldownConfig': DrillDownConfig.DEFAULT,
-      'pocketId': POCKET_ID,
       'queryId': 'q-test-dd',
+      'scope': scope,
       'type': 'RUN_DRILLDOWN'
     }).state;
 
@@ -975,10 +976,11 @@ describe('AppMachine — drilldown FSM event flow', () => {
         'spend': 50,
         'totalCount': 8
       },
+      'discovery': { 'availableProperties': [], 'recommendedGrouping': [], 'selectedGrouping': [], 'totalRecords': 0 },
       'groupRoot': null,
-      'pocketId': POCKET_ID,
       'retainedCount': 0,
-      'sampleIris': []
+      'sampleIris': [],
+      'scope': scope
     };
 
     const { state: state1, effects } = machine.reduce(pending, {
@@ -988,8 +990,8 @@ describe('AppMachine — drilldown FSM event flow', () => {
     });
 
     assert.equal(effects.length, 0, 'DRILLDOWN_RESULT must emit no effects');
-    assert.equal(state1.drilldownPocketId, POCKET_ID,
-      'DRILLDOWN_RESULT with non-null payload must set drilldownPocketId');
+    assert.deepEqual(state1.drilldownScope, scope,
+      'DRILLDOWN_RESULT with non-null payload must set drilldownScope');
     assert.equal(state1.drilldownTree, null,
       'drilldownTree must be null when payload.groupRoot is null');
     assert.equal(state1.drilldownMapScope, null,
@@ -999,11 +1001,12 @@ describe('AppMachine — drilldown FSM event flow', () => {
   it('DRILLDOWN_RESULT with null payload leaves FSM state unchanged', () => {
     const machine = new AppMachine();
     const state0 = machine.getInitialState();
+    const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': POCKET_ID };
 
     const pending = machine.reduce(state0, {
       'drilldownConfig': DrillDownConfig.DEFAULT,
-      'pocketId': POCKET_ID,
       'queryId': 'q-test-dd',
+      'scope': scope,
       'type': 'RUN_DRILLDOWN'
     }).state;
 
@@ -1014,8 +1017,8 @@ describe('AppMachine — drilldown FSM event flow', () => {
     });
 
     assert.equal(effects.length, 0, 'DRILLDOWN_RESULT(null) must emit no effects');
-    assert.equal(state1.drilldownPocketId, pending.drilldownPocketId,
-      'DRILLDOWN_RESULT(null) must leave drilldownPocketId unchanged');
+    assert.deepEqual(state1.drilldownScope, pending.drilldownScope,
+      'DRILLDOWN_RESULT(null) must leave drilldownScope unchanged');
     assert.equal(state1.drilldownTree, pending.drilldownTree,
       'DRILLDOWN_RESULT(null) must leave drilldownTree unchanged');
   });

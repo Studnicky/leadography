@@ -13,18 +13,26 @@
  */
 
 import type { AppEventType } from '../app/machine/AppEvent.js';
+import type { TableViewStateType } from '../app/machine/TableViewStateType.js';
 import type { Protocol } from '../app/worker/protocol.js';
 import type { FileFormat } from '../generators/types/FileFormat.js';
 import type { PlatformId } from '../generators/types/PlatformId.js';
 import type { ProviderIdType } from '../llm/providers/ProviderId.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 
+import { DrilldownScope } from '../app/drilldown/DrilldownScope.js';
+import { ColorSeed } from '../app/theme/ColorSeed.js';
 import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
 import { GenConfigEntity } from '../schemas/config/GenConfigEntity.js';
 
 type LookupFn = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 type MakeIdFn = () => string;
-type HandlerFn = (args: Record<string, unknown>, lookup: LookupFn, makeId: MakeIdFn) => AppEventType[];
+type ActionContextType = {
+  readonly 'drilldownConfig': DrillDownConfig.Type;
+  readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
+  readonly 'groupBy': readonly string[];
+};
+type HandlerFn = (args: Record<string, unknown>, lookup: LookupFn, makeId: MakeIdFn, context: ActionContextType) => AppEventType[];
 
 /**
  * Deep-partial config patch mirroring the private ConfigPatchType in AppEvent.ts.
@@ -77,6 +85,22 @@ function isLlmBackend(value: unknown): value is ProviderIdType | 'none' {
   return value === 'none' || (typeof value === 'string' && (LLM_BACKEND_IDS as readonly string[]).includes(value));
 }
 
+function isMapMode(value: unknown): value is '2d' | '3d' | 'graph' {
+  return value === '2d' || value === '3d' || value === 'graph';
+}
+
+function isTimelineView(value: unknown): value is '2d' | '3d' {
+  return value === '2d' || value === '3d';
+}
+
+function isMapEncodingLayer(value: unknown): value is 'arcs' | 'drilldownScope' | 'heatmap' {
+  return value === 'arcs' || value === 'drilldownScope' || value === 'heatmap';
+}
+
+function isGeohashLodLevel(value: unknown): value is 'coarse' | 'fine' {
+  return value === 'coarse' || value === 'fine';
+}
+
 /** Native file format for each platform generator. */
 const PLATFORM_FORMATS = new Map<PlatformId.Type, FileFormat.Type>([
   ['cake', 'csv'],
@@ -97,6 +121,11 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((x) => {return typeof x === 'string';});
 }
 
+function isHexSeedArray(value: unknown): value is string[] {
+  return isStringArray(value) && value.length > 0 && value.every((x) => { const result = ColorSeed.isValidHex(x);
+    return result; });
+}
+
 function isParamsRecord(value: unknown): value is Record<string, number | string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {return false;}
   return Object.values(value as Record<string, unknown>).every(
@@ -107,6 +136,64 @@ function isParamsRecord(value: unknown): value is Record<string, number | string
 function isMappingRecord(value: unknown): value is Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) { return false; }
   return Object.values(value as Record<string, unknown>).every((v) => { return typeof v === 'string'; });
+}
+
+function isRowSelectionState(value: unknown): value is TableViewStateType['rowSelection'] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) { return false; }
+  return Object.values(value as Record<string, unknown>).every((v) => { return typeof v === 'boolean'; });
+}
+
+function isSortingState(value: unknown): value is TableViewStateType['sorting'] {
+  return Array.isArray(value) && value.every((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) { return false; }
+    const candidate = entry as Record<string, unknown>;
+    return typeof candidate['id'] === 'string' && typeof candidate['desc'] === 'boolean';
+  });
+}
+
+function isColumnFiltersState(value: unknown): value is TableViewStateType['columnFilters'] {
+  return Array.isArray(value) && value.every((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) { return false; }
+    const candidate = entry as Record<string, unknown>;
+    return typeof candidate['id'] === 'string' && 'value' in candidate;
+  });
+}
+
+function tableViewPatch(value: unknown): Partial<TableViewStateType> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) { return null; }
+  const raw = value as Record<string, unknown>;
+  const patch: Partial<TableViewStateType> = {};
+  const pagination = raw['pagination'];
+  if (pagination !== undefined) {
+    if (typeof pagination !== 'object' || pagination === null || Array.isArray(pagination)) { return null; }
+    const candidate = pagination as Record<string, unknown>;
+    const pageIndex = candidate['pageIndex'];
+    const pageSize = candidate['pageSize'];
+    if (typeof pageIndex !== 'number' || !Number.isInteger(pageIndex) || pageIndex < 0) { return null; }
+    if (typeof pageSize !== 'number' || !Number.isInteger(pageSize) || pageSize < 1) { return null; }
+    patch.pagination = { 'pageIndex': pageIndex, 'pageSize': pageSize };
+  }
+  if (raw['sorting'] !== undefined) {
+    if (!isSortingState(raw['sorting'])) { return null; }
+    patch.sorting = raw['sorting'];
+  }
+  if (raw['columnFilters'] !== undefined) {
+    if (!isColumnFiltersState(raw['columnFilters'])) { return null; }
+    patch.columnFilters = raw['columnFilters'];
+  }
+  if (raw['rowSelection'] !== undefined) {
+    if (!isRowSelectionState(raw['rowSelection'])) { return null; }
+    patch.rowSelection = raw['rowSelection'];
+  }
+  return Object.keys(patch).length === 0 ? null : patch;
+}
+
+class NullableDateMs {
+  static parse(value: unknown): number | null {
+    if (value === null) {return null;}
+    if (typeof value !== 'string') {return NaN;}
+    return new Date(value).getTime();
+  }
 }
 
 function isConfigPatch(value: unknown): value is LocalConfigPatch {
@@ -129,6 +216,37 @@ function isConfigPatch(value: unknown): value is LocalConfigPatch {
   return true;
 }
 
+function contextDrilldownConfig(context: ActionContextType): DrillDownConfig.Type {
+  const result = DrilldownScope.configForGrouping(context.groupBy, context.drilldownConfig);
+  return result;
+}
+
+function commandDrilldownConfig(args: Record<string, unknown>, context: ActionContextType): DrillDownConfig.Type {
+  const rawConfig = args['config'];
+  const base = DrillDownConfig.validate(rawConfig) ? rawConfig : contextDrilldownConfig(context);
+  const rawFilter = args['filter'];
+  if (rawFilter === undefined) { return base; }
+  const candidate = { ...base, 'filter': rawFilter };
+  if (!DrillDownConfig.validate(candidate)) { return base; }
+  const result = candidate;
+  return result;
+}
+
+function commandDrilldownScope(args: Record<string, unknown>, context: ActionContextType): Protocol.DrilldownScopeType | null {
+  const pocketId = args['pocketId'];
+  if (typeof pocketId === 'string' && pocketId.length > 0) {
+    return DrilldownScope.pocket(pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [pocketId] } });
+  }
+  const country = args['country'];
+  if (typeof country === 'string' && country.length > 0) {
+    return DrilldownScope.country(country.toUpperCase());
+  }
+  if (args['filter'] !== undefined || args['config'] !== undefined) {
+    return DrilldownScope.fromFilterState(DrilldownScope.filterState(context.drilldownScope));
+  }
+  return null;
+}
+
 const dispatch: Record<string, HandlerFn> = {
 
   'confirm-mapping': (args, _lookup, _makeId) => {
@@ -145,6 +263,12 @@ const dispatch: Record<string, HandlerFn> = {
     if (typeof uploadId !== 'string' || uploadId.length === 0) { return []; }
     if (typeof model !== 'string' || model.length === 0) { return []; }
     return [{ 'model': model, 'type': 'CONFIRM_SOURCE', 'uploadId': uploadId }];
+  },
+
+  'explain-context': (args, _lookup, _makeId) => {
+    const context = args['context'];
+    if (typeof context !== 'string' || context.trim().length === 0) { return []; }
+    return [{ 'context': context.trim(), 'type': 'MYRM_EXPLAIN' }];
   },
 
   'export-download': (_args, _lookup, _makeId) => {return [{ 'type': 'GENERATE_DOWNLOAD' }];},
@@ -185,26 +309,38 @@ const dispatch: Record<string, HandlerFn> = {
     ];
   },
 
-  'navigate': (args, lookup, makeId) => {
+  'navigate': (args, lookup, makeId, context) => {
     const pocketId = args['pocketId'];
     if (typeof pocketId !== 'string') {return [];}
     const queryId = makeId();
     const select: AppEventType = { 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' };
+    const drilldown: AppEventType = {
+      'drilldownConfig': contextDrilldownConfig(context),
+      'queryId': queryId,
+      'scope': DrilldownScope.pocket(pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [pocketId] } }),
+      'type': 'RUN_DRILLDOWN'
+    };
     const coords = lookup(pocketId);
-    if (coords === null) {return [select];}
-    return [select, { 'lat': coords.lat, 'lng': coords.lng, 'type': 'FLY_TO', 'zoom': 6 }];
+    if (coords === null) {return [select, drilldown];}
+    return [select, drilldown, { 'lat': coords.lat, 'lng': coords.lng, 'type': 'FLY_TO', 'zoom': 6 }];
   },
 
-  'open-drilldown': (args, _lookup, makeId) => {
-    const pocketId = args['pocketId'];
-    if (typeof pocketId !== 'string') {return [];}
+  'open-drilldown': (args, _lookup, makeId, context) => {
     const queryId = makeId();
-    const rawConfig = args['config'];
-    const drilldownConfig = DrillDownConfig.validate(rawConfig) ? rawConfig : DrillDownConfig.DEFAULT;
-    return [
-      { 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' },
-      { 'drilldownConfig': drilldownConfig, 'pocketId': pocketId, 'queryId': queryId, 'type': 'RUN_DRILLDOWN' }
-    ];
+    const drilldownConfig = commandDrilldownConfig(args, context);
+    const scope = commandDrilldownScope(args, context);
+    if (scope === null) {return [];}
+    const events: AppEventType[] = [];
+    const pocketId = args['pocketId'];
+    if (typeof pocketId === 'string' && pocketId.length > 0) {
+      events.push({ 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' });
+    }
+    events.push({ 'drilldownConfig': drilldownConfig, 'queryId': queryId, 'scope': scope, 'type': 'RUN_DRILLDOWN' });
+    const view = args['view'];
+    if (isMapMode(view)) {
+      events.push({ 'mode': view, 'type': 'SET_MAP_MODE' });
+    }
+    return events;
   },
 
   'pan-view': (args, _lookup, _makeId) => {
@@ -213,14 +349,25 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'action': `pan-${direction}`, 'type': 'CAMERA_CONTROL' }];
   },
 
+  'play-timeline': (args, _lookup, _makeId) => {
+    const action = args['action'];
+    if (action === 'play') { return [{ 'type': 'PLAY' }]; }
+    if (action === 'pause') { return [{ 'type': 'PAUSE' }]; }
+    if (action === 'stop') { return [{ 'type': 'STOP_PLAYBACK' }]; }
+    return [];
+  },
+
   'recheck-llm-backends': (_args, _lookup, _makeId) => {return [{ 'type': 'RECHECK_LLM_BACKENDS' }];},
+
+  'reset-drilldown': (_args, _lookup, makeId) => {return [{ 'queryId': makeId(), 'type': 'RESET_DRILLDOWN' }];},
 
   'retune': (_args, _lookup, _makeId) => {return [{ 'type': 'RETUNE' }];},
 
-  'run-experiment': (args, _lookup, makeId) => {
+  'run-experiment': (args, _lookup, makeId, context) => {
     const analysis = args['analysis'];
     if (analysis !== 'holdout' && analysis !== 'creative' && analysis !== 'landing') {return [];}
-    const queryId = makeId();
+    const drilldownQueryId = makeId();
+    const experimentQueryId = makeId();
     const rawParams = args['params'];
     const params: Protocol.ExperimentQueryParamsType = {};
     if (typeof rawParams === 'object' && rawParams !== null && !Array.isArray(rawParams)) {
@@ -228,14 +375,40 @@ const dispatch: Record<string, HandlerFn> = {
       if (typeof p['dimensionField'] === 'string') { params.dimensionField = p['dimensionField']; }
       if (typeof p['signal'] === 'string') { params.signal = p['signal']; }
     }
-    return [{ 'analysis': analysis, 'params': params, 'queryId': queryId, 'type': 'RUN_EXPERIMENT' }];
+    return [
+      {
+        'drilldownConfig': contextDrilldownConfig(context),
+        'queryId': drilldownQueryId,
+        'scope': {
+          ...DrilldownScope.fromFilterState(DrilldownScope.filterState(context.drilldownScope)),
+          'projection': { 'field': 'analysis', 'panel': 'experiments', 'values': [analysis] }
+        },
+        'type': 'RUN_DRILLDOWN'
+      },
+      { 'analysis': analysis, 'params': params, 'queryId': experimentQueryId, 'type': 'RUN_EXPERIMENT' },
+      { 'tab': 'experiments', 'type': 'SET_BOTTOM_TAB' }
+    ];
   },
 
-  'select': (args, _lookup, makeId) => {
+  'seek-timeline': (args, _lookup, _makeId) => {
+    const cursorMs = args['cursorMs'];
+    if (typeof cursorMs !== 'number' || !Number.isFinite(cursorMs)) { return []; }
+    return [{ 'cursorMs': Math.round(cursorMs), 'type': 'SEEK' }];
+  },
+
+  'select': (args, _lookup, makeId, context) => {
     const pocketId = args['pocketId'];
     if (typeof pocketId !== 'string') {return [];}
     const queryId = makeId();
-    return [{ 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' }];
+    return [
+      { 'pocketId': pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' },
+      {
+        'drilldownConfig': contextDrilldownConfig(context),
+        'queryId': queryId,
+        'scope': DrilldownScope.pocket(pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [pocketId] } }),
+        'type': 'RUN_DRILLDOWN'
+      }
+    ];
   },
 
   'set-bottom-tab': (args, _lookup, _makeId) => {
@@ -244,11 +417,11 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'tab': tab, 'type': 'SET_BOTTOM_TAB' }];
   },
 
-  'set-daypart': (args, _lookup, _makeId) => {
-    const hour = args['hour'];
-    if (hour === null) {return [{ 'daypart': null, 'type': 'SET_DAYPART' }];}
-    if (typeof hour !== 'number' || !Number.isInteger(hour) || hour < 0 || hour > 23) {return [];}
-    return [{ 'daypart': hour, 'type': 'SET_DAYPART' }];
+  'set-date-window': (args, _lookup, makeId) => {
+    const start = NullableDateMs.parse(args['startDate']);
+    const end = NullableDateMs.parse(args['endDate']);
+    if ((start !== null && !Number.isFinite(start)) || (end !== null && !Number.isFinite(end))) {return [];}
+    return [{ 'end': end, 'property': null, 'queryId': makeId(), 'start': start, 'type': 'SET_DRILLDOWN_DATE_RANGE' }];
   },
 
   'set-gen-config': (args, _lookup, _makeId) => {
@@ -294,10 +467,17 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'genConfig': patch, 'type': 'GEN_CONFIG_CHANGE' }];
   },
 
+  'set-geohash-lod': (args, _lookup, _makeId) => {
+    const level = args['level'];
+    const visible = args['visible'];
+    if (!isGeohashLodLevel(level) || typeof visible !== 'boolean') { return []; }
+    return [{ 'level': level, 'type': 'SET_GEOHASH_LOD', 'visible': visible }];
+  },
+
   'set-group-by': (args, _lookup, _makeId) => {
     const groupBy = args['groupBy'];
     if (!isStringArray(groupBy) || groupBy.length === 0) {return [];}
-    return [{ 'groupBy': groupBy, 'type': 'SET_GROUP_BY' }];
+    return [{ 'groupBy': groupBy, 'queryId': _makeId(), 'type': 'SET_GROUP_BY' }];
   },
 
   'set-llm-backend': (args, _lookup, _makeId) => {
@@ -306,20 +486,41 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'backend': backend, 'type': 'SET_LLM_BACKEND' }];
   },
 
+  'set-map-layer': (args, _lookup, _makeId) => {
+    const layer = args['layer'];
+    const visible = args['visible'];
+    if (!isMapEncodingLayer(layer) || typeof visible !== 'boolean') { return []; }
+    return [{ 'layer': layer, 'type': 'SET_LAYER_VISIBILITY', 'visible': visible }];
+  },
+
   'set-map-mode': (args, _lookup, _makeId) => {
     const mode = args['mode'];
-    if (mode !== '2d' && mode !== '3d' && mode !== 'graph') {return [];}
+    if (!isMapMode(mode)) {return [];}
     return [{ 'mode': mode, 'type': 'SET_MAP_MODE' }];
+  },
+
+  'set-table-view': (args, _lookup, _makeId) => {
+    const id = args['id'];
+    if (typeof id !== 'string' || id.length === 0) { return []; }
+    const patch = tableViewPatch(args['patch']);
+    if (patch === null) { return []; }
+    return [{ 'id': id, 'patch': patch, 'type': 'TABLE_VIEW_CHANGED' }];
   },
 
   'set-theme': (args, _lookup, _makeId) => {
     const mode = args['mode'];
     if (mode !== 'dark' && mode !== 'light') {return [];}
+    const rawSeeds = args['seeds'];
+    if (rawSeeds !== undefined) {
+      if (!isHexSeedArray(rawSeeds)) { return []; }
+      return [{ 'mode': mode, 'schema': 'leadography', 'seeds': rawSeeds, 'type': 'SET_THEME' }];
+    }
     const rawSeed = args['seed'];
-    const seed = typeof rawSeed === 'string' && rawSeed.length > 0 ? rawSeed : 'default';
-    const rawSchema = args['schema'];
-    const schema = typeof rawSchema === 'string' ? rawSchema : undefined;
-    return [{ 'mode': mode, 'schema': schema, 'seeds': [seed], 'type': 'SET_THEME' }];
+    if (rawSeed !== undefined) {
+      if (typeof rawSeed !== 'string' || !ColorSeed.isValidHex(rawSeed)) { return []; }
+      return [{ 'mode': mode, 'schema': 'leadography', 'seeds': [rawSeed], 'type': 'SET_THEME' }];
+    }
+    return [{ 'mode': mode, 'schema': 'leadography', 'seeds': [...ColorSeed.DEFAULT_SEEDS], 'type': 'SET_THEME' }];
   },
 
   'set-thresholds': (args, _lookup, _makeId) => {
@@ -345,7 +546,7 @@ const dispatch: Record<string, HandlerFn> = {
     if (tier !== 'poison' && tier !== 'scale' && tier !== 'uncertain' && tier !== 'watchlist') {return [];}
     const enabled = args['enabled'];
     if (typeof enabled !== 'boolean') {return [];}
-    return [{ 'enabled': enabled, 'tier': tier, 'type': 'SET_TIER_FILTER' }];
+    return [{ 'enabled': enabled, 'queryId': _makeId(), 'tier': tier, 'type': 'SET_TIER_FILTER' }];
   },
 
   'show-insight': (args, _lookup, makeId) => {
@@ -354,7 +555,10 @@ const dispatch: Record<string, HandlerFn> = {
     const queryId = makeId();
     const params: Record<string, number | string> | undefined =
       isParamsRecord(args['params']) ? args['params'] : undefined;
-    return [{ 'params': params, 'preset': preset, 'queryId': queryId, 'type': 'RUN_INSIGHT' }];
+    return [
+      { 'params': params, 'preset': preset, 'queryId': queryId, 'type': 'RUN_INSIGHT' },
+      { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }
+    ];
   },
 
   'show-search': (args, _lookup, makeId) => {
@@ -363,7 +567,34 @@ const dispatch: Record<string, HandlerFn> = {
     const queryId = makeId();
     const rawTopK = args['topK'];
     const topK: number | undefined = typeof rawTopK === 'number' ? rawTopK : undefined;
-    return [{ 'queryId': queryId, 'queryText': queryText, 'topK': topK, 'type': 'ASK_SEMANTIC' }];
+    return [
+      { 'queryId': queryId, 'queryText': queryText, 'topK': topK, 'type': 'ASK_SEMANTIC' },
+      { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }
+    ];
+  },
+
+  'show-timeline': (args, _lookup, makeId, context) => {
+    const events: AppEventType[] = [];
+    const scope = commandDrilldownScope(args, context);
+    if (scope !== null) {
+      const drilldownQueryId = makeId();
+      const pocketId = args['pocketId'];
+      if (typeof pocketId === 'string' && pocketId.length > 0) {
+        events.push({ 'pocketId': pocketId, 'queryId': drilldownQueryId, 'type': 'SELECT_POCKET' });
+      }
+      events.push({
+        'drilldownConfig': commandDrilldownConfig(args, context),
+        'queryId': drilldownQueryId,
+        'scope': scope,
+        'type': 'RUN_DRILLDOWN'
+      });
+    }
+    const view = args['view'];
+    if (isTimelineView(view)) {
+      events.push({ 'mode': view, 'type': 'SET_MAP_MODE' });
+    }
+    events.push({ 'queryId': makeId(), 'type': 'REQUEST_TIMELINE' });
+    return events;
   },
 
   'toggle-trips': (args, _lookup, makeId) => {
@@ -393,11 +624,12 @@ export namespace MyrmActions {
     capability: string,
     args: Record<string, unknown>,
     lookup: (pocketId: string) => { 'lat': number; 'lng': number } | null,
-    makeQueryId: () => string
+    makeQueryId: () => string,
+    context: ActionContextType
   ): AppEventType[] {
     const handler = dispatch[capability];
     if (handler === undefined) {return [];}
-    return handler(args, lookup, makeQueryId);
+    return handler(args, lookup, makeQueryId, context);
   }
 
 }

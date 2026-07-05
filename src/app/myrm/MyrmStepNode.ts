@@ -34,7 +34,7 @@ type OutputType = 'done' | 'step';
 
 type StepNodeDepsType = {
   'executor': MyrmCapabilityExecutor;
-  'fallback': (state: MyrmState) => string;
+  'fallback': (state: MyrmState) => Promise<string>;
   'llm': LlmClientInterface;
   'queryClient': WorkerQueryClient;
 };
@@ -44,7 +44,7 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
   readonly outputs = ['done', 'step'] as const;
 
   readonly #executor: MyrmCapabilityExecutor;
-  readonly #fallback: (state: MyrmState) => string;
+  readonly #fallback: (state: MyrmState) => Promise<string>;
   readonly #llm: LlmClientInterface;
   readonly #queryClient: WorkerQueryClient;
 
@@ -80,14 +80,23 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
 
     if (step === null) {
       if (forceFinal) {
-        state.finalAnswer = this.#fallback(state);
+        const fallbackAnswer = await this.#fallback(state);
+        state.finalAnswer = fallbackAnswer;
+        state.transcript.push({
+          'kind': 'step',
+          'observation': null,
+          'step': {
+            'step': { 'answer': fallbackAnswer, 'type': 'final' },
+            'thought': 'The model did not return a parseable structured step before the step budget ended, so MYRM is answering from deterministic app state.'
+          }
+        });
         return NodeOutputBuilder.of('done');
       }
       state.scratchpad.push('(no parseable step returned; reconsider, then act or answer)');
       return NodeOutputBuilder.of('step');
     }
 
-    const entry: MyrmTranscriptEntryType = { 'observation': null, 'step': step };
+    const entry: MyrmTranscriptEntryType = { 'kind': 'step', 'observation': null, 'step': step };
     state.transcript.push(entry);
 
     if (step.step.type === 'final' && step.step.answer.length > 0) {
@@ -96,7 +105,7 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
     }
 
     if (forceFinal) {
-      state.finalAnswer = this.#fallback(state);
+      state.finalAnswer = await this.#fallback(state);
       return NodeOutputBuilder.of('done');
     }
 

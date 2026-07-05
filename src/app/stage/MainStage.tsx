@@ -4,7 +4,6 @@ import type { ViewControllerInterface } from '../../interfaces/ViewControllerInt
 import type { CameraControlActionType } from '../machine/AppEvent.js';
 
 import { Dpad } from '../dpad/Dpad.js';
-import { ExperimentsLauncher } from '../panels/ExperimentsLauncher.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { StageControllerProvider } from './StageControllerProvider.js';
@@ -102,7 +101,6 @@ function StageContent(): React.JSX.Element {
         </Suspense>
       </StageErrorBoundary>
       <StageModeControl />
-      <ExperimentsLauncher />
       <Dpad />
     </div>
   );

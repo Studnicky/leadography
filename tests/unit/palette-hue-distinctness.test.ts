@@ -13,7 +13,6 @@ import { test } from 'node:test';
 import { ColorSeed } from '../../src/app/theme/ColorSeed.js';
 import { leadographyRoleSchema } from '../../src/app/theme/leadographyRoleSchema.js';
 import { iridisEngine } from '../../src/app/theme/iridisEngine.js';
-import { RoleSchemaRegistry } from '../../src/app/theme/RoleSchemaRegistry.js';
 
 /** Circular hue distance in degrees, in [0, 180]. */
 function hueDistance(a: number, b: number): number {
@@ -57,15 +56,7 @@ for (const seed of ColorSeed.DEFAULT_SEEDS) {
   });
 }
 
-test('vivid and spectrum schemas declare more chart roles than leadography (genuinely richer taxonomy)', () => {
+test('leadography schema exposes enough chart roles for seed-driven categorical variation', () => {
   const leadographyChartCount = leadographyRoleSchema.roles.filter((r) => r.name.startsWith('chart-')).length;
-  for (const schemaId of ['vivid', 'spectrum']) {
-    const schema = RoleSchemaRegistry[schemaId];
-    assert.ok(schema !== undefined);
-    const count = schema.roles.filter((r) => r.name.startsWith('chart-')).length;
-    assert.ok(
-      count > leadographyChartCount,
-      `${schemaId} should declare more chart roles (${count}) than leadography (${leadographyChartCount})`
-    );
-  }
+  assert.ok(leadographyChartCount >= 5, `leadography should declare at least 5 chart roles, got ${leadographyChartCount}`);
 });

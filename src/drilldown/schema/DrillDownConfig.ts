@@ -216,13 +216,16 @@ export namespace DrillDownConfig {
   /**
    * The single canonical default drilldown configuration. Used by callers that
    * open a drilldown without authoring a bespoke config (UI pocket clicks, Myrm
-   * with no explicit config). There is no `groupBy` shorthand and no fallback
-   * cascade — a drilldown is always driven by a complete config, and this is the
-   * one default. Property priority adds one tree level per entry.
+   * with no explicit config). It intentionally omits `propertyPriority` so the
+   * engine discovers groupable fields from the actual decoded records.
    */
   export const DEFAULT: Type = {
+    'autoGrouping': { 'mode': 'count', 'target': 10 },
+    'excludeProperties': ['id', 'iri', 'latitude', 'longitude', 'sourceFileId', 'sourceRowNumber'],
     'maxDepth': 4,
-    'propertyPriority': ['platform', 'campaignId', 'offerId', 'device']
+    'maxNodes': 250,
+    'minGroupSize': 2,
+    'sort': [{ 'direction': 'desc', 'property': '$groupCount' }]
   };
 
 }

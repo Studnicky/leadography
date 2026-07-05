@@ -4,11 +4,17 @@ import * as React from 'react';
 import { cn } from '../lib/cn.js';
 import { Button } from './button.js';
 import { DropdownMenu } from './DropdownMenu.js';
-import { DropdownMenuCheckboxItem } from './DropdownMenuCheckboxItem.js';
 import { DropdownMenuContent } from './DropdownMenuContent.js';
+import { DropdownMenuItem } from './DropdownMenuItem.js';
 import { DropdownMenuTrigger } from './DropdownMenuTrigger.js';
+import { Label } from './label.js';
+import { Switch } from './switch.js';
 
 type MultiSelectOption = {
+  /** Present but currently invalid given the other active facet filters — the
+   * row still renders and stays clickable (never `disabled`), just dimmed,
+   * same convention as `TierRow`/`EncodingSwitchRow`'s off-state. */
+  readonly 'invalid'?: boolean;
   readonly 'label': string;
   readonly 'value': string;
 };
@@ -86,19 +92,26 @@ export function MultiSelect({
         >
           {values.length > 0 ? selectedLabels : 'None selected'}
         </div>
-        <div className="max-h-64 overflow-y-auto p-1">
-          {options.map((opt) => {return (
-            <DropdownMenuCheckboxItem
-              key={opt.value}
-              checked={values.includes(opt.value)}
-              onCheckedChange={(checked) => {
-                handleCheckedChange(opt.value, checked);
-              }}
-              onSelect={(e) => { e.preventDefault(); }}
-            >
-              {opt.label}
-            </DropdownMenuCheckboxItem>
-          );})}
+        <div className="max-h-64 overflow-y-auto p-1 flex flex-col gap-0.5">
+          {options.map((opt) => {
+            const checked = values.includes(opt.value);
+            const id = `multi-select-option-${opt.value}`;
+            return (
+              <DropdownMenuItem
+                key={opt.value}
+                className={cn('gap-2 px-1.5 py-1', opt.invalid === true && 'opacity-60')}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  handleCheckedChange(opt.value, !checked);
+                }}
+              >
+                <Label className="flex-1 min-w-0 cursor-pointer truncate type-label font-normal" htmlFor={id}>
+                  {opt.label}
+                </Label>
+                <Switch checked={checked} id={id} tabIndex={-1} />
+              </DropdownMenuItem>
+            );
+          })}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

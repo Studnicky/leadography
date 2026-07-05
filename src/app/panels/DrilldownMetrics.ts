@@ -1,12 +1,14 @@
 /**
- * DrilldownMetrics — pure per-node metric derivation for the Drilldown panel
- * and its chart. Extracted from DrilldownPanel.tsx so the formulas are
+ * DrilldownMetrics — pure per-node metric derivation for the Drilldown
+ * execution panel. Extracted from DrilldownPanel.tsx so the formulas are
  * directly unit-testable without mounting React.
  *
  * @module
  */
 
 import type { Protocol } from '../worker/protocol.js';
+
+import { Pluralize } from '../lib/Pluralize.js';
 
 export class DrilldownMetrics {
   /** Cost-per-lead: spend / leadCount. Returns null when not computable. */
@@ -55,7 +57,7 @@ export class DrilldownMetrics {
    * drift apart.
    */
   static retentionCapBannerText(retained: number, total: number): string {
-    return `Showing ${retained.toLocaleString()} of ${total.toLocaleString()} records — records beyond the ` +
+    return `Showing ${retained.toLocaleString()} of ${total.toLocaleString()} ${Pluralize.word(total, 'record')} — records beyond the ` +
       'retention cap aren\'t kept for drill-down. Raise the cap under Tuning → Performance to retain more.';
   }
 }

@@ -72,6 +72,14 @@ class FakeGraphStore implements GraphStoreAdapterInterface {
 }
 
 const SPOKE_COUNT = 600;
+const UNFILTERED_GRAPH_RECORDS = { 'allowedRecordIris': null };
+
+function graphQueryHandle(
+  msg: Parameters<typeof GraphQuery.handle>[0],
+  graphStore: Parameters<typeof GraphQuery.handle>[1]
+): ReturnType<typeof GraphQuery.handle> {
+  return GraphQuery.handle(msg, graphStore, UNFILTERED_GRAPH_RECORDS);
+}
 
 /** Builds a synthetic campaign hub with SPOKE_COUNT click_fact records all sharing one campaignId. */
 function buildHubAndSpokeStore(): { 'hubIri': string; 'store': FakeGraphStore } {
@@ -106,7 +114,7 @@ describe('GraphQuery.handle — uncapped single-seed traversal (F-M-4)', () => {
   it('does not silently cap at 500 nodes when no limit is supplied (601-node hub-and-spoke fixture)', async () => {
     const { hubIri, store } = buildHubAndSpokeStore();
 
-    const result = await GraphQuery.handle(
+    const result = await graphQueryHandle(
       { 'depth': 1, 'entityIri': hubIri, 'queryId': 'q1', 'type': 'graph:query' },
       store
     );
@@ -119,12 +127,46 @@ describe('GraphQuery.handle — uncapped single-seed traversal (F-M-4)', () => {
   it('still honors an explicit caller-supplied limit (the cap is opt-in, not removed entirely)', async () => {
     const { hubIri, store } = buildHubAndSpokeStore();
 
-    const result = await GraphQuery.handle(
+    const result = await graphQueryHandle(
       { 'depth': 1, 'entityIri': hubIri, 'limit': 50, 'queryId': 'q2', 'type': 'graph:query' },
       store
     );
 
     assert.ok(result.nodesExplored <= 50, `expected an explicit limit=50 to still bound the query, got ${String(result.nodesExplored)}`);
+  });
+
+  it('filters hub spokes to the drilldown-derived allowed record set', async () => {
+    const { hubIri, store } = buildHubAndSpokeStore();
+    const allowedIri = 'urn:leadography:record:click:7';
+
+    const result = await GraphQuery.handle(
+      { 'depth': 1, 'entityIri': hubIri, 'queryId': 'q2-filtered-hub', 'type': 'graph:query' },
+      store,
+      { 'allowedRecordIris': new Set([allowedIri]) }
+    );
+
+    const returnedIris = new Set(result.nodes.map((node) => { return node.iri; }));
+    assert.deepEqual(returnedIris, new Set([hubIri, allowedIri]));
+    assert.equal(result.edges.length, 1);
+    assert.equal(result.edges[0]?.dst, allowedIri);
+  });
+
+  it('filters full graph loads to the drilldown-derived allowed record set', async () => {
+    const { hubIri, store } = buildHubAndSpokeStore();
+    const allowedIri = 'urn:leadography:record:click:11';
+
+    const result = await GraphQuery.handle(
+      { 'depth': 1, 'entityIri': GraphQuery.FULL_GRAPH_SENTINEL, 'queryId': 'q2-filtered-full', 'type': 'graph:query' },
+      store,
+      { 'allowedRecordIris': new Set([allowedIri]) }
+    );
+
+    const returnedIris = new Set(result.nodes.map((node) => { return node.iri; }));
+    assert.deepEqual(returnedIris, new Set([allowedIri, hubIri]));
+    for (const edge of result.edges) {
+      assert.ok(returnedIris.has(edge.src), 'filtered full graph edges must not reference a removed source node');
+      assert.ok(returnedIris.has(edge.dst), 'filtered full graph edges must not reference a removed destination node');
+    }
   });
 
 });
@@ -162,7 +204,7 @@ describe('GraphQuery.handle — FULL_GRAPH_SENTINEL full-fidelity load (F-M-4)',
     }
     assert.ok(totalRecordsFromFold > 500, `test fixture must exceed the old 500-node cap; got ${String(totalRecordsFromFold)} folded records`);
 
-    const result = await GraphQuery.handle(
+    const result = await graphQueryHandle(
       { 'depth': 0, 'entityIri': GraphQuery.FULL_GRAPH_SENTINEL, 'queryId': 'q3', 'type': 'graph:query' },
       graphStore
     );

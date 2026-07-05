@@ -6,12 +6,11 @@
  * FOUR independent root causes were found and characterized (in the order
  * they were ruled in/out):
  *
- * 1. pocketId format (the '::'-joined key from `SegmentFoldGather.pocketIdFor`,
- *    F-X-19) — RULED OUT. Every consumer (worker.ts's `Query.handle`,
- *    `RUN_DRILLDOWN`'s AppMachine reducer) looks up the bucket via a plain
- *    Map/object key (`activeMetrics[msg.pocketId]`) and reads its
- *    `dimensionKey` field directly — nothing anywhere re-parses the pocketId
- *    string back into dimensions. Confirmed by this file's own under-cap
+ * 1. pocket scope format (the '::'-joined key from `SegmentFoldGather.pocketIdFor`,
+ *    F-X-19) — RULED OUT. The worker resolves a pocket scope through the
+ *    accumulator key and reads the bucket's `dimensionKey` field directly —
+ *    nothing anywhere re-parses the pocketId string back into dimensions.
+ *    Confirmed by this file's own under-cap
  *    control test: every non-sentinel pocket in a normal session drills
  *    correctly regardless of pocketId format.
  *
@@ -30,8 +29,8 @@
  *    ones evicted before their own reify call are permanently absent from
  *    the graph). FIXED (the honesty half, not the eviction itself — decision
  *    was "honest partial drilldown, no accumulator synthesis"):
- *    `Query.drilldownFromGraph` now returns `retainedCount` (how many of the
- *    pocket's records survived into the graph) alongside the existing
+ *    Drilldown payloads return `retainedCount` (how many of the pocket's
+ *    records are present in the retained row ring) alongside the existing
  *    `counters.totalCount` (the pocket's true, uncapped count) in
  *    `Protocol.DrilldownPayloadType`. `DrilldownPanel` renders whatever
  *    records WERE retained, plus `DrilldownMetrics.retentionCapBannerText`'s
@@ -113,6 +112,10 @@ import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { StageConfig } from '../../src/orchestration/StageConfig.js';
 import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
 
+function pocketScope(pocketId: string): Protocol.DrilldownScopeType {
+  return { 'kind': 'pocket', 'pocketId': pocketId };
+}
+
 test('over-cap session: reproduces both eviction shapes (fully-evicted and partially-evicted pockets) with correct retainedCount/totalCount', async () => {
   const transport = await buildInProcessTransport();
   await sendClear(transport);
@@ -142,7 +145,7 @@ test('over-cap session: reproduces both eviction shapes (fully-evicted and parti
     for (const pocket of pockets) {
       if (pocket.count === 0) { continue; }
       const result = await queryClient.query(
-        { 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': pocket.pocketId, 'queryVariant': 'drilldown' },
+        { 'drilldownConfig': DrillDownConfig.DEFAULT, 'queryVariant': 'drilldown', 'scope': pocketScope(pocket.pocketId) },
         30_000
       );
       const payload = result.payload as Protocol.DrilldownPayloadType | null;
@@ -213,7 +216,7 @@ test('under-cap session: every pocket — including the unresolved-geo "000"/"ZZ
   const stillFailing: string[] = [];
   for (const pocket of pocketsWithRecords) {
     const result = await queryClient.query(
-      { 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': pocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': DrillDownConfig.DEFAULT, 'queryVariant': 'drilldown', 'scope': pocketScope(pocket.pocketId) },
       30_000
     );
     const payload = result.payload as Protocol.DrilldownPayloadType | null;

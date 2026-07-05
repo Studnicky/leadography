@@ -7,7 +7,7 @@
  * distinguish "nothing persisted" from "persisted value equals the default".
  *
  * `load` migrates whatever shape is actually in storage — the current
- * `{mode, schema, seeds}` shape, the legacy single-`seed` shape, or a seeds
+ * `{mode, seeds}` shape, the legacy single-`seed` shape, or a seeds
  * array shorter than `ColorSeed.MIN_SEEDS` — into a valid ThemePreferenceType,
  * topping up from `ColorSeed.DEFAULT_SEEDS` and keeping the caller's own
  * seed(s) first. Reads via a raw `PersistedStore<unknown>` (not the typed
@@ -41,8 +41,6 @@ function _normalize(raw: unknown): ThemePreferenceType | null {
   if (!_isRecord(raw)) { return null; }
   const mode = raw['mode'];
   if (mode !== 'dark' && mode !== 'light') { return null; }
-  const schemaRaw = raw['schema'];
-  const schema = typeof schemaRaw === 'string' ? schemaRaw : 'leadography';
 
   const seedsRaw = raw['seeds'];
   const legacySeed = raw['seed'];
@@ -55,7 +53,7 @@ function _normalize(raw: unknown): ThemePreferenceType | null {
     seeds = [];
   }
 
-  return { 'mode': mode, 'schema': schema, 'seeds': [...ColorSeed.topUp(seeds)] };
+  return { 'mode': mode, 'schema': 'leadography', 'seeds': [...ColorSeed.topUp(seeds)] };
 }
 
 export class ThemePreference {

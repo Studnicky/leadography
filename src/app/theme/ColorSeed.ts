@@ -36,18 +36,20 @@ export class ColorSeed {
   static readonly MAX_SEEDS = 12;
 
   /**
-   * The app's default seed set — five colors spread across the hue wheel so
-   * iridis's nearest-seed role assignment has real material to work with.
-   * Every entry is also a `CANDIDATE_GRID` dot, so the default selection
-   * always renders as filled-in dots. The first entry ('#7FE7D8') is the
-   * startup default and sits at the grid's center.
+   * The app's default seed set — exactly the six `CANDIDATE_GRID` dots at
+   * hex-distance 1 from the center (the inner ring), giving iridis's
+   * nearest-seed role assignment real material spread evenly around the
+   * hue wheel. Every entry is also a `CANDIDATE_GRID` dot, so the default
+   * selection always renders as filled-in dots. The center dot ('#7FE7D8')
+   * is deliberately excluded from this set.
    */
-  static readonly DEFAULT_SEEDS: readonly [string, string, string, string, string] = [
-    '#7FE7D8', // teal — startup default, grid center
-    '#9B6FE0', // violet
+  static readonly DEFAULT_SEEDS: readonly [string, string, string, string, string, string] = [
     '#E0B04A', // amber
-    '#D45BA0', // rose
-    '#4FA8E0'  // blue
+    '#7CDB5C', // green
+    '#5CDBBB', // teal-green
+    '#5C7CDB', // blue
+    '#BB5CDB', // violet
+    '#DB5C7C'  // rose
   ];
 
   /**
@@ -57,32 +59,36 @@ export class ColorSeed {
    * are axial hex coordinates; `ColorSeedPicker` converts them to pixels via
    * the standard flat-top formula `x = 1.5*q, y = sqrt(3)*(q/2 + r)`.
    *
-   * Colors are 19 hues spaced evenly around the wheel (360/19 apart, all at
-   * the same saturation/lightness) with the 5 `DEFAULT_SEEDS` swapped in at
-   * their nearest hue slot — the center holds the teal default, and walking
-   * outward ring-by-ring in angular order the hue advances monotonically,
-   * so the grid reads as a color wheel wrapped onto a hexagon.
+   * Colors share one saturation/lightness (63.8%/61%) and derive hue from
+   * each dot's physical angle around the center, so walking either ring in
+   * angular order sweeps hue smoothly through the full circle: the outer
+   * ring's hue equals its angle (0°, 30°, 60°, ... 330°) and the inner
+   * ring's hue is that same angle plus a 15° half-step (45°, 105°, ...
+   * 345°), so no inner dot repeats an outer dot's color. The center dot
+   * sits off both rings and outside `DEFAULT_SEEDS`; `DEFAULT_SEEDS` is
+   * exactly the 6 inner-ring dots, so the grid still reads as a color
+   * wheel wrapped onto a hexagon.
    */
   static readonly CANDIDATE_GRID: readonly HexGridSlotType[] = [
     { 'hex': '#7FE7D8', 'q': 0, 'r': 0 },
-    { 'hex': '#DB5C5C', 'q': 1, 'r': 0 },
-    { 'hex': '#DB845C', 'q': 0, 'r': 1 },
-    { 'hex': '#E0B04A', 'q': -1, 'r': 1 },
-    { 'hex': '#DBD45C', 'q': -1, 'r': 0 },
-    { 'hex': '#BADB5C', 'q': 0, 'r': -1 },
-    { 'hex': '#92DB5C', 'q': 1, 'r': -1 },
-    { 'hex': '#69DB5C', 'q': 2, 'r': -1 },
-    { 'hex': '#5CDB77', 'q': 2, 'r': 0 },
-    { 'hex': '#5CDB9F', 'q': 1, 'r': 1 },
-    { 'hex': '#5CC7DB', 'q': 0, 'r': 2 },
-    { 'hex': '#4FA8E0', 'q': -1, 'r': 2 },
-    { 'hex': '#5C77DB', 'q': -2, 'r': 2 },
-    { 'hex': '#695CDB', 'q': -2, 'r': 1 },
-    { 'hex': '#9B6FE0', 'q': -2, 'r': 0 },
-    { 'hex': '#BA5CDB', 'q': -1, 'r': -1 },
-    { 'hex': '#DB5CD4', 'q': 0, 'r': -2 },
-    { 'hex': '#D45BA0', 'q': 1, 'r': -2 },
-    { 'hex': '#DB5C84', 'q': 2, 'r': -2 }
+    { 'hex': '#E0B04A', 'q': 1, 'r': 0 },
+    { 'hex': '#7CDB5C', 'q': 0, 'r': 1 },
+    { 'hex': '#5CDBBB', 'q': -1, 'r': 1 },
+    { 'hex': '#5C7CDB', 'q': -1, 'r': 0 },
+    { 'hex': '#BB5CDB', 'q': 0, 'r': -1 },
+    { 'hex': '#DB5C7C', 'q': 1, 'r': -1 },
+    { 'hex': '#DB5C5C', 'q': 2, 'r': -1 },
+    { 'hex': '#DB9C5C', 'q': 2, 'r': 0 },
+    { 'hex': '#DBDB5C', 'q': 1, 'r': 1 },
+    { 'hex': '#9CDB5C', 'q': 0, 'r': 2 },
+    { 'hex': '#5CDB5C', 'q': -1, 'r': 2 },
+    { 'hex': '#5CDB9C', 'q': -2, 'r': 2 },
+    { 'hex': '#5CDBDB', 'q': -2, 'r': 1 },
+    { 'hex': '#4FA8E0', 'q': -2, 'r': 0 },
+    { 'hex': '#5C5CDB', 'q': -1, 'r': -1 },
+    { 'hex': '#9B6FE0', 'q': 0, 'r': -2 },
+    { 'hex': '#DB5CDB', 'q': 1, 'r': -2 },
+    { 'hex': '#D45BA0', 'q': 2, 'r': -2 }
   ];
 
   /** True when `value` is a well-formed '#rrggbb' hex color — the shape every seed and the theme pipeline expect. */

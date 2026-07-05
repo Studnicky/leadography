@@ -15,6 +15,8 @@ import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { GeohashLodLevelType } from './GeohashLodVisibilityType.js';
+import type { MapEncodingLayerType } from './MapLayerVisibilityType.js';
 import type { ProjectionKeyType } from './ProjectionKeyType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
 
@@ -43,14 +45,21 @@ export type AppEventType =
   | { 'type': 'GENERATE_INGEST' }
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
   | { 'pocketId': string; 'queryId': string; 'type': 'SELECT_POCKET'; }
-  | { 'groupBy': string[]; 'type': 'SET_GROUP_BY'; }
-  | { 'drilldownConfig': DrillDownConfig.Type; 'pocketId': string; 'queryId': string; 'type': 'RUN_DRILLDOWN'; }
+  | { 'groupBy': string[]; 'queryId': string; 'type': 'SET_GROUP_BY'; }
+  | { 'drilldownConfig': DrillDownConfig.Type; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d' | 'graph'; 'type': 'SET_MAP_MODE'; }
-  | { 'daypart': number | null; 'type': 'SET_DAYPART'; }
-  /** Legend tier row click (F-M-2) — sets one tier's map-view visibility explicitly (not a toggle-in-reducer, so a repeated click is idempotent). */
-  | { 'enabled': boolean; 'tier': Protocol.LeadTierType; 'type': 'SET_TIER_FILTER'; }
+  /** Applies an absolute date/time filter through the active drilldown config. Both null clears drilldown date filters. */
+  | { 'end': number | null; 'property': string | null; 'queryId': string; 'start': number | null; 'type': 'SET_DRILLDOWN_DATE_RANGE'; }
+  /** Legend/sidebar tier control (F-M-2) — sets one tier in the drilldown scope explicitly. */
+  | { 'enabled': boolean; 'queryId': string; 'tier': Protocol.LeadTierType; 'type': 'SET_TIER_FILTER'; }
+  /** Legend Encodings row switch (F-M-legend-2) — sets one map overlay layer's visibility explicitly. */
+  | { 'layer': MapEncodingLayerType; 'type': 'SET_LAYER_VISIBILITY'; 'visible': boolean; }
+  /** Legend Encodings row switch — sets one geohash-LOD resolution tier's map eligibility explicitly (F-map-geohash-lod). */
+  | { 'level': GeohashLodLevelType; 'type': 'SET_GEOHASH_LOD'; 'visible': boolean; }
+  /** Sets one cross-panel filter dimension's allow-list explicitly (`values: null` clears it — shows everything for that dimension). */
+  | { 'dimension': 'country' | 'device' | 'geo' | 'source'; 'queryId': string; 'type': 'SET_SHARED_FILTER'; 'values': ReadonlySet<string> | null; }
   | { 'type': 'MAP_READY' }
   | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
   // ── Camera control ──────────────────────────────────────────────────────
@@ -102,7 +111,7 @@ export type AppEventType =
   | { 'type': 'STOP_PLAYBACK'; }
   // ── Drilldown map events ───────────────────────────────────────────────────
   | { 'points': Protocol.MapPointType[]; 'queryId': string; 'type': 'DRILLDOWN_MAP_RESULT'; }
-  | { 'type': 'CLOSE_DRILLDOWN'; }
+  | { 'queryId': string; 'type': 'RESET_DRILLDOWN'; }
   // ── Anomaly events ─────────────────────────────────────────────────────────
   | { 'anomalies': Anomaly.Type[]; 'type': 'ANOMALIES_DETECTED'; }
   // ── Toast events ───────────────────────────────────────────────────────────

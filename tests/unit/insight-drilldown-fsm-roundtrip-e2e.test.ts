@@ -58,8 +58,8 @@ async function runDrilldownThroughFsm(
   const queryId = `dd-roundtrip-${String(Date.now())}-${String(Math.random())}`;
   const { effects, state: pendingState } = machine.reduce(state, {
     'drilldownConfig': DrillDownConfig.DEFAULT,
-    'pocketId': pocketId,
     'queryId': queryId,
+    'scope': { 'kind': 'pocket', 'pocketId': pocketId },
     'type': 'RUN_DRILLDOWN'
   });
   const workerEffect = effects.find(
@@ -106,8 +106,8 @@ function dispatchDrilldown(
   const queryId = `dd-race-${String(Date.now())}-${String(Math.random())}`;
   const { effects, state: pendingState } = machine.reduce(state, {
     'drilldownConfig': DrillDownConfig.DEFAULT,
-    'pocketId': pocketId,
     'queryId': queryId,
+    'scope': { 'kind': 'pocket', 'pocketId': pocketId },
     'type': 'RUN_DRILLDOWN'
   });
   const workerEffect = effects.find(

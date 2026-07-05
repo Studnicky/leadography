@@ -8,8 +8,10 @@ import type { SchemaMappingProposalType } from '../../src/app/machine/SchemaMapp
 import type { SourceDetectionType } from '../../src/app/machine/SourceDetectionType.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmCapabilityExecutor } from '../../src/app/myrm/MyrmCapabilityExecutor.js';
 import { MyrmState } from '../../src/app/myrm/MyrmState.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
@@ -35,6 +37,9 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protoco
 function makeState(
   pockets: Protocol.GeoSegmentMetricsType[],
   overrides?: {
+    'drilldownConfig'?: DrillDownConfig.Type;
+    'drilldownScope'?: Protocol.DrilldownScopeType | null;
+    'groupBy'?: readonly string[];
     'pendingSchemaMapping'?: Map<string, SchemaMappingProposalType>;
     'pendingSourceConfirm'?: Map<string, SourceDetectionType>;
   }
@@ -43,6 +48,9 @@ function makeState(
     'anomalies': [],
     'config': ConfigEntity.CONFIG_DEFAULTS,
     'conversation': [],
+    'drilldownConfig': overrides?.drilldownConfig ?? DrillDownConfig.DEFAULT,
+    'drilldownScope': overrides?.drilldownScope ?? DrilldownScope.all(),
+    'groupBy': overrides?.groupBy ?? [],
     'pendingSchemaMapping': overrides?.pendingSchemaMapping ?? new Map(),
     'pendingSourceConfirm': overrides?.pendingSourceConfirm ?? new Map(),
     'pockets': pockets,
@@ -51,6 +59,9 @@ function makeState(
 }
 
 type LineageCallType = { 'entityIri': string };
+type QueryCallType =
+  | Omit<Protocol.DrilldownQueryMsgType, 'queryId' | 'type'>
+  | Omit<Protocol.EvidenceQueryMsgType, 'queryId' | 'type'>;
 type QueryGraphCallType = Omit<Protocol.QueryGraphQueryMsgType, 'queryId' | 'type'>;
 type ComposeSparqlCallType = Omit<Protocol.ComposeSparqlQueryMsgType, 'queryId' | 'type'>;
 
@@ -59,6 +70,7 @@ function makeDeps(overrides?: {
   'lineageResult'?: Protocol.LineageResultMsgType;
   'onComposeSparql'?: (args: ComposeSparqlCallType) => void;
   'onLineage'?: (args: LineageCallType) => void;
+  'onQuery'?: (args: QueryCallType) => void;
   'onQueryGraph'?: (args: QueryGraphCallType) => void;
   'queryGraphResult'?: Protocol.QueryGraphResultMsgType;
   'queryResult'?: Protocol.QueryResultMsgType;
@@ -73,7 +85,7 @@ function makeDeps(overrides?: {
     'insight': () => Promise<never>;
     'insightList': () => Promise<never>;
     'lineage': (args: LineageCallType) => Promise<Protocol.LineageResultMsgType>;
-    'query': () => Promise<Protocol.QueryResultMsgType>;
+      'query': (args: QueryCallType) => Promise<Protocol.QueryResultMsgType>;
     'queryGraph': (args: QueryGraphCallType) => Promise<Protocol.QueryGraphResultMsgType>;
     'semantic': () => Promise<never>;
   };
@@ -118,7 +130,10 @@ function makeDeps(overrides?: {
         overrides?.onLineage?.(args);
         return Promise.resolve(lineageResult);
       },
-      'query': () => { return Promise.resolve(queryResult); },
+      'query': (args: QueryCallType) => {
+        overrides?.onQuery?.(args);
+        return Promise.resolve(queryResult);
+      },
       'queryGraph': (args: QueryGraphCallType) => {
         overrides?.onQueryGraph?.(args);
         return Promise.resolve(queryGraphResult);
@@ -170,7 +185,7 @@ describe('MyrmCapabilityExecutor trace-lineage', () => {
     assert.strictEqual(result, 'trace-lineage: pocket geo:us:tx:dallas has no sample records to trace');
   });
 
-  it('still accepts an explicit entityIri (backward compatible)', async () => {
+  it('accepts an explicit entityIri', async () => {
     const executor = new MyrmCapabilityExecutor();
     const state = makeState([]);
     let capturedArgs: LineageCallType | null = null;
@@ -189,6 +204,45 @@ describe('MyrmCapabilityExecutor trace-lineage', () => {
     const result = await executor.execute('trace-lineage', {}, state, deps);
 
     assert.strictEqual(result, 'trace-lineage: missing entityIri or pocketId arg');
+  });
+});
+
+describe('MyrmCapabilityExecutor drilldown', () => {
+  it('uses the active drilldown config and grouping when no explicit config is supplied', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const drilldownConfig = {
+      ...DrillDownConfig.DEFAULT,
+      'granularity': { 'date': 'week' as const }
+    };
+    const state = makeState([], { 'drilldownConfig': drilldownConfig, 'groupBy': ['source'] });
+    let captured: QueryCallType | null = null;
+    const deps = makeDeps({ 'onQuery': (args) => { captured = args; } });
+
+    await executor.execute('drilldown', { 'country': 'us' }, state, deps);
+
+    assert.ok(captured !== null);
+    assert.equal(captured.queryVariant, 'drilldown');
+    if (captured.queryVariant === 'drilldown') {
+      assert.deepStrictEqual(captured.scope, DrilldownScope.country('US'));
+      assert.deepStrictEqual(captured.drilldownConfig, DrilldownScope.configForGrouping(['source'], drilldownConfig));
+    }
+  });
+
+  it('uses an explicit authored drilldown config as the query config', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([], { 'groupBy': ['source'] });
+    let captured: QueryCallType | null = null;
+    const deps = makeDeps({ 'onQuery': (args) => { captured = args; } });
+    const config = { 'maxDepth': 2, 'propertyPriority': ['device', 'daypart'] };
+
+    await executor.execute('drilldown', { 'config': config, 'pocketId': 'geo:us:tx:dallas' }, state, deps);
+
+    assert.ok(captured !== null);
+    assert.equal(captured.queryVariant, 'drilldown');
+    if (captured.queryVariant === 'drilldown') {
+      assert.deepStrictEqual(captured.scope, { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' });
+      assert.deepStrictEqual(captured.drilldownConfig, config);
+    }
   });
 });
 
@@ -377,7 +431,7 @@ describe('MyrmCapabilityExecutor query-graph', () => {
       'filters': [{ 'operator': 'eq', 'predicate': 'urn:leadography:predicate:platform', 'value': 'everflow' }],
       'limit': 25
     });
-    assert.match(result, /query-graph click_fact \(2 cols, 1 rows\)/);
+    assert.match(result, /query-graph click_fact \(2 cols, 1 row\)/);
     assert.match(result, /record \| platform/);
     assert.match(result, /everflow \| urn:leadography:record:click:abc/);
   });
@@ -454,7 +508,7 @@ describe('MyrmCapabilityExecutor compose-sparql', () => {
     const result = await executor.execute('compose-sparql', { 'query': query }, state, deps);
 
     assert.deepStrictEqual(captured, { 'query': query });
-    assert.match(result, /compose-sparql \(2 cols, 1 rows\)/);
+    assert.match(result, /compose-sparql \(2 cols, 1 row\)/);
     assert.match(result, /platform \| count/);
     assert.match(result, /everflow \| 42/);
   });

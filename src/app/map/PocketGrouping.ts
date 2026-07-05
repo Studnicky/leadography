@@ -110,6 +110,9 @@ export class PocketGrouping {
     });
     return {
       'count': totalCount,
+      // No single member's country applies to a merged cluster of pockets —
+      // same reasoning as the null daypart/device/source/offer fields below.
+      'country': 'ZZ',
       'daypart': null,
       'device': null,
       'geoType': 'derived',

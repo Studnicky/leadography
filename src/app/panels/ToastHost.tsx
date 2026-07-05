@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 
 import type { ToastType } from '../machine/ToastType.js';
 
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -35,8 +36,8 @@ function severityAccentBorderClass(severity: string | undefined): string {
 }
 
 export function ToastHost(): React.JSX.Element {
-  const { anomalies, pockets, toasts } = useAppSelector(
-    (s) => {return { 'anomalies': s.anomalies, 'pockets': s.pockets, 'toasts': s.toasts };},
+  const { anomalies, drilldownConfig, groupBy, pockets, toasts } = useAppSelector(
+    (s) => {return { 'anomalies': s.anomalies, 'drilldownConfig': s.drilldownConfig, 'groupBy': s.groupBy, 'pockets': s.pockets, 'toasts': s.toasts };},
     shallowEqual
   );
   const dispatch = useDispatch();
@@ -64,6 +65,14 @@ export function ToastHost(): React.JSX.Element {
     });
     const anomaly = sorted[0];
     if (anomaly !== undefined) {
+      const queryId = `toast-an-${Date.now()}`;
+      dispatch({ 'pocketId': anomaly.pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' });
+      dispatch({
+        'drilldownConfig': DrilldownScope.configForGrouping(groupBy, drilldownConfig),
+        'queryId': queryId,
+        'scope': DrilldownScope.pocket(anomaly.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'anomalies', 'values': [anomaly.pocketId] } }),
+        'type': 'RUN_DRILLDOWN'
+      });
       const pocket = pockets.get(anomaly.pocketId);
       if (pocket !== undefined) {
         dispatch({ 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 });

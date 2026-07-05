@@ -1,6 +1,6 @@
 /**
  * MapOverlayControl — shared pill chrome for every floating control on the
- * map stage (daypart scrubber, timeline transport trigger, trips toggle, map
+ * map stage (date-range scrubber, timeline transport trigger, trips toggle, map
  * legend toggle).
  *
  * One surface treatment (opaque token background, blur, border, radius,
@@ -22,7 +22,7 @@ type MapOverlayControlPosition = 'center' | 'left' | 'right';
 const CONTROL_HEIGHT_PX = 36;
 
 // Default margin off the map edge. Callers stacking a second control above
-// this one (e.g. the map legend toggle above the daypart scrubber) pass a
+// this one (e.g. the map legend toggle above the date-range scrubber) pass a
 // larger `bottomPx` — 12 + 36 + 8 = 56.
 const DEFAULT_BOTTOM_PX = 12;
 
@@ -32,25 +32,56 @@ const POSITION_CLASS: Record<MapOverlayControlPosition, string> = {
   'right': 'right-3'
 };
 
-type MapOverlayControlProps = {
-  /** Distance from the map's bottom edge in px. Defaults to 12 (bottom-3). Ignored when `topPx` is set. */
-  readonly 'bottomPx'?: number;
+type MapOverlayControlSharedProps = {
   readonly 'children': React.ReactNode;
   /** Extra classes — most commonly a state-dependent border/text color override. */
   readonly 'className'?: string;
+};
+
+type MapOverlayControlEmbeddedProps = {
+  readonly 'bottomPx'?: never;
+  /** Renders only the shared pill chrome in-flow (no absolute positioning) — for callers that own their own placement (e.g. compositing several controls into one row). */
+  readonly 'embedded': true;
+  readonly 'position'?: never;
+  readonly 'topPx'?: never;
+} & MapOverlayControlSharedProps;
+
+type MapOverlayControlPositionedProps = MapOverlayControlSharedProps & {
+  /** Distance from the map's bottom edge in px. Defaults to 12 (bottom-3). Ignored when `topPx` is set. */
+  readonly 'bottomPx'?: number;
+  readonly 'embedded'?: false;
   readonly 'position': MapOverlayControlPosition;
   /** Distance from the map's top edge in px — anchors from the top instead of the bottom (e.g. stacking below the D-pad/mode-switcher cluster). */
   readonly 'topPx'?: number;
 };
 
+type MapOverlayControlProps = MapOverlayControlEmbeddedProps | MapOverlayControlPositionedProps;
+
+const CHROME_CLASS = 'flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 shadow-lg backdrop-blur-sm';
+
 export const MapOverlayControl = forwardRef<HTMLDivElement, MapOverlayControlProps>(
-  function MapOverlayControl({ bottomPx, children, className, position, topPx }, ref) {
+  function MapOverlayControl(props, ref) {
+    const { children, className } = props;
+
+    if (props.embedded === true) {
+      return (
+        <div
+          className={`${CHROME_CLASS} ${className ?? ''}`}
+          ref={ref}
+          style={{ 'height': `${CONTROL_HEIGHT_PX}px` }}
+        >
+          {children}
+        </div>
+      );
+    }
+
+    const { bottomPx, position, topPx } = props;
     const verticalStyle = topPx !== undefined
       ? { 'top': `${topPx}px` }
       : { 'bottom': `${bottomPx ?? DEFAULT_BOTTOM_PX}px` };
     return (
       <div
-        className={`absolute z-10 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 shadow-lg backdrop-blur-sm ${POSITION_CLASS[position]} ${className ?? ''}`}
+        className={`absolute z-10 ${CHROME_CLASS} ${POSITION_CLASS[position]} ${className ?? ''}`}
         ref={ref}
         style={{ ...verticalStyle, 'height': `${CONTROL_HEIGHT_PX}px` }}
       >

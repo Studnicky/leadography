@@ -9,9 +9,8 @@
  * function is the runtime type-guard used against raw LLM output, which may be
  * syntactically valid JSON that does not conform to this shape.
  *
- * The `capability` enum must list every name in `MyrmCapabilities.registry`,
- * in registry order (queries then commands, in registration order) — a unit
- * test (`tests/unit/myrm-step-reliability.test.ts`) asserts the two stay in sync.
+ * The `capability` enum is derived from `MyrmCapabilities.registry`, preserving
+ * registry order for prompt and structured-output consistency.
  *
  * @module
  */
@@ -19,6 +18,8 @@
 import { Ajv } from 'ajv';
 
 import type { FromSchema } from '../schemas/FromSchema.js';
+
+import { MyrmCapabilities } from './MyrmCapabilities.js';
 
 // ── Module-level AJV instance (one compile per module) ───────────────────────
 
@@ -60,50 +61,8 @@ export namespace MyrmStep {
                 'type': 'object'
               },
               'capability': {
-                'description': 'The registered capability name to invoke. Must be one of the 41 registered Myrm capabilities (14 queries, 27 commands).',
-                'enum': [
-                  'evidence',
-                  'drilldown',
-                  'provenance',
-                  'semantic-search',
-                  'insight-rows',
-                  'list-insights',
-                  'list-pockets',
-                  'describe-schema',
-                  'list-anomalies',
-                  'explain-pocket',
-                  'trace-lineage',
-                  'query-graph',
-                  'compose-sparql',
-                  'explain-bad-data',
-                  'navigate',
-                  'select',
-                  'open-drilldown',
-                  'set-group-by',
-                  'set-map-mode',
-                  'set-tier-filter',
-                  'fit-view',
-                  'focus-pocket',
-                  'pan-view',
-                  'zoom-view',
-                  'show-insight',
-                  'show-search',
-                  'tune-config',
-                  'set-thresholds',
-                  'retune',
-                  'export-download',
-                  'run-experiment',
-                  'set-bottom-tab',
-                  'set-daypart',
-                  'toggle-trips',
-                  'set-theme',
-                  'confirm-source',
-                  'confirm-mapping',
-                  'generate-demo',
-                  'set-gen-config',
-                  'set-llm-backend',
-                  'recheck-llm-backends'
-                ],
+                'description': 'The registered capability name to invoke.',
+                'enum': MyrmCapabilities.names,
                 'type': 'string'
               },
               'type': {

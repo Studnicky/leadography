@@ -18,6 +18,7 @@ import { CountryCentroid } from '../../geo/CountryCentroid.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { CategoricalColor } from '../theme/CategoricalColor.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Collapsible } from '../ui/Collapsible.js';
@@ -69,6 +70,8 @@ function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Ele
 export function DemoDataPanel(): React.JSX.Element {
   const gc = useAppSelector((s) => { const result = s.genConfig; return result; });
   const isIngesting = useAppSelector((s) => {return s.variant === 'ingesting';});
+  const palette = useAppSelector((s) => {const result = s.palette;
+    return result;});
   const dispatch = useDispatch();
 
   const handlePlatformChange = (values: string[]): void => {
@@ -123,8 +126,14 @@ export function DemoDataPanel(): React.JSX.Element {
             {PLATFORMS.map(p => {
               const sel = gc.selections.find(s => { return s.platform === p.id; });
               const checked = sel !== undefined;
+              const swatch = CategoricalColor.resolve(p.id, palette?.rgba ?? null);
               return checked && sel !== undefined ? (
                 <div key={p.id} className="flex items-center gap-2 pl-1 min-w-0">
+                  <span
+                    aria-hidden='true'
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                    style={{ 'backgroundColor': `rgba(${swatch[0]},${swatch[1]},${swatch[2]},${(swatch[3] / 255).toFixed(3)})` }}
+                  />
                   <span className="type-label min-w-0 flex-1 break-words">{p.label}</span>
                   <Select
                     value={sel.format}

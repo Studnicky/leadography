@@ -18,6 +18,8 @@ type PlottablePocketType = Protocol.GeoSegmentMetricsType & {
   'geoType': Exclude<Protocol.GeoType, 'none'>;
 };
 
+type GeoResolutionType = typeof GeoFilter.GEO_RESOLVED | typeof GeoFilter.GEO_UNRESOLVED;
+
 /**
  * Splits pockets into a plottable set (geoType !== 'none') and an
  * unresolvable set (geoType === 'none') in a single traversal.
@@ -28,6 +30,15 @@ type PlottablePocketType = Protocol.GeoSegmentMetricsType & {
  * the globe.
  */
 export class GeoFilter {
+  /**
+   * The two-way geo-resolution split `partition` uses, as string literals —
+   * shared with `SharedDataFilterFieldMapType`'s `geo` dimension so the
+   * cross-panel filter and this class's own plottable/unresolvable split can
+   * never drift out of sync with different literal strings.
+   */
+  static readonly GEO_RESOLVED = 'resolved';
+  static readonly GEO_UNRESOLVED = 'unresolved';
+
   static partition(pockets: Protocol.GeoSegmentMetricsType[]): {
     'plottable': PlottablePocketType[];
     'unresolvable': Protocol.GeoSegmentMetricsType[];
@@ -42,6 +53,11 @@ export class GeoFilter {
       }
     }
     return { 'plottable': plottable, 'unresolvable': unresolvable };
+  }
+
+  /** Per-pocket geo-resolution label — the same `hasCoord` split `partition` uses, exposed for the cross-panel filter's `geo` dimension (`SharedDataFilterFieldMapType`). */
+  static resolutionOf(p: Protocol.GeoSegmentMetricsType): GeoResolutionType {
+    return GeoFilter.hasCoord(p) ? GeoFilter.GEO_RESOLVED : GeoFilter.GEO_UNRESOLVED;
   }
 
   private static hasCoord(p: Protocol.GeoSegmentMetricsType): p is PlottablePocketType {

@@ -21,6 +21,7 @@ export namespace MyrmCapabilities {
   export type CapabilityKindType = 'command' | 'query';
 
   export type CapabilityType = {
+    'aliases'?: string[];
     'argsSchema': Record<string, unknown> & { '$id': string };
     'description': string;
     'name': string;
@@ -32,6 +33,7 @@ export namespace MyrmCapabilities {
     // ── Queries (read data into scratchpad) ─────────────────────────────────
 
     {
+      'aliases': ['why', 'score evidence', 'tier reason', 'pocket evidence'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:evidence',
         'additionalProperties': false,
@@ -52,25 +54,31 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['breakdown', 'group by', 'filter by', 'sort by', 'discover fields', 'triage data'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:drilldown',
         'additionalProperties': false,
         'description': 'Args for the drilldown query capability.',
         'examples': [
           { 'pocketId': 'geo:us:ca:los-angeles' },
+          { 'country': 'US' },
           { 'config': { 'maxDepth': 2, 'propertyPriority': ['device', 'daypart'] }, 'pocketId': 'geo:us:tx:dallas' }
         ],
         'properties': {
           'config': DrillDownConfig.Schema,
+          'country': {
+            'description': 'ISO 3166-1 alpha-2 country code whose records should be broken down. Use when the user asks for country-level discovery.',
+            'type': 'string'
+          },
           'pocketId': {
-            'description': 'The pocket identifier to break down by dimension.',
+            'description': 'The pocket identifier whose records should be broken down.',
             'type': 'string'
           }
         },
-        'required': ['pocketId'],
+        'required': [],
         'type': 'object'
       },
-      'description': 'Use when the user wants a record-level breakdown of a pocket. AUTHOR a `config` (a DrillDownConfig) from the user\'s question: propertyPriority is the ordered group dimensions (one tree level each), plus optional filter, sort, maxDepth, and autoGrouping. Example: group LA pocket by device then daypart, depth 2, sort by $groupCount desc. Returns the grouped tree to the scratchpad. Omit config to use the default grouping. Use open-drilldown instead to show the panel on screen.',
+      'description': 'Use when the user wants record-level breakdown or wants to discover which fields explain a pocket or country. Pass either pocketId or country. Omit config to let the DrillDown engine discover groupable fields from the records; author propertyPriority only when the user asks for specific dimensions. Example: pocketId=geo:us:ca:los-angeles with config { maxDepth: 2, propertyPriority: [\'device\', \'daypart\'] } breaks the pocket down by device then daypart. Returns selected grouping, available fields, counters, and top groups to the scratchpad. Use open-drilldown instead to show the panel on screen.',
       'name': 'drilldown',
       'type': 'query'
     },
@@ -96,6 +104,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['find matching records', 'search data', 'similar leads', 'semantic find'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:semantic-search',
         'additionalProperties': false,
@@ -123,6 +132,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['report rows', 'analytics rows', 'preset result', 'chart data'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:insight-rows',
         'additionalProperties': false,
@@ -151,6 +161,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['available reports', 'what insights', 'analytics catalog'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:list-insights',
         'additionalProperties': false,
@@ -166,6 +177,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['loaded pockets', 'visible pockets', 'campaign list', 'segments loaded'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:list-pockets',
         'additionalProperties': false,
@@ -181,6 +193,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['fields', 'dimensions', 'data model', 'available properties', 'schema'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:describe-schema',
         'additionalProperties': false,
@@ -196,6 +209,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['outliers', 'spikes', 'unusual behavior', 'what stands out'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:list-anomalies',
         'additionalProperties': false,
@@ -211,6 +225,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['explain score', 'pocket narrative', 'why is this bad', 'why is this good'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:explain-pocket',
         'additionalProperties': false,
@@ -234,6 +249,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['identity lineage', 'provenance chain', 'duplicates', 'same entity'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:trace-lineage',
         'additionalProperties': false,
@@ -262,6 +278,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['ad hoc query', 'raw records', 'filter records', 'group records'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:query-graph',
         'additionalProperties': false,
@@ -321,6 +338,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['sparql', 'custom aggregation', 'join records', 'count by', 'sum by'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:compose-sparql',
         'additionalProperties': false,
@@ -344,6 +362,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['rejects', 'bad data', 'invalid rows', 'dropped rows', 'data quality'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:explain-bad-data',
         'additionalProperties': false,
@@ -376,6 +395,7 @@ export namespace MyrmCapabilities {
     // ── Commands (dispatch AppEvents that update the UI) ─────────────────────
 
     {
+      'aliases': ['go to pocket', 'fly to', 'show location', 'map focus'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:navigate',
         'additionalProperties': false,
@@ -396,6 +416,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['highlight pocket', 'select segment', 'choose pocket'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:select',
         'additionalProperties': false,
@@ -416,30 +437,44 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['show drilldown', 'apply filter', 'filter campaign', 'show campaign in graph', 'show on map', 'show on globe'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:open-drilldown',
         'additionalProperties': false,
         'description': 'Args for the open-drilldown command capability.',
         'examples': [
           { 'pocketId': 'geo:us:ca:los-angeles' },
-          { 'config': { 'propertyPriority': ['source'] }, 'pocketId': 'geo:us:fl:miami' }
+          { 'country': 'US' },
+          { 'config': { 'propertyPriority': ['source'] }, 'pocketId': 'geo:us:fl:miami' },
+          { 'filter': [{ 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }], 'view': 'graph' }
         ],
         'properties': {
           'config': DrillDownConfig.Schema,
+          'country': {
+            'description': 'ISO 3166-1 alpha-2 country code whose drilldown execution state should use.',
+            'type': 'string'
+          },
+          'filter': DrillDownConfig.Schema.properties.filter,
           'pocketId': {
-            'description': 'The pocket identifier whose record-level breakdown panel to open.',
+            'description': 'The pocket identifier whose record-level breakdown should become the active drilldown execution state.',
+            'type': 'string'
+          },
+          'view': {
+            'description': 'Optional stage view to switch to after activating drilldown. Use graph for relationship graph requests, 3d for globe requests, and 2d for flat map requests.',
+            'enum': ['2d', '3d', 'graph'],
             'type': 'string'
           }
         },
-        'required': ['pocketId'],
+        'required': [],
         'type': 'object'
       },
-      'description': 'Use when the user wants the drilldown panel for a pocket shown on screen, grouped per a configuration. AUTHOR a `config` (a DrillDownConfig) from the user\'s question — propertyPriority is the ordered group dimensions (one level each), plus optional filter, sort, maxDepth. Example: open the Miami pocket grouped by source, depth 1. Omit config to use the default grouping. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without showing them.',
+      'description': 'Use when the user wants the app to execute drilldown so visual panels, maps, globe, and graph render from that scope/group/sort/filter state. Pass pocketId, country, or filter. Omit config to let the engine discover fields from the records; author propertyPriority only when the user asks for specific dimensions. Use filter for arbitrary discovered fields such as campaignId, offerId, source, device, tier, scores, or derived drilldown fields, and pass view=graph/3d/2d when the user asks to show that filtered data in the graph, globe, or map. Example: country=US, pocketId=geo:us:ca:los-angeles, or filter=[{type:"value",property:"campaignId",operator:"include",values:["camp-123"]}], view=graph activates discovery-driven filtering. Use the drilldown query instead if Myrm only needs to read the rows for reasoning without changing app state.',
       'name': 'open-drilldown',
       'type': 'command'
     },
 
     {
+      'aliases': ['group map', 'group pockets', 'break down by', 'aggregate by'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-group-by',
         'additionalProperties': false,
@@ -461,6 +496,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['map', 'globe', 'graph', '2d', '3d', 'switch view'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-map-mode',
         'additionalProperties': false,
@@ -482,6 +518,66 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['show layer', 'hide layer', 'heatmap', 'arcs', 'drilldown boundary'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-map-layer',
+        'additionalProperties': false,
+        'description': 'Args for the set-map-layer command capability.',
+        'examples': [
+          { 'layer': 'arcs', 'visible': true },
+          { 'layer': 'heatmap', 'visible': false },
+          { 'layer': 'drilldownScope', 'visible': true }
+        ],
+        'properties': {
+          'layer': {
+            'description': 'Map overlay layer to show or hide.',
+            'enum': ['arcs', 'drilldownScope', 'heatmap'],
+            'type': 'string'
+          },
+          'visible': {
+            'description': 'Whether the layer should be visible.',
+            'type': 'boolean'
+          }
+        },
+        'required': ['layer', 'visible'],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to show or hide non-destructive map overlays: campaign association arcs, heatmap, or the active drilldown boundary overlay.',
+      'name': 'set-map-layer',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['geohash', 'lod', 'resolution', 'coarse cells', 'fine cells'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-geohash-lod',
+        'additionalProperties': false,
+        'description': 'Args for the set-geohash-lod command capability.',
+        'examples': [
+          { 'level': 'coarse', 'visible': true },
+          { 'level': 'fine', 'visible': false }
+        ],
+        'properties': {
+          'level': {
+            'description': 'Geohash aggregation resolution tier.',
+            'enum': ['coarse', 'fine'],
+            'type': 'string'
+          },
+          'visible': {
+            'description': 'Whether this geohash aggregation tier should be eligible to render.',
+            'type': 'boolean'
+          }
+        },
+        'required': ['level', 'visible'],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to show or hide coarse or fine geohash aggregation cells on the map.',
+      'name': 'set-geohash-lod',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['hide tier', 'show tier', 'poison pockets', 'scale pockets', 'watchlist'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-tier-filter',
         'additionalProperties': false,
@@ -489,11 +585,11 @@ export namespace MyrmCapabilities {
         'examples': [{ 'enabled': false, 'tier': 'poison' }, { 'enabled': true, 'tier': 'scale' }],
         'properties': {
           'enabled': {
-            'description': 'true to show this tier\'s pockets on the map, false to hide them.',
+            'description': 'true to include this tier in the drilldown scope, false to exclude it.',
             'type': 'boolean'
           },
           'tier': {
-            'description': 'The pocket scoring tier to show or hide.',
+            'description': 'The pocket scoring tier to include or exclude through drilldown.',
             'enum': ['poison', 'scale', 'uncertain', 'watchlist'],
             'type': 'string'
           }
@@ -501,12 +597,13 @@ export namespace MyrmCapabilities {
         'required': ['tier', 'enabled'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to show or hide a specific pocket tier on the map (e.g. "hide poison pockets", "show only scale"). Pass tier (poison, scale, uncertain, or watchlist) and enabled (true to show, false to hide). This is a map-view filter only — it does not change the underlying data or any counts elsewhere in the app.',
+      'description': 'Use when the user wants to include or exclude a specific pocket tier in the shared drilldown scope (e.g. "hide poison pockets", "show only scale"). Pass tier (poison, scale, uncertain, or watchlist) and enabled (true to include, false to exclude). Map, graph, pocket rows, and drilldown-derived surfaces render from this same drilldown state.',
       'name': 'set-tier-filter',
       'type': 'command'
     },
 
     {
+      'aliases': ['fit map', 'frame data', 'zoom to fit', 'show all'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:fit-view',
         'additionalProperties': false,
@@ -521,6 +618,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['focus graph', 'center node', 'zoom graph node'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:focus-pocket',
         'additionalProperties': false,
@@ -583,6 +681,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['show insight', 'open report', 'visualize preset', 'chart insight'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:show-insight',
         'additionalProperties': false,
@@ -605,12 +704,13 @@ export namespace MyrmCapabilities {
         'required': ['preset'],
         'type': 'object'
       },
-      'description': 'Use when the user wants the insight panel populated with a named preset result. Dispatches the insight query so the results appear on screen. Use insight-rows instead if Myrm only needs to read the rows without showing them.',
+      'description': 'Use when the user wants the insight panel populated with a named preset result. Dispatches the insight query and opens the Insights panel so chartable rows render visually. Use insight-rows instead only when Myrm needs private scratchpad rows without showing them.',
       'name': 'show-insight',
       'type': 'command'
     },
 
     {
+      'aliases': ['show search', 'visual search', 'semantic results', 'matching records chart'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:show-search',
         'additionalProperties': false,
@@ -632,12 +732,13 @@ export namespace MyrmCapabilities {
         'required': ['queryText'],
         'type': 'object'
       },
-      'description': 'Use when the user wants the semantic search panel populated with results for a natural-language query. Dispatches the search so results appear on screen. Use semantic-search instead if Myrm only needs the hits for reasoning.',
+      'description': 'Use when the user wants the semantic search panel populated with results for a natural-language query. Dispatches the search and opens the Insights panel so matching records and score charts appear on screen. Use semantic-search instead only when Myrm needs private scratchpad hits without showing them.',
       'name': 'show-search',
       'type': 'command'
     },
 
     {
+      'aliases': ['adjust thresholds', 'signal weights', 'scoring knobs', 'model tuning'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:tune-config',
         'additionalProperties': false,
@@ -661,6 +762,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['poison floor', 'watch floor', 'scale floor', 'tier floors'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-thresholds',
         'additionalProperties': false,
@@ -703,6 +805,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['rescore', 'apply tuning', 'rerun scoring'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:retune',
         'additionalProperties': false,
@@ -718,6 +821,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['download', 'export csv', 'save file'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:export-download',
         'additionalProperties': false,
@@ -733,6 +837,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['experiment', 'holdout', 'ab test', 'a/b test', 'creative angle', 'landing page', 'funnel', 'lift'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:run-experiment',
         'additionalProperties': false,
@@ -756,18 +861,20 @@ export namespace MyrmCapabilities {
         'required': ['analysis'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker. The result surfaces via the elevated "Run Experiment" button, not a bottom tab — combine with set-bottom-tab {tab:"experiments"} to bring it into view.',
+      'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker and opens the Experiments tab so the analysis-specific chart renders.',
       'name': 'run-experiment',
       'type': 'command'
     },
 
     {
+      'aliases': ['open tab', 'open panel', 'bottom drawer', 'show panel'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-bottom-tab',
         'additionalProperties': false,
         'description': 'Args for the set-bottom-tab command capability.',
         'examples': [
           { 'tab': 'anomalies' },
+          { 'tab': 'drilldown' },
           { 'tab': 'insights' },
           { 'tab': 'pockets' }
         ],
@@ -781,38 +888,235 @@ export namespace MyrmCapabilities {
         'required': ['tab'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to open or switch to a specific bottom panel view (anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects, tuning). Dispatches SET_BOTTOM_TAB so the app navigates there. "experiments" opens the elevated "Run Experiment" surface, not a same-weight tab — the rest are real tabs. Use this instead of narrating "open the Anomalies tab" — actually open it.',
+      'description': 'Use when the user wants to open or switch to a specific bottom panel view (anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects, tuning). Dispatches SET_BOTTOM_TAB so the app navigates there. Use this instead of narrating "open the Anomalies tab" — actually open it.',
       'name': 'set-bottom-tab',
       'type': 'command'
     },
 
     {
+      'aliases': ['sort table', 'paginate', 'table filter', 'select row', 'column filter'],
       'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:set-daypart',
+        '$id': 'urn:leadography:myrm:args:set-table-view',
         'additionalProperties': false,
-        'description': 'Args for the set-daypart command capability.',
+        'description': 'Args for the set-table-view command capability.',
         'examples': [
-          { 'hour': 14 },
-          { 'hour': 0 },
-          { 'hour': null }
+          { 'id': 'rejects', 'patch': { 'sorting': [{ 'desc': true, 'id': 'rowIndex' }] } },
+          { 'id': 'pockets', 'patch': { 'pagination': { 'pageIndex': 0, 'pageSize': 50 } } },
+          { 'id': 'insights', 'patch': { 'columnFilters': [{ 'id': 'source', 'value': 'meta' }] } }
         ],
         'properties': {
-          'hour': {
-            'description': 'Local hour of day to filter the map to (0–23), or null to clear the daypart filter and show all hours.',
-            'maximum': 23,
-            'minimum': 0,
-            'type': ['integer', 'null']
+          'id': {
+            'description': 'Stable table-view id used by the panel.',
+            'type': 'string'
+          },
+          'patch': {
+            'additionalProperties': false,
+            'description': 'Partial table view state patch.',
+            'properties': {
+              'columnFilters': {
+                'items': {
+                  'additionalProperties': false,
+                  'properties': {
+                    'id': { 'type': 'string' },
+                    'value': {}
+                  },
+                  'required': ['id', 'value'],
+                  'type': 'object'
+                },
+                'type': 'array'
+              },
+              'pagination': {
+                'additionalProperties': false,
+                'properties': {
+                  'pageIndex': { 'minimum': 0, 'type': 'integer' },
+                  'pageSize': { 'minimum': 1, 'type': 'integer' }
+                },
+                'required': ['pageIndex', 'pageSize'],
+                'type': 'object'
+              },
+              'rowSelection': {
+                'additionalProperties': { 'type': 'boolean' },
+                'type': 'object'
+              },
+              'sorting': {
+                'items': {
+                  'additionalProperties': false,
+                  'properties': {
+                    'desc': { 'type': 'boolean' },
+                    'id': { 'type': 'string' }
+                  },
+                  'required': ['id', 'desc'],
+                  'type': 'object'
+                },
+                'type': 'array'
+              }
+            },
+            'type': 'object'
           }
         },
-        'required': ['hour'],
+        'required': ['id', 'patch'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to filter the map to traffic from a specific hour of day (0–23 local time), or clear that filter. Dispatches SET_DAYPART. Pass hour=null to remove the filter and show all dayparts.',
-      'name': 'set-daypart',
+      'description': 'Use when the user asks to sort, paginate, filter, or select rows in a table view. This changes only table presentation state and does not filter the global drilldown control plane.',
+      'name': 'set-table-view',
       'type': 'command'
     },
 
     {
+      'aliases': ['explain this', 'explain row', 'visible context', 'why this anomaly'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:explain-context',
+        'additionalProperties': false,
+        'description': 'Args for the explain-context command capability.',
+        'examples': [
+          { 'context': 'Pocket geo:us:ca:los-angeles was flagged for high rejected lead rate.' }
+        ],
+        'properties': {
+          'context': {
+            'description': 'Concise context string to route into the Myrm panel explanation flow.',
+            'type': 'string'
+          }
+        },
+        'required': ['context'],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks Myrm to explain a specific visible context, anomaly, table row, or panel item. Dispatches MYRM_EXPLAIN so the Myrm panel handles the explanation request.',
+      'name': 'explain-context',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['date range', 'time range', 'from date', 'to date', 'window'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:set-date-window',
+        'additionalProperties': false,
+        'description': 'Args for the set-date-window command capability.',
+        'examples': [
+          { 'endDate': '2024-03-31', 'startDate': '2024-01-01' },
+          { 'endDate': null, 'startDate': '2024-06-15' },
+          { 'endDate': null, 'startDate': null }
+        ],
+        'properties': {
+          'endDate': {
+            'description': 'ISO date string (e.g. "2024-03-31") for the end of the window, or null for an open/unbounded end.',
+            'type': ['string', 'null']
+          },
+          'startDate': {
+            'description': 'ISO date string (e.g. "2024-01-01") for the start of the window, or null for an open/unbounded start.',
+            'type': ['string', 'null']
+          }
+        },
+        'required': ['startDate', 'endDate'],
+        'type': 'object'
+      },
+      'description': 'Use when the user wants to narrow the active drilldown and map overlays to traffic from a specific absolute date or date range, or clear that filter. Dispatches SET_DRILLDOWN_DATE_RANGE so the date window stays part of the drilldown config. Pass both startDate and endDate as null to remove the date filter.',
+      'name': 'set-date-window',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['clear filters', 'reset filters', 'reset drilldown', 'all data'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:reset-drilldown',
+        'additionalProperties': false,
+        'description': 'Args for the reset-drilldown command capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to reset drilldown back to the unfiltered, ungrouped, unsorted all-data state. This is non-destructive and does not clear loaded data.',
+      'name': 'reset-drilldown',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['timeline', 'animate', 'spread over time', 'campaign rollout', 'conversions over time', 'performance over time'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-timeline',
+        'additionalProperties': false,
+        'description': 'Args for the show-timeline command capability.',
+        'examples': [
+          { 'view': '3d' },
+          { 'filter': [{ 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }], 'view': '2d' },
+          { 'config': { 'propertyPriority': ['occurredAtUtc', 'campaignId'] }, 'country': 'US', 'view': '3d' }
+        ],
+        'properties': {
+          'config': DrillDownConfig.Schema,
+          'country': {
+            'description': 'ISO 3166-1 alpha-2 country code whose records should drive the timeline projection.',
+            'type': 'string'
+          },
+          'filter': DrillDownConfig.Schema.properties.filter,
+          'pocketId': {
+            'description': 'The pocket identifier whose records should drive the timeline projection.',
+            'type': 'string'
+          },
+          'view': {
+            'description': 'Map projection for the animated timeline. Use 2d for a flat map and 3d for globe spread.',
+            'enum': ['2d', '3d'],
+            'type': 'string'
+          }
+        },
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to show campaign spread, conversions over time, performance movement, temporal rollout, or other time-sensitive spatial patterns. Pass the same drilldown filter/config/country/pocketId language as open-drilldown, then the app loads a timeline projection from that active drilldown state. Use view=3d for globe spread and view=2d for flat map playback. Invoke play-timeline after the timeline is loaded when the user asks to play the animation.',
+      'name': 'show-timeline',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['play animation', 'pause animation', 'stop animation', 'timeline playback'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:play-timeline',
+        'additionalProperties': false,
+        'description': 'Args for the play-timeline command capability.',
+        'examples': [
+          { 'action': 'play' },
+          { 'action': 'pause' },
+          { 'action': 'stop' }
+        ],
+        'properties': {
+          'action': {
+            'description': 'Playback control for the loaded timeline projection.',
+            'enum': ['pause', 'play', 'stop'],
+            'type': 'string'
+          }
+        },
+        'required': ['action'],
+        'type': 'object'
+      },
+      'description': 'Use after show-timeline or an already-loaded timeline when the user asks to play, pause, or stop the animated timeline projection.',
+      'name': 'play-timeline',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['seek animation', 'jump timeline', 'timeline cursor', 'go to timestamp'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:seek-timeline',
+        'additionalProperties': false,
+        'description': 'Args for the seek-timeline command capability.',
+        'examples': [
+          { 'cursorMs': 1711929600000 }
+        ],
+        'properties': {
+          'cursorMs': {
+            'description': 'Absolute timeline cursor timestamp in epoch milliseconds.',
+            'type': 'number'
+          }
+        },
+        'required': ['cursorMs'],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to jump the loaded timeline animation to a specific timestamp. Use show-timeline first when no timeline is loaded.',
+      'name': 'seek-timeline',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['trips', 'paths', 'click to lead', 'lead motion'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:toggle-trips',
         'additionalProperties': false,
@@ -836,13 +1140,14 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['theme', 'palette', 'color scheme', 'colour scheme', 'sauron', 'mordor', 'dark red', 'black and red'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-theme',
         'additionalProperties': false,
         'description': 'Args for the set-theme command capability.',
         'examples': [
-          { 'mode': 'dark', 'seed': 'default' },
-          { 'mode': 'light', 'seed': 'ocean' },
+          { 'mode': 'dark', 'seeds': ['#000000', '#DB5C5C'] },
+          { 'mode': 'light', 'seed': '#5CDBBB' },
           { 'mode': 'dark' }
         ],
         'properties': {
@@ -852,14 +1157,20 @@ export namespace MyrmCapabilities {
             'type': 'string'
           },
           'seed': {
-            'description': 'Palette seed string that controls the hue family of the generated colour scheme. Defaults to "default" when omitted.',
+            'description': 'Single palette seed as a "#rrggbb" hex color. Omit when passing seeds.',
             'type': 'string'
+          },
+          'seeds': {
+            'description': 'One or more palette seeds as "#rrggbb" hex colors. Use this for multi-color requests.',
+            'items': { 'type': 'string' },
+            'minItems': 1,
+            'type': 'array'
           }
         },
         'required': ['mode'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to change the app colour theme. Pass mode (dark or light) and optionally a palette seed string. Dispatches SET_THEME to apply the new palette.',
+      'description': 'Use when the user wants to change the app colour theme. Pass mode (dark or light) and optional #rrggbb hex seed/seeds. Dispatches SET_THEME to apply the new palette.',
       'name': 'set-theme',
       'type': 'command'
     },
@@ -867,6 +1178,7 @@ export namespace MyrmCapabilities {
     // ── Source / schema confirmation commands ────────────────────────────────
 
     {
+      'aliases': ['accept source', 'confirm vendor', 'source detection', 'upload vendor'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:confirm-source',
         'additionalProperties': false,
@@ -895,6 +1207,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['accept mapping', 'confirm columns', 'schema mapping', 'column mapping'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:confirm-mapping',
         'additionalProperties': false,
@@ -924,6 +1237,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['generate demo', 'sample data', 'synthetic data', 'load demo'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:generate-demo',
         'additionalProperties': false,
@@ -959,6 +1273,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['demo settings', 'generation config', 'synthetic settings', 'seed', 'record count'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-gen-config',
         'additionalProperties': false,
@@ -1076,6 +1391,7 @@ export namespace MyrmCapabilities {
     // ── LLM backend commands ────────────────────────────────────────────────
 
     {
+      'aliases': ['use ollama', 'switch model', 'llm backend', 'turn off llm', 'use anthropic', 'use gemini'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:set-llm-backend',
         'additionalProperties': false,
@@ -1101,6 +1417,7 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['recheck models', 'refresh backends', 'probe llm', 'check ollama'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:recheck-llm-backends',
         'additionalProperties': false,

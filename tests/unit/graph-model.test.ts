@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 
 import { GraphBuffers } from '../../src/app/graph/GraphBuffers.js';
 import { GraphModel } from '../../src/app/graph/GraphModel.js';
+import { AccessibleMapGraphColor } from '../../src/app/theme/AccessibleMapGraphColor.js';
+import { CategoricalColor } from '../../src/app/theme/CategoricalColor.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 import { OntologyPalette } from '../../src/app/vocab/OntologyPalette.js';
 import { TierVocab } from '../../src/app/vocab/TierVocab.js';
@@ -173,7 +175,7 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
     assert.equal(distinctColors.size, 6, `expected 6 distinct node-type colors, got ${distinctColors.size} (${[...distinctColors].join(' | ')})`);
   });
 
-  it('resolves entity node colors from the live theme palette when supplied, keyed by roleKey', () => {
+  it('resolves entity node colors from live seed-* entries, then normalizes for map contrast', () => {
     const model = GraphModel.fromPockets([]);
     model.merge({
       depth: 1, nodesExplored: 1,
@@ -181,15 +183,20 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
       edges: [],
     });
 
-    const clickEntry = OntologyPalette.get('urn:leadography:entity:click');
-    const paletteColor: [number, number, number, number] = [1, 2, 3, 255];
-    const palette = { [clickEntry.roleKey]: paletteColor };
+    const palette = {
+      'seed-0': [1, 2, 3, 255] as [number, number, number, number],
+      'seed-1': [250, 10, 10, 255] as [number, number, number, number],
+    };
+    const expected = AccessibleMapGraphColor.resolve(
+      CategoricalColor.resolve('urn:leadography:entity:click', palette),
+      AccessibleMapGraphColor.mapBackgrounds(palette)
+    );
 
     const result = GraphBuffers.buildFromModel(model, palette);
-    assertCloseRgba(result.colors.slice(0, 4), paletteColor);
+    assertCloseRgba(result.colors.slice(0, 4), expected);
   });
 
-  it('falls back to the static rgba when the palette is missing that role (partial palette, e.g. a 5-chart-token schema)', () => {
+  it('falls back to the default-seed cycle when the palette carries no seed-* entries (partial/legacy palette)', () => {
     const model = GraphModel.fromPockets([]);
     model.merge({
       depth: 1, nodesExplored: 1,
@@ -197,15 +204,26 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
       edges: [],
     });
 
-    const qualityEntry = OntologyPalette.get('urn:leadography:entity:quality');
-    // Palette present, but missing this entry's roleKey entirely.
+    // Palette present, but carries no seed-* entries at all (e.g. a legacy artifact).
     const palette = { 'chart-1': [9, 9, 9, 255] as [number, number, number, number] };
+    const expected = AccessibleMapGraphColor.resolve(
+      CategoricalColor.resolve('urn:leadography:entity:quality', palette),
+      AccessibleMapGraphColor.mapBackgrounds(palette)
+    );
 
     const result = GraphBuffers.buildFromModel(model, palette);
-    assertCloseRgba(result.colors.slice(0, 4), qualityEntry.rgba);
+    assertCloseRgba(result.colors.slice(0, 4), expected);
+    // Both a seed-less palette and a null palette fall back to the same default-seed cycle.
+    assert.deepEqual(
+      expected,
+      AccessibleMapGraphColor.resolve(
+        CategoricalColor.resolve('urn:leadography:entity:quality', null),
+        AccessibleMapGraphColor.mapBackgrounds(null)
+      )
+    );
   });
 
-  it('resolves pocket tier colors from the live theme palette, keyed as tier-{tier}-base', () => {
+  it('resolves pocket tier colors from the live theme palette, then normalizes for map contrast', () => {
     const pockets = [
       makePocket({ pocketId: 'p1', tier: 'poison', lat: 40.71, lng: -74.0, geoType: 'provided' }),
     ];
@@ -213,21 +231,38 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
 
     const paletteColor: [number, number, number, number] = [7, 8, 9, 255];
     const palette = { 'tier-poison-base': paletteColor };
+    const expected = AccessibleMapGraphColor.sequence([
+      TierVocab.resolve('scale', palette),
+      TierVocab.resolve('watchlist', palette),
+      TierVocab.resolve('uncertain', palette),
+      TierVocab.resolve('poison', palette)
+    ], AccessibleMapGraphColor.mapBackgrounds(palette))[3]!;
 
     const result = GraphBuffers.buildFromModel(model, palette);
-    assertCloseRgba(result.colors.slice(0, 4), paletteColor);
+    assertCloseRgba(result.colors.slice(0, 4), expected);
   });
 
-  it('every OntologyPalette entry has a distinct roleKey (no accidental chart-token collision)', () => {
-    const roleKeys = OntologyPalette.all().map((e) => {return e.roleKey;});
-    assert.equal(new Set(roleKeys).size, roleKeys.length, `expected all roleKeys distinct, got ${roleKeys.join(', ')}`);
+  it('every known ontology class resolves to a distinct color with a full 12-seed palette active (F-X-138: no single hue-rotated family)', () => {
+    // A full 12-seed selection (ColorSeed.MAX_SEEDS) is the scenario the
+    // system is meant to serve: every one of the 7 known ontology classes
+    // should draw a genuinely distinct color, not a hue-rotated family off
+    // one seed.
+    const palette: Record<string, [number, number, number, number]> = {};
+    for (let i = 0; i < 12; i++) {
+      palette[`seed-${i}`] = [i * 30, 100, 200, 255];
+    }
+
+    const colors = OntologyPalette.all().map((e) => {return OntologyPalette.resolve(e.classIri, palette).join(',');});
+    assert.equal(new Set(colors).size, colors.length, `expected all ${colors.length} ontology classes to resolve to distinct colors, got: ${colors.join(' | ')}`);
   });
 
   it('TierVocab.resolve returns the static fallback when palette is null', () => {
     assert.deepEqual(TierVocab.resolve('scale', null), TierVocab.get('scale').rgba);
   });
 
-  it('OntologyPalette.resolve returns the static fallback when palette is null', () => {
-    assert.deepEqual(OntologyPalette.resolve('urn:leadography:entity:spend', null), OntologyPalette.get('urn:leadography:entity:spend').rgba);
+  it('OntologyPalette.resolve is deterministic for a null palette', () => {
+    const a = OntologyPalette.resolve('urn:leadography:entity:spend', null);
+    const b = OntologyPalette.resolve('urn:leadography:entity:spend', null);
+    assert.deepEqual(a, b);
   });
 });

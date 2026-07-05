@@ -1,9 +1,9 @@
 /**
- * LeftPanel — the data-in rail: upload, demo data, the retained-records cap,
- * and the clear-data footer. Tuning (scoring/performance/quality settings
- * that re-evaluate data already ingested) lives in the bottom drawer's
- * Tuning tab instead — this rail is only ever about getting data into the
- * system, never about analyzing it.
+ * LeftPanel — the data-in rail: upload, demo data, drilldown controls, and
+ * the clear-data footer. Tuning (scoring/performance/quality settings that
+ * re-evaluate data already ingested, including the retained-records cap)
+ * lives in the bottom drawer's Tuning tab instead; this rail stays focused on
+ * getting data in and shaping the active drilldown scope.
  *
  * @module
  */
@@ -11,28 +11,19 @@
 import * as React from 'react';
 import { useState } from 'react';
 
-import { StageConfig } from '../../orchestration/StageConfig.js';
-import { shallowEqual } from '../react/shallowEqual.js';
-import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
-import { Input } from '../ui/input.js';
-import { Label } from '../ui/label.js';
 import { ScrollArea } from '../ui/ScrollArea.js';
 import { AccordionSection } from './AccordionSection.js';
 import { DemoDataPanel } from './DemoDataPanel.js';
+import { DrilldownControlsPanel } from './DrilldownControlsPanel.js';
 import { SchemaMappingPanel } from './SchemaMappingPanel.js';
 import { SourceConfirmPanel } from './SourceConfirmPanel.js';
-import { StageStatus } from './StageStatus.js';
 import { UploadPanel } from './UploadPanel.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function LeftPanel(): React.JSX.Element {
-  const { cap, config, recordCount } = useAppSelector(
-    (s) => {return { 'cap': s.cap, 'config': s.config, 'recordCount': s.recordCount };},
-    shallowEqual
-  );
   const dispatch = useDispatch();
   const [pendingClear, setPendingClear] = useState(false);
   // Vendor selection lifted here (F-S-12) so SourceConfirmPanel and
@@ -40,13 +31,9 @@ export function LeftPanel(): React.JSX.Element {
   // upload instead of holding independent guesses. SourceConfirmPanel is the
   // source of truth: it writes here on every dropdown change, not just Confirm.
   const [vendorSelections, setVendorSelections] = useState<Record<string, string>>({});
-  // Recomputed from current performance config so the suggestion stays in sync
-  // with whatever the Tuning tab's Performance group currently holds.
-  const adaptiveCap = StageConfig.resolve({ 'performance': config.performance }).recordClamp;
 
   return (
     <div className='flex flex-col h-full'>
-      <StageStatus />
       <ScrollArea className='flex-1 min-h-0'>
 
         {/* Upload */}
@@ -80,47 +67,15 @@ export function LeftPanel(): React.JSX.Element {
           <DemoDataPanel />
         </AccordionSection>
 
-        {/* Retained Records Cap */}
-        <div className='px-3 py-2.5 border-b border-[var(--border-subtle)]'>
-          <div className='flex items-center justify-between mb-1'>
-            <Label className='type-section'>Retained records cap</Label>
-            <span className='type-value'>{recordCount.toLocaleString()} retained / {cap.toLocaleString()} cap</span>
-          </div>
-          <div className='flex items-center gap-2'>
-            <input
-              type='range'
-              min={config.performance.recordClampMin}
-              max={config.performance.recordClampMax}
-              step={1_000}
-              value={cap}
-              aria-label='Retained records cap'
-              className='w-full accent-[var(--primary)]'
-              onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
-            />
-            <Input
-              type='number'
-              min={config.performance.recordClampMin}
-              max={config.performance.recordClampMax}
-              step={1_000}
-              value={cap}
-              className='w-24 h-7 shrink-0 type-value'
-              onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
-            />
-          </div>
-          <p className='type-label mt-1'>
-            Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The{' '}
-            <Button
-              type='button'
-              variant='link'
-              size='sm'
-              className='h-auto p-0 type-label align-baseline text-primary!'
-              onClick={() => { dispatch({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' }); }}
-            >
-              &ldquo;Retention cap&rdquo;
-            </Button>
-            {' '}slider in the Tuning tab&rsquo;s Performance group below sets the slider range and suggestion bounds.
-          </p>
-        </div>
+        {/* Drilldown */}
+        <AccordionSection
+          label='Drilldown'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='Tune the active drilldown scope from the left rail. Type controls shape how discovered values are bucketed, the field list switches which properties participate in grouping, and the arrows keep the grouping order in sync with the rest of the interface.'
+        >
+          <DrilldownControlsPanel />
+        </AccordionSection>
 
       </ScrollArea>
 

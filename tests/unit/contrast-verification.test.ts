@@ -60,6 +60,23 @@ describe('ToastHost: --foreground on --surface-raised contrast', () => {
   });
 });
 
+describe('--destructive-foreground on --severity-critical contrast (destructive button/badge text)', () => {
+  it('clears the WCAG AAA 7:1 normal-text threshold with real margin', () => {
+    // Tailwind's `--color-destructive` theme token aliases `--severity-critical`
+    // (src/app/styles/index.css), so this is the pair button.tsx/badge.tsx's
+    // `destructive` variant actually renders, not the schema's separate
+    // `destructive` role (used only by MyrmSprite's decorative gradient).
+    const background = colorRecordFactory.fromOklch(0.74, 0.075, 25);
+    const text = colorRecordFactory.fromOklch(0.10, 0.01, 25);
+    const ratio = contrastWcag21.apply(background, text);
+
+    // Real measured value (~8.66:1) — asserted with a tight band so this
+    // test breaks if either literal ever drifts back toward the 7:1 edge.
+    assert.ok(ratio > 8.4 && ratio < 8.9, `expected ratio in (8.4, 8.9), got ${ratio}`);
+    assert.ok(ratio >= 7.0, `expected the AAA normal-text threshold (7:1) to clear, got ${ratio}`);
+  });
+});
+
 describe('F-U-6: AAA (7:1) contrast is the enforced floor for every text-bearing role pair, every preset, both framings', () => {
   // schema.contrastPairs with minRatio >= 7.0 are exactly the text-bearing
   // pairs (foreground/foreground-muted/foreground-faint on background/

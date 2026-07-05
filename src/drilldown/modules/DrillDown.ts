@@ -2,7 +2,10 @@ import type { DrillDownInterface } from '../interfaces/index.js';
 import type {
   DataRecordType,
   DiscoverValuesOptionsType,
+  DrillDownAnalysisType,
   DrillDownConfigType,
+  FacetAccessorMapType,
+  FacetFilterStateType,
   FilterRuleType,
   GranularityOptionsType,
   GroupNodeType,
@@ -10,6 +13,8 @@ import type {
   SortRuleType
 } from '../types/index.js';
 
+import { DataAnalyzer } from './DataAnalyzer.js';
+import { FacetedDiscovery } from './FacetedDiscovery.js';
 import {
   filterEngine,
   partitionEngine,
@@ -46,6 +51,32 @@ type EngineContextType = {
  */
 export class DrillDown implements DrillDownInterface {
   private readonly groupCountCache = new WeakMap<GroupNodeType, number>();
+
+  /**
+   * Analyzes data using the same property-order resolver that drives `group()`.
+   * Consumers can present the selected grouping and candidate fields without
+   * duplicating the engine's discovery logic.
+   */
+  analyze(data: DataRecordType[], config: DrillDownConfigType = {}): DrillDownAnalysisType {
+    const analysis = DataAnalyzer.analyze(data, config.excludeProperties !== undefined
+      ? { 'excludeProperties': config.excludeProperties }
+      : {});
+    return {
+      ...analysis,
+      'selectedGrouping': this.resolvePropertyOrder(data, config)
+    };
+  }
+
+  facetOptions<TRecord, TDimension extends string>(
+    rows: readonly TRecord[],
+    dimensions: readonly TDimension[],
+    filter: FacetFilterStateType<TDimension>,
+    accessors: FacetAccessorMapType<TRecord, TDimension>,
+    dimension: TDimension
+  ): ReadonlySet<string> {
+    const result = FacetedDiscovery.facetOptions(rows, dimensions, filter, accessors, dimension);
+    return result;
+  }
 
   /**
    * Groups data records into a hierarchical tree.
@@ -91,6 +122,17 @@ export class DrillDown implements DrillDownInterface {
       config.rules?.group,
       ctx
     );
+  }
+
+  resolveFilterState<TRecord, TDimension extends string>(
+    rows: readonly TRecord[],
+    dimensions: readonly TDimension[],
+    accessors: FacetAccessorMapType<TRecord, TDimension>,
+    proposed: FacetFilterStateType<TDimension>,
+    changedDimension: TDimension
+  ): FacetFilterStateType<TDimension> {
+    const result = FacetedDiscovery.resolveFilterState(rows, dimensions, accessors, proposed, changedDimension);
+    return result;
   }
 
   private resolvePropertyOrder(data: DataRecordType[], config: DrillDownConfigType): string[] {

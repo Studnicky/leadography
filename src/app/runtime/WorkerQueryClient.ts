@@ -71,9 +71,9 @@ export class WorkerQueryClient {
     const msg: Protocol.QueryMsgType = args.queryVariant === 'drilldown'
       ? {
         'drilldownConfig': args.drilldownConfig,
-        'pocketId': args.pocketId,
         'queryId': queryId,
         'queryVariant': 'drilldown',
+        'scope': args.scope,
         'type': 'query'
       }
       : {
@@ -100,6 +100,20 @@ export class WorkerQueryClient {
       msg,
       (m): m is Protocol.SemanticResultMsgType =>
       {return m.type === 'semantic:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
+  myrmIntent(
+    args: Omit<Protocol.MyrmIntentQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.MyrmIntentResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.MyrmIntentQueryMsgType = { ...args, 'queryId': queryId, 'type': 'myrm:intent:query' };
+    return this._request(
+      msg,
+      (m): m is Protocol.MyrmIntentResultMsgType =>
+      {return m.type === 'myrm:intent:result' && m.queryId === queryId;},
       timeoutMs
     );
   }
@@ -223,6 +237,36 @@ export class WorkerQueryClient {
       msg,
       (m): m is Protocol.ArcAssociationsResultMsgType =>
       {return m.type === 'arcs:associations:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
+  /** Fetch real-time windowed pocket density (count + centroid only, no tier/revenue) for an absolute [start,end] window. */
+  windowedPockets(
+    args: Omit<Protocol.WindowedPocketsQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.WindowedPocketsResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.WindowedPocketsQueryMsgType = { ...args, 'queryId': queryId, 'type': 'pockets:windowed' };
+    return this._request(
+      msg,
+      (m): m is Protocol.WindowedPocketsResultMsgType =>
+      {return m.type === 'pockets:windowed:result' && m.queryId === queryId;},
+      timeoutMs
+    );
+  }
+
+  /** Fetch geohash cells at a caller-chosen precision, filtered to those whose centroid falls within a viewport bounding box. */
+  geohashLod(
+    args: Omit<Protocol.GeohashLodQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.GeohashLodResultMsgType> {
+    const queryId = this._makeQueryId();
+    const msg: Protocol.GeohashLodQueryMsgType = { ...args, 'queryId': queryId, 'type': 'pockets:geohash-lod' };
+    return this._request(
+      msg,
+      (m): m is Protocol.GeohashLodResultMsgType =>
+      {return m.type === 'pockets:geohash-lod:result' && m.queryId === queryId;},
       timeoutMs
     );
   }

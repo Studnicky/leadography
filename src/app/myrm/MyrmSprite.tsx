@@ -39,8 +39,11 @@ const SPRITE_CSS = `
   --myrm-iris-core: var(--destructive);
   --myrm-iris-mid:  color-mix(in srgb, var(--destructive) 55%, var(--myrm-spark));
   --myrm-iris-tip:  color-mix(in srgb, var(--destructive) 25%, var(--myrm-spark));
-  --myrm-pupil:     var(--background);
-  --myrm-spark:     var(--foreground);
+  /* Fixed near-black, not derived from --background — that role flips light/dark with theme mode, which inverted the pupil to a light/dead-eyed look in light mode. The pupil must always read as dark regardless of theme. */
+  --myrm-pupil:     oklch(0.12 0 0);
+  /* Fixed near-white, not derived from --foreground — that role flips light/dark with theme mode (near-white in dark mode, near-black in light mode), which inverted the iris/body glint to a dark spot in light mode. The glint sits inside the iris/body's own always-dark local gradient, so it must always read as bright regardless of theme. */
+  --myrm-spark:     oklch(0.93 0.01 220);
+  /* --myrm-scan stays aliased to --ring: its FX (radar rings, zzz text, orbit dots) render against the page/stage background, which --ring is designed to contrast against in either mode — unlike --myrm-spark, this one is meant to track the theme. */
   --myrm-scan:      var(--ring);
   --myrm-tier-scale:  var(--tier-scale);
   --myrm-tier-poison: var(--tier-poison);
@@ -56,7 +59,7 @@ const SPRITE_CSS = `
   flex-shrink: 0;
   z-index: 1;
   animation: float-bob 4.2s ease-in-out infinite, ghost-flicker 5.5s ease-in-out infinite;
-  transition: filter 0.4s ease, opacity 0.35s ease;
+  transition: filter 0.4s ease, opacity 0.35s ease, width 0.35s ease, height 0.35s ease;
 }
 
 .myrm::after {
@@ -124,8 +127,8 @@ const SPRITE_CSS = `
   border-radius: 42%;
   background: linear-gradient(180deg,
     var(--myrm-body-core) 0%,
-    var(--myrm-iris-mid)  52%,
-    var(--myrm-iris-core) 100%);
+    color-mix(in srgb, var(--myrm-body-core) 45%, var(--myrm-body-edge)) 52%,
+    var(--myrm-body-edge) 100%);
   animation: spin linear infinite;
 }
 
@@ -884,16 +887,7 @@ function renderFx(mood: MyrmMood.Type): React.JSX.Element | null {
 
     case 'speaking':
       return (
-        <div style={{
-          'display': 'flex',
-          'flexDirection': 'column',
-          'gap': 5,
-          'pointerEvents': 'none',
-          'position': 'absolute',
-          'right': 10,
-          'top': '50%',
-          'transform': 'translateY(-50%)'
-        }}>
+        <div className="flex flex-col gap-[5px] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2">
           <div className="shimmer-bar"/>
           <div className="shimmer-bar"/>
           <div className="shimmer-bar"/>
@@ -1014,19 +1008,8 @@ export function MyrmSprite({ mood, size = 90 }: PropsType): React.JSX.Element {
 
       {/* Stage: 160×160 clip area — carries the mood class and data-mood for CSS state overrides */}
       <div
-        className={`stage-${mood}`}
+        className={`stage-${mood} flex items-center justify-center relative h-40 w-40 overflow-hidden rounded-md transition-[opacity] duration-[350ms] ease-[ease]`}
         data-mood={mood}
-        style={{
-          'alignItems': 'center',
-          'borderRadius': 6,
-          'display': 'flex',
-          'height': 160,
-          'justifyContent': 'center',
-          'overflow': 'hidden',
-          'position': 'relative',
-          'transition': 'opacity 0.35s ease',
-          'width': 160
-        }}
       >
         {/* Myrm creature */}
         <div className="myrm" style={myrmStyle}>

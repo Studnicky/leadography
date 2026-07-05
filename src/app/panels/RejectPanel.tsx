@@ -22,9 +22,13 @@ import {
 } from '@tanstack/react-table';
 import { Fragment, useMemo } from 'react';
 
+import type { SharedDataFilterCombinedType } from '../lib/SharedDataFilterCombinedType.js';
+import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldMapType.js';
 import type { TableViewStateType } from '../machine/TableViewStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
 import { tableView } from '../react/tableView.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -33,7 +37,9 @@ import { Button } from '../ui/button.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { BottomPanelLayout } from './BottomPanelLayout.js';
+import { DataExportButton } from './DataExportButton.js';
 import { IngestLoadState } from './IngestLoadState.js';
+import { RejectChart } from './RejectChart.js';
 
 /**
  * Mirrors AppMachine.ts's `REJECTS_CAP` — the FSM only retains the newest
@@ -59,6 +65,16 @@ const SUMMARY_KEYS: readonly string[] = [
   'device'
 ];
 
+/**
+ * `{ id, key, label }` triples for the `SUMMARY_KEYS` raw fields — shared by
+ * `REJECT_COLUMNS` (which needs the column `id` + raw-field `key`) and
+ * the readable summary cards so the two stay in lockstep without
+ * hand-duplicating either.
+ */
+const SUMMARY_FIELD_COLUMNS = SUMMARY_KEYS.map(key => {
+  return { 'id': `field_${key}`, 'key': key, 'label': Humanize.label(key) };
+});
+
 const DEFAULT_TABLE_VIEW: TableViewStateType = {
   'columnFilters': [],
   'pagination': { 'pageIndex': 0, 'pageSize': 25 },
@@ -73,7 +89,13 @@ const REJECT_COLUMNS = [
     'filterFn': 'equalsString',
     'id': 'reasonCategory'
   }),
-  columnHelper.accessor('rowIndex', { 'id': 'rowIndex' })
+  columnHelper.accessor('rowIndex', { 'id': 'rowIndex' }),
+  columnHelper.accessor('uploadId', { 'id': 'uploadId' }),
+  columnHelper.accessor('reason', { 'id': 'reason' }),
+  ...SUMMARY_FIELD_COLUMNS.map(f => {
+    const result = columnHelper.accessor(row => { const result = rawStringField(row.raw, f.key); return result; }, { 'id': f.id });
+    return result;
+  })
 ];
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -123,6 +145,37 @@ function pickSummaryFields(raw: Record<string, unknown>): SummaryFieldType[] {
     return [{ 'key': k, 'value': String(v) }];
   });
   return result;
+}
+
+/**
+ * Reject rows carry no assigned tier (rejects never reach scoring), so the
+ * shared filter only wires up the three open-cardinality dimensions that
+ * `SUMMARY_KEYS` shows are actually present on `raw`.
+ */
+const REJECT_FIELD_MAP: SharedDataFilterFieldMapType<Protocol.RejectedRowType> = {
+  'country': (row) => { const result = rawStringField(row.raw, 'country'); return result; },
+  'device': (row) => { const result = rawStringField(row.raw, 'device'); return result; },
+  'source': (row) => { const result = rawStringField(row.raw, 'source'); return result; }
+};
+
+const OPEN_REJECT_DIMENSIONS = ['country', 'device', 'source'] as const;
+
+function rawStringField(raw: Record<string, unknown>, key: string): null | string {
+  const v = raw[key];
+  return typeof v === 'string' && v !== '' ? v : null;
+}
+
+class PocketIdOf {
+  static reject(row: Protocol.RejectedRowType): string | null {
+    const result = rawStringField(row.raw, 'pocketId');
+    return result;
+  }
+}
+
+class ExportRow {
+  static to(row: Protocol.RejectedRowType): Record<string, unknown> {
+    return { 'reason': row.reason, 'rowIndex': row.rowIndex, 'uploadId': row.uploadId, ...row.raw };
+  }
 }
 
 // ── ReasonSummary ─────────────────────────────────────────────────────────────
@@ -223,19 +276,44 @@ export function RejectPanel(): React.JSX.Element {
   const rejects = useAppSelector((s) => { const result = s.rejects; return result; });
   const phase = useAppSelector((s) => { const result = s.stage.phase; return result; });
   const tableViewSlice = useAppSelector((s) => { const result = s.tableViews['rejects'] ?? DEFAULT_TABLE_VIEW; return result; });
+  const drilldownScope = useAppSelector(
+    (s) => { const result = s.drilldownScope;
+      return result; },
+    Object.is
+  );
+  const drilldownConfig = useAppSelector((s) => { const result = s.drilldownConfig; return result; });
+  const groupBy = useAppSelector((s) => { const result = s.groupBy; return result; });
   const dispatch = useDispatch();
   const binding = tableView('rejects', tableViewSlice, dispatch);
 
   const total = rejects.length;
   const atCap = total >= REJECTS_WINDOW_CAP;
-  const groups = useMemo(() => {
-    const result = groupByReason(rejects);
+
+  const sharedFiltered = useMemo(() => {
+    const result = DrilldownScope.apply(rejects, drilldownScope, REJECT_FIELD_MAP, PocketIdOf.reject);
     return result;
-  }, [rejects]);
+  }, [drilldownScope, rejects]);
+
+  const projectionFiltered = useMemo(() => {
+    const result = ProjectionDrilldown.applyProjection(sharedFiltered, drilldownScope, 'rejects', {
+      'reason': (row) => { const result = reasonCategory(row.reason);
+        return result; }
+    });
+    return result;
+  }, [drilldownScope, sharedFiltered]);
+
+  const workingTotal = projectionFiltered.length;
+  const groups = useMemo(() => {
+    const result = groupByReason(sharedFiltered);
+    return result;
+  }, [sharedFiltered]);
+  const activeReasonFilter = drilldownScope?.kind !== 'pocket' && drilldownScope?.projection?.panel === 'rejects' && drilldownScope.projection.field === 'reason'
+    ? drilldownScope.projection.values[0]
+    : undefined;
 
   const table = useReactTable({
     'columns': REJECT_COLUMNS,
-    'data': rejects,
+    'data': projectionFiltered,
     'getCoreRowModel': getCoreRowModel(),
     'getFilteredRowModel': getFilteredRowModel(),
     'getPaginationRowModel': getPaginationRowModel(),
@@ -247,24 +325,73 @@ export function RejectPanel(): React.JSX.Element {
     'state': binding.state
   });
 
-  const reasonColumn = table.getColumn('reasonCategory');
-  const activeReasonFilter = reasonColumn?.getFilterValue() as string | undefined;
   const filteredCount = table.getFilteredRowModel().rows.length;
+  const chartRows = projectionFiltered;
   const visibleRows = table.getRowModel().rows;
+  const exportRows = table.getSortedRowModel().rows.map(r => { const result = ExportRow.to(r.original);
+    return result; });
   const sortDesc = table.getState().sorting.find(s => { return s.id === 'rowIndex'; })?.desc ?? false;
 
   function handleReasonSelect(label: string): void {
-    reasonColumn?.setFilterValue(activeReasonFilter === label ? undefined : label);
+    const baseFilter = DrilldownScope.filterState(drilldownScope);
+    if (activeReasonFilter === label) {
+      dispatch({
+        'drilldownConfig': DrilldownScope.configForGrouping(groupBy, drilldownConfig),
+        'queryId': `rej-clear-${Date.now()}`,
+        'scope': DrilldownScope.fromFilterState(baseFilter),
+        'type': 'RUN_DRILLDOWN'
+      });
+      return;
+    }
+    const selectedRows = sharedFiltered.filter((row) => { return reasonCategory(row.reason) === label; });
+    const projection: Protocol.DrilldownProjectionScopeType = { 'field': 'reason', 'panel': 'rejects', 'values': [label] };
+    if (ProjectionDrilldown.pocketIdsFromRows(selectedRows, PocketIdOf.reject).length > 0) {
+      ProjectionDrilldown.runPocketSet({
+        'config': drilldownConfig,
+        'dispatch': dispatch,
+        'groupBy': groupBy,
+        'pocketIdOf': PocketIdOf.reject,
+        'projection': projection,
+        'queryIdPrefix': 'rej',
+        'rows': selectedRows,
+        'sourceScope': drilldownScope
+      });
+      return;
+    }
+    const nextFilter: SharedDataFilterCombinedType = { ...baseFilter };
+    for (const dimension of OPEN_REJECT_DIMENSIONS) {
+      const accessor = REJECT_FIELD_MAP[dimension];
+      if (accessor === undefined) { continue; }
+      const values = new Set(selectedRows.flatMap((row) => {
+        const value = accessor(row);
+        return value === null ? [] : [value];
+      }));
+      if (values.size > 0) {
+        nextFilter[dimension] = values;
+      }
+    }
+    dispatch({
+      'drilldownConfig': DrilldownScope.configForGrouping(groupBy, drilldownConfig),
+      'queryId': `rej-${Date.now()}`,
+      'scope': {
+        ...DrilldownScope.fromFilterState(nextFilter),
+        'projection': projection
+      },
+      'type': 'RUN_DRILLDOWN'
+    });
   }
 
   const header = (
     <div className='flex flex-col gap-1'>
-      <h2 className='type-section flex items-center gap-2'>
-        Rejected
-        <Badge variant='outline' className='type-value'>
-          {total.toLocaleString()}
-        </Badge>
-      </h2>
+      <div className='flex items-center justify-between gap-2'>
+        <h2 className='type-section flex items-center gap-2'>
+          Rejected
+          <Badge variant='outline' className='type-value'>
+            {total.toLocaleString()}
+          </Badge>
+        </h2>
+        {total > 0 && <DataExportButton rows={exportRows} filenameBase='rejects' />}
+      </div>
       {atCap && (
         <p className='type-label'>
           Showing the {REJECTS_WINDOW_CAP.toLocaleString()} most recently rejected rows — earlier rejects have aged out of this window.
@@ -278,10 +405,10 @@ export function RejectPanel(): React.JSX.Element {
     return (
       <BottomPanelLayout
         header={header}
-        utility={<span className='type-label'>{isLoading ? 'Watching for rejected rows…' : 'No reasons to group by yet.'}</span>}
+        utility={<span className='type-label'>No reasons to group by yet.</span>}
         table={
           <div className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
-            {isLoading ? <Spinner label="Loading rejects…" /> : <p>No rejected rows.</p>}
+            {isLoading ? <Spinner /> : <p>No rejected rows.</p>}
           </div>
         }
       />
@@ -291,60 +418,66 @@ export function RejectPanel(): React.JSX.Element {
   return (
     <BottomPanelLayout
       header={header}
+      filterBar={undefined}
       utility={
-        <ReasonSummary groups={groups} total={total} activeFilter={activeReasonFilter} onSelect={handleReasonSelect} />
+        <ReasonSummary groups={groups} total={workingTotal} activeFilter={activeReasonFilter} onSelect={handleReasonSelect} />
       }
       table={
-        <>
-          <div className='flex items-center justify-between type-label mb-2'>
-            <span>
-              {activeReasonFilter === undefined
-                ? `${total.toLocaleString()} retained`
-                : `${filteredCount.toLocaleString()} of ${total.toLocaleString()} retained`}
-            </span>
-            <div className='flex items-center gap-1.5'>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-6 px-2 text-[10px]'
-                onClick={() => { table.getColumn('rowIndex')?.toggleSorting(!sortDesc); }}
-              >
-                {sortDesc ? 'Newest first' : 'Oldest first'}
-              </Button>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-6 px-2 text-[10px]'
-                disabled={!table.getCanPreviousPage()}
-                onClick={() => { table.previousPage(); }}
-              >
-                Prev
-              </Button>
-              <span>Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-6 px-2 text-[10px]'
-                disabled={!table.getCanNextPage()}
-                onClick={() => { table.nextPage(); }}
-              >
-                Next
-              </Button>
+        workingTotal === 0 ? (
+          <p className='text-center text-[var(--foreground-muted)] text-[13px] py-4'>No rejected rows match the current filter.</p>
+        ) : (
+          <>
+            <div className='flex items-center justify-between type-label mb-2'>
+              <span>
+                {activeReasonFilter === undefined
+                  ? `${workingTotal.toLocaleString()} retained`
+                  : `${filteredCount.toLocaleString()} of ${workingTotal.toLocaleString()} retained`}
+              </span>
+              <div className='flex items-center gap-1.5'>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-6 px-2 text-[10px]'
+                  onClick={() => { table.getColumn('rowIndex')?.toggleSorting(!sortDesc); }}
+                >
+                  {sortDesc ? 'Newest first' : 'Oldest first'}
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-6 px-2 text-[10px]'
+                  disabled={!table.getCanPreviousPage()}
+                  onClick={() => { table.previousPage(); }}
+                >
+                  Prev
+                </Button>
+                <span>Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-6 px-2 text-[10px]'
+                  disabled={!table.getCanNextPage()}
+                  onClick={() => { table.nextPage(); }}
+                >
+                  Next
+                </Button>
+              </div>
             </div>
-          </div>
 
-          <ul>
-            {visibleRows.map(r => {
-              return (
-                <RejectEntry key={`${r.original.uploadId}-${String(r.original.rowIndex)}`} row={r.original} />
-              );
-            })}
-          </ul>
-        </>
+            <ul>
+              {visibleRows.map(r => {
+                return (
+                  <RejectEntry key={`${r.original.uploadId}-${String(r.original.rowIndex)}`} row={r.original} />
+                );
+              })}
+            </ul>
+          </>
+        )
       }
+      chart={chartRows.length > 0 ? <RejectChart rows={chartRows} onReasonSelect={handleReasonSelect} /> : undefined}
     />
   );
 }

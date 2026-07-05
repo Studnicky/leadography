@@ -151,6 +151,12 @@ type DiscoveredEdgeType = {
   'src': string;
 };
 
+type GraphRecordFilterType = {
+  'allowedRecordIris': ReadonlySet<string> | null;
+};
+
+type GraphQueryRequestType = Omit<Protocol.GraphQueryMsgType, 'drilldownConfig' | 'scope'> & Partial<Pick<Protocol.GraphQueryMsgType, 'drilldownConfig' | 'scope'>>;
+
 /**
  * Sentinel `entityIri` value requesting a full-fidelity load: every
  * individual record (Click/Lead/Postback/Quality/Spend/Campaign fact) plus
@@ -246,6 +252,23 @@ function predicateAllowed(
   return true;
 }
 
+function recordAllowed(iri: string, recordFilter: GraphRecordFilterType): boolean {
+  return recordFilter.allowedRecordIris === null || recordFilter.allowedRecordIris.has(iri);
+}
+
+function edgeWithinRecordFilter(edge: DiscoveredEdgeType, recordFilter: GraphRecordFilterType): boolean {
+  return matchHub(edge.dst) !== null || recordAllowed(edge.dst, recordFilter);
+}
+
+function edgesWithinReturnedNodes(
+  edges: readonly Protocol.GraphEdgeType[],
+  nodes: readonly Protocol.GraphNodeType[]
+): Protocol.GraphEdgeType[] {
+  const returned = new Set(nodes.map((node) => { const result = node.iri;
+    return result; }));
+  return edges.filter((edge) => { return returned.has(edge.src) && returned.has(edge.dst); });
+}
+
 /**
  * Typed subgraph BFS handler.
  *
@@ -275,13 +298,23 @@ export class GraphQuery {
    * bound is only ever applied when the caller supplies one. On decode
    * failure a data-graph node is recorded with `class: 'unknown'`, never
    * silently dropped.
-   */
+  */
   static async handle(
-    msg: Protocol.GraphQueryMsgType,
-    graphStore: GraphStoreAdapterInterface
+    msg: GraphQueryRequestType,
+    graphStore: GraphStoreAdapterInterface,
+    recordFilter: GraphRecordFilterType
   ): Promise<Protocol.GraphSubgraphType> {
     if (msg.entityIri === FULL_GRAPH_SENTINEL) {
-      return await GraphQuery._handleFull(graphStore, msg.edgeFilter, msg.nodeTypeFilter);
+      return await GraphQuery._handleFull(graphStore, msg.edgeFilter, msg.nodeTypeFilter, recordFilter);
+    }
+
+    if (matchHub(msg.entityIri) === null && !recordAllowed(msg.entityIri, recordFilter)) {
+      return {
+        'depth': msg.depth,
+        'edges': [],
+        'nodes': [],
+        'nodesExplored': 0
+      };
     }
 
     const depth      = msg.depth;
@@ -306,6 +339,7 @@ export class GraphQuery {
         const discovered = await GraphQuery._findNeighbors(src, graphStore, edgeFilter);
 
         for (const edge of discovered) {
+          if (!edgeWithinRecordFilter(edge, recordFilter)) { continue; }
           // Bound the graph by `limit`: only admit a new neighbor when there is
           // budget. Edges to already-visited nodes are always recorded; edges to
           // unvisited nodes are dropped once the budget is exhausted so we never
@@ -344,7 +378,7 @@ export class GraphQuery {
 
     return {
       'depth':         depth,
-      'edges':         edges,
+      'edges':         edgesWithinReturnedNodes(edges, nodes),
       'nodes':         nodes,
       'nodesExplored': nodesExplored
     };
@@ -369,7 +403,8 @@ export class GraphQuery {
   private static async _handleFull(
     graphStore: GraphStoreAdapterInterface,
     edgeFilter: Protocol.GraphQueryMsgType['edgeFilter'],
-    nodeTypeFilter: Protocol.GraphQueryMsgType['nodeTypeFilter']
+    nodeTypeFilter: Protocol.GraphQueryMsgType['nodeTypeFilter'],
+    recordFilter: GraphRecordFilterType
   ): Promise<Protocol.GraphSubgraphType> {
     const dataNode = DataFactory.namedNode(LeadographyIris.dataGraph);
     const recordTypeTriples = await graphStore.getTriples({
@@ -379,7 +414,9 @@ export class GraphQuery {
 
     const visited = new Set<string>();
     for (const t of recordTypeTriples.data ?? []) {
-      if (t.subject.termType === 'NamedNode') { visited.add(t.subject.value); }
+      if (t.subject.termType === 'NamedNode' && recordAllowed(t.subject.value, recordFilter)) {
+        visited.add(t.subject.value);
+      }
     }
 
     const records = Array.from(visited);
@@ -400,6 +437,7 @@ export class GraphQuery {
       );
       for (const discovered of batchResults) {
         for (const edge of discovered) {
+          if (!edgeWithinRecordFilter(edge, recordFilter)) { continue; }
           visited.add(edge.dst);
 
           const edgeKey = `${edge.src}|${edge.dst}|${edge.predicate}`;
@@ -431,7 +469,7 @@ export class GraphQuery {
 
     return {
       'depth':         1,
-      'edges':         edges,
+      'edges':         edgesWithinReturnedNodes(edges, nodes),
       'nodes':         nodes,
       'nodesExplored': visited.size
     };

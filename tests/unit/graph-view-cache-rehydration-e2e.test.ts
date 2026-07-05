@@ -29,6 +29,27 @@ import { Services } from '../../src/orchestration/Services.js';
 
 const CACHED_CLICK_IRI = 'urn:test:rehydration:click:001';
 const FIXTURE_OCCURRED_AT = '2024-01-15T12:00:00Z';
+const UNFILTERED_GRAPH_RECORDS = { 'allowedRecordIris': null };
+
+const DEFAULT_GRAPH_DRILLDOWN = {
+  'drilldownConfig': {},
+  'scope': {
+    'country': null,
+    'device': null,
+    'geo': null,
+    'kind': 'filters',
+    'projection': null,
+    'source': null,
+    'tier': null
+  }
+} satisfies Pick<Protocol.GraphQueryMsgType, 'drilldownConfig' | 'scope'>;
+
+function graphQueryHandle(
+  msg: Parameters<typeof GraphQuery.handle>[0],
+  graphStore: Parameters<typeof GraphQuery.handle>[1]
+): ReturnType<typeof GraphQuery.handle> {
+  return GraphQuery.handle(msg, graphStore, UNFILTERED_GRAPH_RECORDS);
+}
 
 /** Mirrors graph-query-e2e.test.ts's addEntityQuads: toQuads' QuadInterface[] into addTriples' RdfTripleType[]. */
 async function seedClickRecord(graphStore: ReturnType<typeof Services.build>['graphStore'], iri: string): Promise<void> {
@@ -49,8 +70,8 @@ test('IRI-set-only caching: re-querying a cached IRI against a real store return
   const svc = Services.build();
   await seedClickRecord(svc.graphStore, CACHED_CLICK_IRI);
 
-  const msg: Protocol.GraphQueryMsgType = { 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-present', 'type': 'graph:query' };
-  const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+  const msg: Protocol.GraphQueryMsgType = { ...DEFAULT_GRAPH_DRILLDOWN, 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-present', 'type': 'graph:query' };
+  const subgraph = await graphQueryHandle(msg, svc.graphStore);
 
   assert.ok(subgraph.nodes.some((n) => { return n.iri === CACHED_CLICK_IRI; }), 'the seeded record should be present before any CLEAR');
 });
@@ -61,8 +82,8 @@ test('IRI-set-only caching: re-querying the SAME cached IRI against a store that
   // expandedIris against.
   const before = Services.build();
   await seedClickRecord(before.graphStore, CACHED_CLICK_IRI);
-  const presentMsg: Protocol.GraphQueryMsgType = { 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-before', 'type': 'graph:query' };
-  const beforeSubgraph = await GraphQuery.handle(presentMsg, before.graphStore);
+  const presentMsg: Protocol.GraphQueryMsgType = { ...DEFAULT_GRAPH_DRILLDOWN, 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-before', 'type': 'graph:query' };
+  const beforeSubgraph = await graphQueryHandle(presentMsg, before.graphStore);
   const beforeNode = beforeSubgraph.nodes.find((n) => { return n.iri === CACHED_CLICK_IRI; });
   assert.ok(beforeNode !== undefined, 'sanity check: the record exists before the simulated CLEAR');
   assert.equal(beforeNode.class, LeadographyIris.ClickClass, 'sanity check: the real record carries its real class before the CLEAR');
@@ -79,8 +100,8 @@ test('IRI-set-only caching: re-querying the SAME cached IRI against a store that
   // can't find (class:'unknown', per T7/T8's documented contract) rather
   // than an empty array — the property under test is that NO real data from
   // the pre-CLEAR record (its real class, no edges) survives the re-query.
-  const rehydrateMsg: Protocol.GraphQueryMsgType = { 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-after-clear', 'type': 'graph:query' };
-  const afterSubgraph = await GraphQuery.handle(rehydrateMsg, afterClear.graphStore);
+  const rehydrateMsg: Protocol.GraphQueryMsgType = { ...DEFAULT_GRAPH_DRILLDOWN, 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-after-clear', 'type': 'graph:query' };
+  const afterSubgraph = await graphQueryHandle(rehydrateMsg, afterClear.graphStore);
   const afterNode = afterSubgraph.nodes.find((n) => { return n.iri === CACHED_CLICK_IRI; });
 
   assert.ok(afterNode !== undefined, 'the seed IRI still resolves to a stub node (GraphQuery\'s documented unknown-entity contract)');
@@ -99,8 +120,8 @@ test('IRI-set-only caching: re-querying against an UPDATED store (new data since
   const after = Services.build();
   await seedClickRecord(after.graphStore, CACHED_CLICK_IRI);
 
-  const msg: Protocol.GraphQueryMsgType = { 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-updated', 'type': 'graph:query' };
-  const afterSubgraph = await GraphQuery.handle(msg, after.graphStore);
+  const msg: Protocol.GraphQueryMsgType = { ...DEFAULT_GRAPH_DRILLDOWN, 'depth': 1, 'entityIri': CACHED_CLICK_IRI, 'queryId': 'rehydrate-updated', 'type': 'graph:query' };
+  const afterSubgraph = await graphQueryHandle(msg, after.graphStore);
 
   assert.ok(afterSubgraph.nodes.some((n) => { return n.iri === CACHED_CLICK_IRI; }), 'the re-query against the updated store finds the record naturally, no separate invalidation step needed');
 });

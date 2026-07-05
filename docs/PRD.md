@@ -101,7 +101,14 @@ A single hosted, map-first web app. The contest demo must show the system can:
   layers: `H3HexagonLayer` for hex pockets coloured by score.
 - **left rail** — upload, schema mapping, filters
 - **right rail** — flagged pockets, evidence, recommendations
-- **bottom panel** — drilldown table for campaigns, creatives, pages, offers
+- **left-rail Drilldown** — immediate controls for group, sort, filter, and scope
+  across campaigns, creatives, pages, offers, and other discovered dimensions; reset
+  returns to an unfiltered, ungrouped, unsorted all-data state
+- **bottom panel** — consumer views (Pockets, Insights, Rejects, Data Gaps,
+  Anomalies, Drilldown Results, Experiments, Tuning) with charts on the right,
+  text/table content in the center, and options on the left where the panel has
+  controls; bottom-panel interactions write back through drilldown rather than
+  owning separate filter/group state
 
 ### Visual direction
 

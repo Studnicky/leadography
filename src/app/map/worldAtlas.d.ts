@@ -1,6 +1,6 @@
 // Types the bundled world-atlas TopoJSON as a Topology (overrides the generic
 // resolveJsonModule inference) so it converts to GeoJSON without casts.
-declare module 'world-atlas/countries-110m.json' {
+declare module 'world-atlas/countries-50m.json' {
   import type { Objects, Topology } from 'topojson-specification';
 
   // Objects's own `{}` properties default (not Topology's `Properties` /

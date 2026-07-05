@@ -1,13 +1,11 @@
 /**
- * bottom-tab-bar.test.ts — pure logic behind F-S-2/F-A-3's bottom-tab-bar
- * restructure: the readout-tab value set/ordering and the tab-value
- * preservation guard that keeps `SET_BOTTOM_TAB`'s `'experiments'` value
- * dispatchable (Myrm's `set-bottom-tab` capability, persisted state) even
- * though Experiments is no longer one of the tab group's own values.
+ * bottom-tab-bar.test.ts — pure logic behind BottomTabBar's tab group: the
+ * readout-tab value set/ordering and the tab-value type guard.
  *
- * Tuning is a readout-group tab too (an analytics surface that re-scores
- * already-ingested data, not a data-in control) — ordered last since it's a
- * settings surface rather than a result surface.
+ * Drilldown sits next to Pockets because it is the primary derived readout for
+ * the selected/all-data scope. Tuning is ordered last since it's a settings
+ * surface rather than a result surface. Experiments is the app's one
+ * action-producing tab, ordered just ahead of Tuning.
  *
  * Run: npx tsx --test tests/unit/bottom-tab-bar.test.ts
  */
@@ -17,10 +15,9 @@ import { test } from 'node:test';
 
 import { ReadoutTab } from '../../src/app/panels/ReadoutTab.js';
 
-test('ReadoutTab.ORDERED: exactly the seven readout tabs, Experiments excluded', () => {
+test('ReadoutTab.ORDERED: exactly the bottom tabs, Drilldown and Experiments included', () => {
   const values = ReadoutTab.ORDERED.map((tab) => {return tab.value;});
-  assert.deepEqual(values, ['pockets', 'insights', 'drilldown', 'rejects', 'data-gaps', 'anomalies', 'tuning']);
-  assert.ok(!values.includes('experiments' as never), 'Experiments must not be part of the readout tab group');
+  assert.deepEqual(values, ['pockets', 'drilldown', 'insights', 'rejects', 'data-gaps', 'anomalies', 'experiments', 'tuning']);
 });
 
 test('ReadoutTab.ORDERED: no duplicate values or labels', () => {
@@ -34,10 +31,6 @@ test('ReadoutTab.isValue: true for every readout tab value', () => {
   for (const tab of ReadoutTab.ORDERED) {
     assert.ok(ReadoutTab.isValue(tab.value), `${tab.value} should be a valid readout tab`);
   }
-});
-
-test('ReadoutTab.isValue: false for "experiments" — SET_BOTTOM_TAB\'s existing value is preserved but not treated as a readout tab', () => {
-  assert.equal(ReadoutTab.isValue('experiments'), false);
 });
 
 test('ReadoutTab.isValue: false for garbage/unknown values', () => {

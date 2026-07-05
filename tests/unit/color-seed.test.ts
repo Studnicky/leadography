@@ -14,8 +14,8 @@ import { ColorSeed } from '../../src/app/theme/ColorSeed.js';
 
 // ── DEFAULT_SEEDS ────────────────────────────────────────────────────────────
 
-test('DEFAULT_SEEDS has exactly 5 entries, each a well-formed hex color', () => {
-  assert.equal(ColorSeed.DEFAULT_SEEDS.length, 5);
+test('DEFAULT_SEEDS has exactly 6 entries, each a well-formed hex color', () => {
+  assert.equal(ColorSeed.DEFAULT_SEEDS.length, 6);
   for (const seed of ColorSeed.DEFAULT_SEEDS) {
     assert.ok(ColorSeed.isValidHex(seed), `${seed} should be a valid hex color`);
   }
@@ -25,14 +25,24 @@ test('DEFAULT_SEEDS entries are unique', () => {
   assert.equal(new Set(ColorSeed.DEFAULT_SEEDS).size, ColorSeed.DEFAULT_SEEDS.length);
 });
 
-test('DEFAULT_SEEDS first entry is the leadography startup default', () => {
-  assert.equal(ColorSeed.DEFAULT_SEEDS[0], '#7FE7D8');
+test('DEFAULT_SEEDS excludes the CANDIDATE_GRID center dot', () => {
+  assert.ok(!ColorSeed.DEFAULT_SEEDS.includes('#7FE7D8'));
 });
 
 test('every DEFAULT_SEEDS entry exists in CANDIDATE_GRID', () => {
   for (const seed of ColorSeed.DEFAULT_SEEDS) {
     assert.ok(ColorSeed.isCandidate(seed), `${seed} should be a candidate grid dot`);
   }
+});
+
+test('DEFAULT_SEEDS equals the CANDIDATE_GRID inner ring (hex-distance 1) exactly', () => {
+  const innerRing = ColorSeed.CANDIDATE_GRID.filter((slot) => {
+    const s = -slot.q - slot.r;
+    const hexDistance = (Math.abs(slot.q) + Math.abs(slot.r) + Math.abs(s)) / 2;
+    return hexDistance === 1;
+  }).map((slot) => { return slot.hex; });
+  assert.equal(innerRing.length, 6);
+  assert.deepEqual(new Set(innerRing.map((h) => { return h.toLowerCase(); })), new Set(ColorSeed.DEFAULT_SEEDS.map((h) => { return h.toLowerCase(); })));
 });
 
 // ── CANDIDATE_GRID ───────────────────────────────────────────────────────────
@@ -49,10 +59,10 @@ test('CANDIDATE_GRID entries are unique, well-formed hex colors', () => {
   }
 });
 
-test('CANDIDATE_GRID has exactly one dot at the center (0, 0)', () => {
+test('CANDIDATE_GRID has exactly one dot at the center (0, 0), excluded from DEFAULT_SEEDS', () => {
   const center = ColorSeed.CANDIDATE_GRID.filter((slot) => { return slot.q === 0 && slot.r === 0; });
   assert.equal(center.length, 1);
-  assert.equal(center[0]?.hex, ColorSeed.DEFAULT_SEEDS[0]);
+  assert.ok(!ColorSeed.DEFAULT_SEEDS.includes(center[0]?.hex ?? ''));
 });
 
 test('CANDIDATE_GRID axial coordinates are unique and every dot is within hex-distance 2 of the center', () => {

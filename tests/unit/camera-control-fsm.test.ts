@@ -12,12 +12,23 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
-import { MyrmActions } from '../../src/myrm/MyrmActions.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
+import { MyrmActions as RawMyrmActions } from '../../src/myrm/MyrmActions.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const noopLookup = (_pocketId: string): { 'lat': number; 'lng': number } | null => {return null;};
 const makeId = (): string => {return 'q-1';};
+const actionContext = { 'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': null, 'groupBy': [] } as const;
+const MyrmActions = {
+  'toEvents': (
+    capability: string,
+    args: Record<string, unknown>,
+    lookup: (pocketId: string) => { 'lat': number; 'lng': number } | null,
+    makeQueryId: () => string
+  ) => { const result = RawMyrmActions.toEvents(capability, args, lookup, makeQueryId, actionContext);
+    return result; }
+} as const;
 
 // ── CAMERA_CONTROL reducer ───────────────────────────────────────────────────
 

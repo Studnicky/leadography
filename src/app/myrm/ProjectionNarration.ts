@@ -17,11 +17,15 @@
 import type { AppStateType } from '../machine/AppStateType.js';
 import type { ProjectionKeyType } from '../machine/ProjectionKeyType.js';
 
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { Pluralize } from '../lib/Pluralize.js';
+import { PocketLabel } from '../lib/PocketLabel.js';
+
 /** The narrow slice of `AppStateType` the builders below actually read — callers pass a selector subset, not the full state. */
 type NarrationStateType = Pick<
   AppStateType,
-  'askHits' | 'drilldownPocketId' | 'drilldownTree' | 'experimentPending' | 'experimentResult'
-  | 'insightCatalog' | 'insightPendingPreset' | 'insightResult' | 'timeline'
+  'askHits' | 'drilldownScope' | 'drilldownTree' | 'experimentPending' | 'experimentResult'
+  | 'insightCatalog' | 'insightPendingPreset' | 'insightResult' | 'pockets' | 'timeline'
 >;
 
 const PROJECTION_LABEL: Record<ProjectionKeyType, string> = {
@@ -61,29 +65,41 @@ const START_NARRATION: Record<ProjectionKeyType, (state: NarrationStateType) => 
 };
 
 function _askReadyText(state: NarrationStateType): string | null {
-  return state.askHits.length > 0 ? `Semantic search returned ${state.askHits.length} matching records.` : null;
+  return state.askHits.length > 0
+    ? `Semantic search returned ${state.askHits.length.toLocaleString()} matching ${Pluralize.word(state.askHits.length, 'record')}.`
+    : null;
 }
 
 function _drilldownReadyText(state: NarrationStateType): string | null {
-  return state.drilldownTree !== null && state.drilldownPocketId !== null
-    ? `Drilldown ready — ${state.drilldownTree.recordCount.toLocaleString()} records for pocket ${state.drilldownPocketId}.`
-    : null;
+  if (state.drilldownTree === null || state.drilldownScope === null) {
+    return null;
+  }
+  let label: string;
+  if (state.drilldownScope.kind === 'pocket') {
+    const pocket = state.pockets.get(state.drilldownScope.pocketId);
+    label = pocket !== undefined ? PocketLabel.format(pocket) : state.drilldownScope.pocketId;
+  } else {
+    label = DrilldownScope.label(state.drilldownScope);
+  }
+  return `Drilldown ready — ${state.drilldownTree.recordCount.toLocaleString()} ${Pluralize.word(state.drilldownTree.recordCount, 'record')} for ${label}.`;
 }
 
 function _experimentReadyText(state: NarrationStateType): string | null {
   return state.experimentResult !== null
-    ? `Experiment ${state.experimentResult.analysis} complete — ${state.experimentResult.rows.length.toLocaleString()} rows analyzed.`
+    ? `Experiment ${state.experimentResult.analysis} complete — ${state.experimentResult.rows.length.toLocaleString()} ${Pluralize.word(state.experimentResult.rows.length, 'row')} analyzed.`
     : null;
 }
 
 function _insightReadyText(state: NarrationStateType): string | null {
   return state.insightResult !== null
-    ? `Insight ready: ${state.insightResult.preset}. ${state.insightResult.rows.length} rows returned.`
+    ? `Insight ready: ${state.insightResult.preset}. ${Pluralize.of(state.insightResult.rows.length, 'row')} returned.`
     : null;
 }
 
 function _timelineReadyText(state: NarrationStateType): string | null {
-  return state.timeline !== null ? `Timeline loaded — ${state.timeline.buckets.length.toLocaleString()} buckets.` : null;
+  return state.timeline !== null
+    ? `Timeline loaded — ${state.timeline.buckets.length.toLocaleString()} ${Pluralize.word(state.timeline.buckets.length, 'bucket')}.`
+    : null;
 }
 
 function _noReadyText(): string | null {

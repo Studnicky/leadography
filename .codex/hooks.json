@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "codebase-memory-mcp cli index_repository '{\"repo_path\":\"/Users/studs/Workspace/leadography\",\"mode\":\"fast\"}' >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "codebase-memory-mcp cli index_repository '{\"repo_path\":\"/Users/studs/Workspace/leadography\",\"mode\":\"fast\"}' >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ]
+  }
+}

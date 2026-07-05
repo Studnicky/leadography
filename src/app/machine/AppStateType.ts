@@ -5,6 +5,7 @@
  */
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
@@ -14,6 +15,8 @@ import type { Protocol } from '../worker/protocol.js';
 import type { CameraControlActionType } from './AppEvent.js';
 import type { AppVariantType } from './AppVariantType.js';
 import type { BottomTabType } from './BottomTabType.js';
+import type { GeohashLodVisibilityType } from './GeohashLodVisibilityType.js';
+import type { MapLayerVisibilityType } from './MapLayerVisibilityType.js';
 import type { MapModeType } from './MapModeType.js';
 import type { PlayStateType } from './PlayStateType.js';
 import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
@@ -103,7 +106,21 @@ export type AppStateType = {
   /** Global surface warnings when entire data surfaces are absent. */
   'dataGlobalWarnings': string[];
 
+  /**
+   * Selected absolute date/time window, derived from the active drilldown config
+   * and date-group ranges. The map and windowed-pocket overlays read this
+   * projection directly; both null means no drilldown date range is active.
+   * Reset to {start:null,end:null} on CLEARED, RESET_DRILLDOWN, and whenever
+   * drilldown re-enters loading before the next result lands.
+  */
+  'dateWindow': { 'end': number | null; 'start': number | null };
+
+  /** Latest drilldown config the app used for the active scope. */
+  'drilldownConfig': DrillDownConfig.Type;
+
   'drilldownCounters': Protocol.DrilldownPayloadType['counters'] | null;
+
+  'drilldownDiscovery': Protocol.DrilldownDiscoveryType | null;
 
   'drilldownMapScope': { 'points': Protocol.MapPointType[] } | null;
 
@@ -114,16 +131,17 @@ export type AppStateType = {
    */
   'drilldownPendingQueryId': string | null;
 
-  'drilldownPocketId': string | null;
-
   /**
    * `payload.retainedCount` from the most recent DRILLDOWN_RESULT — how many
-   * of the pocket's records were actually found in the graph, vs.
-   * `drilldownCounters.totalCount` (the pocket's full, uncapped count). The
+   * of the scope's records were actually found in the graph, vs.
+   * `drilldownCounters.totalCount` (the scope's full, uncapped count). The
    * two only diverge when the session's retention cap evicted records before
    * they were reified (F-U-11); null before any result has landed.
    */
   'drilldownRetainedCount': number | null;
+
+  /** Scope for the active drilldown result/request. */
+  'drilldownScope': Protocol.DrilldownScopeType | null;
 
   /** Query lifecycle for drilldown (F-U-8) — see `ProjectionStatusType`. */
   'drilldownStatus': ProjectionStatusType;
@@ -149,6 +167,17 @@ export type AppStateType = {
   /** Demo-data generation config. All generation knobs in one place. */
   'genConfig': GenConfigEntity.Type;
 
+  /**
+   * Geohash-precision LOD aggregation overlay toggle state (F-map-geohash-lod)
+   * — which of the two independent resolution tiers ('coarse'/'fine') are
+   * eligible to render on the map. All-false is the default/quiet state (opt-in
+   * overlay, unlike the tier-selection overlay which defaults all-true).
+   * Reset
+   * to all-false on `CLEARED`, preserved across `RETUNE`, same reset mechanics
+   * as `layerVisibility`.
+   */
+  'geohashLod': GeohashLodVisibilityType;
+
   'graphFocusRequest': { 'nonce': number; 'pocketId': string } | null;
 
   'groupBy': string[];
@@ -160,6 +189,16 @@ export type AppStateType = {
   'insightResult': InsightResultType | null;
   /** Query lifecycle for insight preset runs (F-U-8) — see `ProjectionStatusType`. */
   'insightStatus': ProjectionStatusType;
+
+  /**
+   * Map legend "Encodings" tab toggle state (F-M-legend-2) — which optional
+   * overlay layers (campaign-association arcs, tier heatmap, drilldown-scope
+   * overlay) are shown on the map. All-true is the default/quiet state. Reset
+   * to all-true on `CLEARED`, preserved across `RETUNE`, same semantics as
+   * the tier-selection overlay. See `MapLayerVisibilityType`'s doc for why trips visibility
+   * is tracked separately (`tripsVisible`) rather than folded in here.
+   */
+  'layerVisibility': MapLayerVisibilityType;
 
   'llmBackendCommand': { 'backend': string; 'kind': 'set'; 'nonce': number } | { 'kind': 'recheck'; 'nonce': number } | null;
 
@@ -191,7 +230,6 @@ export type AppStateType = {
 
   'recordCount': number;
   'rejects': Protocol.RejectedRowType[];
-  'selectedDaypart': number | null;
 
   'selectedPocketId': string | null;
 
@@ -201,16 +239,6 @@ export type AppStateType = {
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': string[] };
 
   'thresholds': Protocol.TierThresholdsType;
-  /**
-   * Map-view tier visibility (F-M-2) — which of the four Pocket Tiers legend
-   * rows are shown on the map. All-true is the default/quiet state. Reset to
-   * all-true on `CLEARED` (a real data clear); preserved across `RETUNE`
-   * (tiers re-band under new thresholds, but the user's filter intent is
-   * unrelated to that and should survive it). Purely a map-rendering
-   * concern — `pockets`, badge counts, and every other panel read the
-   * unfiltered `pockets` map, same as `selectedDaypart` already does.
-   */
-  'tierFilter': Record<Protocol.LeadTierType, boolean>;
   'timeline': { 'buckets': Protocol.TimelineBucketType[]; 'range': { 'maxMs': number; 'minMs': number } } | null;
   /** Query lifecycle for the timeline load (F-U-8) — see `ProjectionStatusType`. */
   'timelineStatus': ProjectionStatusType;

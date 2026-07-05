@@ -36,10 +36,12 @@
   narration. Narration is always a presentation layer over already-computed evidence; the
   product never depends on it and never calls an origin. No `SharedArrayBuffer` (no
   COOP/COEP) — standard Web Workers.
-- **[RT-6] Browser build.** `tsconfig.app.json` (`dom` lib, `react-jsx`). No `node:fs` in
-  any browser-reachable module — uploads stream from `File`/`Blob`. Basemap is a deck.gl
-  `GeoJsonLayer` of bundled `world-atlas` country polygons over a `SolidPolygonLayer` dark
-  ocean — no maplibre, no tile server, no API key.
+- **[RT-6] Browser build.** `tsconfig.app.json` (`dom` lib, `react-jsx`). Uploads stream
+  from `File`/`Blob`. The 2D basemap is `maplibre-gl` with the keyless OpenFreeMap
+  vector-tile style and a deck.gl `MapboxOverlay`; 3D uses deck.gl `_GlobeView` with
+  bundled country geometry. The static app still has no origin server and no API key.
+  Current build warnings include browser externalization of `node:fs`/`node:url` from
+  `SqliteVecStore.ts`; the production bundle succeeds, but the warning remains open.
 - **[RT-7] Recalc from stored data.** A settings change re-derives outputs from the
   worker's already-stored fold/graph — never a re-ingest.
 
@@ -56,15 +58,20 @@ and LLM schemas carry `description`/`examples`.
 
 - **[FE-MYRM-1] Myrm surface.** `MyrmPanel` (`src/app/panels/MyrmPanel.tsx`) hosts a
   multi-turn chat that runs the `MyrmAgent` bounded ReAct loop (`src/app/myrm/`;
-  `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (11 query capabilities:
-  evidence, drilldown, provenance, semantic-search, insight-rows, list-insights,
-  list-pockets, describe-schema, list-anomalies, explain-pocket, trace-lineage;
-  12 command capabilities: navigate, select, open-drilldown, set-group-by, set-map-mode,
-  show-insight, show-search, tune-config, set-thresholds, retune, export-download,
-  run-experiment) mapped to `AppEvents` via `MyrmActions` and dispatched through the
-  runtime. Non-destructive (never clears, uploads, generates, or caps). The agent reads
-  worker data via `WorkerQueryClient` (exposed by `AppRuntime`) and resolves its LLM from
-  `LlmProvider`, degrading to a deterministic top-pocket summary with no backend.
+  `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (14 query
+  capabilities and 26 command capabilities) mapped to `AppEvents` via `MyrmActions`
+  and dispatched through the runtime. Visual answers are part of the command contract:
+  `show-insight`/`show-search` open Insights, `run-experiment` writes an
+  Experiments drilldown projection and opens Experiments,
+  `open-drilldown` opens Drilldown, and deterministic routes open Pockets, Rejects,
+  Data Gaps, or Anomalies based on the question. The agent reads worker data via
+  `WorkerQueryClient` (exposed by `AppRuntime`) and resolves its LLM from `LlmProvider`,
+  degrading to deterministic ranking, anomaly, data-quality, data-gap, lead-volume,
+  dimension, and experiment routing before semantic fallback. It does not clear data,
+  upload user files, or cap state; demo generation uses the visible generator config.
+  Myrm-only query tools are scratchpad readers: guarded `compose-sparql`, structured
+  `query-graph`, `trace-lineage`, and `describe-schema`; UI-equivalent commands route
+  through the same FSM events and drilldown scope/config/grouping as the visual controls.
   See [STATUS](./STATUS.md) T3.2.
 
 ### Source-type confirm & schema mapping
@@ -97,8 +104,8 @@ through the confirm lifecycle.
   (fainter) so inference is never shown as precise.
 - **[PROV-UI-3] Data-gap warnings (delivered).** `DataGapPanel` lists per-pocket data
   gaps and global surface warnings (e.g. no postback file uploaded); low-sample-size
-  pockets are labelled prominently. Wired in `App.tsx` as the `data-gaps` bottom tab.
-  See [STATUS](./STATUS.md) T4.2.
+  pockets are labelled prominently. `DataGapChart` summarizes the same scoped rows by
+  missing signal. Wired in `App.tsx` as the `data-gaps` bottom tab.
 
 ### Map content (behavior, not styling)
 
@@ -121,14 +128,16 @@ through the confirm lifecycle.
   (throttled) and `FLY_TO` are FSM dispatches (RT-3).
 - **[MAP-DRILLDOWN] Map follows drilldown (delivered)** — drilling a pocket emits the
   drilled records' geo points (`drilldown:map` → `drilldownMapScope`); the map renders
-  the drilled-down data; `CLOSE_DRILLDOWN` clears the scope.
+  the drilled-down data. `RESET_DRILLDOWN` returns Drilldown to the all-data scope,
+  default config, empty grouping, and no map-scope overlay until the reset query returns.
 
 ### Anomaly detection (delivered)
 
 `AnomalyDetector` (`src/alerts/AnomalyDetector.ts`) runs z-score anomaly detection and
 fires `ANOMALIES_DETECTED` into the FSM. `ToastHost` surfaces a popup notification;
 `AnomalyPanel` (wired as the `anomalies` bottom tab) lists detected anomalies grouped by
-severity. No Slack/Discord delivery.
+severity and renders `AnomalyChart` severity-by-metric counts from the same rows. No
+Slack/Discord delivery.
 
 ### Narrative (delivered)
 
@@ -142,7 +151,9 @@ load via `AppRuntime` (output surfaced in `EvidenceView`) and on `explain-pocket
 `HoldoutSuggester`, `CreativeAngleCorrelator`, and `LandingPageDiff`
 (`src/experiments/`) back `ExperimentsPanel` (wired as the `experiments` bottom tab).
 Dispatches `RUN_EXPERIMENT` events; reads `experimentResult` and `experimentPending`
-from state. Myrm `run-experiment` command capability triggers the panel.
+from state. Myrm `run-experiment` command capability triggers the panel. The panel
+renders analysis-specific charts: holdout confidence vs. expected-information-gain
+scatter, creative signal/lift bars, and landing before/after bars.
 
 ## Deferred (not now)
 

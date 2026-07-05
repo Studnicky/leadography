@@ -1,9 +1,10 @@
 /**
- * MyrmPanel — three-tab panel: Chat / Config / Reasoning.
+ * MyrmPanel — four-tab panel: Chat / Reasoning / Config / Theme.
  *
  * Chat: multi-turn conversation with the Myrm agent.
- * Config: inline LLM backend settings.
  * Reasoning: last assistant entry's step transcript.
+ * Config: inline LLM backend settings.
+ * Theme: dark/light mode toggle + hex-grid color seed picker.
  *
  * @module
  */
@@ -27,13 +28,17 @@ import { ApiKeyStore } from '../../llm/providers/ApiKeyStore.js';
 import { BackendMatrix } from '../../llm/providers/BackendMatrix.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { PreferredModels } from '../../llm/providers/PreferredModels.js';
+import { MyrmMemory } from '../../myrm/MyrmMemory.js';
+import { MyrmMemoryPreference } from '../../storage/MyrmMemoryPreference.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
+import { Pluralize } from '../lib/Pluralize.js';
 import { ProjectionKey } from '../machine/ProjectionKey.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
 import { MyrmSprite } from '../myrm/MyrmSprite.js';
 import { ProjectionNarration } from '../myrm/ProjectionNarration.js';
+import { useActiveTasks } from '../myrm/useActiveTasks.js';
 import { useMyrmMood } from '../myrm/useMyrmMood.js';
 import { Onboarding } from '../onboarding/Onboarding.js';
 import { OnboardingScript } from '../onboarding/OnboardingScript.js';
@@ -53,6 +58,7 @@ import { SelectContent } from '../ui/SelectContent.js';
 import { SelectItem } from '../ui/SelectItem.js';
 import { SelectTrigger } from '../ui/SelectTrigger.js';
 import { SelectValue } from '../ui/SelectValue.js';
+import { Spinner } from '../ui/Spinner.js';
 import { Switch } from '../ui/switch.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
@@ -60,6 +66,7 @@ import { TabsList } from '../ui/TabsList.js';
 import { TabsTrigger } from '../ui/TabsTrigger.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
+import { VendorVocabulary } from './VendorVocabulary.js';
 
 // ── Module-level constants ────────────────────────────────────────────────────
 
@@ -85,11 +92,54 @@ type ChatEntryType = {
 
 type StepTypeType = 'generating' | 'hits' | 'querying' | 'speaking' | 'thinking' | null;
 
-/** Format capability args as readable key=value pairs for the Reasoning tab — not a raw JSON dump. */
-function _formatArgs(args: Record<string, unknown>): string {
+function _isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Per-capability arg summarizers for the Reasoning tab — capabilities not listed fall back to a generic key=value dump. */
+const ARG_FORMATTERS: Readonly<Record<string, (args: Record<string, unknown>) => string>> = {
+  'compose-sparql': () => { const result = 'queried the graph directly';
+    return result; },
+  'query-graph': (args) => {
+    const entityType = typeof args['entityType'] === 'string' ? Humanize.label(args['entityType']) : 'records';
+    const rawFilters = args['filters'];
+    const filterParts = (Array.isArray(rawFilters) ? rawFilters : [])
+      .filter(_isRecord)
+      .map((f) => {
+        const predicate = typeof f['predicate'] === 'string' ? Humanize.predicateLabel(f['predicate']) : '?';
+        const value = typeof f['value'] === 'string' ? f['value'] : JSON.stringify(f['value']);
+        return `${predicate}=${value}`;
+      });
+    const rawGroupBy = args['groupBy'];
+    const groupBy = typeof rawGroupBy === 'string' ? Humanize.predicateLabel(rawGroupBy) : null;
+    const parts = [entityType];
+    if (filterParts.length > 0) { parts.push(`filtered by ${filterParts.join(', ')}`); }
+    if (groupBy !== null) { parts.push(`grouped by ${groupBy}`); }
+    return parts.join(' — ');
+  }
+};
+
+/** Format capability args as a human-readable summary for the Reasoning tab — not a raw JSON dump. */
+function _formatArgs(capability: string, args: Record<string, unknown>): string {
+  const formatter = ARG_FORMATTERS[capability];
+  if (formatter !== undefined) { return formatter(args); }
   const entries = Object.entries(args);
   if (entries.length === 0) { return '(no args)'; }
   return entries.map(([k, v]) => { const result = `${k}=${JSON.stringify(v)}`; return result; }).join(', ');
+}
+
+/** Acronym words within a humanized capability label that have a real Glossary entry worth hinting. */
+const HINTABLE_ACRONYMS: ReadonlySet<string> = new Set(['LLM', 'SPARQL']);
+
+/** Renders a humanized capability label, wrapping any glossary-backed acronym word (e.g. "SPARQL") in a TermHint — same convention this file already uses for "LLM" elsewhere. */
+function _renderCapabilityLabel(capability: string): React.ReactNode[] {
+  const words = Humanize.label(capability).split(' ');
+  const nodes: React.ReactNode[] = [];
+  words.forEach((word, i) => {
+    if (i > 0) { nodes.push(' '); }
+    nodes.push(HINTABLE_ACRONYMS.has(word) ? <TermHint key={i} term={word.toLowerCase()}>{word}</TermHint> : word);
+  });
+  return nodes;
 }
 
 function _capabilityToStepType(capability: string): StepTypeType {
@@ -114,15 +164,17 @@ type PhaseType = 'idle' | 'loading' | 'reifying' | 'embedding' | 'ready' | 'erro
 
 function _phaseNarration(from: PhaseType, to: PhaseType, embedTotal?: number): string | null {
   if (to === 'error') { return 'Ingest hit an error — check the Rejects tab or console for details.'; }
+  if (to === 'idle' && from !== 'idle') { return 'All data cleared.'; }
   if (from === 'idle' && to === 'loading') { return 'Receiving data…'; }
   if (from === 'loading' && to === 'reifying') { return 'Parsing complete. Building the knowledge graph…'; }
   if (from === 'reifying' && to === 'embedding') {
-    const suffix = embedTotal !== undefined && embedTotal > 0 ? ` (${embedTotal.toLocaleString()} vectors)` : '';
+    const suffix = embedTotal !== undefined && embedTotal > 0 ? ` (${embedTotal.toLocaleString()} ${Pluralize.word(embedTotal, 'vector')})` : '';
     return `Graph built. Indexing for semantic search${suffix}…`;
   }
   if (from === 'embedding' && to === 'ready') { return 'Index ready. Ask me anything about your traffic data.'; }
   return null;
 }
+
 
 // ── Config tab helpers ────────────────────────────────────────────────────────
 
@@ -166,6 +218,15 @@ function _sortBackends(backends: readonly BackendAvailabilityType[]): BackendAva
   return [...ready, ...rest];
 }
 
+function _effectiveActiveBackendId(
+  activeId: ProviderIdType | 'none' | null,
+  sortedBackends: readonly BackendAvailabilityType[]
+): ProviderIdType | 'none' | null {
+  if (activeId !== null) { return activeId; }
+  const resolved = BackendMatrix.pickBest(sortedBackends);
+  return resolved?.id ?? null;
+}
+
 function _activeSummary(activeId: ProviderIdType | 'none' | null, sortedBackends: readonly BackendAvailabilityType[]): string {
   if (activeId === 'none') { return 'LLM disabled — Myrm will use fallback responses.'; }
   if (activeId === null) {
@@ -182,12 +243,11 @@ function _activeSummary(activeId: ProviderIdType | 'none' | null, sortedBackends
     : `Currently: ${active.displayName}`;
 }
 
-// ── ThemeAccordion ────────────────────────────────────────────────────────────
+// ── ThemeTab ──────────────────────────────────────────────────────────────────
 
-/** UI dispatch always uses the default 'leadography' schema — the schema picker was removed along with presets, though Myrm actions may still set a different schema directly. */
 const THEME_UI_SCHEMA = 'leadography';
 
-function _ThemeAccordion({ dispatch, theme }: {
+function _ThemeTab({ dispatch, theme }: {
   'dispatch': (event: AppEventType) => void;
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': readonly string[] };
 }): React.JSX.Element {
@@ -198,28 +258,24 @@ function _ThemeAccordion({ dispatch, theme }: {
   }
 
   return (
-    <Collapsible className='border-b border-[var(--border-subtle)] shrink-0'>
-      <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
-        <CollapsibleTrigger className='flex-1 text-left'>
-          <Label className='type-section cursor-pointer'>Theme</Label>
-        </CollapsibleTrigger>
+    <div className='flex flex-col'>
+      <div className='w-full flex items-center gap-2 px-3 py-2 border-b border-[var(--border-subtle)]'>
+        <Label className='type-section flex-1'>Theme</Label>
         <SunIcon className='size-3.5 text-[var(--foreground-muted)]' />
         <Switch
-          aria-label='Toggle light mode'
-          checked={theme.mode === 'light'}
-          onCheckedChange={(checked) => { commit(checked ? 'light' : 'dark', theme.seeds); }}
+          aria-label='Toggle dark mode'
+          checked={theme.mode === 'dark'}
+          onCheckedChange={(checked) => { commit(checked ? 'dark' : 'light', theme.seeds); }}
         />
         <MoonIcon className='size-3.5 text-[var(--foreground-muted)]' />
       </div>
-      <CollapsibleContent>
-        <div className='px-3 pb-3 pt-1'>
-          <ColorSeedPicker
-            onChange={(seeds) => { commit(theme.mode, seeds); }}
-            seeds={theme.seeds}
-          />
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+      <div className='px-3 pb-3 pt-1'>
+        <ColorSeedPicker
+          onChange={(seeds) => { commit(theme.mode, seeds); }}
+          seeds={theme.seeds}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -234,6 +290,8 @@ function _ConfigTab(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [keys, setKeys] = useState<Partial<Record<ProviderIdType, string>>>(() => { const result = ApiKeyStore.load(); return result; });
   const [activeId, setActiveId] = useState<ProviderIdType | 'none' | null>(() => { const result = ActiveBackend.load(); return result; });
+  const [memoryWindow, setMemoryWindow] = useState(() => { const result = MyrmMemoryPreference.load().maxEntries; return result; });
+  const [memoryEnabled, setMemoryEnabled] = useState(() => { const result = MyrmMemoryPreference.load().enabled; return result; });
   const [ollamaModel, setOllamaModel] = useState<string>(() => { const result = PreferredModels.get('ollama'); return result; });
 
   const recheck = useCallback((): void => {
@@ -245,6 +303,22 @@ function _ConfigTab(): React.JSX.Element {
   }, []);
 
   useEffect(() => { recheck(); }, [recheck]);
+
+  useEffect(() => {
+    if (loading) { return; }
+    if (BackendMatrix.hasNoRunnableModel(backends) && activeId !== 'none') {
+      ActiveBackend.save('none');
+      setActiveId('none');
+    }
+  }, [backends, loading, activeId]);
+
+  useEffect(() => {
+    if (loading || activeId !== null) { return; }
+    const best = BackendMatrix.pickBest(backends);
+    if (best !== null) {
+      setActiveId(best.id);
+    }
+  }, [activeId, backends, loading]);
 
   function handleKeyChange(id: ProviderIdType, value: string): void {
     const next: Partial<Record<ProviderIdType, string>> = { ...keys };
@@ -263,6 +337,7 @@ function _ConfigTab(): React.JSX.Element {
     if (value === 'auto') {
       ActiveBackend.clear();
       setActiveId(null);
+      recheck();
       return;
     }
     if (value === 'none') {
@@ -275,13 +350,29 @@ function _ConfigTab(): React.JSX.Element {
     setActiveId(value);
   }
 
-  /** Backend toggles are mutually exclusive: turning one on turns the rest off; turning the active one off returns to auto-pick. */
+  /** Backend toggles are mutually exclusive and always reflect the effective backend. */
   function handleBackendToggle(id: ProviderIdType, checked: boolean): void {
-    handleActiveChange(checked ? id : 'auto');
+    if (checked) {
+      handleActiveChange(id);
+      return;
+    }
+    const effectiveId = _effectiveActiveBackendId(activeId, _sortBackends(backends));
+    handleActiveChange(effectiveId === id ? 'none' : 'auto');
   }
 
   function handleNoLlmToggle(checked: boolean): void {
     handleActiveChange(checked ? 'none' : 'auto');
+  }
+
+  function handleMemoryWindowChange(value: string): void {
+    const next = MyrmMemoryPreference.configureMaxEntries(Number(value));
+    setMemoryWindow(next.maxEntries);
+  }
+
+  function handleMemoryEnabledChange(enabled: boolean): void {
+    const next = MyrmMemoryPreference.setEnabled(enabled);
+    setMemoryEnabled(next.enabled);
+    setMemoryWindow(next.maxEntries);
   }
 
   const llmBackendCommandRef = useRef(llmBackendCommand);
@@ -314,6 +405,7 @@ function _ConfigTab(): React.JSX.Element {
   }
 
   const sortedBackends = _sortBackends(backends);
+  const effectiveActiveId = _effectiveActiveBackendId(activeId, sortedBackends);
 
   return (
     <div className='flex flex-col'>
@@ -342,15 +434,47 @@ function _ConfigTab(): React.JSX.Element {
             id='myrm-no-llm-toggle'
             aria-label='Disable the LLM backend'
             checked={activeId === 'none'}
+            disabled={BackendMatrix.hasNoRunnableModel(backends)}
             onCheckedChange={handleNoLlmToggle}
           />
         </div>
         <span className='type-hint'>{_activeSummary(activeId, sortedBackends)}</span>
+        <div className='flex items-center gap-2 px-0.5'>
+          <Label htmlFor='myrm-memory-toggle' className='type-label flex-1'>
+            Durable memory
+          </Label>
+          <Switch
+            id='myrm-memory-toggle'
+            aria-label='Enable durable MYRM memory'
+            checked={memoryEnabled}
+            onCheckedChange={handleMemoryEnabledChange}
+          />
+        </div>
+        <div className={memoryEnabled ? 'flex flex-col gap-1 px-0.5' : 'flex flex-col gap-1 px-0.5 opacity-50'}>
+          <div className='flex items-center gap-2'>
+            <Label htmlFor='myrm-memory-window' className='type-label flex-1'>
+              Remember {memoryWindow.toString()} recent messages and memories
+            </Label>
+            <span className='type-value w-6 text-right'>{memoryWindow}</span>
+          </div>
+          <Input
+            id='myrm-memory-window'
+            type='range'
+            min={MyrmMemory.MIN_MAX_ENTRIES}
+            max={MyrmMemory.MAX_MAX_ENTRIES}
+            step={1}
+            value={String(memoryWindow)}
+            disabled={!memoryEnabled}
+            onChange={(e) => { handleMemoryWindowChange(e.target.value); }}
+            className='h-6 px-0'
+          />
+        </div>
+        <span className='type-hint'>Stored locally as a rolling FIFO queue.</span>
       </div>
 
       <div className={loading ? 'flex flex-col opacity-50 pointer-events-none' : 'flex flex-col'}>
         {sortedBackends.map((b) => {return (
-          <Collapsible key={b.id} defaultOpen={b.id === activeId} className='border-b border-[var(--border-subtle)]'>
+          <Collapsible key={b.id} defaultOpen={b.id === effectiveActiveId} className='border-b border-[var(--border-subtle)]'>
             <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
               <_StatusIcon backend={b} />
               <CollapsibleTrigger className='flex-1 text-left'>
@@ -358,8 +482,8 @@ function _ConfigTab(): React.JSX.Element {
               </CollapsibleTrigger>
               <Switch
                 aria-label={`Use ${b.displayName} as the active backend`}
-                checked={b.id === activeId}
-                disabled={!b.runnable || activeId === 'none'}
+                checked={b.id === effectiveActiveId}
+                disabled={!b.runnable}
                 onCheckedChange={(checked) => { handleBackendToggle(b.id, checked); }}
               />
             </div>
@@ -429,13 +553,16 @@ export function MyrmPanel(): React.JSX.Element {
       'askStatus': s.askStatus,
       'config': s.config,
       'dataGaps': s.dataGaps,
-      'drilldownPocketId': s.drilldownPocketId,
+      'drilldownConfig': s.drilldownConfig,
+      'drilldownScope': s.drilldownScope,
       'drilldownStatus': s.drilldownStatus,
       'drilldownTree': s.drilldownTree,
       'evidence': s.evidence,
       'experimentPending': s.experimentPending,
       'experimentResult': s.experimentResult,
       'experimentStatus': s.experimentStatus,
+      'groupBy': s.groupBy,
+      'ingestProgress': s.ingestProgress,
       'insightCatalog': s.insightCatalog,
       'insightPendingPreset': s.insightPendingPreset,
       'insightResult': s.insightResult,
@@ -497,6 +624,21 @@ export function MyrmPanel(): React.JSX.Element {
   const prevDataGapsSizeRef = useRef(0);
   const nudgedSchemaMappingIdsRef = useRef<Set<string>>(new Set());
   const recordMilestonesHitRef = useRef<Set<number>>(new Set());
+  const narratedAutoDetectionIdsRef = useRef<Set<string>>(new Set());
+  const narratedIngestUploadIdsRef = useRef<Set<string>>(new Set());
+
+  /** Appends chat entries to the visible transcript and persists each one via MYRM_SAVE_TURN — every message Myrm shows (not just Q&A turns) survives a reload. */
+  function appendEntries(newEntries: readonly ChatEntryType[]): void {
+    setEntries((existing) => { return [...existing, ...newEntries]; });
+    for (const entry of newEntries) {
+      dispatch({ 'turn': entry.turn, 'type': 'MYRM_SAVE_TURN' });
+    }
+    MyrmMemoryPreference.update((memory) => {
+      const turns = newEntries.map((entry) => { const result = entry.turn;
+        return result; });
+      return MyrmMemory.rememberConversation(memory, turns);
+    });
+  }
 
   // Source confirmation nudge — fires when pipeline is stuck waiting for the user to confirm source format.
   // The Upload accordion is collapsed by default so users often miss the confirmation UI entirely.
@@ -514,7 +656,7 @@ export function MyrmPanel(): React.JSX.Element {
       'text': `Your upload (${fileNames}) needs a vendor format. Open the Upload section in the left panel, select the correct vendor, and click Confirm to continue.`,
       'ts': Date.now()
     };
-    setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+    appendEntries([{ 'transcript': [], 'turn': turn }]);
   }, [state.pendingSourceConfirm]);
 
   // Pipeline phase narration — Myrm speaks when ingest pipeline transitions
@@ -526,19 +668,48 @@ export function MyrmPanel(): React.JSX.Element {
     prevPhaseRef.current = phase;
     const embedTotal = state.stage.embedProgress?.total;
     const text = _phaseNarration(prevPhase, phase, embedTotal);
-    if (text !== null) {
-      const turn: MyrmTurnType = { 'role': 'assistant', 'text': text, 'ts': Date.now() };
-      setEntries((existing) => {return [...existing, { 'transcript': [], 'turn': turn }];});
+    const toAppend: ChatEntryType[] = [];
+    if (text !== null) { toAppend.push(_narrTurn(text)); }
+
+    // Loading just finished for whichever uploads are still un-narrated —
+    // announce each upload's accept/reject counts once, not on every tick.
+    if (prevPhase === 'loading' && phase !== 'loading') {
+      const freshProgress = Array.from(state.ingestProgress.values())
+        .filter((p) => { return !narratedIngestUploadIdsRef.current.has(p.uploadId); });
+      freshProgress.forEach((p) => { narratedIngestUploadIdsRef.current.add(p.uploadId); });
+      for (const p of freshProgress) {
+        const fileName = state.pendingSourceConfirm.get(p.uploadId)?.fileName ?? p.uploadId;
+        toAppend.push(_narrTurn(`${fileName}: ${p.acceptedCount.toLocaleString()} accepted, ${p.rejectCount.toLocaleString()} rejected.`));
+      }
+    }
+
+    if (toAppend.length > 0) {
+      appendEntries(toAppend);
       if (phase === 'ready' && isDegradedRef.current) {
         const hint: MyrmTurnType = {
           'role': 'assistant',
           'text': 'No LLM is connected yet. Open the Config tab to add a backend — that unlocks AI analysis on your pockets.',
           'ts': Date.now() + 1
         };
-        setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': hint }]; });
+        appendEntries([{ 'transcript': [], 'turn': hint }]);
       }
     }
-  }, [state.stage.phase, state.stage.embedProgress?.total]);
+  }, [state.stage.phase, state.stage.embedProgress?.total, state.ingestProgress, state.pendingSourceConfirm]);
+
+  // Vendor-detection narration for auto-proceeded uploads (high-confidence
+  // detections the pipeline didn't need to pause for) — the paused/ambiguous
+  // case is still handled by the confirmation nudge effect above.
+  useEffect((): void => {
+    const autoProceeded = Array.from(state.pendingSourceConfirm.values()).filter((d) => { const result = d.autoProceeded;
+      return result; });
+    const fresh = autoProceeded.filter((d) => { return !narratedAutoDetectionIdsRef.current.has(d.uploadId); });
+    if (fresh.length === 0) { return; }
+    fresh.forEach((d) => { narratedAutoDetectionIdsRef.current.add(d.uploadId); });
+    appendEntries(fresh.map((d) => {
+      const result = _narrTurn(`Detected ${d.fileName} as ${VendorVocabulary.label(d.detectedModel)} ${d.recordType} data, ${(d.confidence * 100).toFixed(0)}% confidence.`);
+      return result;
+    }));
+  }, [state.pendingSourceConfirm]);
 
   // Load stored conversation turns from the worker session graph on mount.
   useEffect((): void => {
@@ -557,7 +728,7 @@ export function MyrmPanel(): React.JSX.Element {
     const step = OnboardingScript.steps[onboardingStep];
     if (step === undefined) { return; }
     const turn: MyrmTurnType = { 'role': 'assistant', 'text': step.narration, 'ts': Date.now() };
-    setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+    appendEntries([{ 'transcript': [], 'turn': turn }]);
     if (step.action !== null) {
       for (const event of step.action()) {
         dispatch(event);
@@ -589,9 +760,11 @@ export function MyrmPanel(): React.JSX.Element {
     if (state.myrmContextTurns === null) { return; } // not yet loaded from worker
     if (contextInitializedRef.current) { return; } // already initialized
     contextInitializedRef.current = true;
-    if (state.myrmContextTurns.length > 0) {
+    const durableTurns = MyrmMemoryPreference.load().conversation;
+    const turns = state.myrmContextTurns.length > 0 ? state.myrmContextTurns : durableTurns;
+    if (turns.length > 0) {
       // Restore stored conversation; suppress the default greeting
-      setEntries(state.myrmContextTurns.map((t) => { return { 'transcript': [], 'turn': t }; }));
+      setEntries(turns.map((t) => { return { 'transcript': [], 'turn': t }; }));
       greetedRef.current = true;
     }
     // If empty, do nothing — let the normal greeting fire
@@ -649,13 +822,13 @@ export function MyrmPanel(): React.JSX.Element {
       text = 'Welcome. I\'m Myrm — I listen to the things your data only murmurs. To begin, upload a vendor export — drop a CSV, JSON, or NDJSON onto the Upload panel, or pick a vendor under Demo Data and click Gen & Ingest.';
     } else if (isDegradedRef.current) {
       const n = state.pockets.size;
-      text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} records. Open the Config tab to connect an LLM and unlock AI analysis. I can still answer basic questions right now.`;
+      text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} ${Pluralize.word(state.recordCount, 'record')}. Open the Config tab to connect an LLM and unlock AI analysis. I can still answer basic questions right now.`;
     } else {
       const n = state.pockets.size;
-      text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} records. Ask me anything. Try: "What are the top scoring pockets?" or "Show me rotten publishers."`;
+      text = `Data loaded — ${n.toLocaleString()} pocket${n === 1 ? '' : 's'}, ${state.recordCount.toLocaleString()} ${Pluralize.word(state.recordCount, 'record')}. Ask me anything. Try: "What are the top scoring pockets?" or "Show me rotten publishers."`;
     }
     const turn: MyrmTurnType = { 'role': 'assistant', 'text': text, 'ts': Date.now() };
-    setEntries([{ 'transcript': [], 'turn': turn }]);
+    appendEntries([{ 'transcript': [], 'turn': turn }]);
   }, [state.variant, state.pockets.size, state.recordCount, llmProbed]);
 
   // Notify when LLM becomes available while data is already loaded.
@@ -666,7 +839,7 @@ export function MyrmPanel(): React.JSX.Element {
     isDegradedRef.current = isDegraded;
     if (wasDegrade && !isDegraded && state.variant === 'ready') {
       const turn: MyrmTurnType = { 'role': 'assistant', 'text': 'LLM connected. Ask me anything and I\'ll reason over your traffic data.', 'ts': Date.now() };
-      setEntries((existing) => { return [...existing, { 'transcript': [], 'turn': turn }]; });
+      appendEntries([{ 'transcript': [], 'turn': turn }]);
     }
   }, [isDegraded, state.variant]);
 
@@ -703,7 +876,7 @@ export function MyrmPanel(): React.JSX.Element {
       }
     }
     if (toAdd.length > 0) {
-      setEntries((existing) => { return [...existing, ...toAdd]; });
+      appendEntries(toAdd);
     }
   }, [state.pockets.size]);
 
@@ -715,23 +888,24 @@ export function MyrmPanel(): React.JSX.Element {
     }
     const critical = state.anomalies.filter((a) => { return a.severity === 'critical'; }).length;
     const high = state.anomalies.filter((a) => { return a.severity === 'high'; }).length;
+    const anomalyWord = Pluralize.word(state.anomalies.length, 'anomaly', 'anomalies');
     let message: string;
     if (critical > 0) {
-      message = `${state.anomalies.length} anomalies detected — ${critical} critical. Check the Anomalies tab.`;
+      message = `${state.anomalies.length} ${anomalyWord} detected — ${critical} critical. Check the Anomalies tab.`;
     } else if (high > 0) {
-      message = `${state.anomalies.length} anomalies detected (${high} high-severity). Check the Anomalies tab.`;
+      message = `${state.anomalies.length} ${anomalyWord} detected (${high} high-severity). Check the Anomalies tab.`;
     } else {
-      message = `${state.anomalies.length} anomalies flagged. Open the Anomalies tab for details.`;
+      message = `${state.anomalies.length} ${anomalyWord} flagged. Open the Anomalies tab for details.`;
     }
     prevAnomalyCountRef.current = state.anomalies.length;
-    setEntries((existing) => { return [...existing, _narrTurn(message)]; });
+    appendEntries([_narrTurn(message)]);
   }, [state.anomalies]);
 
   // 4c. Reject narration
   useEffect((): void => {
     if (state.rejects.length > 0 && !narredFirstRejectRef.current) {
       narredFirstRejectRef.current = true;
-      setEntries((existing) => { return [...existing, _narrTurn('Some rows were rejected during ingestion. Open the Rejects tab to review issues.')]; });
+      appendEntries([_narrTurn('Some rows were rejected during ingestion. Open the Rejects tab to review issues.')]);
     }
     if (
       state.recordCount > 0
@@ -739,9 +913,7 @@ export function MyrmPanel(): React.JSX.Element {
       && !narredHighRejectRef.current
     ) {
       narredHighRejectRef.current = true;
-      setEntries((existing) => {
-        return [...existing, _narrTurn(`High reject rate — ${state.rejects.length.toLocaleString()} rows rejected of ${state.recordCount.toLocaleString()} total. Open the Rejects tab to investigate.`)];
-      });
+      appendEntries([_narrTurn(`High reject rate — ${state.rejects.length.toLocaleString()} ${Pluralize.word(state.rejects.length, 'row')} rejected of ${state.recordCount.toLocaleString()} total. Open the Rejects tab to investigate.`)]);
     }
   }, [state.rejects.length, state.recordCount]);
 
@@ -794,7 +966,7 @@ export function MyrmPanel(): React.JSX.Element {
       }
     }
     if (toNarrate.length > 0) {
-      setEntries((existing) => { return [...existing, ...toNarrate.map(_narrTurn)]; });
+      appendEntries(toNarrate.map(_narrTurn));
     }
   }, [
     state.askStatus, state.drilldownStatus, state.evidence, state.experimentStatus,
@@ -806,9 +978,7 @@ export function MyrmPanel(): React.JSX.Element {
     if (state.dataGaps.size <= prevDataGapsSizeRef.current || state.dataGaps.size === 0) { return; }
     prevDataGapsSizeRef.current = state.dataGaps.size;
     const plural = state.dataGaps.size === 1 ? '' : 's';
-    setEntries((existing) => {
-      return [...existing, _narrTurn(`Data quality notice: ${state.dataGaps.size} pocket${plural} have missing signals. Open the Data Gaps tab for details.`)];
-    });
+    appendEntries([_narrTurn(`Data quality notice: ${state.dataGaps.size} pocket${plural} have missing signals. Open the Data Gaps tab for details.`)]);
   }, [state.dataGaps.size]);
 
   // 4i. Schema mapping proposal narration — suppressed for uploads already nudged by the
@@ -823,9 +993,7 @@ export function MyrmPanel(): React.JSX.Element {
     if (announceEntries.length === 0) { return; }
     const freshFileNames = announceEntries.map((m) => { const result = m.fileName;
       return result; });
-    setEntries((existing) => {
-      return [...existing, _narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Upload to review and confirm column mappings.`)];
-    });
+    appendEntries([_narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Upload to review and confirm column mappings.`)]);
   }, [state.pendingSchemaMapping]);
 
   // 4j. Record count milestones
@@ -840,13 +1008,15 @@ export function MyrmPanel(): React.JSX.Element {
       }
     }
     if (toAdd.length > 0) {
-      setEntries((existing) => { return [...existing, ...toAdd]; });
+      appendEntries(toAdd);
     }
   }, [state.recordCount]);
 
+  const activeTasks = useActiveTasks();
   const mood = useMyrmMood(
     { 'error': error !== null, 'hasEureka': hasEureka, 'isAlerted': isAlerted, 'isDegraded': isDegraded, 'pending': pending, 'stepType': stepType },
-    isListening
+    isListening,
+    activeTasks.length > 0
   );
 
   async function _handleSubmit(trimmed: string): Promise<void> {
@@ -901,10 +1071,15 @@ export function MyrmPanel(): React.JSX.Element {
       }
 
       const conversation = withUser.map((e) => { const result = e.turn; return result; });
+      const memory = MyrmMemory.forPrompt(MyrmMemoryPreference.load(), conversation);
       const result = await agent.run({
         'anomalies': state.anomalies,
         'config': state.config,
         'conversation': conversation,
+        'drilldownConfig': state.drilldownConfig,
+        'drilldownScope': state.drilldownScope,
+        'groupBy': state.groupBy,
+        'memory': memory,
         'pendingSchemaMapping': state.pendingSchemaMapping,
         'pendingSourceConfirm': state.pendingSourceConfirm,
         'pockets': Array.from(state.pockets.values()),
@@ -912,8 +1087,8 @@ export function MyrmPanel(): React.JSX.Element {
       });
 
       // Derive stepType from the last action in the transcript
-      const lastActionEntry = [...result.transcript].reverse().find((e) => {return e.step.step.type === 'action';});
-      if (lastActionEntry?.step.step.type === 'action') {
+      const lastActionEntry = [...result.transcript].reverse().find((e) => {return e.kind === 'step' && e.step.step.type === 'action';});
+      if (lastActionEntry?.kind === 'step' && lastActionEntry.step.step.type === 'action') {
         setStepType(_capabilityToStepType(lastActionEntry.step.step.capability));
       }
 
@@ -924,6 +1099,14 @@ export function MyrmPanel(): React.JSX.Element {
       const assistantEntry: ChatEntryType = { 'transcript': result.transcript, 'turn': assistantTurn };
       setEntries((existing) => {return [...existing, assistantEntry];});
       dispatch({ 'turn': assistantTurn, 'type': 'MYRM_SAVE_TURN' });
+      MyrmMemoryPreference.update((currentMemory) => {
+        const nextMemory = MyrmMemory.rememberRun(currentMemory, {
+          'events': result.events,
+          'transcript': result.transcript,
+          'turns': [userTurn, assistantTurn]
+        });
+        return nextMemory;
+      });
 
       // Signal eureka for any successful non-empty answer
       if (result.answer.trim().length > 0) {
@@ -935,7 +1118,15 @@ export function MyrmPanel(): React.JSX.Element {
       setStepType(null);
       const failTurn: MyrmTurnType = { 'role': 'assistant', 'text': 'Sorry, something went wrong.', 'ts': Date.now() };
       const failEntry: ChatEntryType = { 'transcript': [], 'turn': failTurn };
-      setEntries((existing) => {return [...existing, failEntry];});
+      appendEntries([failEntry]);
+      MyrmMemoryPreference.update((currentMemory) => {
+        const result = MyrmMemory.rememberRun(currentMemory, {
+          'events': [],
+          'transcript': [],
+          'turns': [userTurn, failTurn]
+        });
+        return result;
+      });
     } finally {
       setPending(false);
     }
@@ -947,6 +1138,7 @@ export function MyrmPanel(): React.JSX.Element {
     // greeting does not fire on top of the onboarding flow.
     greetedRef.current = onboardingActive ? true : false;
     contextInitializedRef.current = false; // allow re-init on next load
+    MyrmMemoryPreference.clearEntries();
     dispatch({ 'type': 'MYRM_CLEAR_CONTEXT' });
   }
 
@@ -955,7 +1147,6 @@ export function MyrmPanel(): React.JSX.Element {
   return (
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
       <h2 className='sr-only'>Ask Myrm</h2>
-      <_ThemeAccordion dispatch={dispatch} theme={state.theme} />
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
         <TabsList className='shrink-0 w-full rounded-none border-b border-[var(--border)] bg-[var(--surface)] justify-start h-8 px-1 gap-0'>
           {/* Active-tab color carries `!` so it beats .type-section's unlayered
@@ -963,13 +1154,23 @@ export function MyrmPanel(): React.JSX.Element {
           <TabsTrigger value='chat' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Chat</TabsTrigger>
           <TabsTrigger value='reasoning' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Reasoning</TabsTrigger>
           <TabsTrigger value='config' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Config</TabsTrigger>
+          <TabsTrigger value='theme' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Theme</TabsTrigger>
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>
           {/* 1. Sprite at very top */}
           <div className='flex justify-center py-3 shrink-0'>
-            <MyrmSprite mood={mood} />
+            <MyrmSprite mood={mood} size={mood === 'degraded' ? 62 : 90} />
           </div>
+
+          {/* Active-tasks HUD — a dedicated, structurally separate status area (not chat turns) that lists every currently-running app task at once: ingest, plus any panel-driven query in flight. Multiple can run simultaneously, so this renders as a list, not a single replaceable line. Hidden entirely when nothing is active. */}
+          {activeTasks.length > 0 && (
+            <div aria-label='Active tasks' className='mx-3 mb-2 px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1'>
+              {activeTasks.map((task) => {return (
+                <Spinner key={task.id} label={task.label} className='justify-start' />
+              );})}
+            </div>
+          )}
 
           {/* Onboarding step controls — visible only during the guided tour */}
           {onboardingActive && (
@@ -1092,14 +1293,32 @@ export function MyrmPanel(): React.JSX.Element {
           {lastAssistantEntry !== undefined && lastAssistantEntry.transcript.length > 0 ? (
             <div className='flex flex-col gap-2'>
               {lastAssistantEntry.transcript.map((entry, i) => {
+                if (entry.kind === 'memory') {
+                  return (
+                    <div key={String(i)} className='type-label'>
+                      <p>{entry.thought}</p>
+                      {MyrmMemory.describe(entry.memory).map((line, lineIndex) => {
+                        return <p key={String(lineIndex)} className='type-hint pl-3'>{line}</p>;
+                      })}
+                    </div>
+                  );
+                }
+                if (entry.kind === 'intent') {
+                  return (
+                    <div key={String(i)} className='type-label'>
+                      <p>{entry.thought}</p>
+                      <p className='type-hint pl-3'>{`classifier=${entry.method}`}</p>
+                    </div>
+                  );
+                }
                 const step = entry.step;
                 return (
                   <div key={String(i)} className='type-label'>
                     <p>{step.thought}</p>
                     {step.step.type === 'action' && (
                       <>
-                        <p className='type-hint'>{'→ '}{Humanize.label(step.step.capability)}</p>
-                        <p className='type-hint pl-3'>{_formatArgs(step.step.args)}</p>
+                        <p className='type-hint'>{'→ '}{_renderCapabilityLabel(step.step.capability)}</p>
+                        <p className='type-hint pl-3'>{_formatArgs(step.step.capability, step.step.args)}</p>
                         {entry.observation !== null && (
                           <p className='type-hint pl-3'>{entry.observation}</p>
                         )}
@@ -1116,6 +1335,10 @@ export function MyrmPanel(): React.JSX.Element {
 
         <TabsContent value='config' className='flex-1 overflow-y-auto m-0'>
           <_ConfigTab />
+        </TabsContent>
+
+        <TabsContent value='theme' className='flex-1 overflow-y-auto m-0'>
+          <_ThemeTab dispatch={dispatch} theme={state.theme} />
         </TabsContent>
       </Tabs>
     </section>

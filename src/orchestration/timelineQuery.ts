@@ -33,7 +33,8 @@ type LoggerType = {
   info(entry: unknown): void;
 };
 
-type ValidRowType = { 'lat': number; 'lng': number; 'tsMs': number };
+type TimelineRecordFilterType = { readonly 'allowedRecordIris': ReadonlySet<string> | null };
+type ValidRowType = { 'lat': number; 'lng': number; 'record': string; 'tsMs': number };
 type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
 
 export class TimelineQuery {
@@ -64,23 +65,26 @@ export class TimelineQuery {
    * Reusable across multiple passes over the same data array.
    */
   private static * rows(
-    data: readonly RawBindingRowType[]
+    data: readonly RawBindingRowType[],
+    recordFilter: TimelineRecordFilterType
   ): Generator<ValidRowType> {
     for (const binding of data) {
       const bm = binding.bindings;
+      const recordVal = bm['record'];
       const tsVal = bm['ts'];
       const latVal = bm['lat'];
       const lngVal = bm['lng'];
-      if (tsVal === undefined || latVal === undefined || lngVal === undefined) {
+      if (recordVal === undefined || tsVal === undefined || latVal === undefined || lngVal === undefined) {
         continue;
       }
+      if (recordFilter.allowedRecordIris !== null && !recordFilter.allowedRecordIris.has(recordVal.value)) { continue; }
       const tsMs = TimelineQuery.parseTs(tsVal.value);
       const lat = Number(latVal.value);
       const lng = Number(lngVal.value);
       if (!Number.isFinite(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
         continue;
       }
-      yield { 'lat': lat, 'lng': lng, 'tsMs': tsMs };
+      yield { 'lat': lat, 'lng': lng, 'record': recordVal.value, 'tsMs': tsMs };
     }
   }
 
@@ -97,7 +101,8 @@ export class TimelineQuery {
   static async handle(
     graphStore: GraphStoreType,
     logger: LoggerType,
-    queryId: string
+    queryId: string,
+    recordFilter: TimelineRecordFilterType = { 'allowedRecordIris': null }
   ): Promise<Protocol.TimelineResultMsgType> {
     const empty: Protocol.TimelineResultMsgType = {
       'buckets': [],
@@ -132,7 +137,7 @@ WHERE {
     // or legacy epoch-ms numeric strings; parseTs() handles both forms.
     let minMs: number | undefined;
     let maxMs: number | undefined;
-    for (const row of TimelineQuery.rows(data)) {
+    for (const row of TimelineQuery.rows(data, recordFilter)) {
       if (minMs === undefined || row.tsMs < minMs) {
         minMs = row.tsMs;
       }
@@ -157,7 +162,7 @@ WHERE {
     const bucketCells = new Map<number, Map<string, CellAccType>>();
     let recordCount = 0;
 
-    for (const row of TimelineQuery.rows(data)) {
+    for (const row of TimelineQuery.rows(data, recordFilter)) {
       recordCount += 1;
       const bucketIdx = Math.min(
         BUCKET_COUNT - 1,

@@ -14,7 +14,17 @@
  * Checked case-insensitively against each word after tokenization.
  */
 const ACRONYMS: ReadonlySet<string> = new Set<string>([
-  'CPA', 'CPL', 'CV', 'ID', 'IRI', 'ROAS', 'RPL', 'URL'
+  'CPA', 'CPL', 'CV', 'ID', 'IRI', 'LLM', 'ROAS', 'RPL', 'SPARQL', 'URL'
+]);
+
+/**
+ * Overrides for predicate IRI segments whose raw field name isn't a
+ * camelCase word — mirrors SchemaMappingPanel's own predicate-label lookup
+ * for the same `urn:leadography:predicate:*` IRI space.
+ */
+const PREDICATE_LABEL_OVERRIDES: ReadonlyMap<string, string> = new Map<string, string>([
+  ['fbclid', 'Facebook Click ID'],
+  ['gclid', 'Google Click ID']
 ]);
 
 /**
@@ -58,6 +68,19 @@ export class Humanize {
     if (key.length === 0) { return key; }
     const tokens = tokenize(key);
     return tokens.map(Humanize.formatToken).join(' ');
+  }
+
+  /**
+   * Convert a leadography predicate IRI (e.g.
+   * "urn:leadography:predicate:platform") to its human-readable field label
+   * by humanizing the IRI's final `:`-segment.
+   */
+  static predicateLabel(iri: string): string {
+    const segments = iri.split(':');
+    const segment = segments[segments.length - 1] ?? iri;
+    const override = PREDICATE_LABEL_OVERRIDES.get(segment);
+    if (override !== undefined) { return override; }
+    return Humanize.label(segment);
   }
 
   /**

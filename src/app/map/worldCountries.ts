@@ -8,12 +8,21 @@
  * basemap instead (see `MapLibreCanvas.tsx`), whose tiles are already cut at
  * the antimeridian.
  *
+ * Uses the 50m-resolution topology rather than 110m: Natural Earth's 50m
+ * admin-0 countries layer includes ~65 additional small-island territories
+ * and dependencies (Bermuda, Guam, the Cayman/Virgin/Faeroe/Cook Islands,
+ * Hong Kong, Macao, Isle of Man, Jersey, Guernsey, Niue, Wallis and Futuna,
+ * among others) that the 110m simplification drops entirely, at a modest
+ * bundled-size cost. The 10m topology adds only disputed zones and military
+ * enclaves (Akrotiri, Guantanamo Bay, Spratly Is.) for roughly 4x the bundle
+ * size, so isn't worth it here.
+ *
  * `features` is the full country FeatureCollection, kept for reference.
  * `mesh` is a country-outline `MultiLineString` of shared borders, drawn for
  * every country regardless of geometry safety — a stroked line has no
  * interior to triangulate, so it never reproduces the antimeridian-wrap
  * artifact below. `landPolygons` is the subset of `features` safe to render
- * FILLED: several countries in the bundled 110m topology (Russia, Fiji,
+ * FILLED: three countries in the bundled 50m topology (Russia, Fiji,
  * Antarctica) have rings that cross the antimeridian without being split
  * there, and deck.gl's planar triangulator bridges such a ring's westernmost
  * and easternmost points into one polygon spanning the entire map width.
@@ -27,7 +36,7 @@
 import type { Feature, FeatureCollection, Geometry, MultiLineString, Position } from 'geojson';
 
 import { feature, mesh } from 'topojson-client';
-import topology from 'world-atlas/countries-110m.json';
+import topology from 'world-atlas/countries-50m.json';
 
 const countriesObject = topology.objects['countries'];
 

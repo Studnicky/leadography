@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import type { AppEventType } from '../machine/AppEvent.js';
 
+import { StageConfig } from '../../orchestration/StageConfig.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -48,6 +49,7 @@ const COMMIT_DELAY_MS = 300;
 
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
+const CONFIG_GROUPS_BY_KEY = new Map(CONFIG_GROUPS.map((g) => { return [g.group, g] as const; }));
 
 // ── Label overrides ───────────────────────────────────────────────────────────
 
@@ -60,6 +62,14 @@ const GROUP_LABEL_OVERRIDES: Record<string, string> = {
   'tierThresholds': 'Tier Thresholds',
   'vectorCollection': 'Vector Collection'
 };
+
+// Cluster order and membership for the responsive grid layout — each cluster
+// renders as one grid cell containing its member groups' AccordionSections.
+const CONFIG_CLUSTERS: readonly { 'groups': readonly string[]; 'label': string; }[] = [
+  { 'groups': ['identity', 'sourceEval', 'llm'], 'label': 'Data Quality & Trust' },
+  { 'groups': ['signals', 'tierThresholds'], 'label': 'Scoring' },
+  { 'groups': ['performance', 'vectorCollection'], 'label': 'System' }
+];
 
 const FIELD_LABEL_OVERRIDES: Record<string, string> = {
   'identity.corefAmbiguousMin': 'Review threshold',
@@ -430,10 +440,126 @@ function _GroupHint({ group }: { 'group': string }): React.JSX.Element | null {
   return <p className='type-hint px-3 pt-1.5'>{hint}</p>;
 }
 
+// ── Per-group section ─────────────────────────────────────────────────────────
+
+type ConfigGroupSectionPropsType = {
+  'cap': number;
+  'config': ConfigEntity.Type;
+  'configRef': React.MutableRefObject<ConfigEntity.Type>;
+  'dispatch': (event: AppEventType) => void;
+  'group': SchemaIntrospect.GroupedFieldsType;
+  'recordCount': number;
+};
+
+function _ConfigGroupSection({ cap, config, configRef, dispatch, group, recordCount }: ConfigGroupSectionPropsType): React.JSX.Element {
+  const hasSubGroups = group.fields.length > 0
+    && group.fields.every((f) => { return f.path.split('.').length === 3; });
+
+  if (group.group === 'identity') {
+    const fields = _applyLabelOverrides(group.fields);
+    const minField = fields.find((f) => { return f.path === 'identity.corefAmbiguousMin'; });
+    const maxField = fields.find((f) => { return f.path === 'identity.corefAutoThreshold'; });
+    return (
+      <AccordionSection
+        key={group.group}
+        label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
+        helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
+      >
+        <_GroupHint group={group.group} />
+        <div className='px-3 py-2.5'>
+          {minField !== undefined && maxField !== undefined && (
+            <_TuningDualSlider config={config} dispatch={dispatch} groupKey='identity' maxField={maxField} minField={minField} sectionLabel='Match confidence band' />
+          )}
+        </div>
+      </AccordionSection>
+    );
+  }
+
+  if (group.group === 'performance') {
+    const fields = _applyLabelOverrides(group.fields);
+    const batchMinField = fields.find((f) => { return f.path === 'performance.batchSizeMin'; });
+    const batchMaxField = fields.find((f) => { return f.path === 'performance.batchSizeMax'; });
+    const clampMinField = fields.find((f) => { return f.path === 'performance.recordClampMin'; });
+    const clampMaxField = fields.find((f) => { return f.path === 'performance.recordClampMax'; });
+    const vectorStoreField = fields.find((f) => { return f.path === 'performance.vectorStore'; });
+    // Recomputed from current performance config so the suggestion
+    // stays in sync with the bounds dual-slider above it.
+    const adaptiveCap = StageConfig.resolve({ 'performance': config.performance }).recordClamp;
+    return (
+      <AccordionSection
+        key={group.group}
+        label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
+        helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
+        defaultOpen={true}
+      >
+        <_GroupHint group={group.group} />
+        <div className='px-3 py-2.5'>
+          {batchMinField !== undefined && batchMaxField !== undefined && (
+            <_TuningDualSlider config={config} dispatch={dispatch} groupKey='performance' maxField={batchMaxField} minField={batchMinField} sectionLabel='Batch size' />
+          )}
+          {clampMinField !== undefined && clampMaxField !== undefined && (
+            <_TuningDualSlider config={config} dispatch={dispatch} groupKey='performance' maxField={clampMaxField} minField={clampMinField} sectionLabel='Retention cap' />
+          )}
+          <div className='space-y-0.5 py-0.5'>
+            <div className='flex items-center justify-between'>
+              <span className='type-section'>Retained records cap</span>
+              <span className='type-value'>{recordCount.toLocaleString()} retained / {cap.toLocaleString()} cap</span>
+            </div>
+            <div className='flex items-center gap-2'>
+              <input
+                type='range'
+                min={config.performance.recordClampMin}
+                max={config.performance.recordClampMax}
+                step={1_000}
+                value={cap}
+                aria-label='Retained records cap'
+                className='w-full accent-[var(--primary)]'
+                onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
+              />
+              <Input
+                type='number'
+                min={config.performance.recordClampMin}
+                max={config.performance.recordClampMax}
+                step={1_000}
+                value={cap}
+                className='w-24 h-7 shrink-0 type-value'
+                onChange={e => { dispatch({ 'cap': Number(e.target.value), 'type': 'SET_CAP' }); }}
+              />
+            </div>
+            <p className='type-label'>
+              Sets the hard limit on records held in memory — this value governs retention. System suggestion for this machine (RAM-based): {adaptiveCap.toLocaleString()} records. The bounds above set this slider&rsquo;s range.
+            </p>
+          </div>
+          {vectorStoreField !== undefined && <_TuningField config={config} configRef={configRef} dispatch={dispatch} field={vectorStoreField} />}
+        </div>
+      </AccordionSection>
+    );
+  }
+
+  return (
+    <AccordionSection
+      key={group.group}
+      label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
+      helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
+    >
+      <_GroupHint group={group.group} />
+      <div className='px-3 py-2.5'>
+        {hasSubGroups
+          ? _renderSubGrouped(_applyLabelOverrides(group.fields), config, configRef, dispatch)
+          : _applyLabelOverrides(group.fields).map((f) => { return <_TuningField key={f.path} config={config} configRef={configRef} dispatch={dispatch} field={f} />; })
+        }
+      </div>
+    </AccordionSection>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function TuningPanel(): React.JSX.Element {
-  const { config, phase } = useAppSelector((s) => {return { 'config': s.config, 'phase': s.stage.phase };}, shallowEqual);
+  const { cap, config, phase, recordCount } = useAppSelector(
+    (s) => {return { 'cap': s.cap, 'config': s.config, 'phase': s.stage.phase, 'recordCount': s.recordCount };},
+    shallowEqual
+  );
   const dispatch = useDispatch();
   const configRef = useRef(config);
   useEffect(() => { configRef.current = config; }, [config]);
@@ -443,77 +569,38 @@ export function TuningPanel(): React.JSX.Element {
     <div className='flex flex-col h-full'>
       <div className='flex items-center justify-between px-3 py-2 border-b border-[var(--border)] flex-shrink-0'>
         <h2 className='type-section'>Tuning</h2>
-        {isLoading && <Spinner label="Recalculating as data loads…" />}
+        {isLoading && <Spinner />}
       </div>
       <ScrollArea className='flex-1 min-h-0'>
-        {CONFIG_GROUPS.map((group) => {
-          const hasSubGroups = group.fields.length > 0
-            && group.fields.every((f) => { return f.path.split('.').length === 3; });
-
-          if (group.group === 'identity') {
-            const fields = _applyLabelOverrides(group.fields);
-            const minField = fields.find((f) => { return f.path === 'identity.corefAmbiguousMin'; });
-            const maxField = fields.find((f) => { return f.path === 'identity.corefAutoThreshold'; });
+        <div className='grid grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2'>
+          {CONFIG_CLUSTERS.map((cluster, index) => {
+            const groups = cluster.groups
+              .map((key) => { const result = CONFIG_GROUPS_BY_KEY.get(key);
+                return result; })
+              .filter((g): g is SchemaIntrospect.GroupedFieldsType => { return g !== undefined; });
+            const isLastCluster = index === CONFIG_CLUSTERS.length - 1;
             return (
-              <AccordionSection
-                key={group.group}
-                label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
-                helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
-              >
-                <_GroupHint group={group.group} />
-                <div className='px-3 py-2.5'>
-                  {minField !== undefined && maxField !== undefined && (
-                    <_TuningDualSlider config={config} dispatch={dispatch} groupKey='identity' maxField={maxField} minField={minField} sectionLabel='Match confidence band' />
-                  )}
-                </div>
-              </AccordionSection>
-            );
-          }
-
-          if (group.group === 'performance') {
-            const fields = _applyLabelOverrides(group.fields);
-            const batchMinField = fields.find((f) => { return f.path === 'performance.batchSizeMin'; });
-            const batchMaxField = fields.find((f) => { return f.path === 'performance.batchSizeMax'; });
-            const clampMinField = fields.find((f) => { return f.path === 'performance.recordClampMin'; });
-            const clampMaxField = fields.find((f) => { return f.path === 'performance.recordClampMax'; });
-            const vectorStoreField = fields.find((f) => { return f.path === 'performance.vectorStore'; });
-            return (
-              <AccordionSection
-                key={group.group}
-                label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
-                helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
-                defaultOpen={true}
-              >
-                <_GroupHint group={group.group} />
-                <div className='px-3 py-2.5'>
-                  {batchMinField !== undefined && batchMaxField !== undefined && (
-                    <_TuningDualSlider config={config} dispatch={dispatch} groupKey='performance' maxField={batchMaxField} minField={batchMinField} sectionLabel='Batch size' />
-                  )}
-                  {clampMinField !== undefined && clampMaxField !== undefined && (
-                    <_TuningDualSlider config={config} dispatch={dispatch} groupKey='performance' maxField={clampMaxField} minField={clampMinField} sectionLabel='Retention cap' />
-                  )}
-                  {vectorStoreField !== undefined && <_TuningField config={config} configRef={configRef} dispatch={dispatch} field={vectorStoreField} />}
-                </div>
-              </AccordionSection>
-            );
-          }
-
-          return (
-            <AccordionSection
-              key={group.group}
-              label={GROUP_LABEL_OVERRIDES[group.group] ?? _humanizeGroupKey(group.group)}
-              helpContext={`${GROUP_LABEL_OVERRIDES[group.group] ?? group.group}: ${group.groupDescription}`}
-            >
-              <_GroupHint group={group.group} />
-              <div className='px-3 py-2.5'>
-                {hasSubGroups
-                  ? _renderSubGrouped(_applyLabelOverrides(group.fields), config, configRef, dispatch)
-                  : _applyLabelOverrides(group.fields).map((f) => { return <_TuningField key={f.path} config={config} configRef={configRef} dispatch={dispatch} field={f} />; })
-                }
+              <div key={cluster.label} className={isLastCluster ? 'col-span-2 lg:col-span-1' : undefined}>
+                <h2 className='font-heading px-3 pt-1 pb-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--foreground)]'>
+                  {cluster.label}
+                </h2>
+                {groups.map((group) => {
+                  return (
+                    <_ConfigGroupSection
+                      key={group.group}
+                      cap={cap}
+                      config={config}
+                      configRef={configRef}
+                      dispatch={dispatch}
+                      group={group}
+                      recordCount={recordCount}
+                    />
+                  );
+                })}
               </div>
-            </AccordionSection>
-          );
-        })}
+            );
+          })}
+        </div>
       </ScrollArea>
 
       {/* Sticky footer — same idiom as LeftPanel's Clear-data footer: a

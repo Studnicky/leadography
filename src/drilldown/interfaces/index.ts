@@ -1,7 +1,10 @@
 import type {
   AnalysisResultType,
   DataRecordType,
+  DrillDownAnalysisType,
   DrillDownConfigType,
+  FacetAccessorMapType,
+  FacetFilterStateType,
   GroupingOptionsType,
   GroupNodeType,
   GroupNodeValueType,
@@ -62,7 +65,22 @@ export interface DataAnalyzerInterface {
  * Unified recursive multi-level grouping engine combining explicit rules and auto property ordering.
  */
 export interface DrillDownInterface {
+  analyze(data: DataRecordType[], config?: DrillDownConfigType): DrillDownAnalysisType
+  facetOptions<TRecord, TDimension extends string>(
+    rows: readonly TRecord[],
+    dimensions: readonly TDimension[],
+    filter: FacetFilterStateType<TDimension>,
+    accessors: FacetAccessorMapType<TRecord, TDimension>,
+    dimension: TDimension
+  ): ReadonlySet<string>
   group(data: DataRecordType[], config?: DrillDownConfigType): GroupNodeType
+  resolveFilterState<TRecord, TDimension extends string>(
+    rows: readonly TRecord[],
+    dimensions: readonly TDimension[],
+    accessors: FacetAccessorMapType<TRecord, TDimension>,
+    proposed: FacetFilterStateType<TDimension>,
+    changedDimension: TDimension
+  ): FacetFilterStateType<TDimension>
 }
 
 /**
@@ -86,4 +104,3 @@ export interface MatcherHandlerInterface<
   'type': MatcherType
   validate(valueDef: TGroupValue, path: string): string[]
 }
-

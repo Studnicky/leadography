@@ -27,6 +27,7 @@
   --severity-critical: oklch(0.58 0.20 20);
   --severity-high: oklch(0.68 0.18 45);
   --severity-medium: oklch(0.75 0.18 80);
+  --destructive-foreground: oklch(0.10 0.02 20);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -38,6 +39,7 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-destructive: var(--severity-critical);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent: var(--primary-dim);
   --color-accent-foreground: var(--foreground);
   --color-popover: var(--surface-raised);
@@ -71,6 +73,7 @@
   --severity-critical: oklch(0.58 0.20 20);
   --severity-high: oklch(0.68 0.18 45);
   --severity-medium: oklch(0.75 0.18 80);
+  --destructive-foreground: oklch(0.10 0.02 20);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -82,6 +85,7 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-destructive: var(--severity-critical);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent: var(--primary-dim);
   --color-accent-foreground: var(--foreground);
   --color-popover: var(--surface-raised);

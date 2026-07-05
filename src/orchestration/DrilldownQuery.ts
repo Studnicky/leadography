@@ -20,7 +20,7 @@
  * (F-U-11). For that bucket, geohash is OPTIONAL-bound instead and
  * `SparqlTerm.filterUnbound` selects records with no geohash triple at all —
  * the same "absent, not literally '000'" semantics the per-record TypeScript
- * filter in `Query.drilldownFromGraph` already assumes for this sentinel.
+ * filter in the viewport record query assumes for this sentinel.
  * `recordType` (required on every fact entity's `SourceBlock`) anchors
  * `?record` in that branch, since geohash is no longer the narrowing triple.
  *

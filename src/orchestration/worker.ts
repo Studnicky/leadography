@@ -45,7 +45,7 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
-import type { DataRecordType, GroupNodeType } from '../drilldown/types/index.js';
+import type { DataRecordType, DrillDownAnalysisType, GroupNodeType } from '../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
 import type { DataGap } from '../schemas/analysis/DataGap.js';
 import type { TrafficJoinRecord } from '../schemas/analysis/TrafficJoinRecord.js';
@@ -53,6 +53,7 @@ import type { PersistenceStoreInterface } from './persistence/PersistenceStoreIn
 
 import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
 import { DrillDown } from '../drilldown/modules/DrillDown.js';
+import { filterEngine } from '../drilldown/modules/rules/filterEngine.js';
 import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.js';
 import { HoldoutSuggester } from '../experiments/HoldoutSuggester.js';
 import { LandingPageDiff } from '../experiments/LandingPageDiff.js';
@@ -62,6 +63,7 @@ import { Insights } from '../insights/Insights.js';
 import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
+import { MyrmSkillIndex } from '../myrm/MyrmSkillIndex.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
@@ -76,6 +78,7 @@ import { ComposeSparqlHandler } from './ComposeSparqlHandler.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
 import { CorefStage } from './CorefStage.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
+import { GeohashLodQuery } from './geohashLodQuery.js';
 import { GraphQuery } from './GraphQuery.js';
 import { InducedAdapter } from './InducedAdapter.js';
 import { InductionPass } from './inductionPass.js';
@@ -95,6 +98,7 @@ import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
 import { TimelineQuery } from './timelineQuery.js';
 import { ViewportRecordsCap } from './ViewportRecordsCap.js';
+import { WindowedPocketsQuery } from './windowedPocketsQuery.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
 
@@ -315,6 +319,50 @@ let activeCampaignAcc: GeoSegmentMetrics.CampaignAccumulatorsType = {
  */
 let activeSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
 
+type ScopedDrilldownRecordType = {
+  readonly 'bucket': GeoSegmentMetrics.Type;
+  readonly 'record': DataRecordType;
+  readonly 'retainedIndex': number;
+  readonly 'sourceRecord': DataRecordType;
+};
+
+type GraphRecordFilterType = {
+  readonly 'allowedRecordIris': ReadonlySet<string> | null;
+};
+
+type DrilldownRecordFilterMsgType = {
+  readonly 'drilldownConfig': Protocol.GraphQueryMsgType['drilldownConfig'];
+  readonly 'scope': Protocol.DrilldownScopeType;
+};
+
+function collectRequiredKeys(schema: Record<string, unknown>): string[] {
+  const keys: string[] = [];
+  const properties = schema['properties'];
+  if (typeof properties === 'object' && properties !== null) {
+    for (const propertySchema of Object.values(properties)) {
+      if (typeof propertySchema !== 'object' || propertySchema === null) { continue; }
+      const nestedRequired = (propertySchema as Record<string, unknown>)['required'];
+      if (!Array.isArray(nestedRequired)) { continue; }
+      for (const key of nestedRequired) {
+        if (typeof key === 'string') { keys.push(key); }
+      }
+    }
+  }
+  const topRequired = schema['required'];
+  if (Array.isArray(topRequired)) {
+    for (const key of topRequired) {
+      if (typeof key === 'string') { keys.push(key); }
+    }
+  }
+  return keys;
+}
+
+const REQUIRED_GRAPH_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
+  Array.from(EntitySchemaByType.map.entries()).map(([recordType, schema]) => {
+    return [recordType, collectRequiredKeys(schema)] as const;
+  })
+);
+
 /**
  * Latest applied scoring config. Starts at `ConfigEntity.CONFIG_DEFAULTS` (the
  * config every ingest uses, since `activeContainer` is always constructed
@@ -325,17 +373,14 @@ let activeSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
 let activeConfig: ConfigEntity.Type = ConfigEntity.CONFIG_DEFAULTS;
 
 /**
- * The most recently issued `timeline:query` queryId, retained so a
- * config-driven recalc (`Recalc.fromConfig`/`SetCap.handle`) can re-run and
- * re-post the timeline projection — otherwise pull-based Timeline stays
- * stale after a tuning change until the user manually reloads it. Null until
- * the first `timeline:query` arrives; reset to null on `clear`.
+ * The most recently issued `timeline:query`, retained so config-driven recalc
+ * can re-run the same drilldown-scoped timeline projection.
  */
-let lastTimelineQueryId: string | null = null;
+let lastTimelineQuery: Protocol.TimelineQueryMsgType | null = null;
 
 /**
  * The most recently issued drilldown `query` message, retained for the same
- * reason as `lastTimelineQueryId` — Drilldown is pull-based too. Null until
+ * reason as `lastTimelineQuery` — Drilldown is pull-based too. Null until
  * the first drilldown query arrives; reset to null on `clear`.
  */
 let lastDrilldownQuery: Protocol.DrilldownQueryMsgType | null = null;
@@ -349,6 +394,11 @@ let keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
   'idField': 'id',
   'storeFields': ['id', 'text']
 });
+
+let myrmSkillVectors: {
+  'indexHash': string;
+  'vectors': readonly MyrmSkillIndex.DocumentVectorType[];
+} | null = null;
 
 /** FIFO record IRI registry for cap-based eviction. Default cap: 10 000. */
 const registry = new RecordRegistry();
@@ -459,6 +509,7 @@ function bucketToPocket(
   );
   return {
     'count': bucket.counters.totalCount,
+    'country': bucket.dimensionKey.country,
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
     'device': bucket.dimensionKey.device,
     'geoType': coord.geoType,
@@ -737,7 +788,11 @@ class DrilldownSerializer {
     };
   }
 
-  private static sumCounters(
+  static emptyCounters(): Protocol.DrilldownCountersType {
+    return { ...DrilldownSerializer.EMPTY_COUNTERS };
+  }
+
+  static sumCounters(
     a: Protocol.DrilldownCountersType,
     b: Protocol.DrilldownCountersType
   ): Protocol.DrilldownCountersType {
@@ -800,6 +855,63 @@ class DrilldownSerializer {
       'recordCount': counters.totalCount,
       'richValue': node.value,
       'value': valueStr
+    };
+  }
+}
+
+class DrilldownDiscoverySerializer {
+  static empty(): Protocol.DrilldownDiscoveryType {
+    return {
+      'availableProperties': [],
+      'recommendedGrouping': [],
+      'selectedGrouping': [],
+      'totalRecords': 0
+    };
+  }
+
+  static serialize(analysis: DrillDownAnalysisType): Protocol.DrilldownDiscoveryType {
+    const selectedRank = new Map(analysis.selectedGrouping.map((name, index) => { return [name, index] as const; }));
+    const recommendedRank = new Map(analysis.recommendedGrouping.map((name, index) => { return [name, index] as const; }));
+    const availableProperties = Array.from(analysis.properties.values()).map((property) => {
+      const valueLimit = property.cardinality <= 20 ? property.cardinality : 12;
+      const valueOptions = property.distribution === undefined
+        ? undefined
+        : Array.from(property.distribution.entries())
+          .map(([value, count]) => { return { 'count': count, 'value': value }; })
+          .sort((first, second) => {
+            if (first.count !== second.count) {
+              return second.count - first.count;
+            }
+            return first.value.localeCompare(second.value);
+          })
+          .slice(0, valueLimit);
+      const result: Protocol.DrilldownPropertyType = {
+        'cardinality': property.cardinality,
+        'coverage': property.coverage,
+        'name': property.name,
+        'nullCount': property.nullCount,
+        'type': property.type
+      };
+      if (property.bounds !== undefined) {
+        result.bounds = property.bounds;
+      }
+      if (valueOptions !== undefined && valueOptions.length > 0) {
+        result.valueOptions = valueOptions;
+      }
+      return result;
+    });
+    availableProperties.sort((a, b) => {
+      const selectedDelta = (selectedRank.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (selectedRank.get(b.name) ?? Number.MAX_SAFE_INTEGER);
+      if (selectedDelta !== 0) { return selectedDelta; }
+      const recommendedDelta = (recommendedRank.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (recommendedRank.get(b.name) ?? Number.MAX_SAFE_INTEGER);
+      if (recommendedDelta !== 0) { return recommendedDelta; }
+      return a.name.localeCompare(b.name);
+    });
+    return {
+      'availableProperties': availableProperties,
+      'recommendedGrouping': [...analysis.recommendedGrouping],
+      'selectedGrouping': [...analysis.selectedGrouping],
+      'totalRecords': analysis.totalRecords
     };
   }
 }
@@ -1389,10 +1501,8 @@ type DecodedRecordType = { 'iri': string; 'record': Record<string, unknown> };
 
 /**
  * GraphRecordFetch — geohash-pushed-down candidate fetch + typed decode +
- * dimension-key filter, shared by the drilldown query (`Query.drilldownFromGraph`)
- * and the viewport-records query (`ViewportRecordsHandler`). Both need the
- * exact same bucket's full record set reconstructed from the graph; this is
- * the one place that logic lives.
+ * dimension-key filter for viewport record queries. Viewport LOD needs a
+ * bucket's graph-backed record points reconstructed on demand.
  */
 class GraphRecordFetch {
   static async forDimensionKey(
@@ -1474,22 +1584,16 @@ class GraphRecordFetch {
 
 class Query {
   static async handle(msg: Protocol.QueryMsgType, ctx: WorkerContextType): Promise<void> {
-    const bucket = activeMetrics[msg.pocketId];
-    if (bucket === undefined) {
-      // For drilldown queries return an empty payload (not null) so the FSM can
-      // resolve drilldownPocketId and stop showing "Loading drilldown…".
-      const emptyPayload: Protocol.DrilldownPayloadType | null = msg.queryVariant === 'drilldown'
-        ? { 'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 0, 'spend': 0, 'totalCount': 0 }, 'groupRoot': null, 'pocketId': msg.pocketId, 'retainedCount': 0, 'sampleIris': [] }
-        : null;
-      ctx.postMessage({
-        'payload': emptyPayload,
-        'queryId': msg.queryId,
-        'type': 'query:result'
-      } satisfies Protocol.QueryResultMsgType);
-      return;
-    }
-
-    if (msg.queryVariant === 'evidence' || msg.queryVariant === 'provenance') {
+    if (msg.queryVariant !== 'drilldown') {
+      const bucket = activeMetrics[msg.pocketId];
+      if (bucket === undefined) {
+        ctx.postMessage({
+          'payload': null,
+          'queryId': msg.queryId,
+          'type': 'query:result'
+        } satisfies Protocol.QueryResultMsgType);
+        return;
+      }
       const coord = PocketCoord.resolve(
         bucket.dimensionKey.country,
         bucket.dimensionKey.geohash
@@ -1552,17 +1656,30 @@ class Query {
       return;
     }
 
-    // type === 'drilldown' — fetch records from graph and run DrillDown
-    if (msg.queryVariant !== 'drilldown') {
+    const buckets = Query.bucketsForScope(msg.scope);
+    if (buckets.length === 0) {
+      const emptyPayload = Query.emptyPayload(msg.scope);
+      ctx.postMessage({
+        'payload': emptyPayload,
+        'queryId': msg.queryId,
+        'type': 'query:result'
+      } satisfies Protocol.QueryResultMsgType);
+      ctx.postMessage({
+        'points': [],
+        'queryId': msg.queryId,
+        'type': 'drilldown:map'
+      } satisfies Protocol.DrilldownMapResultMsgType);
       return;
     }
-    const { groupRoot, mapPoints, retainedCount } = await Query.drilldownFromGraph(msg, bucket);
+
+    const { discovery, groupRoot, mapPoints, retainedCount } = Query.drilldownFromRetained(msg, buckets);
     const drilldown: Protocol.DrilldownPayloadType = {
-      'counters': { ...bucket.counters },
+      'counters': Query.sumBucketCounters(buckets),
+      'discovery': discovery,
       'groupRoot': groupRoot,
-      'pocketId': msg.pocketId,
       'retainedCount': retainedCount,
-      'sampleIris': [...bucket.sampleIris]
+      'sampleIris': Query.sampleIrisForBuckets(buckets),
+      'scope': msg.scope
     };
     ctx.postMessage({
       'payload': drilldown,
@@ -1578,37 +1695,295 @@ class Query {
     return;
   }
 
-  private static async drilldownFromGraph(
-    msg: Protocol.DrilldownQueryMsgType,
-    bucket: GeoSegmentMetrics.Type
-  ): Promise<{ 'groupRoot': Protocol.DrilldownGroupNodeType | null; 'mapPoints': Protocol.MapPointType[]; 'retainedCount': number }> {
-    const services = ActiveServices.get();
-    if (services === null) {
-      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
+  static graphRecordFilter(msg: DrilldownRecordFilterMsgType, services: DagServices.Interface): GraphRecordFilterType {
+    const buckets = Query.bucketsForScope(msg.scope);
+    const hasConfigFilters = (msg.drilldownConfig.filter?.length ?? 0) > 0;
+    if (buckets.length === 0) {
+      return { 'allowedRecordIris': new Set() };
     }
-    const dk = bucket.dimensionKey;
+    if (!hasConfigFilters && Query.isOpenFilterScope(msg.scope)) {
+      return { 'allowedRecordIris': null };
+    }
 
-    const decoded = await GraphRecordFetch.forDimensionKey(dk, services);
-    const records = decoded.map((d) => { const result = d.record; return result; });
+    const scoped = Query.recordsForBuckets(buckets);
+    const allowedRecordIris = new Set<string>();
+    for (const entry of scoped) {
+      if (!Query.recordMatchesGraphDrilldown(entry.record, msg)) { continue; }
+      const iri = Query.recordIriFor(services, entry.sourceRecord, entry.retainedIndex);
+      if (iri !== null) { allowedRecordIris.add(iri); }
+    }
+    return { 'allowedRecordIris': allowedRecordIris };
+  }
+
+  private static bucketsForScope(scope: Protocol.DrilldownScopeType): GeoSegmentMetrics.Type[] {
+    if (scope.kind === 'pocket') {
+      const bucket = activeMetrics[scope.pocketId];
+      return bucket === undefined ? [] : [bucket];
+    }
+    if (scope.kind === 'pockets') {
+      const ids = new Set(scope.pocketIds);
+      return Object.entries(activeMetrics)
+        .filter(([pocketId, bucket]) => { return ids.has(pocketId) && Query.bucketMatchesFilterScope(bucket, scope); })
+        .map(([, bucket]) => { const result = bucket;
+          return result; });
+    }
+    return Object.values(activeMetrics).filter((bucket) => { const result = Query.bucketMatchesFilterScope(bucket, scope);
+      return result; });
+  }
+
+  private static isOpenFilterScope(scope: Protocol.DrilldownScopeType): boolean {
+    return scope.kind === 'filters'
+      && scope.country === null
+      && scope.device === null
+      && scope.geo === null
+      && scope.projection === null
+      && scope.source === null
+      && scope.tier === null;
+  }
+
+  private static bucketMatchesFilterScope(
+    bucket: GeoSegmentMetrics.Type,
+    scope: Protocol.DrilldownFilterScopeType | Protocol.DrilldownPocketSetScopeType
+  ): boolean {
+    const coord = PocketCoord.resolve(bucket.dimensionKey.country, bucket.dimensionKey.geohash);
+    const geo = coord.geoType === 'none' ? 'unresolved' : 'resolved';
+    return Query.matchesRequired(bucket.dimensionKey.country, scope.country)
+      && Query.matchesOptional(bucket.dimensionKey.device, scope.device)
+      && Query.matchesRequired(geo, scope.geo)
+      && Query.matchesOptional(Query.sourceForBucket(bucket), scope.source)
+      && Query.matchesRequired(bucket.metrics.tier ?? 'uncertain', scope.tier);
+  }
+
+  private static matchesOptional(value: string | null, allowList: readonly string[] | null): boolean {
+    if (allowList === null || value === null) { return true; }
+    return allowList.includes(value);
+  }
+
+  private static matchesRequired(value: string, allowList: readonly string[] | null): boolean {
+    if (allowList === null) { return true; }
+    return allowList.includes(value);
+  }
+
+  private static sourceForBucket(bucket: GeoSegmentMetrics.Type): string | null {
+    if (bucket.platforms.length === 0) { return null; }
+    return bucket.platforms.join(', ');
+  }
+
+  private static emptyPayload(scope: Protocol.DrilldownScopeType): Protocol.DrilldownPayloadType {
+    return {
+      'counters': DrilldownSerializer.emptyCounters(),
+      'discovery': DrilldownDiscoverySerializer.empty(),
+      'groupRoot': null,
+      'retainedCount': 0,
+      'sampleIris': [],
+      'scope': scope
+    };
+  }
+
+  private static sampleIrisForBuckets(buckets: readonly GeoSegmentMetrics.Type[]): string[] {
+    const seen = new Set<string>();
+    const sampleIris: string[] = [];
+    for (const bucket of buckets) {
+      for (const iri of bucket.sampleIris) {
+        if (!seen.has(iri)) {
+          seen.add(iri);
+          sampleIris.push(iri);
+        }
+      }
+    }
+    return sampleIris;
+  }
+
+  private static sumBucketCounters(buckets: readonly GeoSegmentMetrics.Type[]): Protocol.DrilldownCountersType {
+    let counters = DrilldownSerializer.emptyCounters();
+    for (const bucket of buckets) {
+      counters = DrilldownSerializer.sumCounters(counters, bucket.counters);
+    }
+    return counters;
+  }
+
+  private static drilldownFromRetained(
+    msg: Protocol.DrilldownQueryMsgType,
+    buckets: readonly GeoSegmentMetrics.Type[]
+  ): {
+    'discovery': Protocol.DrilldownDiscoveryType;
+    'groupRoot': Protocol.DrilldownGroupNodeType | null;
+    'mapPoints': Protocol.MapPointType[];
+    'retainedCount': number;
+  } {
+    const scoped = Query.recordsForBuckets(buckets);
+    const records = scoped.map((entry) => { const result = entry.record;
+      return result; });
+    const drillDown = new DrillDown();
+    const discovery = DrilldownDiscoverySerializer.serialize(drillDown.analyze(records, msg.drilldownConfig));
 
     if (records.length === 0) {
-      return { 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
+      return { 'discovery': discovery, 'groupRoot': null, 'mapPoints': [], 'retainedCount': 0 };
     }
 
     // Build map points from decoded records. json-tology decodes latitude and
     // longitude as typed numbers, so a typeof guard is sufficient.
     const mapPoints: Protocol.MapPointType[] = [];
-    for (const rec of records) {
+    for (const { bucket, 'record': rec } of scoped) {
       const lat = typeof rec['latitude'] === 'number' ? rec['latitude'] : null;
       const lng = typeof rec['longitude'] === 'number' ? rec['longitude'] : null;
       if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
-        mapPoints.push({ 'lat': lat, 'lng': lng, 'magnitude': undefined, 'tier': undefined });
+        mapPoints.push({ 'lat': lat, 'lng': lng, 'magnitude': undefined, 'tier': bucket.metrics.tier ?? 'uncertain' });
       }
     }
 
-    const tree = new DrillDown().group(records, msg.drilldownConfig);
+    const tree = drillDown.group(records, msg.drilldownConfig);
 
-    return { 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints, 'retainedCount': records.length };
+    return { 'discovery': discovery, 'groupRoot': DrilldownSerializer.serialize(tree), 'mapPoints': mapPoints, 'retainedCount': records.length };
+  }
+
+  private static recordsForBuckets(buckets: readonly GeoSegmentMetrics.Type[]): ScopedDrilldownRecordType[] {
+    const requested = new Set(buckets);
+    const bucketByKey = new Map<string, { readonly 'bucket': GeoSegmentMetrics.Type; readonly 'pocketId': string }>();
+    for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
+      if (requested.has(bucket)) {
+        bucketByKey.set(Query.recordBucketKeyFromDimensionKey(bucket.dimensionKey), { 'bucket': bucket, 'pocketId': pocketId });
+      }
+    }
+    const result: ScopedDrilldownRecordType[] = [];
+    for (let retainedIndex = 0; retainedIndex < activeSampleRecords.length; retainedIndex++) {
+      const record = activeSampleRecords[retainedIndex];
+      if (record === undefined) { continue; }
+      const key = Query.recordBucketKey(record);
+      if (key === null) { continue; }
+      const match = bucketByKey.get(key);
+      if (match !== undefined) {
+        result.push({
+          'bucket': match.bucket,
+          'record': Query.drilldownRecord(record, match.bucket, match.pocketId),
+          'retainedIndex': retainedIndex,
+          'sourceRecord': record
+        });
+      }
+    }
+    return result;
+  }
+
+  private static recordMatchesGraphDrilldown(record: DataRecordType, msg: DrilldownRecordFilterMsgType): boolean {
+    const configFilters = msg.drilldownConfig.filter ?? [];
+    if (configFilters.length > 0 && filterEngine.applyFilters([record], [...configFilters]).length === 0) {
+      return false;
+    }
+
+    const projection = msg.scope.projection ?? null;
+    if (projection === null) { return true; }
+    return Query.recordMatchesProjection(record, projection);
+  }
+
+  private static recordMatchesProjection(record: DataRecordType, projection: Protocol.DrilldownProjectionScopeType): boolean {
+    const value = Query.projectedRecordValue(record, projection.field);
+    return value !== null && projection.values.includes(value);
+  }
+
+  private static projectedRecordValue(record: DataRecordType, field: string): string | null {
+    const direct = record[field];
+    if (direct !== undefined && direct !== null) { return String(direct); }
+    const drilldown = record['drilldown'];
+    if (typeof drilldown === 'object' && drilldown !== null) {
+      const nested = (drilldown as Record<string, unknown>)[field];
+      if (nested !== undefined && nested !== null) { return String(nested); }
+    }
+    const drilldownField = `drilldown${field.charAt(0).toUpperCase()}${field.slice(1)}`;
+    const enriched = record[drilldownField];
+    return enriched === undefined || enriched === null ? null : String(enriched);
+  }
+
+  private static recordIriFor(services: DagServices.Interface, record: DataRecordType, retainedIndex: number): string | null {
+    const recordType = typeof record['recordType'] === 'string' ? record['recordType'] : null;
+    if (recordType === null) { return null; }
+    const requiredKeys = REQUIRED_GRAPH_KEYS_BY_TYPE.get(recordType);
+    if (requiredKeys === undefined) { return null; }
+    const requiredFields: Record<string, unknown> = {};
+    for (const key of requiredKeys) {
+      requiredFields[key] = record[key];
+    }
+    const sourceFileId = typeof record['sourceFileId'] === 'string' ? record['sourceFileId'] : 'reify-stage';
+    const sourceRowNumber = typeof record['sourceRowNumber'] === 'number' ? record['sourceRowNumber'] : retainedIndex;
+    return services.iriMint.forRecord({
+      'recordType': recordType,
+      'requiredFields': requiredFields,
+      'sourceLocator': { 'sourceFileId': sourceFileId, 'sourceRowNumber': sourceRowNumber }
+    });
+  }
+
+  private static drilldownRecord(record: DataRecordType, bucket: GeoSegmentMetrics.Type, pocketId: string): DataRecordType {
+    const coord = PocketCoord.resolve(bucket.dimensionKey.country, bucket.dimensionKey.geohash);
+    const geo = coord.geoType === 'none' ? 'unresolved' : 'resolved';
+    const source = Query.sourceForBucket(bucket);
+    return {
+      ...record,
+      'drilldown': {
+        'approvedCount': bucket.counters.approvedCount,
+        'approvedLeadRate': bucket.metrics.approvedLeadRate,
+        'campaignAttributedSpend': bucket.attributedSpend,
+        'clickCount': bucket.counters.clickCount,
+        'confidence': bucket.metrics.confidence,
+        'country': bucket.dimensionKey.country,
+        'cpl': bucket.metrics.cpl,
+        'daypart': bucket.dimensionKey.daypart,
+        'device': bucket.dimensionKey.device,
+        'geo': geo,
+        'geohash': bucket.dimensionKey.geohash,
+        'leadCount': bucket.counters.leadCount,
+        'margin': bucket.metrics.margin,
+        'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
+        'page': bucket.dimensionKey.page,
+        'pocketId': pocketId,
+        'postbackCount': bucket.counters.postbackCount,
+        'region': bucket.facets.regions.length === 1 ? bucket.facets.regions[0]! : null,
+        'rejectedCount': bucket.counters.rejectedCount,
+        'revenue': bucket.counters.revenue,
+        'revenuePerLead': bucket.metrics.revenuePerLead,
+        'score': bucket.metrics.trafficQuality,
+        'source': source,
+        'spend': bucket.counters.spend,
+        'tier': bucket.metrics.tier ?? 'uncertain',
+        'totalCount': bucket.counters.totalCount
+      },
+      'drilldownApprovedLeadRate': bucket.metrics.approvedLeadRate,
+      'drilldownCountry': bucket.dimensionKey.country,
+      'drilldownDevice': bucket.dimensionKey.device,
+      'drilldownGeo': geo,
+      'drilldownPocketId': pocketId,
+      'drilldownScore': bucket.metrics.trafficQuality,
+      'drilldownSource': source,
+      'drilldownTier': bucket.metrics.tier ?? 'uncertain'
+    };
+  }
+
+  private static recordBucketKey(record: DataRecordType): string | null {
+    const rawCountry = record['country'];
+    const rawDaypart = record['localHour'];
+    const rawDevice = record['device'];
+    const rawGeohash = record['geohash'];
+    const rawPage = record['page'];
+    const country = typeof rawCountry === 'string' && rawCountry.length > 0 ? rawCountry : 'ZZ';
+    const daypart = typeof rawDaypart === 'number' && Number.isFinite(rawDaypart) ? rawDaypart : 0;
+    const device = typeof rawDevice === 'string' && rawDevice.length > 0 ? rawDevice : null;
+    const geohash = typeof rawGeohash === 'string' && rawGeohash.length > 0 ? rawGeohash : '000';
+    const page = typeof rawPage === 'string' && rawPage.length > 0 ? rawPage : null;
+    return Query.recordBucketKeyFromParts(country, daypart, device, geohash, page);
+  }
+
+  private static recordBucketKeyFromDimensionKey(dimensionKey: GeoSegmentMetrics.DimensionKeyType): string {
+    const result = Query.recordBucketKeyFromParts(
+      dimensionKey.country,
+      dimensionKey.daypart,
+      dimensionKey.device,
+      dimensionKey.geohash,
+      dimensionKey.page
+    );
+    return result;
+  }
+
+  private static recordBucketKeyFromParts(country: string, daypart: number, device: string | null, geohash: string, page: string | null): string {
+    const result = `${country}\u001f${daypart.toString()}\u001f${device ?? ''}\u001f${geohash}\u001f${page ?? ''}`;
+    return result;
   }
 }
 
@@ -1649,6 +2024,21 @@ class QueryErrorGuard {
   }
 }
 
+/** The pocket a record IRI was sampled into (`GeoSegmentMetrics.Type.sampleIris`), with its resolved map coordinate — undefined when the record isn't in any bucket's bounded sample or its geo is unresolvable. */
+function pocketForRecordIri(recordIri: string): { 'lat': number; 'lng': number; 'pocketId': string } | undefined {
+  for (const [pocketId, bucket] of Object.entries(activeMetrics)) {
+    if (!bucket.sampleIris.includes(recordIri)) {
+      continue;
+    }
+    const coord = PocketCoord.resolve(bucket.dimensionKey.country, bucket.dimensionKey.geohash);
+    if (coord.geoType === 'none') {
+      return undefined;
+    }
+    return { 'lat': coord.lat, 'lng': coord.lng, 'pocketId': pocketId };
+  }
+  return undefined;
+}
+
 class SemanticQuery {
   static async handle(msg: Protocol.SemanticQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const services = ActiveServices.get();
@@ -1676,9 +2066,13 @@ class SemanticQuery {
     } catch { /* default [] */ }
 
     const semanticHits: Protocol.SemanticHitType[] = hits.map((h) => {
+      const pocket = pocketForRecordIri(h.id);
       return {
         'embeddingText': h.text,
         'id': h.id,
+        'lat': pocket?.lat,
+        'lng': pocket?.lng,
+        'pocketId': pocket?.pocketId,
         'score': h.score
       };
     });
@@ -1843,7 +2237,7 @@ class Clear {
     activeCampaignAcc = { 'campaignCellClicks': {}, 'campaignSpend': {} };
     activeSampleRecords = [];
     activePendingUploads.clear();
-    lastTimelineQueryId = null;
+    lastTimelineQuery = null;
     lastDrilldownQuery = null;
     registry.clear();
     keywordIndex = new MiniSearch<{ 'id': string; 'text': string }>({
@@ -1933,34 +2327,15 @@ class Recalc {
         'tierThresholds': config.tierThresholds
       });
 
-      const coord = PocketCoord.resolve(
-        bucket.dimensionKey.country,
-        bucket.dimensionKey.geohash
-      );
-      updated.push({
-        'count': bucket.counters.totalCount,
-        'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
-        'device': bucket.dimensionKey.device,
-        'geoType': coord.geoType,
-        'h3Cell': bucket.dimensionKey.geohash,
-        'lat': coord.lat,
-        'lng': coord.lng,
-        'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
-        'page': bucket.dimensionKey.page,
-        'pocketId': pocketId,
-        'sampleIris': [...bucket.sampleIris],
-        'score': bucket.metrics.trafficQuality ?? 0,
-        'source': bucket.platforms.length > 0 ? bucket.platforms.join(', ') : null,
-        'tier': bucket.metrics.tier ?? 'uncertain'
-      });
+      updated.push(bucketToPocket(pocketId, bucket));
     }
 
     if (updated.length > 0) {
       ctx.postMessage({ 'pockets': updated, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
     }
+    RepostStaleProjections.run(ctx);
     postDataGaps(ctx, config.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
-    RepostStaleProjections.run(ctx);
   }
 }
 
@@ -2092,8 +2467,45 @@ class TimelineQueryHandler {
       } satisfies Protocol.TimelineResultMsgType);
       return;
     }
-    const result = await TimelineQuery.handle(services.graphStore, logger, msg.queryId);
+    const result = await TimelineQuery.handle(services.graphStore, logger, msg.queryId, Query.graphRecordFilter(msg, services));
     ctx.postMessage(result satisfies Protocol.TimelineResultMsgType);
+  }
+}
+
+class WindowedPocketsQueryHandler {
+  static async handle(msg: Protocol.WindowedPocketsQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'densities': [],
+        'queryId': msg.queryId,
+        'type': 'pockets:windowed:result'
+      } satisfies Protocol.WindowedPocketsResultMsgType);
+      return;
+    }
+    const result = await WindowedPocketsQuery.handle(services.graphStore, logger, msg.queryId, msg.start, msg.end);
+    ctx.postMessage(result satisfies Protocol.WindowedPocketsResultMsgType);
+  }
+}
+
+class GeohashLodQueryHandler {
+  static async handle(msg: Protocol.GeohashLodQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'cells': [],
+        'queryId': msg.queryId,
+        'type': 'pockets:geohash-lod:result'
+      } satisfies Protocol.GeohashLodResultMsgType);
+      return;
+    }
+    const result = await GeohashLodQuery.handle(services.graphStore, logger, msg.queryId, msg.precision, {
+      'maxLat': msg.maxLat,
+      'maxLng': msg.maxLng,
+      'minLat': msg.minLat,
+      'minLng': msg.minLng
+    });
+    ctx.postMessage(result satisfies Protocol.GeohashLodResultMsgType);
   }
 }
 
@@ -2107,10 +2519,10 @@ class TimelineQueryHandler {
  */
 class RepostStaleProjections {
   static run(ctx: WorkerContextType): void {
-    if (lastTimelineQueryId !== null) {
-      const queryId = lastTimelineQueryId;
-      void QueryErrorGuard.run(ctx, queryId, 'timeline', () => {
-        const result = TimelineQueryHandler.handle({ 'queryId': queryId, 'type': 'timeline:query' }, ctx);
+    if (lastTimelineQuery !== null) {
+      const query = lastTimelineQuery;
+      void QueryErrorGuard.run(ctx, query.queryId, 'timeline', () => {
+        const result = TimelineQueryHandler.handle(query, ctx);
         return result;
       });
     }
@@ -2131,6 +2543,66 @@ class Remap {
     // pipeline without the original binary source. The UI should re-upload
     // with the corrected mapping applied at the schema-mapping panel.
     // No-op: the UI-level remap flow handles this via re-upload.
+  }
+}
+
+class MyrmIntentQuery {
+  static async handle(msg: Protocol.MyrmIntentQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const context = {
+      'pendingSchemaMapping': msg.pendingSchemaMapping === true,
+      'pendingSourceConfirm': msg.pendingSourceConfirm === true
+    };
+    const rankOptions = {
+      'context': context,
+      ...(msg.topK !== undefined ? { 'topK': msg.topK } : {})
+    };
+    const services = ActiveServices.get();
+    let classification = MyrmSkillIndex.classifyLexical(msg.queryText, rankOptions);
+
+    if (services !== null) {
+      try {
+        if (myrmSkillVectors?.indexHash !== MyrmSkillIndex.indexHash) {
+          const vectors = await services.embedder.embedBatch(MyrmSkillIndex.documents.map((doc) => { const result = doc.text;
+            return result; }));
+          myrmSkillVectors = {
+            'indexHash': MyrmSkillIndex.indexHash,
+            'vectors': MyrmSkillIndex.documents.map((doc, index) => {
+              return {
+                'capabilityName': doc.capabilityName,
+                'vector': vectors[index] ?? []
+              };
+            })
+          };
+        }
+        const cachedVectors = myrmSkillVectors;
+        if (cachedVectors === null) { throw new Error('MYRM skill vectors unavailable'); }
+        const queryVector = await services.embedder.embed(msg.queryText);
+        classification = MyrmSkillIndex.classifyVector(
+          msg.queryText,
+          queryVector,
+          cachedVectors.vectors,
+          rankOptions
+        );
+      } catch {
+        classification = MyrmSkillIndex.classifyLexical(msg.queryText, rankOptions);
+      }
+    }
+
+    ctx.postMessage({
+      'capabilityNames': [...classification.capabilityNames],
+      'hits': classification.hits.map((hit) => {
+        return {
+          'capabilityName': hit.capabilityName,
+          'cosineScore': hit.cosineScore,
+          'lexicalScore': hit.lexicalScore,
+          'score': hit.score
+        };
+      }),
+      'indexHash': MyrmSkillIndex.indexHash,
+      'method': classification.method,
+      'queryId': msg.queryId,
+      'type': 'myrm:intent:result'
+    } satisfies Protocol.MyrmIntentResultMsgType);
   }
 }
 
@@ -2298,7 +2770,7 @@ class GraphQueryHandler {
       'nodesExplored': 0
     };
     try {
-      subgraph = await GraphQuery.handle(msg, services.graphStore);
+      subgraph = await GraphQuery.handle(msg, services.graphStore, Query.graphRecordFilter(msg, services));
     } catch { /* default empty subgraph */ }
 
     ctx.postMessage({
@@ -2352,7 +2824,26 @@ class ViewportRecordsHandler {
       }
     } catch { /* fall through with whatever points were collected before the throw */ }
 
-    const windowed = ViewportRecordsCap.apply(points);
+    // Optional absolute-date-window filter over each record's own occurredAtUtc
+    // (F-map date-range slider). null/undefined dateWindow leaves points
+    // byte-for-byte unchanged from today — no filtering. A record whose
+    // occurredAtUtc is null, or whose parse yields non-finite, is excluded
+    // once a window is active — its date is unknown, so it can't honestly be
+    // included in a date-filtered result.
+    let filteredPoints = points;
+    if (msg.dateWindow !== null && msg.dateWindow !== undefined) {
+      const windowStart = msg.dateWindow.start ?? -Infinity;
+      const windowEnd = msg.dateWindow.end ?? Infinity;
+      filteredPoints = points.filter((point) => {
+        if (point.occurredAtUtc === null) { return false; }
+        const iso = new Date(point.occurredAtUtc).getTime();
+        const tsMs = Number.isFinite(iso) ? iso : Number(point.occurredAtUtc);
+        if (!Number.isFinite(tsMs)) { return false; }
+        return tsMs >= windowStart && tsMs <= windowEnd;
+      });
+    }
+
+    const windowed = ViewportRecordsCap.apply(filteredPoints);
 
     ctx.postMessage({
       'points': windowed.points,
@@ -2576,6 +3067,10 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     void QueryErrorGuard.run(workerContext, msg.queryId, 'ask', () => { const result = SemanticQuery.handle(msg, workerContext); return result; });
     return;
   }
+  if (msg.type === 'myrm:intent:query') {
+    void MyrmIntentQuery.handle(msg, workerContext);
+    return;
+  }
   if (msg.type === 'insight:query') {
     void QueryErrorGuard.run(workerContext, msg.queryId, 'insight', () => { const result = InsightQuery.handle(msg, workerContext); return result; });
     return;
@@ -2621,8 +3116,16 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     return;
   }
   if (msg.type === 'timeline:query') {
-    lastTimelineQueryId = msg.queryId;
+    lastTimelineQuery = msg;
     void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = TimelineQueryHandler.handle(msg, workerContext); return result; });
+    return;
+  }
+  if (msg.type === 'pockets:windowed') {
+    void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = WindowedPocketsQueryHandler.handle(msg, workerContext); return result; });
+    return;
+  }
+  if (msg.type === 'pockets:geohash-lod') {
+    void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = GeohashLodQueryHandler.handle(msg, workerContext); return result; });
     return;
   }
   if (msg.type === 'experiment:query') {

@@ -26,6 +26,8 @@ export function TripsToggle(): React.JSX.Element {
   let label: string;
   if (tripsPending) {
     label = 'loading trips…';
+  } else if (tripsVisible && trips.length === 0) {
+    label = 'no click→lead pairs';
   } else if (tripsVisible) {
     label = `hide motion (${trips.length} trips)`;
   } else {
@@ -34,8 +36,8 @@ export function TripsToggle(): React.JSX.Element {
 
   return (
     <MapOverlayControl
+      embedded
       className={tripsVisible ? 'border-[var(--primary)]' : ''}
-      position='right'
     >
       <Button
         className={`h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap ${tripsVisible ? 'text-[var(--primary)]' : 'text-[var(--foreground)]'}`}

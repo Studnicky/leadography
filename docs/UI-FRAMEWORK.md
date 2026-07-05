@@ -4,7 +4,7 @@
 > [ARCHITECTURE](./ARCHITECTURE.md) · [FRONTEND](./FRONTEND.md)). This document is the
 > build descriptor for adopting a full component framework across the entire UI and
 > driving every surface — chrome, map, charts, drilldown, Myrm — from one
-> user-selectable palette.
+> user-selectable seed palette.
 >
 > **Build standard:** the UI is fully built on the kit's framework (React 19 + Vite +
 > Tailwind v4 + shadcn/ui primitives, the `shadcn-admin` kit as the template base). The
@@ -28,8 +28,8 @@
 > the null-palette window); `LeadoMap` DOM surfaces use CSS custom properties. The role
 > schema includes all map and heat-ramp tokens plus `map-drilldown-scope` and `map-trips`.
 > All 21 panels in `src/app/panels/` remain bare semantic HTML — the restyle to shadcn
-> primitives is Wave 3. `DrilldownPanel` is a bespoke recursive tree pending replacement
-> by a TanStack table (§4.4).
+> primitives is Wave 3. `DrilldownPanel` is a bespoke recursive execution tree, owned
+> by the left-rail Drilldown surface (§4.4).
 
 ## 1. Stance
 
@@ -85,18 +85,18 @@ the same shape as the existing union:
 
 | Field | Type | Purpose |
 |---|---|---|
-| `theme` | `{ seed: string; mode: 'dark' \| 'light'; schema: string }` | The user's palette selection (seed color, mode, role-schema name). |
+| `theme` | `{ mode: 'dark' \| 'light'; schema: 'leadography'; seeds: string[] }` | The user's palette selection. `schema` is canonicalized; direct hex seeds drive variation. |
 | `palette` | `PaletteArtifact \| null` | Derived palette (see §5.3): `{ cssVars, map, rgba }`. `null` until first derivation. |
 | `ui.sidebarOpen` | `boolean` | Left-rail open state (replaces `SidebarProvider` internal state). |
 | `ui.commandOpen` | `boolean` | ⌘K palette open state (replaces `SearchProvider`). |
-| `ui.bottomTab` | `'drilldown' \| 'rejects' \| 'data-gaps' \| 'anomalies' \| 'experiments'` | Active bottom tab. |
+| `ui.bottomTab` | `'pockets' \| 'insights' \| 'rejects' \| 'data-gaps' \| 'anomalies' \| 'experiments' \| 'tuning'` | Active bottom tab. Drilldown is left-rail only. |
 | `tableViews` | `Record<string, TableViewState>` | Per-table sorting/filters/pagination/selection/expansion, keyed by table id (drilldown, rejects, anomalies, …). Makes tables controlled (§4.4). |
 
 **`AppEvent` additions** (discriminated on `type`, exact-optional typing as the rest)
 
 | Event | Payload | Reducer behavior |
 |---|---|---|
-| `SET_THEME` | `{ seed; mode; schema? }` | Store `theme`; emit `derivePalette` effect. |
+| `SET_THEME` | `{ mode; seeds?; seed? }` | Store canonical `leadography` theme seeds; emit `derivePalette` effect. |
 | `PALETTE_DERIVED` | `{ palette: PaletteArtifact }` | Store `palette`; emit `applyCssVars` effect. |
 | `SET_SIDEBAR` | `{ open }` | `ui.sidebarOpen = open`. |
 | `SET_COMMAND_OPEN` | `{ open }` | `ui.commandOpen = open`. |
@@ -207,44 +207,51 @@ a patch — no per-field handler ([UI-9]).
 `LeadoMap` is the only surface deck.gl owns; it is **not** shadcn. It responds to themes
 by reading numeric tuples from `palette.rgba` instead of hard-coded constants (§5.4).
 
-### 4.4 Right rail & bottom tabs
+### 4.4 Right rail, left rail, and bottom tabs
 
 | Panel | Kit primitives | Reads | Emits | RPC |
 |---|---|---|---|---|
 | `MyrmPanel` | `chats/*` (message list, composer), `ScrollArea` | agent context (`anomalies`, `config`, `pockets`); local input buffer ([UI-10]) | agent-emitted `AppEvent[]` | `queryClient.query/semantic/insight` |
-| `PocketsPanel` | `Card`, `Badge` (tiers), `ScrollArea`, selectable rows | `pockets` | `SELECT_POCKET`, `RUN_DRILLDOWN` | — |
+| `PocketsPanel` | `Card`, `Badge` (tiers), `ScrollArea`, selectable rows | `pockets`, `drilldownScope` | `SELECT_POCKET`, `RUN_DRILLDOWN` | — |
 | `EvidenceView` | `Card`, `Badge` (provenance), `Tooltip` | `evidence`, `narrative` | — | — |
-| `AskPanel` | `Input`+`Button`, `Select` (presets), `Table` | `askHits`, `insightCatalog`, `insightResult` | `ASK_SEMANTIC`, `RUN_INSIGHT` | — |
-| `DrilldownPanel` | `data-table` (controlled) + `Collapsible` for tree | `drilldownTree`, `tableViews.drilldown` | `SET_GROUP_BY`, `TABLE_VIEW_CHANGED`, `CLOSE_DRILLDOWN` | — |
-| `RejectPanel` | `data-table` (controlled) | `rejects`, `tableViews.rejects` | `TABLE_VIEW_CHANGED` | — |
-| `DataGapPanel` | `Alert`, `Card` list | `dataGaps`, `dataGlobalWarnings`, `lowSamplePocketIds` | — | — |
-| `AnomalyPanel` | `data-table` (controlled) | `anomalies`, `tableViews.anomalies` | `TABLE_VIEW_CHANGED` | — |
-| `ExperimentsPanel` | `Card`, `data-table` | `experimentResult`, `experimentPending` | `RUN_EXPERIMENT`, `TABLE_VIEW_CHANGED` | — |
+| `AskPanel` | `Input`+`Button`, `Select` (presets), `Table`, `InsightChart` | `askHits`, `insightCatalog`, `insightResult`, `drilldownScope` | `ASK_SEMANTIC`, `RUN_INSIGHT`, `RUN_DRILLDOWN` | — |
+| `DrilldownControlsPanel` / `DrilldownPanel` | `Button`, `Select`, `MultiSelect`, `Switch`, bespoke recursive tree | `drilldownConfig`, `drilldownTree`, `drilldownDiscovery`, `drilldownScope` | `RUN_DRILLDOWN`, `SET_GROUP_BY`, `SET_DRILLDOWN_DATE_RANGE`, `RESET_DRILLDOWN` | `query:drilldown` |
+| `RejectPanel` | `data-table` (controlled), `RejectChart` | `rejects`, `tableViews.rejects`, `drilldownScope` | `TABLE_VIEW_CHANGED`, `RUN_DRILLDOWN` | — |
+| `DataGapPanel` | `Alert`, `Card` list, `DataGapChart` | `dataGaps`, `dataGlobalWarnings`, `lowSamplePocketIds`, `drilldownScope` | `RUN_DRILLDOWN` | — |
+| `AnomalyPanel` | `data-table` (controlled), `AnomalyChart` | `anomalies`, `tableViews.anomalies`, `drilldownScope` | `TABLE_VIEW_CHANGED`, `RUN_DRILLDOWN` | — |
+| `ExperimentsPanel` | `Card`, `data-table`, `ExperimentsChart` | `experimentResult`, `experimentPending`, `drilldownScope` | `RUN_EXPERIMENT`, `RUN_DRILLDOWN`, `TABLE_VIEW_CHANGED` | — |
 
-All tables consume the §3 controlled adapter and the shared `TABLE_VIEW_CHANGED` event;
-their view state lives in `tableViews[id]`. Myrm reuses the kit's chat layout but its data
-is the agent transcript (the agent returns `{ events, answer, transcript }`; events are
-dispatched directly, as today).
+Table panels consume the §3 controlled adapter and the shared `TABLE_VIEW_CHANGED`
+event; their view state lives in `tableViews[id]` and applies only to presentation
+over rows already narrowed by drilldown. Drilldown controls live in the
+left rail and apply scope, grouping, filtering, date ranges, and sorting immediately. The
+bottom Drilldown readout renders the derived metrics, retention status, export,
+and grouped result tree; it is not a second drilldown control surface. Consumer
+chart and row selections dispatch `RUN_DRILLDOWN` with pocket, pocket-set, or
+projection metadata so map, graph, and drawer rows share one scope. Myrm reuses the kit's chat layout but its data is the agent
+transcript (the agent returns `{ events, answer, transcript }`; events are dispatched
+directly, as today).
 
 ### 4.5 Theme picker (new panel)
 
 A new `ThemePanel` (settings-style, built from the kit's `appearance` form): a seed-color
-input, a mode toggle (dark/light), and named presets. It dispatches a single `SET_THEME`.
+input and a mode toggle (dark/light). It dispatches a single `SET_THEME`.
 This replaces the kit's `appearance-form` + `theme-provider` + `font-provider`.
 
 ## 5. Theming — one engine, every surface
 
-The palette is derived by **iridis** (`@studnicky/iridis`), an OKLCH-native, contrast-enforced
-palette engine that runs in-browser (its own docs site runs the engine client-side). One
-role schema expresses the leadography taxonomy; one `engine.run()` per theme change
-produces everything.
+The palette is derived by **iridis** (`@studnicky/iridis`), an OKLCH-native,
+contrast-enforced palette engine that runs in-browser (its own docs site runs the
+engine client-side). One canonical Leadography role schema expresses the UI taxonomy;
+one `engine.run()` per direct hex-seed change produces everything.
 
-### 5.1 The taxonomy (depth-of-palette via role schemas)
+### 5.1 The taxonomy (depth-of-palette via canonical roles)
 
-iridis role schemas express depth the way json-tology's configs do: a small set of seed
-colors expands into a *taxonomy of semantic roles*, each role constrained in OKLCH space
-and contrast-enforced, with deeper roles `derivedFrom` a parent. Leadography's schema has
-four families:
+iridis role definitions express depth the way json-tology's configs do: a small set
+of user-selected hex seed colors expands into a *taxonomy of semantic roles*, each
+role constrained in OKLCH space and contrast-enforced, with deeper roles `derivedFrom`
+a parent. Leadography exposes direct seed selection only; the canonical schema has four
+families:
 
 1. **Chrome** — named **exactly** as shadcn token names so the emitted block drops
    straight into `:root` with no alias layer: `background`, `foreground`, `card`,
@@ -367,8 +374,8 @@ accessor against the core `ColorRecordInterface` when implementing.)*
   layers rebuild with the new tuples — the map tracks the theme.
 - **Myrm:** DOM/shadcn; reads CSS vars automatically.
 
-The result satisfies the requirement directly: **the color scheme is user-selectable
-(seed + mode + presets), and every element — chrome, map, drilldown charts, Myrm —
+The result satisfies the requirement directly: **the palette is user-selectable
+(direct hex seeds + mode), and every element — chrome, map, consumer charts, Myrm —
 responds to the change**, because there is exactly one palette and two delivery channels
 (CSS vars for DOM, numeric tuples for deck.gl), both fed by one engine run dispatched as
 an FSM event.

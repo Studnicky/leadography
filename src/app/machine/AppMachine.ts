@@ -13,6 +13,7 @@ import type { FsmStepType } from '@studnicky/fsm';
 import { StateMachine } from '@studnicky/fsm';
 
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
+import type { SharedDataFilterCombinedType } from '../lib/SharedDataFilterCombinedType.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
@@ -22,8 +23,10 @@ import type { SourceDetectionType } from './SourceDetectionType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
 import type { ToastType } from './ToastType.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -44,6 +47,113 @@ const REJECTS_CAP = 500;
 // this-many runs across all analysis types combined.
 const EXPERIMENT_HISTORY_CAP = 20;
 
+type DrilldownFilterRuleType = NonNullable<DrillDownConfig.Type['filter']>[number];
+type DrilldownDateFilterRuleType = Extract<DrilldownFilterRuleType, { 'type': 'date' }>;
+
+function isDateFilterRule(rule: DrilldownFilterRuleType): rule is DrilldownDateFilterRuleType {
+  return rule.type === 'date';
+}
+
+function msOfIso(value: string | undefined): number | null {
+  if (value === undefined) { return null; }
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function dateWindowFromConfig(config: DrillDownConfig.Type): AppStateType['dateWindow'] {
+  const rule = config.filter?.find(isDateFilterRule) ?? null;
+  if (rule === null) {
+    return { 'end': null, 'start': null };
+  }
+  return {
+    'end': msOfIso(rule.max),
+    'start': msOfIso(rule.min)
+  };
+}
+
+function drilldownDateWindow(tree: Protocol.DrilldownGroupNodeType | null, config: DrillDownConfig.Type): AppStateType['dateWindow'] {
+  const configured = dateWindowFromConfig(config);
+  if (configured.start !== null || configured.end !== null) {
+    return configured;
+  }
+  const bounds = DrilldownScope.dateWindow(tree);
+  return bounds.start === null || bounds.end === null ? { 'end': null, 'start': null } : bounds;
+}
+
+function drilldownFilterState(scope: Protocol.DrilldownScopeType | null): SharedDataFilterCombinedType {
+  const result = DrilldownScope.filterState(scope);
+  return result;
+}
+
+function firstDiscoveredDateProperty(state: AppStateType): string | null {
+  const property = state.drilldownDiscovery?.availableProperties.find((candidate) => {
+    return candidate.type === 'date' && candidate.bounds?.type === 'date';
+  });
+  return property?.name ?? null;
+}
+
+function dateFilterProperty(state: AppStateType, requested: string | null): string | null {
+  if (requested !== null) {
+    return requested;
+  }
+  const existing = state.drilldownConfig.filter?.find(isDateFilterRule);
+  return existing?.property ?? firstDiscoveredDateProperty(state);
+}
+
+function withoutDateFilters(config: DrillDownConfig.Type, property: string | null): DrillDownConfig.Type {
+  const retained = (config.filter ?? []).filter((filter) => {
+    return filter.type !== 'date' || (property !== null && filter.property !== property);
+  });
+  if (retained.length === 0) {
+    const { 'filter': _ignored, ...rest } = config;
+    return rest;
+  }
+  return { ...config, 'filter': retained };
+}
+
+function withDateRange(config: DrillDownConfig.Type, property: string, start: number | null, end: number | null): DrillDownConfig.Type {
+  const base = withoutDateFilters(config, property);
+  if (start === null && end === null) {
+    return base;
+  }
+  const rule: DrilldownDateFilterRuleType = {
+    'property': property,
+    'type': 'date'
+  };
+  if (start !== null) {
+    rule.min = new Date(start).toISOString();
+  }
+  if (end !== null) {
+    rule.max = new Date(end).toISOString();
+  }
+  return {
+    ...base,
+    'filter': [...(base.filter ?? []), rule]
+  };
+}
+
+function drilldownQueryStep(state: AppStateType, queryId: string, scope: Protocol.DrilldownScopeType, config: DrillDownConfig.Type): FsmStepType<AppStateType, AppEffectType> {
+  const message: Protocol.QueryMsgType = {
+    'drilldownConfig': config,
+    'queryId': queryId,
+    'queryVariant': 'drilldown',
+    'scope': scope,
+    'type': 'query'
+  };
+  return {
+    'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+    'state': {
+      ...state,
+      'dateWindow': { 'end': null, 'start': null },
+      'drilldownConfig': config,
+      'drilldownDiscovery': null,
+      'drilldownPendingQueryId': queryId,
+      'drilldownScope': scope,
+      'drilldownStatus': { 'queryId': queryId, 'status': 'loading' }
+    }
+  };
+}
+
 // ── Initial state factory ──────────────────────────────────────────────────
 
 class InitialState {
@@ -58,11 +168,14 @@ class InitialState {
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
+      'dateWindow': { 'end': null, 'start': null },
+      'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownCounters': null,
+      'drilldownDiscovery': null,
       'drilldownMapScope': null,
       'drilldownPendingQueryId': null,
-      'drilldownPocketId': null,
       'drilldownRetainedCount': null,
+      'drilldownScope': DrilldownScope.all(),
       'drilldownStatus': { 'status': 'idle' },
       'drilldownTree': null,
       'evidence': { 'status': 'idle' },
@@ -72,6 +185,7 @@ class InitialState {
       'experimentResult': null,
       'experimentStatus': { 'status': 'idle' },
       'genConfig': GenConfigEntity.DEFAULTS,
+      'geohashLod': { 'coarse': false, 'fine': false },
       'graphFocusRequest': null,
       'groupBy': [],
       'ingestProgress': new Map(),
@@ -79,6 +193,7 @@ class InitialState {
       'insightPendingPreset': null,
       'insightResult': null,
       'insightStatus': { 'status': 'idle' },
+      'layerVisibility': { 'arcs': true, 'drilldownScope': true, 'heatmap': true },
       'llmBackendCommand': null,
       'lowSamplePocketIds': new Set<string>(),
       'mapMode': '2d',
@@ -94,13 +209,11 @@ class InitialState {
       'pockets': new Map(),
       'recordCount': 0,
       'rejects': [],
-      'selectedDaypart': null,
       'selectedPocketId': null,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'tableViews': {},
       'theme': { 'mode': 'dark', 'schema': 'leadography', 'seeds': [...ColorSeed.DEFAULT_SEEDS] },
       'thresholds': ConfigEntity.CONFIG_DEFAULTS.tierThresholds,
-      'tierFilter': { 'poison': true, 'scale': true, 'uncertain': true, 'watchlist': true },
       'timeline': null,
       'timelineStatus': { 'status': 'idle' },
       'toasts': [],
@@ -108,7 +221,7 @@ class InitialState {
       'trips': [],
       'tripsPending': false,
       'tripsVisible': false,
-      'ui': { 'bottomTab': 'drilldown' },
+      'ui': { 'bottomTab': 'pockets' },
       'variant': 'empty'
     };
   }
@@ -234,7 +347,10 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'CLEAR': (state) => {return {
-    'effects': [{ 'message': { 'type': 'clear' }, 'variant': 'sendWorker' }],
+    'effects': [
+      { 'message': { 'type': 'clear' }, 'variant': 'sendWorker' },
+      { 'variant': 'myrmClearContext' }
+    ],
     'state': { ...state, 'cameraTarget': null }
   };},
 
@@ -253,27 +369,13 @@ const REDUCERS: ReducerMapType = {
       'insightCatalog': state.insightCatalog,
       'mapMode': state.mapMode,
       'mapReady': state.mapReady,
-      'palette': null,
+      'palette': state.palette,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'theme': state.theme,
       'thresholds': state.thresholds
       // drilldownMapScope, timeline, playState, playCursorMs all reset by InitialState.make()
-    }
-  };},
-
-  'CLOSE_DRILLDOWN': (state) => {return {
-    'effects': [],
-    'state': {
-      ...state,
-      'drilldownCounters': null,
-      'drilldownMapScope': null,
-      'drilldownPendingQueryId': null,
-      'drilldownPocketId': null,
-      'drilldownRetainedCount': null,
-      'drilldownStatus': { 'status': 'idle' },
-      'drilldownTree': null
     }
   };},
 
@@ -352,12 +454,18 @@ const REDUCERS: ReducerMapType = {
       'effects': [],
       'state': {
         ...state,
+        'dateWindow': drilldownDateWindow(payload.groupRoot, state.drilldownConfig),
+        'drilldownConfig': payload.discovery.selectedGrouping.length > 0
+          ? DrilldownScope.configForGrouping(payload.discovery.selectedGrouping, state.drilldownConfig)
+          : state.drilldownConfig,
         'drilldownCounters': payload.counters,
+        'drilldownDiscovery': payload.discovery,
         'drilldownMapScope': null,
-        'drilldownPocketId': payload.pocketId,
         'drilldownRetainedCount': payload.retainedCount,
+        'drilldownScope': payload.scope,
         'drilldownStatus': { 'status': 'ready' },
-        'drilldownTree': payload.groupRoot
+        'drilldownTree': payload.groupRoot,
+        'groupBy': payload.discovery.selectedGrouping
       }
     };
   },
@@ -633,7 +741,12 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'REQUEST_TIMELINE': (state, event) => {
-    const message: Protocol.TimelineQueryMsgType = { 'queryId': event.queryId, 'type': 'timeline:query' };
+    const message: Protocol.TimelineQueryMsgType = {
+      'drilldownConfig': state.drilldownConfig,
+      'queryId': event.queryId,
+      'scope': state.drilldownScope ?? DrilldownScope.all(),
+      'type': 'timeline:query'
+    };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
       'state': { ...state, 'timelineStatus': { 'queryId': event.queryId, 'status': 'loading' } }
@@ -648,27 +761,56 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
+  'RESET_DRILLDOWN': (state, event) => {
+    const scope = DrilldownScope.all();
+    const drilldownConfig = DrillDownConfig.DEFAULT;
+    const resetState: AppStateType = {
+      ...state,
+      'dateWindow': { 'end': null, 'start': null },
+      'drilldownConfig': drilldownConfig,
+      'drilldownCounters': null,
+      'drilldownDiscovery': null,
+      'drilldownMapScope': null,
+      'drilldownRetainedCount': null,
+      'drilldownScope': scope,
+      'drilldownTree': null,
+      'groupBy': []
+    };
+    if (state.recordCount <= 0) {
+      return {
+        'effects': [],
+        'state': {
+          ...resetState,
+          'drilldownPendingQueryId': null,
+          'drilldownStatus': { 'status': 'idle' }
+        }
+      };
+    }
+    const message: Protocol.QueryMsgType = {
+      'drilldownConfig': drilldownConfig,
+      'queryId': event.queryId,
+      'queryVariant': 'drilldown',
+      'scope': scope,
+      'type': 'query'
+    };
+    return {
+      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
+      'state': {
+        ...resetState,
+        'drilldownPendingQueryId': event.queryId,
+        'drilldownStatus': { 'queryId': event.queryId, 'status': 'loading' }
+      }
+    };
+  },
+
   'RETUNE': (state) => {return {
     'effects': [{ 'message': { 'signals': state.config.signals, 'thresholds': state.thresholds, 'type': 'retune' }, 'variant': 'sendWorker' }],
     'state': state
   };},
 
   'RUN_DRILLDOWN': (state, event) => {
-    const message: Protocol.QueryMsgType = {
-      'drilldownConfig': event.drilldownConfig,
-      'pocketId': event.pocketId,
-      'queryId': event.queryId,
-      'queryVariant': 'drilldown',
-      'type': 'query'
-    };
-    return {
-      'effects': [{ 'message': message, 'variant': 'sendWorker' }],
-      'state': {
-        ...state,
-        'drilldownPendingQueryId': event.queryId,
-        'drilldownStatus': { 'queryId': event.queryId, 'status': 'loading' }
-      }
-    };
+    const result = drilldownQueryStep(state, event.queryId, event.scope, event.drilldownConfig);
+    return result;
   },
 
   'RUN_EXPERIMENT': (state, event) => {
@@ -797,14 +939,62 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'SET_DAYPART': (state, event) => {return {
+  'SET_DRILLDOWN_DATE_RANGE': (state, event) => {
+    const property = dateFilterProperty(state, event.property);
+    if (property === null) {
+      return { 'effects': [], 'state': state };
+    }
+    const nextConfig = withDateRange(state.drilldownConfig, property, event.start, event.end);
+    const scope = state.drilldownScope ?? DrilldownScope.all();
+    if (state.recordCount <= 0) {
+      return {
+        'effects': [],
+        'state': {
+          ...state,
+          'dateWindow': { 'end': event.end, 'start': event.start },
+          'drilldownConfig': nextConfig
+        }
+      };
+    }
+    const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
+    return result;
+  },
+
+  'SET_GEOHASH_LOD': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'selectedDaypart': event.daypart }
+    'state': {
+      ...state,
+      // Named keys only (no computed [event.level] property) — same
+      // monomorphic-shape convention as SET_LAYER_VISIBILITY/SET_TIER_FILTER.
+      'geohashLod': {
+        'coarse': event.level === 'coarse' ? event.visible : state.geohashLod.coarse,
+        'fine': event.level === 'fine' ? event.visible : state.geohashLod.fine
+      }
+    }
   };},
 
-  'SET_GROUP_BY': (state, event) => {return {
+  'SET_GROUP_BY': (state, event) => {
+    const nextConfig = DrilldownScope.configForGrouping(event.groupBy, state.drilldownConfig);
+    const nextState = { ...state, 'groupBy': event.groupBy };
+    if (state.recordCount <= 0) {
+      return { 'effects': [], 'state': { ...nextState, 'drilldownConfig': nextConfig } };
+    }
+    const result = drilldownQueryStep(nextState, event.queryId, state.drilldownScope ?? DrilldownScope.all(), nextConfig);
+    return result;
+  },
+
+  'SET_LAYER_VISIBILITY': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'groupBy': event.groupBy }
+    'state': {
+      ...state,
+      // Named keys only (no computed [event.layer] property) — same
+      // monomorphic-shape convention as the tier-selection reducer.
+      'layerVisibility': {
+        'arcs': event.layer === 'arcs' ? event.visible : state.layerVisibility.arcs,
+        'drilldownScope': event.layer === 'drilldownScope' ? event.visible : state.layerVisibility.drilldownScope,
+        'heatmap': event.layer === 'heatmap' ? event.visible : state.layerVisibility.heatmap
+      }
+    }
   };},
 
   'SET_LLM_BACKEND': (state, event) => {return {
@@ -819,6 +1009,23 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': { ...state, 'mapMode': event.mode }
   };},
+
+  'SET_SHARED_FILTER': (state, event) => {
+    const current = drilldownFilterState(state.drilldownScope);
+    const scope = DrilldownScope.fromFilterState({
+      'country': event.dimension === 'country' ? event.values : current.country,
+      'device': event.dimension === 'device' ? event.values : current.device,
+      'geo': event.dimension === 'geo' ? event.values : current.geo,
+      'source': event.dimension === 'source' ? event.values : current.source,
+      'tier': current.tier
+    });
+    const nextConfig = DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
+    if (state.recordCount <= 0) {
+      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope } };
+    }
+    const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
+    return result;
+  },
 
   'SET_THEME': (state, event) => {
     const schema = event.schema ?? state.theme.schema;
@@ -838,20 +1045,27 @@ const REDUCERS: ReducerMapType = {
     }
   };},
 
-  'SET_TIER_FILTER': (state, event) => {return {
-    'effects': [],
-    'state': {
-      ...state,
-      // Named keys only (no computed [event.tier] property) — keeps every
-      // tierFilter object the same monomorphic shape for V8.
-      'tierFilter': {
-        'poison': event.tier === 'poison' ? event.enabled : state.tierFilter.poison,
-        'scale': event.tier === 'scale' ? event.enabled : state.tierFilter.scale,
-        'uncertain': event.tier === 'uncertain' ? event.enabled : state.tierFilter.uncertain,
-        'watchlist': event.tier === 'watchlist' ? event.enabled : state.tierFilter.watchlist
+  'SET_TIER_FILTER': (state, event) => {
+    const current = drilldownFilterState(state.drilldownScope);
+    const scope = DrilldownScope.fromFilterState({
+      'country': current.country,
+      'device': current.device,
+      'geo': current.geo,
+      'source': current.source,
+      'tier': {
+        'poison': event.tier === 'poison' ? event.enabled : current.tier.poison,
+        'scale': event.tier === 'scale' ? event.enabled : current.tier.scale,
+        'uncertain': event.tier === 'uncertain' ? event.enabled : current.tier.uncertain,
+        'watchlist': event.tier === 'watchlist' ? event.enabled : current.tier.watchlist
       }
+    });
+    const nextConfig = DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
+    if (state.recordCount <= 0) {
+      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope } };
     }
-  };},
+    const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
+    return result;
+  },
 
   'SET_TRIPS_VISIBLE': (state, event) => {return {
     'effects': [],

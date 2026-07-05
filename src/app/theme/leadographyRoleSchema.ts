@@ -14,8 +14,8 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     // background, card/popover-level surface, and the raised/elevated
     // surface) — declared background-first since it's always the more
     // extreme endpoint of the surface family in both framings, which keeps
-    // EnforceContrast's sequential nudging safe (see RoleSchemaFallback.merge
-    // JSDoc for the ordering rationale).
+    // EnforceContrast's sequential nudging safe by ordering the broadest
+    // surface pair first.
     { 'algorithm': 'wcag21', 'background': 'background',     'foreground': 'muted-foreground', 'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'surface',        'foreground': 'muted-foreground', 'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'surface-raised', 'foreground': 'muted-foreground', 'minRatio': 7.0 },
@@ -41,6 +41,25 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'tier-watchlist',     'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'severity-critical', 'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'severity-critical', 'minRatio': 7.0 },
+    // Tailwind's `--color-destructive` theme token aliases `--severity-critical`
+    // (src/app/styles/index.css) so every destructive button/badge surface is
+    // this exact role, not the schema's separate `destructive` role (that one
+    // only backs MyrmSprite's decorative iris gradient, never text) — the
+    // pair is declared against the role that is actually the rendered
+    // background, and ordered after severity-critical's own pairs above so
+    // it nudges against severity-critical's final resolved value.
+    { 'algorithm': 'wcag21', 'background': 'severity-critical', 'foreground': 'destructive-foreground', 'minRatio': 7.0 },
+    // Geohash-LOD cell count labels render as TextLayer glyphs directly on
+    // the map-geohash-coarse/map-geohash-fine badge fills (LeadoLayerFactory
+    // .geohashLodCells) — a dedicated label role (not the chrome `foreground`)
+    // so nudging it to clear these two badge fills can never perturb the
+    // app-wide text/background guarantee declared above. Both badge fills
+    // sit at a deliberately mid lightness (accent chips, not near-black/
+    // near-white surfaces) so no single flat text color can reach 7:1
+    // against them — same physical constraint as the chart-mark pairs below,
+    // so this pair uses the same UI-component floor (3:1), not the text floor.
+    { 'algorithm': 'wcag21', 'background': 'map-geohash-coarse', 'foreground': 'geohash-lod-label', 'minRatio': 3.0 },
+    { 'algorithm': 'wcag21', 'background': 'map-geohash-fine',   'foreground': 'geohash-lod-label', 'minRatio': 3.0 },
     { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'severity-high',      'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'surface',    'foreground': 'severity-high',      'minRatio': 7.0 },
     { 'algorithm': 'wcag21', 'background': 'background', 'foreground': 'severity-medium',   'minRatio': 7.0 },
@@ -177,6 +196,18 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'lightnessRange': [0.42, 0.58],
       'name': 'destructive',
       'required': true
+    },
+    {
+      // Text rendered on `severity-critical` (the role Tailwind's
+      // `--color-destructive` actually aliases — see the contrastPairs
+      // comment above), not on `destructive` itself. Near-black chroma/
+      // lightness so the L-only contrast nudge isn't gamut-capped, same
+      // reasoning as primary-foreground/accent-foreground.
+      'chromaRange':    [0, 0.02],
+      'derivedFrom':    'severity-critical',
+      'intent': 'onAccent',
+      'lightnessRange': [0.04, 0.16],
+      'name': 'destructive-foreground'
     },
     {
       'chromaRange':    [0, 0.02],
@@ -487,18 +518,26 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     },
     // ── Map + heat ramps ─────────────────────────────────────────────────────
     {
-      'chromaRange':    [0.02, 0.08],
+      'chromaRange':    [0.02, 0.06],
+      'derivedFrom':    'background',
+      'hueOffset':      235,
+      'intent': 'background',
+      'lightnessRange': [0.42, 0.52],
+      'name': 'map-density'
+    },
+    {
+      'chromaRange':    [0.08, 0.12],
       'derivedFrom':    'background',
       'hueOffset':      220,
       'intent': 'background',
-      'lightnessRange': [0.20, 0.26],
+      'lightnessRange': [0.28, 0.34],
       'name': 'map-ocean'
     },
     {
-      'chromaRange':    [0.01, 0.04],
+      'chromaRange':    [0.07, 0.11],
       'derivedFrom':    'background',
       'intent': 'background',
-      'lightnessRange': [0.28, 0.34],
+      'lightnessRange': [0.40, 0.48],
       'name': 'map-land'
     },
     {
@@ -522,6 +561,36 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
       'intent': 'accent',
       'lightnessRange': [0.60, 0.76],
       'name': 'map-trips'
+    },
+    {
+      'chromaRange':    [0.14, 0.22],
+      'derivedFrom':    'primary',
+      'hueOffset':      50,
+      'intent': 'accent',
+      'lightnessRange': [0.45, 0.58],
+      'name': 'map-geohash-coarse'
+    },
+    {
+      'chromaRange':    [0.08, 0.16],
+      'derivedFrom':    'primary',
+      'hueOffset':      300,
+      'intent': 'accent',
+      'lightnessRange': [0.62, 0.76],
+      'name': 'map-geohash-fine'
+    },
+    {
+      // Count-label text drawn on top of both geohash-LOD badge fills
+      // (map-geohash-coarse and map-geohash-fine). Near-black chroma/
+      // lightness so the L-only contrast nudge isn't gamut-capped, same
+      // shape as destructive-foreground/primary-foreground — but paired at
+      // the 3:1 UI-component floor (see contrastPairs above), since both
+      // badge fills are mid-lightness accent chips no single flat text
+      // color can clear 7:1 against.
+      'chromaRange':    [0, 0.02],
+      'derivedFrom':    'map-geohash-coarse',
+      'intent': 'onAccent',
+      'lightnessRange': [0.04, 0.16],
+      'name': 'geohash-lod-label'
     },
     {
       'chromaRange':    [0.06, 0.12],

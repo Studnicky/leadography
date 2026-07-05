@@ -1,23 +1,16 @@
 /**
- * UploadPanel — file drag-drop / browse zone. Dispatches UPLOAD_FILES per file;
- * shows ingest progress and record-count readout from machine state.
+ * UploadPanel — file drag-drop / browse zone. Dispatches UPLOAD_FILES per file.
  *
  * @module
  */
 
 import { useRef, useState } from 'react';
 
-import { shallowEqual } from '../react/shallowEqual.js';
-import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function UploadPanel(): React.JSX.Element {
-  const { cap, ingestProgress, recordCount } = useAppSelector(
-    (s) => {return { 'cap': s.cap, 'ingestProgress': s.ingestProgress, 'recordCount': s.recordCount };},
-    shallowEqual
-  );
   const dispatch = useDispatch();
 
   const [isDragging, setIsDragging] = useState(false);
@@ -76,22 +69,6 @@ export function UploadPanel(): React.JSX.Element {
         </p>
         <p className="type-label">CSV · JSON · NDJSON · .gz — repeated uploads accumulate</p>
       </div>
-
-      {cap > 0 && (
-        <p className="type-value mt-1.5">
-          {recordCount.toLocaleString()} / {cap.toLocaleString()} cap
-        </p>
-      )}
-
-      {ingestProgress.size > 0 && (
-        <ul className="mt-1.5 space-y-0.5 list-none p-0">
-          {Array.from(ingestProgress.values()).map(u => {return (
-            <li key={u.uploadId} className="type-value">
-              {u.uploadId.slice(-12)} — {u.acceptedCount.toLocaleString()} accepted · {u.rejectCount.toLocaleString()} rejected
-            </li>
-          );})}
-        </ul>
-      )}
     </section>
   );
 }

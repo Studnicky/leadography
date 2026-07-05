@@ -13,6 +13,7 @@ import React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { Pluralize } from '../lib/Pluralize.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -170,8 +171,8 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
 // ── Public component ─────────────────────────────────────────────────────────
 
 export function EvidenceView(): React.JSX.Element {
-  const { 'evidence': ev, narrative } = useAppSelector(
-    (s) => {return { 'evidence': s.evidence, 'narrative': s.narrative };},
+  const { drilldownConfig, 'evidence': ev, groupBy, narrative } = useAppSelector(
+    (s) => {return { 'drilldownConfig': s.drilldownConfig, 'evidence': s.evidence, 'groupBy': s.groupBy, 'narrative': s.narrative };},
     shallowEqual
   );
   const dispatch = useDispatch();
@@ -181,7 +182,7 @@ export function EvidenceView(): React.JSX.Element {
   return (
     <section aria-label="Evidence">
       <h4 className='type-section'>Evidence</h4>
-      {ev.status === 'loading' && <Spinner label="Loading evidence…" />}
+      {ev.status === 'loading' && <Spinner />}
       {ev.status === 'error' && <p className='text-[var(--severity-critical)]'>Evidence failed: {ev.message}</p>}
       {ev.status === 'loaded' && (
         <>
@@ -203,7 +204,7 @@ export function EvidenceView(): React.JSX.Element {
               {' '}floor of {(Number(ev.evidence.thresholdCrossed) * 100).toFixed(0)}%
             </dd>
             <dt className='type-label'>Sample</dt>
-            <dd className='type-value'>{ev.evidence.sampleSize.toLocaleString()} records</dd>
+            <dd className='type-value'>{ev.evidence.sampleSize.toLocaleString()} {Pluralize.word(ev.evidence.sampleSize, 'record')}</dd>
             {ev.evidence.duplicateCount > 0 && (
               <>
                 <dt className='type-label'>Duplicates</dt>
@@ -218,15 +219,15 @@ export function EvidenceView(): React.JSX.Element {
               type='button'
               variant='outline'
               size='sm'
-              onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', ev.evidence.pocketId); }}
+              onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', drilldownConfig, groupBy, ev.evidence.pocketId); }}
             >
-              Run holdout test
+              Run <TermHint term="holdout">holdout</TermHint> test
             </Button>
             <Button
               type='button'
               variant='outline'
               size='sm'
-              onClick={() => { ExperimentDeepLink.open(dispatch, 'landing', ev.evidence.pocketId); }}
+              onClick={() => { ExperimentDeepLink.open(dispatch, 'landing', drilldownConfig, groupBy, ev.evidence.pocketId); }}
             >
               Compare landing pages
             </Button>

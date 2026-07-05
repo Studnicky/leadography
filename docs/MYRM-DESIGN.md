@@ -121,7 +121,7 @@ recolored per §2.
 `design/myrm-spritesheet.html` — a single self-contained file (SVG + CSS only, no deps):
 a labeled grid where each box shows Myrm in one state, captioned with the **state name**,
 its **"Used for"** line, and the **source slug** for attribution. A theme switcher
-(several iridis-derived presets) recolors every box at once to prove theme responsiveness
+using iridis seed choices recolors every box at once to prove theme responsiveness
 ([RT-7]); a control fires the one-shot reactions. It is the visual reference for this spec.
 
 ## 6. Source catalogue (attribution)

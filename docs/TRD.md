@@ -17,7 +17,8 @@ in [ARCHITECTURE.md](./ARCHITECTURE.md); the ingestion model is in
 
 The contest stack stays simple and ships in a browser:
 
-- **frontend** — map-first web app (deck.gl `MapView`/`_GlobeView`, no maplibre)
+- **frontend** — map-first web app: MapLibre vector tiles for the 2D basemap,
+  deck.gl `MapboxOverlay` for 2D data layers, and deck.gl `_GlobeView` for 3D
 - **ingestion** — drag-and-drop; CSV day-0, JSON/NDJSON first-class internally;
   streamed through a Dagonizer scatter-gather pipeline that yields partial results
 - **orchestration** — Dagonizer DAGs for the import → score → explain flow, with
@@ -45,7 +46,7 @@ For implementation decisions, in order:
 3. `@studnicky/json-tology` for canonical schemas, validation, and coercion
 4. **quadrascope** `Geohash.encode` / `H3.encode` (ported) internals for pocket bucketing
 5. **shortslop** stimulus math (ported) for traffic-quality scoring
-6. **leftovers** drilldown modules for the bottom-panel grouping
+6. **leftovers** drilldown modules for immediate left-rail controls and bottom-drawer grouped readouts
 7. **squashage** induction for unknown-CSV schema proposal
 8. `TieredGraphStore` for join-edge storage (local `src/graph/` implementation; `@noocodec/bot-graph` is unpublished and not a dependency)
 9. **worldmonitor** for map-UI interaction patterns only (AGPL — visual reference,
@@ -304,8 +305,9 @@ From `leftovers/drilldown/src/modules/` (adapted into `src/drilldown/`, zero run
 dependencies):
 
 - `DrillDown` — unified recursive multi-level grouping engine. Combines explicit
-  rules (with temporal bucketing, CIDR/semver/range/date handlers) and auto property
-  ordering into a single recursive driver. The live path in `worker.ts drilldownFromGraph`.
+  rules (with temporal bucketing, CIDR/semver/range/date handlers), auto property
+  ordering, and generic faceted discovery into a single module. The live path in
+  `worker.ts drilldownFromRetained`.
 - `DataAnalyzer.analyze(records, options)` → `{ properties, recommendedGrouping }`.
 - `matcherHandlers` / `matcherHandlersByType` — CIDR / semver / date / range
   handlers.
@@ -319,25 +321,25 @@ mistral → openrouter → ollama; the first available backend wins. The model p
 the evidence in operator language; it is never the system of record for a score.
 (See ARCHITECTURE §7.)
 
-### 10. Visualization — deck.gl MapView/\_GlobeView (worldmonitor as reference)
+### 10. Visualization — MapLibre 2D + deck.gl overlays/\_GlobeView
 
 `worldmonitor` is a visual/interaction reference, **not a code donor** — it is
 **AGPL-3.0**, so no worldmonitor code is copied. Leadography reproduces the look on
 the permissive library stack with a fresh `LeadoMap` component:
 
-- `@deck.gl/react` `<DeckGL>` with `MapView` (2D mercator) and the experimental
-  `_GlobeView` (3D globe), toggled via the `views` prop on `SET_MAP_MODE`
-- Basemap: `GeoJsonLayer` of bundled `world-atlas` country polygons over a dark-ocean
-  `SolidPolygonLayer` — **no maplibre-gl, no `@deck.gl/mapbox`, no PMTiles, no tile
-  server**
+- 2D uses `maplibre-gl` with OpenFreeMap vector tiles for land/water/boundaries and
+  `@deck.gl/mapbox` `MapboxOverlay` for Leadography data layers.
+- 3D uses deck.gl's experimental `_GlobeView` with a deck-rendered earth/country
+  fallback because the current stack does not combine MapLibre's globe projection with
+  the deck overlay path.
 - `ScatterplotLayer` nodes with pixel-clamped LOD (`radiusUnits:'meters'` +
   `radiusMinPixels`/`radiusMaxPixels`, radius ∝ √count) so nodes stay visible at any
-  zoom; `ArcLayer` flows; highlight ring for the selected pocket
-- `MAP_READY` fires from deck's `onLoad`; `FLY_TO` is gated on `mapReady`; the globe
-  reframes onto the data centroid on 3D toggle
-- Map files: `src/app/map/{LeadoMap.tsx, LeadoLayerFactory.ts, worldCountries.ts, worldAtlas.d.ts}`
-- Retired: `maplibre-gl`, `@deck.gl/mapbox`, `MapCamera`, `DarkBasemapStyle`,
-  protomaps/PMTiles basemap
+  zoom; `ArcLayer` flows; `HeatmapLayer`, `TripsLayer`, drilldown scope, pulse, record
+  LOD, geohash LOD, and highlight overlays share the same palette inputs.
+- `MAP_READY` fires when the active renderer loads; `FLY_TO` is gated on `mapReady`;
+  stage view state is cached across mode switches.
+- Map files: `src/app/map/{LeadoMap.tsx, MapLibreCanvas.tsx, LeadoLayerFactory.ts,
+  BasemapStyleTheme.ts, worldCountries.ts, worldAtlas.d.ts}`.
 
 ## Leadography domain model
 

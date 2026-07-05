@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import type { GraphCameraType } from '../../interfaces/GraphCameraType.js';
 import type { ModelPointMetaType } from '../../interfaces/ModelPointMetaType.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { GraphQuery } from '../../orchestration/GraphQuery.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { PocketLayerSelection } from '../map/PocketLayerSelection.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -47,14 +49,44 @@ const FOCUS_ZOOM = 4;
 
 export function GraphExplorer(): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { graphFocusRequest, palette, 'pockets': pocketsMap, 'stagePhase': stagePhase } = useAppSelector(
-    (s) => {return { 'graphFocusRequest': s.graphFocusRequest, 'palette': s.palette, 'pockets': s.pockets, 'stagePhase': s.stage.phase };},
+  const { drilldownConfig, drilldownScope, graphFocusRequest, groupBy, palette, 'pockets': pocketsMap, 'stagePhase': stagePhase } = useAppSelector(
+    (s) => {return {
+      'drilldownConfig': s.drilldownConfig,
+      'drilldownScope': s.drilldownScope,
+      'graphFocusRequest': s.graphFocusRequest,
+      'groupBy': s.groupBy,
+      'palette': s.palette,
+      'pockets': s.pockets,
+      'stagePhase': s.stage.phase
+    };},
     shallowEqual
   );
   const paletteRgba = palette?.rgba ?? null;
   const dispatch = useDispatch();
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+  const graphDrilldownScope = useMemo(
+    () => { return drilldownScope ?? DrilldownScope.all(); },
+    [drilldownScope]
+  );
+  const graphDrilldownConfig = useMemo(
+    () => { const result = DrilldownScope.configForGrouping(groupBy, drilldownConfig);
+      return result; },
+    [drilldownConfig, groupBy]
+  );
+  const graphFilterSignature = useMemo(
+    () => { const result = `${DrilldownScope.signature(graphDrilldownScope)}:${JSON.stringify(graphDrilldownConfig)}`;
+      return result; },
+    [graphDrilldownConfig, graphDrilldownScope]
+  );
+  const drilldownConfigRef = useRef(drilldownConfig);
+  drilldownConfigRef.current = drilldownConfig;
+  const graphDrilldownConfigRef = useRef(graphDrilldownConfig);
+  graphDrilldownConfigRef.current = graphDrilldownConfig;
+  const graphDrilldownScopeRef = useRef(graphDrilldownScope);
+  graphDrilldownScopeRef.current = graphDrilldownScope;
+  const groupByRef = useRef(groupBy);
+  groupByRef.current = groupBy;
   const stageController = useStageController();
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
@@ -64,21 +96,56 @@ export function GraphExplorer(): React.JSX.Element {
   const modelRef = useRef<GraphModel>(GraphModel.fromPockets([]));
   const accumulatedSubgraphs = useRef<Protocol.GraphSubgraphType[]>([]);
   const expandedIris = useRef<Set<string>>(new Set());
+  const fullGraphLoadedRef = useRef(false);
+  const graphFilterSignatureRef = useRef(graphFilterSignature);
   const pocketsMapRef = useRef<Map<string, Protocol.GeoSegmentMetricsType>>(new Map());
   const [selectedNode, setSelectedNode] = useState<ModelPointMetaType | null>(null);
   const selectedNodeRef = useRef<ModelPointMetaType | null>(null);
   selectedNodeRef.current = selectedNode;
   const pendingSelectionRestoreRef = useRef<string | null>(null);
+  // Construction-time-only snapshot (same rule as useCosmosGraph's own
+  // initialCameraRef) — the cached camera is only ever relevant to the very
+  // first mount's initial simulation settle.
+  const initialCameraRef = useRef(GraphViewCache.restore().camera);
+  // Holds the STABLE cameraRef object useCosmosGraph returns (never the
+  // camera value itself) so the unmount-save effect below — whose closure is
+  // fixed at mount, before `cosmosState` is non-null — can still read the
+  // live camera at cleanup time via `.current.current`.
+  const cameraRefHolderRef = useRef<React.RefObject<GraphCameraType | null> | null>(null);
   // F-U-1: the full-fidelity query below is decode-bound and can take several
   // seconds with no other indication of progress — surfaced here so a user
   // sees "Loading full graph…" instead of a silent blank canvas that reads as
   // a failure. Full lifecycle/spinner parity across every panel is F-U-8.
   const [isFullGraphLoading, setIsFullGraphLoading] = useState(false);
 
+  // The graph consumes the same drilldown scope as the map; pocket nodes are
+  // the source of truth for which graph edges can render.
   const pockets = useMemo(
-    () => { const result = Array.from(pocketsMap.values()); return result; },
-    [pocketsMap]
+    () => { const result = PocketLayerSelection.apply(Array.from(pocketsMap.values()), drilldownScope); return result; },
+    [drilldownScope, pocketsMap]
   );
+
+  const graphArgs = (entityIri: string, depth: number): Omit<Protocol.GraphQueryMsgType, 'queryId' | 'type'> => {
+    return {
+      'depth': depth,
+      'drilldownConfig': graphDrilldownConfigRef.current,
+      'entityIri': entityIri,
+      'scope': graphDrilldownScopeRef.current
+    };
+  };
+
+  useEffect(() => {
+    if (graphFilterSignatureRef.current === graphFilterSignature) { return; }
+    graphFilterSignatureRef.current = graphFilterSignature;
+    accumulatedSubgraphs.current = [];
+    expandedIris.current = new Set();
+    fullGraphLoadedRef.current = false;
+    pendingSelectionRestoreRef.current = null;
+    setSelectedNode(null);
+    modelRef.current = GraphModel.fromPockets(pockets);
+    setVersion((v) => {return v + 1;});
+    GraphViewCache.invalidate();
+  }, [graphFilterSignature, pockets]);
 
   // Rebuild model whenever pockets change, replaying all accumulated expansions
   useEffect(() => {
@@ -99,7 +166,6 @@ export function GraphExplorer(): React.JSX.Element {
   // redundant duplicate initial load. Only re-queries IRIs — never replays a
   // cached payload — so a CLEAR since the last visit naturally yields empty
   // results here (self-correcting), not phantom stale data.
-  const fullGraphLoadedRef = useRef(false);
   useEffect(() => {
     const cached = GraphViewCache.restore();
     if (!cached.fullGraphLoaded && cached.expandedIris.length === 0) { return; }
@@ -109,7 +175,7 @@ export function GraphExplorer(): React.JSX.Element {
     if (cached.fullGraphLoaded) {
       fullGraphLoadedRef.current = true;
       setIsFullGraphLoading(true);
-      queryClientRef.current.graph({ 'depth': 1, 'entityIri': GraphQuery.FULL_GRAPH_SENTINEL })
+      queryClientRef.current.graph(graphArgs(GraphQuery.FULL_GRAPH_SENTINEL, 1))
         .then((result) => {
           accumulatedSubgraphs.current.push(result.subgraph);
           modelRef.current.merge(result.subgraph);
@@ -125,7 +191,7 @@ export function GraphExplorer(): React.JSX.Element {
 
     for (const iri of cached.expandedIris) {
       expandedIris.current.add(iri);
-      queryClientRef.current.graph({ 'depth': 5, 'entityIri': iri })
+      queryClientRef.current.graph(graphArgs(iri, 5))
         .then((result) => {
           accumulatedSubgraphs.current.push(result.subgraph);
           modelRef.current.merge(result.subgraph);
@@ -138,11 +204,17 @@ export function GraphExplorer(): React.JSX.Element {
   }, []);
 
   // Save the graph's logical view state on unmount (F-T-6 step 4) — the IRI
-  // set and current selection only, never the accumulated payload — so the
-  // next mount can rehydrate via the effect above instead of starting empty.
+  // set, current selection, and camera transform, never the accumulated
+  // payload — so the next mount can rehydrate via the effect above instead
+  // of starting from zero.
   useEffect(() => {
     return () => {
-      GraphViewCache.save(expandedIris.current, fullGraphLoadedRef.current, selectedNodeRef.current);
+      GraphViewCache.save(
+        expandedIris.current,
+        fullGraphLoadedRef.current,
+        selectedNodeRef.current,
+        cameraRefHolderRef.current?.current ?? null
+      );
     };
   }, []);
 
@@ -162,7 +234,7 @@ export function GraphExplorer(): React.JSX.Element {
     fullGraphLoadedRef.current = true;
     setIsFullGraphLoading(true);
 
-    queryClientRef.current.graph({ 'depth': 1, 'entityIri': GraphQuery.FULL_GRAPH_SENTINEL })
+    queryClientRef.current.graph(graphArgs(GraphQuery.FULL_GRAPH_SENTINEL, 1))
       .then((result) => {
         accumulatedSubgraphs.current.push(result.subgraph);
         modelRef.current.merge(result.subgraph);
@@ -174,12 +246,19 @@ export function GraphExplorer(): React.JSX.Element {
       .finally(() => {
         setIsFullGraphLoading(false);
       });
-  }, [stagePhase]);
+  }, [graphFilterSignature, stagePhase]);
 
-  const cosmosState = useCosmosGraph(containerRef, modelRef.current, version, paletteRgba);
+  const cosmosState = useCosmosGraph(containerRef, modelRef.current, version, {
+    'initialCamera': initialCameraRef.current,
+    'paletteRgba': paletteRgba
+  });
   const metaRef = useRef(cosmosState?.meta ?? []);
   // Keep metaRef current on every render (no extra effect needed)
   metaRef.current = cosmosState?.meta ?? [];
+  // Keep the STABLE cameraRef object current too (see cameraRefHolderRef's
+  // doc above) — only updates while cosmosState is non-null so a transient
+  // teardown null never clobbers the last known ref.
+  if (cosmosState !== null) { cameraRefHolderRef.current = cosmosState.cameraRef; }
 
   // Once rehydration's re-queried data lands in the model (meta updates),
   // resolve the cached selection back to a real node object and restore it.
@@ -206,8 +285,12 @@ export function GraphExplorer(): React.JSX.Element {
         if (node.nodeType === 'pocket') {
           const { pocketId } = node;
           dispatchRef.current({ 'pocketId': pocketId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-          dispatchRef.current({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': pocketId, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
-          dispatchRef.current({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
+          dispatchRef.current({
+            'drilldownConfig': DrilldownScope.configForGrouping(groupByRef.current, drilldownConfigRef.current),
+            'queryId': `dd-${Date.now()}`,
+            'scope': DrilldownScope.pocket(pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [pocketId] } }),
+            'type': 'RUN_DRILLDOWN'
+          });
         }
 
         const seed = node.nodeType === 'pocket'
@@ -217,7 +300,7 @@ export function GraphExplorer(): React.JSX.Element {
         if (seed === '' || expandedIris.current.has(seed)) {return;}
         expandedIris.current.add(seed);
 
-        queryClientRef.current.graph({ 'depth': 5, 'entityIri': seed })
+        queryClientRef.current.graph(graphArgs(seed, 5))
           .then((result) => {
             accumulatedSubgraphs.current.push(result.subgraph);
             modelRef.current.merge(result.subgraph);
@@ -269,7 +352,7 @@ export function GraphExplorer(): React.JSX.Element {
       {isFullGraphLoading && (
         <div style={LOADING_OVERLAY_STYLE}>Loading full graph…</div>
       )}
-      <GraphLegend palette={paletteRgba} />
+      <GraphLegend palette={paletteRgba} tierSelection={DrilldownScope.tierSelection(drilldownScope)} />
       {selectedNode !== null && (
         <GraphInspector
           node={selectedNode}

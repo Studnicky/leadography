@@ -6,9 +6,10 @@
 > review first". The open tickets are in [STATUS](./STATUS.md); requirements are in
 > [PRD](./PRD.md), [TRD](./TRD.md), [FRONTEND](./FRONTEND.md).
 >
-> Waves A–E are **complete**. Wave E (Myrm conversational agent) is complete.
-> Remaining open work: T4.2 data-gap warnings, MAP-3 scrubber +
-> TripsLayer, T4.4 real LLM client, deploy.
+> Waves A–E are **complete**. Data-gap warnings, the local-time/date scrubbers,
+> `TripsLayer`, and the real LLM-provider path are delivered in the current tree.
+> Current open work: browser-bundle warnings, fresh live-browser verification,
+> document consistency, and deploy.
 
 ## The loop
 
@@ -28,7 +29,26 @@ A node passes review only when **all** hold (in addition to its node-specific ac
 4. **Behaviorally tested** — a `tests/unit/<module>.test.ts` runner over the module's **public** API passes (happy / edge / error; no internal tests).
 5. **Sprout, not break** — the tree still compiles; superseded code is retired only by the node that owns the swap, after the replacement is green.
 
-## DAG
+## Current finish DAG
+
+```
+F1 bundle warnings ─┐
+F2 docs consistency ├────► F3 live browser verification ─────► F4 deploy
+```
+
+- **F1 bundle warnings.** Resolve or explicitly document the current production-build
+  warnings: `SqliteVecStore.ts` Node-module imports in the browser bundle, luma/deck
+  circular dependency, mixed import style for `StreamDownload.ts`, and oversized chunks.
+- **F2 docs consistency.** Keep `STATUS.md`, `AUDIT-FINDINGS.md`, `AUDIT.md`,
+  `TRD.md`, `FRONTEND.md`, `ARCHITECTURE.md`, `REMEDIATION.md`, and `GRAPH-STORE.md`
+  aligned to the working tree.
+- **F3 live browser verification.** Drive a fresh app session through ingest, map 2D,
+  globe, graph, Ask, Myrm, drilldown, filters, sorting, visualization controls, and
+  reload behavior.
+- **F4 deploy.** Publish once the local gate and live verification are green and the
+  repository remote/Pages settings are available.
+
+## Historical DAG
 
 ```
 Wave A (done)       Wave B (done)        Wave C (done)          Wave D (done)           Wave E (done)
@@ -62,17 +82,17 @@ A2 llm-annot ├────► B1 config-schema ─┤                 ├─�
   label, `description`, and `examples` at runtime; `TuningPanel` generates controls from
   it.
 
-## Wave D — functional gaps (done / partially done)
+## Wave D — functional gaps (done)
 
 - **D1 provenance-affordances (done)** — `geoType` (`derived`/`inferred`) is
   real; `PocketCoord` prefers geohash-4 cell over country centroid; inferred pockets
   render distinctly.
-- **D2 data-gap-warnings (open)** — `DataGap` schema exists; worker emission + FE
-  render remain. See [STATUS](./STATUS.md) T4.2.
-- **D3 map-content (partially done)** — MAP-2 (inferred-geo distinct) is delivered;
-  MAP-3 (local-time scrubber) and `TripsLayer` remain. See [STATUS](./STATUS.md) MAP-3.
-- **D4 llm-client-retry (open)** — `NoopLlmClient` placeholder; real classify client +
-  retry loop remain. See [STATUS](./STATUS.md) T4.4.
+- **D2 data-gap-warnings (done)** — `DataGapPanel` renders per-pocket gaps and global
+  warnings.
+- **D3 map-content (done)** — inferred geo, drilldown-owned date-range filtering,
+  date-window overlays, and `TripsLayer` are implemented.
+- **D4 llm-client-retry (done)** — `LlmProvider` resolves configured backends and wraps
+  the adapter path in resilient execution, with deterministic fallback.
 - **D5 readme (done)** — all three CHALLENGE sections present.
 - **D6 deploy (blocked)** — Pages assets exist and local build is green; deploy is
   blocked on git remote.
@@ -80,9 +100,12 @@ A2 llm-annot ├────► B1 config-schema ─┤                 ├─�
 ## Wave E — Myrm conversational agent (done)
 
 - **E1 myrm (delivered)** — `src/myrm/` + `src/app/myrm/` implement the bounded ReAct
-  loop (`MyrmStep`: thought → action → observe) over `MyrmCapabilities` (8 query + 11
-  command capabilities → `MyrmActions` → `AppEvents`). `MyrmPanel` is the chat surface;
-  the agent is built and lint-clean. **AC:** a plain-language question about a pocket or
+  loop (`MyrmStep`: thought → action → observe) over `MyrmCapabilities` (14 query +
+  26 command capabilities). UI-equivalent commands route through `MyrmActions` into
+  `AppEvents` and preserve active drilldown scope/config/grouping; Myrm-only
+  scratchpad readers are guarded SPARQL composition, structured graph query,
+  lineage, and schema/config introspection. `MyrmPanel` is the chat surface; the
+  agent is built and lint-clean. **AC:** a plain-language question about a pocket or
   setting returns a grounded response; with no LLM backend the agent degrades to a
   deterministic top-pocket summary.
 

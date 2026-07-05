@@ -14,12 +14,14 @@
 import type { Protocol } from '../worker/protocol.js';
 
 export class TimelineChartData {
-  /** Shapes timeline buckets into a recharts-ready {tMs, activity} series, one point per bucket. */
+  /** Shapes timeline buckets into a recharts-ready {tMs, activity} series, one point per bucket, sorted ascending by tMs. */
   static seriesFrom(buckets: readonly Protocol.TimelineBucketType[]): { 'activity': number; 'tMs': number }[] {
-    const result = buckets.map((bucket) => {
-      const activity = bucket.centroids.reduce((sum, c) => { return sum + c.magnitude; }, 0);
-      return { 'activity': activity, 'tMs': bucket.tMs };
-    });
+    const result = [...buckets]
+      .sort((a, b) => { return a.tMs - b.tMs; })
+      .map((bucket) => {
+        const activity = bucket.centroids.reduce((sum, c) => { return sum + c.magnitude; }, 0);
+        return { 'activity': activity, 'tMs': bucket.tMs };
+      });
     return result;
   }
 }

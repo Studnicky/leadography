@@ -183,9 +183,28 @@ export type FilterOperatorType = 'exclude' | 'include';
 export type DrillDownConfigType = DrillDownConfig.Type & { 'rules'?: DrilldownRulesType };
 
 /**
+ * Analysis the DrillDown engine uses to choose an automatic grouping order.
+ */
+export type DrillDownAnalysisType = AnalysisResultType & {
+  'selectedGrouping': string[]
+};
+
+/**
  * Union of all filter rule types.
  */
 export type FilterRuleType = DateRangeFilterRuleType | NumericRangeFilterRuleType | ValueFilterRuleType;
+
+/**
+ * Accessor map for generic faceted drilldown discovery. Each dimension reads
+ * one filterable string value from an arbitrary row shape.
+ */
+export type FacetAccessorMapType<TRecord, TDimension extends string> = Partial<Record<TDimension, (row: TRecord) => string | null>>;
+
+/**
+ * Current faceted drilldown selection. `null` or an absent key means the
+ * dimension is unrestricted; a set means only those values pass.
+ */
+export type FacetFilterStateType<TDimension extends string> = Partial<Record<TDimension, ReadonlySet<string> | null>>;
 
 /**
  * Fine-grained configuration for grouping bucket sizes.
@@ -347,9 +366,17 @@ export type ProcessOptionsType = {
 };
 
 /**
+ * Min/max profile for ordered property types discovered across a record set.
+ */
+export type PropertyBoundsType =
+  | { 'max': number; 'min': number; 'type': 'number' }
+  | { 'max': string; 'min': string; 'type': 'date' };
+
+/**
  * Statistical profile of a single property across all records.
  */
 export type PropertyInfoType = {
+  'bounds'?: PropertyBoundsType
   'cardinality': number
   'coverage': number
   'distribution'?: Map<string, number>

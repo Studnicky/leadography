@@ -33,14 +33,6 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
 
   const label = `${detection.fileName} — ${VendorVocabulary.label(selectedModel)} (${detection.recordType}) · ${(detection.confidence * 100).toFixed(0)}%`;
 
-  if (detection.autoProceeded) {
-    return (
-      <li className="type-label py-0.5 list-none">
-        {label}
-      </li>
-    );
-  }
-
   return (
     <li className="list-none">
       <div className="bg-[var(--surface-raised)] rounded p-2 space-y-2">
@@ -80,15 +72,16 @@ type SourceConfirmPanelProps = {
 
 export function SourceConfirmPanel({ onSelectionChange, selections }: SourceConfirmPanelProps): React.JSX.Element | null {
   const pendingSourceConfirm = useAppSelector((s) => { const result = s.pendingSourceConfirm; return result; });
+  const pendingDetections = Array.from(pendingSourceConfirm.values()).filter(d => { return !d.autoProceeded; });
 
-  if (pendingSourceConfirm.size === 0) {
+  if (pendingDetections.length === 0) {
     return null;
   }
 
   return (
     <section aria-label='Source Confirmation' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
       <ul className="space-y-2 p-0">
-        {Array.from(pendingSourceConfirm.values()).map(detection => {
+        {pendingDetections.map(detection => {
           const initialModel =
             detection.detectedModel === 'unknown' || detection.detectedModel === 'ambiguous'
               ? 'unknown'

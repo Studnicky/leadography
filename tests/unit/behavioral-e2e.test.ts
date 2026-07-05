@@ -14,7 +14,7 @@
  *   • seed=1337/count=200: drilldown-flow, evidence-flow, insight-flow
  *   • seed=42/count=100:   timeline-flow (REQUEST_TIMELINE → TIMELINE_RESULT
  *                          → PLAY/PAUSE/SEEK/STOP_PLAYBACK playback lifecycle)
- *   • seed=9999/count=300: multi-preset-insight + CLOSE_DRILLDOWN reset flow
+ *   • seed=9999/count=300: multi-preset-insight + RESET_DRILLDOWN flow
  *
  * Ollama-backed test blocks: 5 (one per scenario). Pure FSM/query assertions
  * run in each scenario before the Myrm call.
@@ -36,6 +36,7 @@ import type { Protocol } from '../../src/app/worker/protocol.js';
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
 import {
   buildInProcessTransport,
@@ -43,6 +44,11 @@ import {
   ingestBundleWithPockets,
   sendClear
 } from '../support/inProcessWorker.js';
+
+function llmStepCount(transcript: readonly { 'kind': string }[]): number {
+  const result = transcript.filter((entry) => { return entry.kind === 'step'; }).length;
+  return result;
+}
 
 /**
  * Drives a real drilldown query through the actual FSM dispatch path — the
@@ -63,8 +69,8 @@ async function runDrilldownThroughFsm(
   const queryId = `dd-behavioral-${String(Date.now())}-${String(Math.random())}`;
   const { effects, state: pendingState } = machine.reduce(state, {
     'drilldownConfig': drilldownConfig,
-    'pocketId': pocketId,
     'queryId': queryId,
+    'scope': { 'kind': 'pocket', 'pocketId': pocketId },
     'type': 'RUN_DRILLDOWN'
   });
   const workerEffect = effects.find(
@@ -212,10 +218,10 @@ for (const scenario of SCENARIOS) {
         state = drillState;
 
         if (drillPayload !== null) {
-          assert.equal(
-            state.drilldownPocketId,
-            topPocket.pocketId,
-            'drilldown-flow: drilldownPocketId must be set from real query result'
+          assert.deepEqual(
+            state.drilldownScope,
+            { 'kind': 'pocket', 'pocketId': topPocket.pocketId },
+            'drilldown-flow: drilldownScope must be set from real query result'
           );
           // drilldownTree may be null when no records are in the pocket (valid).
         }
@@ -338,6 +344,9 @@ for (const scenario of SCENARIOS) {
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'drilldownConfig': state.drilldownConfig,
+        'drilldownScope': state.drilldownScope,
+        'groupBy': state.groupBy,
         'pendingSchemaMapping': new Map(),
         'pendingSourceConfirm': new Map(),
         'pockets': [...state.pockets.values()],
@@ -349,13 +358,14 @@ for (const scenario of SCENARIOS) {
         typeof agentResult.answer === 'string' && agentResult.answer.length > 0,
         `${scenario.label}: Myrm must return a non-empty answer`
       );
+      const stepCount = llmStepCount(agentResult.transcript);
       assert.ok(
-        agentResult.transcript.length >= 1,
+        stepCount >= 1,
         `${scenario.label}: transcript must record at least one step`
       );
       assert.ok(
-        agentResult.transcript.length <= 7,
-        `${scenario.label}: transcript must be bounded to ≤7 steps; got ${agentResult.transcript.length.toString()}`
+        stepCount <= 7,
+        `${scenario.label}: transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`
       );
     }
   );
@@ -413,7 +423,12 @@ test(
         }
       });
 
-      transport.send({ 'queryId': timelineQid, 'type': 'timeline:query' });
+      transport.send({
+        'drilldownConfig': DrillDownConfig.DEFAULT,
+        'queryId': timelineQid,
+        'scope': DrilldownScope.all(),
+        'type': 'timeline:query'
+      });
     });
 
     assert.ok(
@@ -486,6 +501,9 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': state.drilldownConfig,
+      'drilldownScope': state.drilldownScope,
+      'groupBy': state.groupBy,
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': pockets42,
@@ -496,29 +514,30 @@ test(
       typeof agentResult.answer === 'string' && agentResult.answer.length > 0,
       'timeline-flow: Myrm must return a non-empty answer'
     );
+    const stepCount = llmStepCount(agentResult.transcript);
     assert.ok(
-      agentResult.transcript.length >= 1,
+      stepCount >= 1,
       'timeline-flow: transcript must record at least one step'
     );
     assert.ok(
-      agentResult.transcript.length <= 7,
-      `timeline-flow: transcript must be bounded to ≤7 steps; got ${agentResult.transcript.length.toString()}`
+      stepCount <= 7,
+      `timeline-flow: transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`
     );
   }
 );
 
-// ── Multi-preset insight + CLOSE_DRILLDOWN flow: seed=9999/count=300 ─────────
+// ── Multi-preset insight + RESET_DRILLDOWN flow: seed=9999/count=300 ─────────
 //
 // Clears worker state, ingests fresh data (seed=9999, count=300), then drives:
 //   SELECT_POCKET → drilldown with custom config → DRILLDOWN_RESULT
 //   → INSIGHT_CATALOG → RUN_INSIGHT × 2 presets → INSIGHT_RESULT × 2
-//   → CLOSE_DRILLDOWN (asserts full reset of drilldown FSM fields)
+//   → RESET_DRILLDOWN (asserts drilldown returns to all-data defaults)
 //
 // Verifies the FSM correctly accumulates multiple preset results and resets
 // drilldown scope cleanly. One Ollama call at the end.
 
 test(
-  'Behavioral E2E — multi-preset-insight+drilldown: seed=9999/count=300 → CLOSE_DRILLDOWN → Myrm',
+  'Behavioral E2E — multi-preset-insight+drilldown: seed=9999/count=300 → RESET_DRILLDOWN → Myrm',
   { 'timeout': 360_000 },
   async () => {
     // Reset worker; re-ingest with a third distinct seed.
@@ -580,10 +599,10 @@ test(
     state = drillState;
 
     if (drillPayload !== null) {
-      assert.equal(
-        state.drilldownPocketId,
-        topPocket.pocketId,
-        'multi-insight: drilldownPocketId must be set from real drilldown result'
+      assert.deepEqual(
+        state.drilldownScope,
+        { 'kind': 'pocket', 'pocketId': topPocket.pocketId },
+        'multi-insight: drilldownScope must be set from real drilldown result'
       );
     }
 
@@ -649,28 +668,30 @@ test(
       );
     }
 
-    // ── CLOSE_DRILLDOWN resets all drilldown FSM fields ───────────────────────
-    state = machine.reduce(state, { 'type': 'CLOSE_DRILLDOWN' }).state;
-    assert.equal(
-      state.drilldownPocketId,
-      null,
-      'multi-insight: drilldownPocketId must be null after CLOSE_DRILLDOWN'
+    // ── RESET_DRILLDOWN restores all-data drilldown defaults ──────────────────
+    state = machine.reduce(state, { 'queryId': 'dd-reset-behavioral', 'type': 'RESET_DRILLDOWN' }).state;
+    assert.deepEqual(
+      state.drilldownScope,
+      DrilldownScope.all(),
+      'multi-insight: drilldownScope must be all-data after RESET_DRILLDOWN'
     );
     assert.equal(
       state.drilldownTree,
       null,
-      'multi-insight: drilldownTree must be null after CLOSE_DRILLDOWN'
+      'multi-insight: drilldownTree must be null while reset drilldown is loading'
     );
     assert.equal(
       state.drilldownMapScope,
       null,
-      'multi-insight: drilldownMapScope must be null after CLOSE_DRILLDOWN'
+      'multi-insight: drilldownMapScope must be null after RESET_DRILLDOWN'
     );
+    assert.deepEqual(state.groupBy, [], 'multi-insight: grouping must be empty after RESET_DRILLDOWN');
+    assert.deepEqual(state.drilldownConfig, DrillDownConfig.DEFAULT, 'multi-insight: drilldownConfig must be default after RESET_DRILLDOWN');
 
-    // insightResult survives CLOSE_DRILLDOWN — it is independent state.
+    // insightResult survives RESET_DRILLDOWN — it is independent state.
     assert.ok(
       state.insightResult !== null,
-      'multi-insight: insightResult must survive CLOSE_DRILLDOWN (independent of drilldown state)'
+      'multi-insight: insightResult must survive RESET_DRILLDOWN (independent of drilldown state)'
     );
 
     // ── Real Myrm answer ──────────────────────────────────────────────────────
@@ -679,6 +700,9 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': state.drilldownConfig,
+      'drilldownScope': state.drilldownScope,
+      'groupBy': state.groupBy,
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': pockets9999,
@@ -689,13 +713,14 @@ test(
       typeof agentResult.answer === 'string' && agentResult.answer.length > 0,
       'multi-insight: Myrm must return a non-empty answer'
     );
+    const stepCount = llmStepCount(agentResult.transcript);
     assert.ok(
-      agentResult.transcript.length >= 1,
+      stepCount >= 1,
       'multi-insight: transcript must record at least one step'
     );
     assert.ok(
-      agentResult.transcript.length <= 7,
-      `multi-insight: transcript must be bounded to ≤7 steps; got ${agentResult.transcript.length.toString()}`
+      stepCount <= 7,
+      `multi-insight: transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`
     );
   }
 );

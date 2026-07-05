@@ -22,6 +22,11 @@ import { MyrmCapabilities } from '../../myrm/MyrmCapabilities.js';
 import { EvidencePayloadMapper, NarrativeComposer } from '../../narrative/index.js';
 import { TrafficPocketScore } from '../../schemas/analysis/TrafficPocketScore.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { Pluralize } from '../lib/Pluralize.js';
+import { PocketLabel } from '../lib/PocketLabel.js';
+import { AnomalyList } from './AnomalyList.js';
+import { BadDataReport } from './BadDataReport.js';
 import { MyrmPrompts } from './MyrmPrompts.js';
 
 type LookupFnType = (pocketId: string) => { 'lat': number; 'lng': number } | null;
@@ -46,6 +51,49 @@ function isParamsRecord(value: unknown): value is Record<string, number | string
   return Object.values(value as Record<string, unknown>).every(v => {
     return typeof v === 'number' || typeof v === 'string';
   });
+}
+
+function drilldownScopeFromArgs(args: Record<string, unknown>): Protocol.DrilldownScopeType | null {
+  const pocketId = args['pocketId'];
+  if (typeof pocketId === 'string' && pocketId.length > 0) {
+    return { 'kind': 'pocket', 'pocketId': pocketId };
+  }
+  const country = args['country'];
+  if (typeof country === 'string' && country.length > 0) {
+    return DrilldownScope.country(country);
+  }
+  return null;
+}
+
+function drilldownScopeLabel(scope: Protocol.DrilldownScopeType, pockets: MyrmState['pockets']): string {
+  if (scope.kind === 'pocket') {
+    const pocket = pockets.find((candidate) => { return candidate.pocketId === scope.pocketId; });
+    return pocket !== undefined ? PocketLabel.format(pocket) : scope.pocketId;
+  }
+  return DrilldownScope.label(scope);
+}
+
+function drilldownGroupSummary(node: Protocol.DrilldownGroupNodeType | null): string {
+  const children = node?.grouped ?? [];
+  if (children.length === 0) {
+    return 'topGroups=none';
+  }
+  const parts = children.slice(0, 8).map((child) => {
+    const property = child.property ?? 'group';
+    const value = child.value ?? '(null)';
+    const counters = child.counters;
+    return `${property}=${value}: records=${child.recordCount.toString()} leads=${counters.leadCount.toString()} approved=${counters.approvedCount.toString()} rejected=${counters.rejectedCount.toString()}`;
+  });
+  return `topGroups=${parts.join('; ')}`;
+}
+
+function drilldownDiscoverySummary(discovery: Protocol.DrilldownDiscoveryType): string {
+  const grouping = discovery.selectedGrouping.length > 0 ? discovery.selectedGrouping.join(' > ') : 'none';
+  const fields = discovery.availableProperties.slice(0, 12).map((property) => {
+    const coverage = `${Math.round(property.coverage * 100).toString()}%`;
+    return `${property.name}:${property.type}/${property.cardinality.toString()} values/${coverage} coverage`;
+  });
+  return `grouping=${grouping}; fields=${fields.length > 0 ? fields.join(', ') : 'none'}`;
 }
 
 /** Narrows a raw args['filters'] value to a well-formed QueryGraphFilterType array. */
@@ -131,7 +179,7 @@ const queryHandlers: Record<string, HandlerFnType> = {
     }
     const cols = result.columns.join(' | ');
     const rows = result.rows.slice(0, 10).map(r => { const line = Object.values(r).join(' | '); return line; }).join('\n');
-    return `compose-sparql (${result.columns.length} cols, ${result.rows.length} rows):\n${cols}\n${rows}`;
+    return `compose-sparql (${Pluralize.of(result.columns.length, 'col')}, ${Pluralize.of(result.rows.length, 'row')}):\n${cols}\n${rows}`;
   },
 
   'describe-schema': (_args, _state, _deps): Promise<string> => {
@@ -142,27 +190,40 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return Promise.resolve(`schema fields:\n${fieldLines}\n\nconfig groups:\n${groupLines}`);
   },
 
-  'drilldown': async (args, _state, deps): Promise<string> => {
-    const pocketId = typeof args['pocketId'] === 'string' ? args['pocketId'] : null;
-    if (pocketId === null) {
-      return 'drilldown: missing pocketId arg';
+  'drilldown': async (args, state, deps): Promise<string> => {
+    const scope = drilldownScopeFromArgs(args);
+    if (scope === null) {
+      return 'drilldown: missing scope arg';
     }
     const rawConfig = args['config'];
-    const drilldownConfig = DrillDownConfig.validate(rawConfig) ? rawConfig : DrillDownConfig.DEFAULT;
+    const drilldownConfig = DrillDownConfig.validate(rawConfig)
+      ? rawConfig
+      : DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
     const result = await deps.queryClient.query({
       'drilldownConfig': drilldownConfig,
-      'pocketId': pocketId,
-      'queryVariant': 'drilldown'
+      'queryVariant': 'drilldown',
+      'scope': scope
     });
     const payload = result.payload;
+    const scopeLabel = drilldownScopeLabel(scope, state.pockets);
     if (payload === null) {
-      return `drilldown: no drilldown data for ${pocketId}`;
+      return `drilldown: no drilldown data for ${scopeLabel}`;
     }
     if (!('counters' in payload)) {
-      return `drilldown: unexpected payload type for ${pocketId}`;
+      return `drilldown: unexpected payload type for ${scopeLabel}`;
     }
     const c = payload.counters;
-    return `drilldown for ${pocketId}: total=${c.totalCount} leads=${c.leadCount} approved=${c.approvedCount} rejected=${c.rejectedCount}`;
+    const resolvedScope = 'scope' in payload && payload.scope !== undefined ? payload.scope : scope;
+    const lines = [
+      `drilldown for ${drilldownScopeLabel(resolvedScope, state.pockets)}: total=${c.totalCount} retained=${payload.retainedCount} leads=${c.leadCount} approved=${c.approvedCount} rejected=${c.rejectedCount}`
+    ];
+    if ('discovery' in payload && payload.discovery !== undefined && payload.discovery !== null) {
+      lines.push(drilldownDiscoverySummary(payload.discovery));
+    }
+    if ('groupRoot' in payload && payload.groupRoot !== undefined) {
+      lines.push(drilldownGroupSummary(payload.groupRoot));
+    }
+    return lines.join('\n');
   },
 
   'evidence': async (args, _state, deps): Promise<string> => {
@@ -196,30 +257,7 @@ const queryHandlers: Record<string, HandlerFnType> = {
     if (data.total === 0) {
       return 'explain-bad-data: no rejected rows found in the dead-letter graph';
     }
-    const parts: string[] = [`rejected rows: ${data.total.toString()} total`];
-
-    // Top reasons by count (up to 8).
-    const reasonEntries = Object.entries(data.aggregation.byReason)
-      .sort((a, b) => { return b[1] - a[1]; })
-      .slice(0, 8);
-    if (reasonEntries.length > 0) {
-      parts.push('  top reject reasons:');
-      for (const [reason, count] of reasonEntries) {
-        parts.push(`    ${count.toString()}× ${reason}`);
-      }
-    }
-
-    // Stage breakdown.
-    const stageEntries = Object.entries(data.aggregation.byStage)
-      .sort((a, b) => { return b[1] - a[1]; });
-    if (stageEntries.length > 0) {
-      parts.push('  by stage:');
-      for (const [stage, count] of stageEntries) {
-        parts.push(`    ${stage}: ${count.toString()}`);
-      }
-    }
-
-    return parts.join('\n');
+    return BadDataReport.format(data);
   },
 
   'explain-pocket': async (args, _state, deps): Promise<string> => {
@@ -255,18 +293,12 @@ const queryHandlers: Record<string, HandlerFnType> = {
     const result = await deps.queryClient.insight(insightArgs);
     const cols = result.columns.join(' | ');
     const rows = result.rows.slice(0, 10).map(r => { const line = Object.values(r).join(' | '); return line; }).join('\n');
-    return `insight ${preset} (${result.columns.length} cols, ${result.rows.length} rows):\n${cols}\n${rows}`;
+    return `insight ${preset} (${Pluralize.of(result.columns.length, 'col')}, ${Pluralize.of(result.rows.length, 'row')}):\n${cols}\n${rows}`;
   },
 
   'list-anomalies': (_args, state, _deps): Promise<string> => {
-    if (state.anomalies.length === 0) {
-      return Promise.resolve('no anomalies detected');
-    }
-    const lines = state.anomalies.map(a => {
-      const result = `  ${a.pocketId} | ${a.metric} | z=${a.zScore.toFixed(2)} | ${a.severity}`;
-      return result;
-    });
-    return Promise.resolve([`${state.anomalies.length} anomaly/anomalies:`, ...lines].join('\n'));
+    const result = Promise.resolve(AnomalyList.format(state.anomalies));
+    return result;
   },
 
   'list-insights': async (_args, _state, deps): Promise<string> => {
@@ -331,7 +363,7 @@ const queryHandlers: Record<string, HandlerFnType> = {
     const result = await deps.queryClient.queryGraph(queryArgs);
     const cols = result.columns.join(' | ');
     const rows = result.rows.slice(0, 10).map(r => { const line = Object.values(r).join(' | '); return line; }).join('\n');
-    return `query-graph ${entityType} (${result.columns.length} cols, ${result.rows.length} rows):\n${cols}\n${rows}`;
+    return `query-graph ${entityType} (${Pluralize.of(result.columns.length, 'col')}, ${Pluralize.of(result.rows.length, 'row')}):\n${cols}\n${rows}`;
   },
 
   'semantic-search': async (args, _state, deps): Promise<string> => {
@@ -437,7 +469,11 @@ export class MyrmCapabilityExecutor {
     try {
       const resolveArgs = confirmArgsResolvers[capability];
       const resolvedArgs = resolveArgs !== undefined ? resolveArgs(args, state) : args;
-      const events = MyrmActions.toEvents(capability, resolvedArgs, deps.lookup, deps.makeQueryId);
+      const events = MyrmActions.toEvents(capability, resolvedArgs, deps.lookup, deps.makeQueryId, {
+        'drilldownConfig': state.drilldownConfig,
+        'drilldownScope': state.drilldownScope,
+        'groupBy': state.groupBy
+      });
       if (events.length === 0) {
         const known = MyrmCapabilities.byName(capability);
         if (known === undefined) {

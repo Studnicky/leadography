@@ -8,18 +8,29 @@
  * @module
  */
 
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { AppEventType } from '../machine/AppEvent.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+
 export class ExperimentDeepLink {
-  /** Dispatches RUN_EXPERIMENT for `analysis`, then SET_BOTTOM_TAB to Experiments with `pocketId` preselected. */
+  /** Dispatches a pocket projection, runs `analysis`, then opens Experiments with `pocketId` preselected. */
   static open(
     dispatch: (event: AppEventType) => void,
     analysis: Protocol.ExperimentAnalysisType,
+    drilldownConfig: DrillDownConfig.Type,
+    groupBy: readonly string[],
     pocketId: string
   ): void {
-    const queryId = `exp-${Date.now().toString()}`;
-    dispatch({ 'analysis': analysis, 'params': {}, 'queryId': queryId, 'type': 'RUN_EXPERIMENT' });
+    const now = Date.now().toString();
+    dispatch({
+      'drilldownConfig': DrilldownScope.configForGrouping(groupBy, drilldownConfig),
+      'queryId': `dd-exp-${now}`,
+      'scope': DrilldownScope.pocket(pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'experiments', 'values': [pocketId] } }),
+      'type': 'RUN_DRILLDOWN'
+    });
+    dispatch({ 'analysis': analysis, 'params': {}, 'queryId': `exp-${now}`, 'type': 'RUN_EXPERIMENT' });
     dispatch({ 'preselectPocketId': pocketId, 'tab': 'experiments', 'type': 'SET_BOTTOM_TAB' });
   }
 }

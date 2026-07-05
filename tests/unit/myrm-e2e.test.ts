@@ -38,6 +38,7 @@ import { OllamaApiAdapter } from '@studnicky/dagonizer-adapter-ollama';
 
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmActions } from '../../src/myrm/MyrmActions.js';
 import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
 import {
@@ -53,6 +54,11 @@ const transport = await buildInProcessTransport();
 
 // Shared Ollama LLM for all Ollama-backed tests.
 const llm = new OllamaApiAdapter({ 'model': 'llama3.2:3b', 'timeoutMs': 120_000 });
+
+function llmStepCount(transcript: readonly { 'kind': string }[]): number {
+  const result = transcript.filter((entry) => { return entry.kind === 'step'; }).length;
+  return result;
+}
 
 // ── Section 1a: insightList before ingest (folds smoke-test step 1) ───────────
 
@@ -111,6 +117,9 @@ test(
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'drilldownConfig': DrillDownConfig.DEFAULT,
+        'drilldownScope': DrilldownScope.all(),
+        'groupBy': [],
         'pendingSchemaMapping': new Map(),
         'pendingSourceConfirm': new Map(),
         'pockets': pockets,
@@ -122,13 +131,14 @@ test(
         typeof result.answer === 'string' && result.answer.length > 0,
         `${label}: answer must be a non-empty string`
       );
+      const stepCount = llmStepCount(result.transcript);
       assert.ok(
-        result.transcript.length >= 1,
+        stepCount >= 1,
         `${label}: transcript must record at least one step`
       );
       assert.ok(
-        result.transcript.length <= 7,
-        `${label}: transcript must be bounded to ≤7 steps; got ${result.transcript.length.toString()}`
+        stepCount <= 7,
+        `${label}: transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`
       );
       assert.ok(
         Array.isArray(result.events),
@@ -149,6 +159,9 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': pockets,
@@ -156,10 +169,8 @@ test(
         'Walk me through every pocket in exhaustive detail: its score, tier, device type, daypart, source, and all evidence. Then give me a ranked summary table.'
     });
 
-    assert.ok(
-      result.transcript.length <= 7,
-      `transcript must be bounded to ≤7 steps; got ${result.transcript.length.toString()}`
-    );
+    const stepCount = llmStepCount(result.transcript);
+    assert.ok(stepCount <= 7, `transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`);
     assert.ok(
       typeof result.answer === 'string' && result.answer.length > 0,
       'agent must return a non-empty answer even under budget pressure'
@@ -178,6 +189,9 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [],
@@ -191,10 +205,8 @@ test(
       'agent must return a non-empty answer even with no pocket data'
     );
     // Budget still enforced.
-    assert.ok(
-      result.transcript.length <= 7,
-      `transcript must be bounded to ≤7 steps; got ${result.transcript.length.toString()}`
-    );
+    const stepCount = llmStepCount(result.transcript);
+    assert.ok(stepCount <= 7, `transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`);
   }
 );
 
@@ -270,6 +282,9 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': pockets,
@@ -281,13 +296,14 @@ test(
       typeof result.answer === 'string' && result.answer.length > 0,
       'explain-bad-data Ollama scenario: answer must be a non-empty string'
     );
+    const stepCount = llmStepCount(result.transcript);
     assert.ok(
-      result.transcript.length >= 1,
+      stepCount >= 1,
       'explain-bad-data Ollama scenario: transcript must record at least one step'
     );
     assert.ok(
-      result.transcript.length <= 7,
-      `explain-bad-data Ollama scenario: transcript must be bounded to ≤7 steps; got ${result.transcript.length.toString()}`
+      stepCount <= 7,
+      `explain-bad-data Ollama scenario: transcript must be bounded to ≤7 LLM steps; got ${stepCount.toString()}`
     );
     assert.ok(
       Array.isArray(result.events),
@@ -314,6 +330,7 @@ const laCoordLookup = (pid: string): { 'lat': number; 'lng': number } | null =>
   pid === POCKET_LA.pocketId ? { 'lat': POCKET_LA.lat, 'lng': POCKET_LA.lng } : null;
 
 const noCoordLookup = (_pid: string): null => null;
+const DEFAULT_ACTION_CONTEXT = { 'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': null, 'groupBy': [] } as const;
 
 type ToEventsVerifyFn = (events: ReturnType<typeof MyrmActions.toEvents>) => void;
 
@@ -417,36 +434,46 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'navigate',
     'args': { 'pocketId': POCKET_LA.pocketId },
-    'label': 'navigate with coords → SELECT_POCKET + FLY_TO',
+    'label': 'navigate with coords → SELECT_POCKET + RUN_DRILLDOWN + FLY_TO',
     'lookup': laCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 2);
+      assert.equal(events.length, 3);
       const e0 = events[0];
       const e1 = events[1];
+      const e2 = events[2];
       if (e0 === undefined || e0.type !== 'SELECT_POCKET') {
         assert.fail('events[0] must be SELECT_POCKET');
       }
       assert.equal(e0.pocketId, POCKET_LA.pocketId);
-      if (e1 === undefined || e1.type !== 'FLY_TO') {
-        assert.fail('events[1] must be FLY_TO');
+      if (e1 === undefined || e1.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[1] must be RUN_DRILLDOWN');
       }
-      assert.equal(e1.lat, POCKET_LA.lat);
-      assert.equal(e1.lng, POCKET_LA.lng);
-      assert.equal(e1.zoom, 6);
+      assert.deepEqual(e1.scope, DrilldownScope.pocket(POCKET_LA.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [POCKET_LA.pocketId] } }));
+      if (e2 === undefined || e2.type !== 'FLY_TO') {
+        assert.fail('events[2] must be FLY_TO');
+      }
+      assert.equal(e2.lat, POCKET_LA.lat);
+      assert.equal(e2.lng, POCKET_LA.lng);
+      assert.equal(e2.zoom, 6);
     }
   },
   {
     'capability': 'navigate',
     'args': { 'pocketId': POCKET_TX.pocketId },
-    'label': 'navigate without coords → SELECT_POCKET only',
+    'label': 'navigate without coords → SELECT_POCKET + RUN_DRILLDOWN',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'SELECT_POCKET') {
         assert.fail('events[0] must be SELECT_POCKET');
       }
       assert.equal(e0.pocketId, POCKET_TX.pocketId);
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[1] must be RUN_DRILLDOWN');
+      }
+      assert.deepEqual(e1.scope, DrilldownScope.pocket(POCKET_TX.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [POCKET_TX.pocketId] } }));
     }
   },
   {
@@ -462,15 +489,20 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'select',
     'args': { 'pocketId': POCKET_TX.pocketId },
-    'label': 'select → SELECT_POCKET (no FLY_TO)',
+    'label': 'select → SELECT_POCKET + RUN_DRILLDOWN (no FLY_TO)',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'SELECT_POCKET') {
         assert.fail('events[0] must be SELECT_POCKET');
       }
       assert.equal(e0.pocketId, POCKET_TX.pocketId);
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[1] must be RUN_DRILLDOWN');
+      }
+      assert.deepEqual(e1.scope, DrilldownScope.pocket(POCKET_TX.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [POCKET_TX.pocketId] } }));
     }
   },
   {
@@ -506,6 +538,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         e1.drilldownConfig,
         { 'maxDepth': 2, 'propertyPriority': ['device', 'source'] }
       );
+      assert.deepEqual(e1.scope, DrilldownScope.pocket(POCKET_LA.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [POCKET_LA.pocketId] } }));
     }
   },
   {
@@ -525,6 +558,54 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[1] must be RUN_DRILLDOWN');
       }
       assert.deepEqual(e1.drilldownConfig, DrillDownConfig.DEFAULT);
+      assert.deepEqual(e1.scope, DrilldownScope.pocket(POCKET_LA.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [POCKET_LA.pocketId] } }));
+    }
+  },
+  {
+    'capability': 'open-drilldown',
+    'args': { 'country': 'us' },
+    'label': 'open-drilldown with country → RUN_DRILLDOWN',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[0] must be RUN_DRILLDOWN');
+      }
+      assert.deepEqual(e0.scope, {
+        'country': ['US'],
+        'device': null,
+        'geo': null,
+        'kind': 'filters',
+        'projection': null,
+        'source': null,
+        'tier': null
+      });
+    }
+  },
+  {
+    'capability': 'open-drilldown',
+    'args': {
+      'filter': [{ 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }],
+      'view': 'graph'
+    },
+    'label': 'open-drilldown with arbitrary field filter + graph view → RUN_DRILLDOWN + SET_MAP_MODE',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 2);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[0] must be RUN_DRILLDOWN');
+      }
+      assert.deepEqual(e0.drilldownConfig.filter, [
+        { 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }
+      ]);
+      assert.deepEqual(e0.scope, DrilldownScope.all());
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'SET_MAP_MODE') {
+        assert.fail('events[1] must be SET_MAP_MODE');
+      }
+      assert.equal(e1.mode, 'graph');
     }
   },
   {
@@ -581,6 +662,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[0] must be SET_GROUP_BY');
       }
       assert.deepEqual(e0.groupBy, ['source', 'device']);
+      assert.match(e0.queryId, /^qid-\d+$/);
     }
   },
   {
@@ -636,36 +718,93 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
     'verify': (events) => { assert.equal(events.length, 0); }
   },
 
+  // ── map layer / geohash LOD controls (command) ───────────────────────────────
+
+  {
+    'capability': 'set-map-layer',
+    'args': { 'layer': 'arcs', 'visible': true },
+    'label': 'set-map-layer arcs visible=true → SET_LAYER_VISIBILITY',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_LAYER_VISIBILITY') {
+        assert.fail('events[0] must be SET_LAYER_VISIBILITY');
+      }
+      assert.equal(e0.layer, 'arcs');
+      assert.equal(e0.visible, true);
+    }
+  },
+  {
+    'capability': 'set-map-layer',
+    'args': { 'layer': 'terrain', 'visible': true },
+    'label': 'set-map-layer with unrecognised layer → [] (invalid enum rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+  {
+    'capability': 'set-geohash-lod',
+    'args': { 'level': 'fine', 'visible': true },
+    'label': 'set-geohash-lod fine visible=true → SET_GEOHASH_LOD',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_GEOHASH_LOD') {
+        assert.fail('events[0] must be SET_GEOHASH_LOD');
+      }
+      assert.equal(e0.level, 'fine');
+      assert.equal(e0.visible, true);
+    }
+  },
+  {
+    'capability': 'set-geohash-lod',
+    'args': { 'level': 'medium', 'visible': true },
+    'label': 'set-geohash-lod with unrecognised level → [] (invalid enum rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
   // ── show-insight (command) ────────────────────────────────────────────────────
 
   {
     'capability': 'show-insight',
     'args': { 'preset': 'rotten-publishers' },
-    'label': 'show-insight without params → RUN_INSIGHT (params=undefined)',
+    'label': 'show-insight without params → RUN_INSIGHT + opens Insights',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'RUN_INSIGHT') {
         assert.fail('events[0] must be RUN_INSIGHT');
       }
       assert.equal(e0.preset, 'rotten-publishers');
       assert.equal(e0.params, undefined);
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[1] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e1.tab, 'insights');
     }
   },
   {
     'capability': 'show-insight',
     'args': { 'params': { 'minLeads': 100 }, 'preset': 'top-sources' },
-    'label': 'show-insight with params → RUN_INSIGHT (params forwarded)',
+    'label': 'show-insight with params → RUN_INSIGHT + opens Insights',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'RUN_INSIGHT') {
         assert.fail('events[0] must be RUN_INSIGHT');
       }
       assert.equal(e0.preset, 'top-sources');
       assert.deepEqual(e0.params, { 'minLeads': 100 });
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[1] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e1.tab, 'insights');
     }
   },
   {
@@ -681,31 +820,41 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'show-search',
     'args': { 'queryText': 'roofing leads with high approval rate' },
-    'label': 'show-search without topK → ASK_SEMANTIC (topK=undefined)',
+    'label': 'show-search without topK → ASK_SEMANTIC + opens Insights',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'ASK_SEMANTIC') {
         assert.fail('events[0] must be ASK_SEMANTIC');
       }
       assert.equal(e0.queryText, 'roofing leads with high approval rate');
       assert.equal(e0.topK, undefined);
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[1] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e1.tab, 'insights');
     }
   },
   {
     'capability': 'show-search',
     'args': { 'queryText': 'mobile sources in Texas', 'topK': 20 },
-    'label': 'show-search with topK → ASK_SEMANTIC (topK forwarded)',
+    'label': 'show-search with topK → ASK_SEMANTIC + opens Insights',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
       const e0 = events[0];
       if (e0 === undefined || e0.type !== 'ASK_SEMANTIC') {
         assert.fail('events[0] must be ASK_SEMANTIC');
       }
       assert.equal(e0.queryText, 'mobile sources in Texas');
       assert.equal(e0.topK, 20);
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[1] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e1.tab, 'insights');
     }
   },
   {
@@ -780,16 +929,29 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'run-experiment',
     'args': { 'analysis': 'holdout' },
-    'label': 'run-experiment holdout without params → RUN_EXPERIMENT (params={})',
+    'label': 'run-experiment holdout without params → RUN_DRILLDOWN + RUN_EXPERIMENT + opens Experiments',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 3);
       const e0 = events[0];
-      if (e0 === undefined || e0.type !== 'RUN_EXPERIMENT') {
-        assert.fail('events[0] must be RUN_EXPERIMENT');
+      if (e0 === undefined || e0.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[0] must be RUN_DRILLDOWN');
       }
-      assert.equal(e0.analysis, 'holdout');
-      assert.deepEqual(e0.params, {});
+      assert.deepEqual(e0.scope, {
+        ...DrilldownScope.all(),
+        'projection': { 'field': 'analysis', 'panel': 'experiments', 'values': ['holdout'] }
+      });
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'RUN_EXPERIMENT') {
+        assert.fail('events[1] must be RUN_EXPERIMENT');
+      }
+      assert.equal(e1.analysis, 'holdout');
+      assert.deepEqual(e1.params, {});
+      const e2 = events[2];
+      if (e2 === undefined || e2.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[2] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e2.tab, 'experiments');
     }
   },
   {
@@ -798,31 +960,57 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       'analysis': 'creative',
       'params': { 'dimensionField': 'platform', 'signal': 'approvedLeadRate' }
     },
-    'label': 'run-experiment creative with dimensionField + signal → RUN_EXPERIMENT (params extracted)',
+    'label': 'run-experiment creative with dimensionField + signal → RUN_DRILLDOWN + RUN_EXPERIMENT + opens Experiments',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 3);
       const e0 = events[0];
-      if (e0 === undefined || e0.type !== 'RUN_EXPERIMENT') {
-        assert.fail('events[0] must be RUN_EXPERIMENT');
+      if (e0 === undefined || e0.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[0] must be RUN_DRILLDOWN');
       }
-      assert.equal(e0.analysis, 'creative');
-      assert.deepEqual(e0.params, { 'dimensionField': 'platform', 'signal': 'approvedLeadRate' });
+      assert.deepEqual(e0.scope, {
+        ...DrilldownScope.all(),
+        'projection': { 'field': 'analysis', 'panel': 'experiments', 'values': ['creative'] }
+      });
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'RUN_EXPERIMENT') {
+        assert.fail('events[1] must be RUN_EXPERIMENT');
+      }
+      assert.equal(e1.analysis, 'creative');
+      assert.deepEqual(e1.params, { 'dimensionField': 'platform', 'signal': 'approvedLeadRate' });
+      const e2 = events[2];
+      if (e2 === undefined || e2.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[2] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e2.tab, 'experiments');
     }
   },
   {
     'capability': 'run-experiment',
     'args': { 'analysis': 'landing' },
-    'label': 'run-experiment landing without params → RUN_EXPERIMENT (params={})',
+    'label': 'run-experiment landing without params → RUN_DRILLDOWN + RUN_EXPERIMENT + opens Experiments',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 3);
       const e0 = events[0];
-      if (e0 === undefined || e0.type !== 'RUN_EXPERIMENT') {
-        assert.fail('events[0] must be RUN_EXPERIMENT');
+      if (e0 === undefined || e0.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[0] must be RUN_DRILLDOWN');
       }
-      assert.equal(e0.analysis, 'landing');
-      assert.deepEqual(e0.params, {});
+      assert.deepEqual(e0.scope, {
+        ...DrilldownScope.all(),
+        'projection': { 'field': 'analysis', 'panel': 'experiments', 'values': ['landing'] }
+      });
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'RUN_EXPERIMENT') {
+        assert.fail('events[1] must be RUN_EXPERIMENT');
+      }
+      assert.equal(e1.analysis, 'landing');
+      assert.deepEqual(e1.params, {});
+      const e2 = events[2];
+      if (e2 === undefined || e2.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[2] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e2.tab, 'experiments');
     }
   },
   {
@@ -865,46 +1053,252 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   },
   {
     'capability': 'set-bottom-tab',
+    'args': { 'tab': 'drilldown' },
+    'label': 'set-bottom-tab drilldown → SET_BOTTOM_TAB with tab=drilldown',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_BOTTOM_TAB') {
+        assert.fail('events[0] must be SET_BOTTOM_TAB');
+      }
+      assert.equal(e0.tab, 'drilldown');
+    }
+  },
+  {
+    'capability': 'set-bottom-tab',
     'args': { 'tab': 'not-a-tab' },
     'label': 'set-bottom-tab with unrecognised tab → [] (invalid enum rejected)',
     'lookup': noCoordLookup,
     'verify': (events) => { assert.equal(events.length, 0); }
   },
 
-  // ── set-daypart (command) ─────────────────────────────────────────────────────
+  // ── table view / explain context controls (command) ──────────────────────────
 
   {
-    'capability': 'set-daypart',
-    'args': { 'hour': 14 },
-    'label': 'set-daypart with valid hour → SET_DAYPART with daypart=14',
+    'capability': 'set-table-view',
+    'args': { 'id': 'rejects', 'patch': { 'sorting': [{ 'desc': true, 'id': 'rowIndex' }] } },
+    'label': 'set-table-view sorting patch → TABLE_VIEW_CHANGED',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
       const e0 = events[0];
-      if (e0 === undefined || e0.type !== 'SET_DAYPART') {
-        assert.fail('events[0] must be SET_DAYPART');
+      if (e0 === undefined || e0.type !== 'TABLE_VIEW_CHANGED') {
+        assert.fail('events[0] must be TABLE_VIEW_CHANGED');
       }
-      assert.equal(e0.daypart, 14);
+      assert.equal(e0.id, 'rejects');
+      assert.deepEqual(e0.patch, { 'sorting': [{ 'desc': true, 'id': 'rowIndex' }] });
     }
   },
   {
-    'capability': 'set-daypart',
-    'args': { 'hour': null },
-    'label': 'set-daypart with null → SET_DAYPART with daypart=null (clears filter)',
+    'capability': 'set-table-view',
+    'args': { 'id': 'pockets', 'patch': { 'pagination': { 'pageIndex': 1, 'pageSize': 50 } } },
+    'label': 'set-table-view pagination patch → TABLE_VIEW_CHANGED',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
       const e0 = events[0];
-      if (e0 === undefined || e0.type !== 'SET_DAYPART') {
-        assert.fail('events[0] must be SET_DAYPART');
+      if (e0 === undefined || e0.type !== 'TABLE_VIEW_CHANGED') {
+        assert.fail('events[0] must be TABLE_VIEW_CHANGED');
       }
-      assert.equal(e0.daypart, null);
+      assert.equal(e0.id, 'pockets');
+      assert.deepEqual(e0.patch, { 'pagination': { 'pageIndex': 1, 'pageSize': 50 } });
     }
   },
   {
-    'capability': 'set-daypart',
-    'args': { 'hour': 25 },
-    'label': 'set-daypart with out-of-range hour → [] (invalid range rejected)',
+    'capability': 'set-table-view',
+    'args': { 'id': '', 'patch': { 'sorting': [] } },
+    'label': 'set-table-view with empty id → [] (invalid id rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+  {
+    'capability': 'set-table-view',
+    'args': { 'id': 'rejects', 'patch': { 'pagination': { 'pageIndex': -1, 'pageSize': 25 } } },
+    'label': 'set-table-view with invalid pagination → [] (invalid patch rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+  {
+    'capability': 'explain-context',
+    'args': { 'context': 'Pocket geo:us:ca:los-angeles has a high rejected lead rate.' },
+    'label': 'explain-context → MYRM_EXPLAIN',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'MYRM_EXPLAIN') {
+        assert.fail('events[0] must be MYRM_EXPLAIN');
+      }
+      assert.equal(e0.context, 'Pocket geo:us:ca:los-angeles has a high rejected lead rate.');
+    }
+  },
+  {
+    'capability': 'explain-context',
+    'args': { 'context': '   ' },
+    'label': 'explain-context with blank context → [] (invalid context rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  // ── set-date-window (command) ─────────────────────────────────────────────────
+
+  {
+    'capability': 'set-date-window',
+    'args': { 'startDate': '2024-01-01', 'endDate': '2024-03-31' },
+    'label': 'set-date-window with valid ISO dates → SET_DRILLDOWN_DATE_RANGE with matching epoch-ms start/end',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_DRILLDOWN_DATE_RANGE') {
+        assert.fail('events[0] must be SET_DRILLDOWN_DATE_RANGE');
+      }
+      assert.equal(e0.start, new Date('2024-01-01').getTime());
+      assert.equal(e0.end, new Date('2024-03-31').getTime());
+      assert.equal(e0.property, null);
+    }
+  },
+  {
+    'capability': 'set-date-window',
+    'args': { 'startDate': null, 'endDate': null },
+    'label': 'set-date-window with both null → SET_DRILLDOWN_DATE_RANGE with start=null, end=null (clears filter)',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_DRILLDOWN_DATE_RANGE') {
+        assert.fail('events[0] must be SET_DRILLDOWN_DATE_RANGE');
+      }
+      assert.equal(e0.start, null);
+      assert.equal(e0.end, null);
+      assert.equal(e0.property, null);
+    }
+  },
+  {
+    'capability': 'set-date-window',
+    'args': { 'startDate': 'not-a-date', 'endDate': null },
+    'label': 'set-date-window with unparseable date string → [] (invalid date rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+
+  {
+    'capability': 'reset-drilldown',
+    'args': {},
+    'label': 'reset-drilldown → RESET_DRILLDOWN',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'RESET_DRILLDOWN') {
+        assert.fail('events[0] must be RESET_DRILLDOWN');
+      }
+      assert.ok(typeof e0.queryId === 'string' && e0.queryId.length > 0);
+    }
+  },
+
+  // ── show-timeline / play-timeline (command) ──────────────────────────────────
+
+  {
+    'capability': 'show-timeline',
+    'args': {
+      'filter': [{ 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }],
+      'view': '3d'
+    },
+    'label': 'show-timeline with arbitrary field filter + 3d view → RUN_DRILLDOWN + SET_MAP_MODE + REQUEST_TIMELINE',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 3);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'RUN_DRILLDOWN') {
+        assert.fail('events[0] must be RUN_DRILLDOWN');
+      }
+      assert.deepEqual(e0.drilldownConfig.filter, [
+        { 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }
+      ]);
+      assert.deepEqual(e0.scope, DrilldownScope.all());
+      const e1 = events[1];
+      if (e1 === undefined || e1.type !== 'SET_MAP_MODE') {
+        assert.fail('events[1] must be SET_MAP_MODE');
+      }
+      assert.equal(e1.mode, '3d');
+      const e2 = events[2];
+      if (e2 === undefined || e2.type !== 'REQUEST_TIMELINE') {
+        assert.fail('events[2] must be REQUEST_TIMELINE');
+      }
+      assert.ok(typeof e2.queryId === 'string' && e2.queryId.length > 0);
+    }
+  },
+  {
+    'capability': 'show-timeline',
+    'args': {},
+    'label': 'show-timeline without scope args → REQUEST_TIMELINE',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'REQUEST_TIMELINE') {
+        assert.fail('events[0] must be REQUEST_TIMELINE');
+      }
+      assert.ok(typeof e0.queryId === 'string' && e0.queryId.length > 0);
+    }
+  },
+  {
+    'capability': 'play-timeline',
+    'args': { 'action': 'play' },
+    'label': 'play-timeline action=play → PLAY',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      assert.equal(events[0]?.type, 'PLAY');
+    }
+  },
+  {
+    'capability': 'play-timeline',
+    'args': { 'action': 'pause' },
+    'label': 'play-timeline action=pause → PAUSE',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      assert.equal(events[0]?.type, 'PAUSE');
+    }
+  },
+  {
+    'capability': 'play-timeline',
+    'args': { 'action': 'stop' },
+    'label': 'play-timeline action=stop → STOP_PLAYBACK',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      assert.equal(events[0]?.type, 'STOP_PLAYBACK');
+    }
+  },
+  {
+    'capability': 'play-timeline',
+    'args': { 'action': 'rewind' },
+    'label': 'play-timeline with unrecognised action → [] (invalid enum rejected)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+  {
+    'capability': 'seek-timeline',
+    'args': { 'cursorMs': 1711929600123.45 },
+    'label': 'seek-timeline cursorMs → SEEK with rounded cursor',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SEEK') {
+        assert.fail('events[0] must be SEEK');
+      }
+      assert.equal(e0.cursorMs, 1711929600123);
+    }
+  },
+  {
+    'capability': 'seek-timeline',
+    'args': { 'cursorMs': '2024-04-01' },
+    'label': 'seek-timeline with non-number cursorMs → [] (invalid type rejected)',
     'lookup': noCoordLookup,
     'verify': (events) => { assert.equal(events.length, 0); }
   },
@@ -951,8 +1345,8 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
 
   {
     'capability': 'set-theme',
-    'args': { 'mode': 'dark', 'seed': 'ocean' },
-    'label': 'set-theme dark with seed → SET_THEME (mode=dark, seeds=[ocean])',
+    'args': { 'mode': 'dark', 'seed': '#5CDBBB' },
+    'label': 'set-theme dark with seed → SET_THEME (mode=dark, seeds=[#5CDBBB])',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
@@ -961,13 +1355,13 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[0] must be SET_THEME');
       }
       assert.equal(e0.mode, 'dark');
-      assert.deepEqual(e0.seeds, ['ocean']);
+      assert.deepEqual(e0.seeds, ['#5CDBBB']);
     }
   },
   {
     'capability': 'set-theme',
     'args': { 'mode': 'light' },
-    'label': 'set-theme light without seed → SET_THEME (mode=light, seeds=[default])',
+    'label': 'set-theme light without seed → SET_THEME (mode=light, default hex seeds)',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
@@ -976,7 +1370,29 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[0] must be SET_THEME');
       }
       assert.equal(e0.mode, 'light');
-      assert.deepEqual(e0.seeds, ['default']);
+      assert.deepEqual(e0.seeds, ['#E0B04A', '#7CDB5C', '#5CDBBB', '#5C7CDB', '#BB5CDB', '#DB5C7C']);
+    }
+  },
+  {
+    'capability': 'set-theme',
+    'args': { 'mode': 'dark', 'seed': 'not-a-hex-seed' },
+    'label': 'set-theme with invalid seed string → [] (hex seed required)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+  {
+    'capability': 'set-theme',
+    'args': { 'mode': 'dark', 'seeds': ['#000000', '#DB5C5C'] },
+    'label': 'set-theme with hex seed array → SET_THEME (seeds preserved)',
+    'lookup': noCoordLookup,
+    'verify': (events) => {
+      assert.equal(events.length, 1);
+      const e0 = events[0];
+      if (e0 === undefined || e0.type !== 'SET_THEME') {
+        assert.fail('events[0] must be SET_THEME');
+      }
+      assert.equal(e0.mode, 'dark');
+      assert.deepEqual(e0.seeds, ['#000000', '#DB5C5C']);
     }
   },
   {
@@ -1069,8 +1485,27 @@ for (const scenario of TO_EVENTS_TABLE) {
       scenario.capability,
       scenario.args,
       scenario.lookup,
-      makeId
+      makeId,
+      DEFAULT_ACTION_CONTEXT
     );
     scenario.verify(events);
   });
 }
+
+test('MyrmActions.toEvents preserves active drilldown context for pocket navigation commands', () => {
+  const drilldownConfig = {
+    ...DrillDownConfig.DEFAULT,
+    'granularity': { 'date': 'week' as const }
+  };
+  const events = MyrmActions.toEvents(
+    'navigate',
+    { 'pocketId': POCKET_LA.pocketId },
+    laCoordLookup,
+    () => { return 'qid-context'; },
+    { 'drilldownConfig': drilldownConfig, 'drilldownScope': null, 'groupBy': ['source'] }
+  );
+
+  assert.equal(events[1]?.type, 'RUN_DRILLDOWN');
+  if (events[1]?.type !== 'RUN_DRILLDOWN') { assert.fail('events[1] must be RUN_DRILLDOWN'); }
+  assert.deepEqual(events[1].drilldownConfig, DrilldownScope.configForGrouping(['source'], drilldownConfig));
+});

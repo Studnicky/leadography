@@ -141,33 +141,19 @@ V1 (backgrounds/shape); use screenshots to confirm layout/IA judgment calls.
 - H1–H7 each have an explicit pass/fail with evidence.
 - The remediation backlog is ranked and ready to dispatch.
 
-### H1–H7 verdicts
+### H1–H7 verdicts (Round 3 — browser-behavioral + repeated lenses)
+
+Authoritative detail lives in [AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md) §1.
 
 | # | Requirement | Verdict | Evidence |
 | --- | --- | --- | --- |
-| H1 | Every visible control/panel has a background | **PASS** | `MultiSelect`'s trigger (the one component named explicitly bad in §0) renders a real opaque `<button>` matching `SelectTrigger`'s styling (F-X-3, fixed); no open finding reports a see-through surface. |
-| H2 | Framework-only controls | **PASS** | F-X-5 (raw `<button>`, 25 sites), F-X-6 (raw `<select>`), F-X-7 (raw `<input>`) are all FIXED — zero raw `<select>` remain anywhere in `src/app`; the sole accepted exception is `<input type=range>` sliders, a documented design decision, not a violation. |
-| H3 | MultiSelect meets the bar | **PASS** | Transparent-trigger/truncated-summary (F-X-3/F-X-4) and the reflow/mis-hit interaction bug (F-X-26) are both FIXED — `MultiSelect.tsx` renders its summary via a stable `data-slot` element that no longer reflows the option list on first selection. |
-| H4 | Real theme picker | **PASS** | Named `PalettePresets` with swatches persist across reload (F-X-1/F-X-2); `vividRoleSchema` (8-hue) and `spectrumRoleSchema` (12-hue) give real per-role hue-taxonomy choice, not one hue family reseeded (F-X-39); Myrm's ambient sprite repaints with every palette change (F-X-38). Reopened by F-U-2 (AUDIT-FINDINGS §12) — the product owner's acceptance review found a curated preset list did not satisfy H4's original intent. **F-U-2 is now FIXED** (task #57): `ColorSeedPicker` gives the user real color/seed selection — a schema select, native OS color input, validated hex field, and 12 generated hue swatches — with the curated presets demoted to shortcuts, satisfying H4's original intent. |
-| H5 | Experiments is first-class | **PASS** | `BottomTabBar.tsx` deliberately excludes Experiments from the flat tab group, elevating it to its own action (F-S-2 core IA, FIXED). Follow-on deep-link CTAs from other panels into Experiments (F-S-2 step 2) are also confirmed in code (`ExperimentsPanel.tsx`/`BottomTabBar.tsx`). |
-| H6 | Demo/mock generation UX redesigned | **PASS** | F-S-1 FIXED — Demo Data's placement, flow, and framing were redesigned per the finding's confirmed root cause. |
-| H7 | No unexplained jargon | **PASS** | F-X-11's 7 named residuals (raw signal keys, bare capability names, unwrapped Glossary terms, etc.) are all FIXED via `TermHint`/`Glossary`/`Humanize.label`. Per the mandate's own framing, jargon vigilance is ongoing rather than a one-time checklist — re-verify on future surfaces as they're added.
-
-### Reopened findings (acceptance round, not new H-rows)
-
-The nine acceptance-round directives (§9, findings F-U-1 through F-U-9 in
-AUDIT-FINDINGS §12) reopen several findings this table's evidence cites as closed,
-beyond H4 above:
-
-- **F-A-6** (text contrast, closed PASS at a computed 4.83:1 — sufficient for WCAG
-  AA) is **REOPENED** by F-U-4 (a specific caption) and F-U-6 (contrast
-  everywhere) — the acceptance round's bar is AAA (7:1), not AA. Owned by tasks
-  #55/#56.
-- **F-M-1** (MapLegend off-screen-collision fix) is **REOPENED** by F-U-9 — the
-  original fix addressed positioning only; the legend now also needs
-  theme-reactive colors and a hide/show affordance. Owned by task #60.
-- **F-X-9** (graph canvas clear-color theming) is **EXTENDED** by F-U-9 to the
-  map's own layer colors and legend, not just the graph canvas. Owned by task #60.
+| H1 | Every visible control/panel has a background | **PASS** | No see-through surface found in code or live this round. |
+| H2 | Framework-only controls | **PASS** | Selects/inputs clean; `ColorSeedPicker` color dots use the shared `Button` primitive. |
+| H3 | MultiSelect meets the bar | **PASS** | Button+DropdownMenu rebuild confirmed; no reflow path exists. |
+| H4 | Real theme picker | **PASS** | `ColorSeedPicker` gives direct color selection, persists, and repaints the app. |
+| H5 | Experiments is first-class | **PASS placement / WARN results** | Launcher + deep-link CTAs hold; the results table is unreadable (R3-5). |
+| H6 | Demo/mock generation UX redesigned | **PASS** | One-click sample flow, streaming counts, narration — live-confirmed. |
+| H7 | No unexplained jargon | **CODE VERIFIED** | `PocketLabel`, `Humanize`, `TermHint`, SPARQL acronym handling, and glossary entries cover the reopened paths; current live UI verification remains part of the acceptance drive. |
 
 ## 7. Mandate addendum — seven directives issued mid-session (verbatim scope additions)
 
@@ -177,11 +163,12 @@ F-X-38 through F-X-40, F-M-4, F-Y-12, F-Y-13, F-T-6 in
 
 1. **Myrm must be CSS-themeable.** The Myrm surface (including its ambient sprite) must
    repaint on every theme/palette change, the same as the rest of the app.
-2. **Theme richness.** Palette selection must offer real 4/8/12-color taxonomies built
-   on iridis's actual per-role hue-family/fallback capability — no palette may read as
-   monochrome.
-3. **Drilldown needs real charts.** Meaningful graphs/charts, not just tables, for
-   Drilldown specifically.
+2. **Theme richness.** Palette selection must offer real color choice through direct
+   seed picking and iridis role derivation — no palette may read as monochrome.
+3. **Drilldown consumers need visual analytics.** Drilldown is the scope/source of
+   truth for charts; every insight, anomaly, experiment, data-gap, or ask-result
+   consumer that produces analytical rows must render an appropriate visualization
+   from the same drilldown-filtered data instead of stopping at text or tables.
 4. **Graph explorer must expose individual data points at full fidelity** — every
    individual data point, not just aggregate pockets, with no LOD reduction or
    artificial node/depth cap used as a performance crutch. If full-fidelity rendering
@@ -215,9 +202,8 @@ through F-U-9 in [AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md) §12.
 
 1. **F-U-1 — the graph explorer fails to load in real use.** Functional failure; must load
    reliably, with visible progress for its multi-second full-fidelity load.
-2. **F-U-2 — the theme picker must enable COLOR selection.** Choosing among named presets
-   is not color selection; the user picks actual colors (seed/hue), as explicitly
-   instructed in the original mandate's intent (H4).
+2. **F-U-2 — the theme picker must enable COLOR selection.** The user picks actual
+   colors (seed/hue), as explicitly instructed in the original mandate's intent (H4).
 3. **F-U-3 — Apply/Reset must be stacked with the Clear button(s) at the bottom** of the
    left rail, not mid-rail.
 4. **F-U-4 — the caption text under "Retained records cap" is nearly unreadable.** Fix it
@@ -237,65 +223,24 @@ through F-U-9 in [AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md) §12.
    hide-able; the hours / timeline / "show click→lead motion" controls must match each
    other in shape, style, and layout.**
 
-## 8. Verdict
+## 8. Verdict (Round 3 — browser-behavioral audit + repeated adversarial lenses)
 
-All seven mid-session product directives (§7) are closed, including directive 7's
-view-state serialization half (F-T-6, paired with F-PERF-2's per-frame layer
-rebuild) — `StageViewCache`/`GraphViewCache` now persist camera position across a
-Graph → Map → Graph mode switch, and `LeadoMap.tsx` splits static layers from the
-per-frame playback clock instead of rebuilding both on every frame. Every H1–H7 hard
-requirement (§6) passes; H5's secondary deep-link-CTA refinement (F-S-2 step 2) has
-also landed and is confirmed in code. The two pre-existing S0 correctness bugs named
-alongside the design/IA mandate — Myrm chat not processing questions (F-Y-2) and
-zero-data pockets mistiering as "Poison" (F-S-11) — are both fixed, and both Insights
-presets they blocked are now live-verified: "Top Poison vs Top Scale Pockets" (F-B-1)
-returned 9 real rows driving the actual dev-server UI with the "Try it now" sample
-dataset; "Platform Metrics Lie — Campaign Audit" (F-B-2) traced to two compounding
-generator-side evidence-erasure bugs (a fractional value silently decoding to null
-against an integer schema, and evidence columns being chaos-droppable like any other
-field) and now surfaces its planted finding — see AUDIT-FINDINGS' F-B-2 entry for the
-full fix.
+The current verdict, findings, and ranked remediation backlog live in
+[AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md). Headline state:
 
-Live UI verification this session also caught and closed two genuinely new defects,
-neither named in the original audit: cross-upload spend attribution never ran in the
-browser (F-LIVE-1 — each upload message ingested in isolation, so a campaign's
-ad-spend file and affiliate-click file never joined live, even though the identical
-data through one `runIngest()` call produced a correct tier mix), and a lazy
-stage-component chunk failure could black out the entire app shell with no recovery
-(F-LIVE-3 — `React.lazy` caches a rejected import permanently). Both are fixed and
-covered by dedicated tests.
-
-**This verdict is SUPERSEDED by the product owner's acceptance review — see §9.**
-The acceptance round opened eleven directives (F-U-1 through F-U-11 — the tenth
-found once the ninth's brighter palette exposed it, the eleventh an
-owner-reported drilldown/counter contradiction) and put every previously-closed
-remediation under semantic-intention re-review. All eleven are FIXED and
-live-confirmed in one final end-of-round pass (fresh dev server, real Chrome, a
-fresh `GOOD_SAMPLE` ingest): F-U-1 (a hydration gap that stranded `stage.phase`
-at idle for every returning session, confirmed live — 16k hydrated records,
-"Index ready" immediate, graph loads), F-U-2 (`ColorSeedPicker`, real color
-selection confirmed live with a custom hex value, flips H4 back to PASS),
-F-U-3/F-U-4 (sticky-footer action stack and the caption's contrast fix,
-confirmed live), F-U-5 (Roboto/Source Sans Pro/monospace typography, confirmed
-via computed styles), F-U-6 (AAA contrast app-wide, confirmed live in both 2D
-and 3D — no near-black in either mode), F-U-7 (both halves — the layout
-restructure and the data-half live regression, confirmed live end to end:
-preset list → real-row results table → rendered chart), F-U-8 (uniform
-projection lifecycle + spinners + unified Myrm narration, confirmed live —
-spinner observed, Myrm narrating every projection in real time), F-U-9
-(theme-reactive map/legend relocated top-right with tabs per the owner's
-amendment, confirmed live), F-U-10 (MapLibre + deck.gl overlay basemap, clean
-geography confirmed live in both modes, replacing the broken hand-rendered
-topojson layer), and F-U-11 (four compounding root causes closed, 99/99
-pockets now drill — was 62/99 — plus an honest `RetentionCapBanner` for the
-over-cap case, both paths confirmed live). The same live pass root-caused and
-closed a twelfth, newly-discovered defect: F-U-12, a Vite dev-watcher
-full-page-reload on every `docs/*.md` save that was silently wiping all
-in-memory FSM state and masquerading as F-U-7's "data" regression — fixed via
-`vite.config.ts`'s `server.watch.ignored`. The semantic-intention re-audit
-(task #61, three tranches) is complete; every gap it surfaced is closed or
-explicitly backlogged (see AUDIT-FINDINGS.md §11's new backlog notes: a
-`tests/` tsconfig gap, and over-cap retention as accepted behavior by design).
-The build gate is green: both `tsc` configs clean, `npx litany lint` clean,
-full unit suite 947/947 across 117 suites, `vite build` clean. F-RT-2 remains
-documented-only (out of repo scope, standing user decision).
+- **Holds:** the substrate quality work — MultiSelect, the hardcoded-color
+  purge, toast/caption contrast, MapLegend clamp/theming/hide, Experiments
+  placement + deep links, demo-data flow, hydration + full-fidelity graph
+  load, insight presets (both prior regressions re-verified live, planted
+  finding surfaces), Myrm narration breadth and no-LLM degradation, theme
+  persistence, guarded compose-sparql, rejects/data-gaps/anomalies surfaces.
+- **Code-verified closed:** close-drilldown spinner, timeline sorting, Ask hit
+  map fly-to plumbing, destructive-role contrast token/test, raw pocket labels,
+  Reasoning-tab SPARQL arg formatting, tier badge hints, insight labels,
+  ColorSeedPicker framework compliance, and PocketsPanel filter/header alignment.
+- **Live-browser acceptance drive:** basemap theming on remount, Graph→Map→Graph
+  view-state continuity, Experiments readability, Myrm persistence/clear narration,
+  legend placement/parity, non-zero or explained TripsLayer demo state, and overlay
+  control behavior in graph mode remain browser-pass checks over code-present work.
+- **Open:** production build warnings; fresh live-browser verification for the
+  code-present items.

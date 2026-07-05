@@ -3,16 +3,16 @@
  * global app state.
  *
  * Mood precedence (highest wins):
- *   1. agent error           → confused
- *   2. agent pending         → querying / hits / thinking / deep / generating / speaking
- *   3. hasEureka             → eureka
- *   4. isAlerted (transient) → alert
- *   5. stage phase signals   → processing / indexing
- *   6. critical anomaly      → alert
- *   7. input focused         → listening
- *   8. no data loaded        → dormant
- *   9. no LLM resolved       → degraded
- *  10. default               → idle
+ *   1. agent error             → confused
+ *   2. agent pending           → querying / hits / thinking / deep / generating / speaking
+ *   3. hasEureka               → eureka
+ *   4. isAlerted (transient)   → alert
+ *   5. stage phase signals     → processing / indexing
+ *   6. any other active task   → processing
+ *   7. input focused           → listening
+ *   8. no data loaded          → dormant
+ *   9. no LLM resolved         → degraded
+ *  10. default                 → idle
  *
  * @module
  */
@@ -31,12 +31,21 @@ type AgentStatusType = {
   'stepType': 'generating' | 'hits' | 'querying' | 'speaking' | 'thinking' | null;
 };
 
+/**
+ * `hasActiveTasks` reflects the SAME active-task list `useActiveTasks` builds
+ * for Myrm's HUD (ingest plus every panel-driven query), so any app task —
+ * not just Myrm's own chat-driven ReAct steps — reads as "something's
+ * happening" on the sprite. It always includes the ingest task when ingest
+ * is running, but the stage-phase checks below run first and already return
+ * their own more specific mood in that case, so there is no double coverage.
+ */
 export function useMyrmMood(
   agentStatus: AgentStatusType,
-  isListening: boolean
+  isListening: boolean,
+  hasActiveTasks: boolean
 ): MyrmMood.Type {
-  const { anomalies, stagePhase, variant } = useAppSelector(
-    (s) => {return { 'anomalies': s.anomalies, 'stagePhase': s.stage.phase, 'variant': s.variant };},
+  const { stagePhase, variant } = useAppSelector(
+    (s) => {return { 'stagePhase': s.stage.phase, 'variant': s.variant };},
     shallowEqual
   );
 
@@ -69,8 +78,9 @@ export function useMyrmMood(
   if (stagePhase === 'embedding') {
     return 'indexing';
   }
-  if (anomalies.some((a) => { return a.severity === 'critical'; })) {
-    return 'alert';
+
+  if (hasActiveTasks) {
+    return 'processing';
   }
 
   if (isListening) {

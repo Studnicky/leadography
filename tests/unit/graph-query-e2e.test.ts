@@ -64,6 +64,19 @@ const SPEND2_IRI      = 'urn:test:graph:spend:002';
 const SHARED_CLICK_ID    = 'test-click-id-abc123';
 const SHARED_CAMPAIGN_ID = 'test-campaign-456';
 const SHARED_OFFER_ID    = 'test-offer-789';
+const UNFILTERED_GRAPH_RECORDS = { 'allowedRecordIris': null };
+const DEFAULT_GRAPH_DRILLDOWN = {
+  'drilldownConfig': {},
+  'scope': {
+    'country': null,
+    'device': null,
+    'geo': null,
+    'kind': 'filters',
+    'projection': null,
+    'source': null,
+    'tier': null
+  }
+} satisfies Pick<Protocol.GraphQueryMsgType, 'drilldownConfig' | 'scope'>;
 
 /** Synthetic Campaign hub IRI minted per distinct campaignId value. */
 const CAMPAIGN_HUB_IRI = `${LeadographyIris.CampaignClass}:${SHARED_CAMPAIGN_ID}`;
@@ -80,6 +93,13 @@ type GraphStoreType = Awaited<ReturnType<typeof runIngest>>['graphStore'];
 
 interface ReifiedFixtureType {
   'graphStore': GraphStoreType;
+}
+
+function graphQueryHandle(
+  msg: Parameters<typeof GraphQuery.handle>[0],
+  graphStore: Parameters<typeof GraphQuery.handle>[1]
+): ReturnType<typeof GraphQuery.handle> {
+  return GraphQuery.handle(msg, graphStore, UNFILTERED_GRAPH_RECORDS);
 }
 
 const reifiedFixture: Promise<ReifiedFixtureType> = (async () => {
@@ -226,6 +246,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
   })();
 
   const msg: Protocol.GraphQueryMsgType = {
+    ...DEFAULT_GRAPH_DRILLDOWN,
     'depth':     1,
     'entityIri': CLICK_IRI,
     'queryId':   'test-t1',
@@ -234,7 +255,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('depth-1 BFS returns both click and lead nodes', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const iris = new Set(subgraph.nodes.map((n) => n.iri));
     assert.ok(iris.has(CLICK_IRI), 'click root must be present');
     assert.ok(iris.has(LEAD_IRI),  'coref lead must be reachable at depth 1');
@@ -242,7 +263,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('click node carries class urn:leadography:entity:click', async () => {
     await seeded;
-    const subgraph  = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph  = await graphQueryHandle(msg, svc.graphStore);
     const clickNode = subgraph.nodes.find((n) => n.iri === CLICK_IRI);
     assert.ok(clickNode !== undefined, 'click node must be in result');
     assert.equal(clickNode.class, LeadographyIris.ClickClass);
@@ -250,7 +271,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('click node label equals the clickId value', async () => {
     await seeded;
-    const subgraph  = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph  = await graphQueryHandle(msg, svc.graphStore);
     const clickNode = subgraph.nodes.find((n) => n.iri === CLICK_IRI);
     assert.ok(clickNode !== undefined);
     assert.equal(clickNode.label, SHARED_CLICK_ID);
@@ -258,7 +279,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('lead node carries class urn:leadography:entity:lead', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const leadNode = subgraph.nodes.find((n) => n.iri === LEAD_IRI);
     assert.ok(leadNode !== undefined, 'lead node must be in result');
     assert.equal(leadNode.class, LeadographyIris.LeadClass);
@@ -266,7 +287,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('lead node label equals the email value', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const leadNode = subgraph.nodes.find((n) => n.iri === LEAD_IRI);
     assert.ok(leadNode !== undefined);
     assert.equal(leadNode.label, 'test@example.com');
@@ -274,7 +295,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('identity edge carries predicate owl:sameAs and predicateLabel "identity"', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const edge = subgraph.edges.find(
       (e) => e.predicate === OWL_SAME_AS &&
              ((e.src === CLICK_IRI && e.dst === LEAD_IRI) ||
@@ -286,7 +307,7 @@ describe('GraphQuery — T1 identity cluster (click ↔ lead via owl:sameAs)', (
 
   it('nodesExplored is at least 2', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     assert.ok(subgraph.nodesExplored >= 2, 'at least 2 nodes explored');
   });
 });
@@ -307,6 +328,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
   })();
 
   const msg: Protocol.GraphQueryMsgType = {
+    ...DEFAULT_GRAPH_DRILLDOWN,
     'depth':     1,
     'entityIri': POSTBACK_IRI,
     'queryId':   'test-t2',
@@ -315,7 +337,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
 
   it('depth-1 BFS from postback reaches spend via provenance', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const iris = new Set(subgraph.nodes.map((n) => n.iri));
     assert.ok(iris.has(POSTBACK_IRI), 'postback root must be present');
     assert.ok(iris.has(SPEND_IRI),    'spend ancestor must be reachable at depth 1');
@@ -323,7 +345,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
 
   it('postback node carries class urn:leadography:entity:postback', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const pbNode   = subgraph.nodes.find((n) => n.iri === POSTBACK_IRI);
     assert.ok(pbNode !== undefined);
     assert.equal(pbNode.class, LeadographyIris.PostbackClass);
@@ -331,7 +353,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
 
   it('postback node label equals transactionId value', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const pbNode   = subgraph.nodes.find((n) => n.iri === POSTBACK_IRI);
     assert.ok(pbNode !== undefined);
     assert.equal(pbNode.label, 'txn-999');
@@ -339,7 +361,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
 
   it('spend node carries class urn:leadography:entity:spend', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const spNode   = subgraph.nodes.find((n) => n.iri === SPEND_IRI);
     assert.ok(spNode !== undefined);
     assert.equal(spNode.class, LeadographyIris.SpendClass);
@@ -347,7 +369,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
 
   it('spend node label equals campaignId value', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const spNode   = subgraph.nodes.find((n) => n.iri === SPEND_IRI);
     assert.ok(spNode !== undefined);
     assert.equal(spNode.label, SHARED_CAMPAIGN_ID);
@@ -355,7 +377,7 @@ describe('GraphQuery — T2 provenance chain (postback wasDerivedFrom spend)', (
 
   it('provenance edge carries predicate prov:wasDerivedFrom and predicateLabel "derivedFrom"', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const edge = subgraph.edges.find(
       (e) => e.predicate === PROV_WAS_DERIVED_FROM &&
              ((e.src === POSTBACK_IRI && e.dst === SPEND_IRI) ||
@@ -381,6 +403,7 @@ describe('GraphQuery — T3 identity join-key (click ↔ postback DIRECT via sha
   })();
 
   const msg: Protocol.GraphQueryMsgType = {
+    ...DEFAULT_GRAPH_DRILLDOWN,
     'depth':     1,
     'entityIri': CLICK_IRI,
     'queryId':   'test-t3',
@@ -389,7 +412,7 @@ describe('GraphQuery — T3 identity join-key (click ↔ postback DIRECT via sha
 
   it('depth-1 BFS from click discovers postback via shared clickId', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const iris = new Set(subgraph.nodes.map((n) => n.iri));
     assert.ok(iris.has(CLICK_IRI),    'click root must be present');
     assert.ok(iris.has(POSTBACK_IRI), 'postback must be reachable at depth 1 via shared clickId');
@@ -397,7 +420,7 @@ describe('GraphQuery — T3 identity join-key (click ↔ postback DIRECT via sha
 
   it('join-key edge is DIRECT click→postback with predicate clickIdPred and predicateLabel "click"', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const edge = subgraph.edges.find(
       (e) => e.predicate === LeadographyIris.clickIdPred &&
              ((e.src === CLICK_IRI && e.dst === POSTBACK_IRI) ||
@@ -409,7 +432,7 @@ describe('GraphQuery — T3 identity join-key (click ↔ postback DIRECT via sha
 
   it('no synthetic hub node is created for an identity join-key', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const hubNode = subgraph.nodes.find(
       (n) => n.iri.startsWith(`${LeadographyIris.CampaignClass}:`) ||
              n.iri.startsWith(`${OFFER_DIMENSION_CLASS}:`)
@@ -419,7 +442,7 @@ describe('GraphQuery — T3 identity join-key (click ↔ postback DIRECT via sha
 
   it('postback node carries class urn:leadography:entity:postback when reached via join-key', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(msg, svc.graphStore);
+    const subgraph = await graphQueryHandle(msg, svc.graphStore);
     const pbNode   = subgraph.nodes.find((n) => n.iri === POSTBACK_IRI);
     assert.ok(pbNode !== undefined);
     assert.equal(pbNode.class, LeadographyIris.PostbackClass);
@@ -443,7 +466,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('depth-1 from spend reaches the campaign hub but NOT the other spend', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-d1', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -455,7 +478,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('depth-2 from spend: both spends converge on ONE campaign hub node', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 2, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-d2', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -469,7 +492,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('campaign hub node carries class CampaignClass, label=campaignId, recordType campaign_fact', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-node', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -482,7 +505,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('spend → hub edge carries predicateLabel "campaign"', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-edge', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -494,7 +517,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('hub → other-spend spoke edge exists at depth 2', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 2, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-spoke', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -505,7 +528,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('there is NO direct spend↔spend edge (dimension keys never link records)', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 2, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-nodirect', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -518,7 +541,7 @@ describe('GraphQuery — T3H campaign hub-and-spoke (spend + spend2 share campai
 
   it('traversal path spend → campaign-hub → other-spend is present at depth 2', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 2, 'entityIri': SPEND_IRI, 'queryId': 'test-t3h-path', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -538,7 +561,7 @@ describe('GraphQuery — T3O offer dimension hub (spend → offer-hub)', () => {
 
   it('depth-1 from spend reaches the offer dimension hub', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': SPEND_IRI, 'queryId': 'test-t3o', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -548,7 +571,7 @@ describe('GraphQuery — T3O offer dimension hub (spend → offer-hub)', () => {
 
   it('offer hub node carries the offer dimension class and label=offerId, no recordType', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': SPEND_IRI, 'queryId': 'test-t3o-node', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -561,7 +584,7 @@ describe('GraphQuery — T3O offer dimension hub (spend → offer-hub)', () => {
 
   it('spend → offer-hub edge carries predicateLabel "offer"', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': SPEND_IRI, 'queryId': 'test-t3o-edge', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -589,7 +612,7 @@ describe('GraphQuery — T4 edgeFilter.excludePredicates prunes identity edges',
 
   it('BFS with excludePredicates=[owl:sameAs] does not reach the coref lead', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       {
         'depth':      1,
         'edgeFilter': { 'excludePredicates': [OWL_SAME_AS] },
@@ -622,7 +645,7 @@ describe('GraphQuery — T5 depth=2 traversal (click → postback → spend)', (
 
   it('depth=2 from click reaches spend via postback intermediate', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 2, 'entityIri': CLICK_IRI, 'queryId': 'test-t5', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -634,7 +657,7 @@ describe('GraphQuery — T5 depth=2 traversal (click → postback → spend)', (
 
   it('depth=1 from click does NOT reach spend (only postback via join-key)', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 1, 'entityIri': CLICK_IRI, 'queryId': 'test-t5b', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -654,7 +677,7 @@ describe('GraphQuery — T6 depth=0 returns only the root node', () => {
 
   it('depth=0 yields exactly one node (the root) with no edges', async () => {
     await seeded;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       { 'depth': 0, 'entityIri': CLICK_IRI, 'queryId': 'test-t6', 'type': 'graph:query' },
       svc.graphStore
     );
@@ -670,7 +693,7 @@ describe('GraphQuery — T6 depth=0 returns only the root node', () => {
 
 describe('GraphQuery — T7 entity with no data-graph quads gets class:unknown', () => {
   it('unknown entity returns class:unknown without throwing', async () => {
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       {
         'depth':     0,
         'entityIri': 'urn:test:graph:nonexistent:xyz',
@@ -691,7 +714,7 @@ describe('GraphQuery — T7 entity with no data-graph quads gets class:unknown',
 describe('GraphQuery — T8 real reified graph, nonexistent entity returns empty subgraph', () => {
   it('returns well-formed subgraph without throwing on a real reified store', async () => {
     const { graphStore } = await reifiedFixture;
-    const subgraph = await GraphQuery.handle(
+    const subgraph = await graphQueryHandle(
       {
         'depth':     1,
         'entityIri': 'urn:leadography:nonexistent:entity:test',

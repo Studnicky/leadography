@@ -1,15 +1,21 @@
 /**
  * MapLegend — collapsible, tabbed legend overlay for the deck.gl map canvas.
  *
- * Two tabs: "Pocket Tiers" (the interactive tier-filter rows, F-M-2 — each dispatches
- * `SET_TIER_FILTER` to show/hide that tier's pockets on the map; the
- * bottom-tab pocket counts are unaffected, they read the unfiltered data)
- * and "Encodings" (every other visual encoding across the 2D (MapView) and
- * 3D (_GlobeView) map modes: node size, campaign-association arcs, trips
- * flow, heatmap density, drilldown scope, and inferred-geo faintness).
+ * Two tabs: "Pocket Tiers" (the interactive tier rows, F-M-2 — each dispatches
+ * `SET_TIER_FILTER`, which updates the active drilldown scope and re-queries the
+ * scoped app surfaces)
+ * and "Encodings" (F-M-legend-2 — real `Switch` toggles, the same Label+Switch
+ * convention as the LLM Config tab's provider rows, for every independently-
+ * renderable overlay layer: campaign-association arcs and the tier heatmap
+ * dispatch `SET_LAYER_VISIBILITY`; trips flow reads/dispatches the SAME
+ * `tripsVisible` state as the map's own trips pill, so the two never disagree;
+ * the drilldown-scope cyan overlay also dispatches `SET_LAYER_VISIBILITY`.
+ * Node size and inferred-geo faintness are per-datum properties of the single
+ * always-present nodes layer, not independent layers, so they stay
+ * descriptive-only rows in the shared read-only `Legend` component).
  *
  * Positioned top-left, the map stage's only empty corner (2D/3D/Graph mode
- * switcher and D-pad occupy the top-right, the daypart scrubber the
+ * switcher and D-pad occupy the top-right, the date-range scrubber the
  * bottom-left, attribution the bottom-right) — the toggle opens the panel
  * downward and left-aligned.
  *
@@ -17,12 +23,13 @@
  */
 
 import { Layers } from 'lucide-react';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
 import { PersistedStore } from '../../storage/PersistedStore.js';
 import { StorageKeys } from '../../storage/StorageKeys.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -30,6 +37,8 @@ import { Button } from '../ui/button.js';
 import { Collapsible } from '../ui/Collapsible.js';
 import { CollapsibleContent } from '../ui/CollapsibleContent.js';
 import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
+import { Label } from '../ui/label.js';
+import { Switch } from '../ui/switch.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
@@ -80,21 +89,15 @@ const PANEL_STYLE: React.CSSProperties = {
 // TripsLayer/drilldown-scope ScatterplotLayer read for their WebGL colors.
 const TRIPS_SWATCH = 'var(--map-trips)';
 const DRILLDOWN_SWATCH = 'var(--map-drilldown-scope)';
+const GEOHASH_COARSE_SWATCH = 'var(--map-geohash-coarse)';
+const GEOHASH_FINE_SWATCH = 'var(--map-geohash-fine)';
 
 // Both ends read from the iridis heat-scale-*/heat-poison-* role ramps (F-X-20)
 // so the gradient repaints with theme/palette, matching the map's own heatmap
 // layer (LeadoLayerFactory's 'heat-scale'/'heat-poison' color ranges) instead
 // of a hardcoded literal drifting out of sync with it.
 const HEATMAP_SYMBOL: React.ReactNode = (
-  <span
-    style={{
-      'background': 'linear-gradient(90deg, var(--heat-scale-2) 0%, var(--heat-poison-2) 100%)',
-      'borderRadius': '2px',
-      'display': 'inline-block',
-      'height': '10px',
-      'width': '10px'
-    }}
-  />
+  <span className='inline-block h-2.5 w-2.5 rounded-sm bg-[linear-gradient(90deg,var(--heat-scale-2)_0%,var(--heat-poison-2)_100%)]' />
 );
 
 // F-X-20: was a hardcoded rgba() literal — now the same faint/muted role every
@@ -102,18 +105,20 @@ const HEATMAP_SYMBOL: React.ReactNode = (
 // with theme/palette instead of staying fixed.
 const FAINT_SWATCH = 'var(--foreground-faint)';
 
-// Tier rows are real filter toggles (F-M-2) — each click sets that tier's
-// map-view visibility. Dimmed + aria-pressed=false when off; full-strength
-// + aria-pressed=true (the quiet default) when on.
-const TIER_ROW_ENABLED_STYLE: React.CSSProperties = { 'opacity': 1 };
-const TIER_ROW_DISABLED_STYLE: React.CSSProperties = { 'opacity': 0.4 };
+// Tier rows update the drilldown tier dimension (F-M-2). Disabled rows dim only the (decorative, non-text)
+// swatch's alpha; the label stays at full opacity and swaps to the
+// `foreground-muted` token instead, so the AAA-paired text never drops
+// below its declared contrastPairs ratio the way a flat opacity multiply
+// would.
+const DISABLED_SWATCH_ALPHA_SCALE = 0.5;
 
-function tierSwatchCss(rgba: readonly [number, number, number, number]): string {
+function tierSwatchCss(rgba: readonly [number, number, number, number], enabled: boolean): string {
   const [r, g, b, a] = rgba;
-  return `rgba(${r},${g},${b},${(a / 255).toFixed(3)})`;
+  const alpha = enabled ? a / 255 : (a / 255) * DISABLED_SWATCH_ALPHA_SCALE;
+  return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
 }
 
-/** One Pocket Tiers legend row — a real toggle, not the shared static `Legend` list. */
+/** One Pocket Tiers legend row — same Label+Switch convention as `EncodingSwitchRow`/the Config tab's provider rows, not a bespoke Button-toggle. */
 function TierRow({ enabled, palette, tier }: {
   readonly 'enabled': boolean;
   readonly 'palette': Record<string, [number, number, number, number]> | null;
@@ -122,46 +127,40 @@ function TierRow({ enabled, palette, tier }: {
   const dispatch = useDispatch();
   const entry = TierVocab.get(tier);
   const rgba = TierVocab.resolve(tier, palette);
-  const hint = enabled ? `Hide ${entry.label} pockets on the map` : `Show ${entry.label} pockets on the map`;
+  const id = `legend-tier-${tier}`;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          aria-pressed={enabled}
-          className='flex h-auto w-full items-start justify-start gap-2 rounded px-1 py-0.5 text-left font-normal hover:bg-accent'
-          onClick={() => { dispatch({ 'enabled': !enabled, 'tier': tier, 'type': 'SET_TIER_FILTER' }); }}
-          style={enabled ? TIER_ROW_ENABLED_STYLE : TIER_ROW_DISABLED_STYLE}
-          type='button'
-          variant='ghost'
-        >
-          <span
-            className='mt-0.5 h-2.5 w-2.5 shrink-0 rounded-sm'
-            style={{ 'backgroundColor': tierSwatchCss(rgba) }}
-          />
-          <span className='flex flex-col gap-0'>
-            <span className='text-[var(--foreground)] text-xs leading-none'>{entry.label}</span>
-            <span className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>{entry.meaning}</span>
-          </span>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
+    <div className='flex items-center gap-2 px-1 py-0.5'>
+      <span
+        className='h-2.5 w-2.5 shrink-0 rounded-sm'
+        style={{ 'backgroundColor': tierSwatchCss(rgba, enabled) }}
+      />
+      <Label className='flex flex-1 cursor-pointer flex-col items-start gap-0' htmlFor={id}>
+        <span className='text-xs leading-none text-[var(--foreground)]'>{entry.label}</span>
+        <span className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5 font-normal'>{entry.meaning}</span>
+      </Label>
+      <Switch
+        checked={enabled}
+        id={id}
+        onCheckedChange={(checked) => { dispatch({ 'enabled': checked, 'queryId': `dd-tier-${tier}-${Date.now()}`, 'tier': tier, 'type': 'SET_TIER_FILTER' }); }}
+      />
+    </div>
   );
 }
 
-/** Pocket Tiers tab content — real click-to-filter rows (F-M-2) + a "showing X of Y" line when filtered. */
-function TierFilterSection(): React.JSX.Element {
-  const { palette, tierFilter } = useAppSelector(
-    (s) => {return { 'palette': s.palette, 'tierFilter': s.tierFilter };},
+/** Pocket Tiers tab content — controls the drilldown tier dimension. */
+function TierScopeSection(): React.JSX.Element {
+  const { drilldownScope, palette } = useAppSelector(
+    (s) => {return { 'drilldownScope': s.drilldownScope, 'palette': s.palette };},
     shallowEqual
   );
   const paletteRgba = palette?.rgba ?? null;
   const tiers = TierVocab.all();
-  const enabledCount = tiers.filter((t) => { const result = tierFilter[t.tier];
+  const tierSelection = DrilldownScope.tierSelection(drilldownScope);
+  const enabledCount = tiers.filter((t) => { const result = tierSelection[t.tier];
     return result; }).length;
   return (
     <div className='flex flex-col gap-1'>
-      {tiers.map((t) => { return <TierRow enabled={tierFilter[t.tier]} key={t.tier} palette={paletteRgba} tier={t.tier} />; })}
+      {tiers.map((t) => { return <TierRow enabled={tierSelection[t.tier]} key={t.tier} palette={paletteRgba} tier={t.tier} />; })}
       {enabledCount < tiers.length && (
         <p className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>
           {`Showing ${enabledCount} of ${tiers.length} tiers`}
@@ -171,39 +170,19 @@ function TierFilterSection(): React.JSX.Element {
   );
 }
 
-const ENCODING_ITEMS: readonly LegendItemShape[] = [
+// Node size and inferred-geo faintness are per-datum properties of the single
+// always-present pocket-nodes layer (LeadoLayerFactory.nodes) — there is no
+// independent layer to add/remove, so these stay descriptive-only rows in the
+// shared read-only `Legend` component instead of becoming switches.
+const DESCRIPTIVE_ENCODING_ITEMS: readonly LegendItemShape[] = [
   {
     'label': 'Node size',
     'meaning': 'Proportional to event volume',
     'symbol': (
-      <span style={{ 'color': 'var(--foreground-muted)', 'fontSize': '10px', 'lineHeight': '1' }}>
+      <span className='text-[10px] leading-none text-[var(--foreground-muted)]'>
         {'●'}
       </span>
     )
-  },
-  {
-    'label': 'Arc',
-    'meaning': 'Campaign association — pockets joined by shared campaign',
-    'symbol': (
-      <span style={{ 'color': 'var(--foreground-muted)', 'fontSize': '13px', 'lineHeight': '1' }}>
-        {'⌒'}
-      </span>
-    )
-  },
-  {
-    'label': 'Trips (animated)',
-    'meaning': 'Click → lead conversion path',
-    'swatch': TRIPS_SWATCH
-  },
-  {
-    'label': 'Heatmap',
-    'meaning': 'Density — green = scale, red = poison',
-    'symbol': HEATMAP_SYMBOL
-  },
-  {
-    'label': 'Cyan overlay',
-    'meaning': 'Active drilldown query boundary',
-    'swatch': DRILLDOWN_SWATCH
   },
   {
     'label': 'Faint node',
@@ -211,6 +190,122 @@ const ENCODING_ITEMS: readonly LegendItemShape[] = [
     'swatch': FAINT_SWATCH
   }
 ];
+
+const ARC_SYMBOL: React.ReactNode = (
+  <span className='text-[13px] leading-none text-[var(--foreground-muted)]'>
+    {'⌒'}
+  </span>
+);
+
+/** One Encodings legend row driven by a real Switch — same Label+Switch convention as the LLM Config tab's provider rows. */
+function EncodingSwitchRow({ checked, disabled = false, id, label, meaning, onCheckedChange, swatch, symbol }: {
+  readonly 'checked': boolean;
+  readonly 'disabled'?: boolean;
+  readonly 'id': string;
+  readonly 'label': string;
+  readonly 'meaning': string;
+  readonly 'onCheckedChange': (checked: boolean) => void;
+  readonly 'swatch'?: [number, number, number, number] | string;
+  readonly 'symbol'?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className='flex items-center gap-2 px-1 py-0.5'>
+      {swatch !== undefined && (
+        <span className='h-2.5 w-2.5 shrink-0 rounded-sm' style={{ 'backgroundColor': typeof swatch === 'string' ? swatch : `rgba(${swatch[0]},${swatch[1]},${swatch[2]},${(swatch[3] / 255).toFixed(3)})` }} />
+      )}
+      {symbol !== undefined && (
+        <span className='flex h-2.5 w-2.5 shrink-0 items-center justify-center'>{symbol}</span>
+      )}
+      <Label className='flex flex-1 cursor-pointer flex-col items-start gap-0' htmlFor={id}>
+        <span className='text-xs leading-none text-[var(--foreground)]'>{label}</span>
+        <span className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5 font-normal'>{meaning}</span>
+      </Label>
+      <Switch checked={checked} disabled={disabled} id={id} onCheckedChange={onCheckedChange} />
+    </div>
+  );
+}
+
+/** Encodings tab content — real Switch toggles for every independently-renderable overlay layer (F-M-legend-2), plus the descriptive-only rows for per-datum properties of the always-present nodes layer. */
+function EncodingsSection(): React.JSX.Element {
+  const { geohashLod, layerVisibility, trips, tripsPending, tripsVisible } = useAppSelector(
+    (s) => {return { 'geohashLod': s.geohashLod, 'layerVisibility': s.layerVisibility, 'trips': s.trips, 'tripsPending': s.tripsPending, 'tripsVisible': s.tripsVisible };},
+    shallowEqual
+  );
+  const dispatch = useDispatch();
+
+  // Mirrors TripsToggle's own handleToggle exactly — one source of truth for
+  // trips visibility, read/dispatched identically from both surfaces, so the
+  // legend row and the map's trips pill can never disagree.
+  function handleTripsToggle(checked: boolean): void {
+    if (checked) {
+      dispatch({ 'queryId': `trips-${Date.now()}`, 'type': 'REQUEST_TRIPS' });
+    } else {
+      dispatch({ 'type': 'SET_TRIPS_VISIBLE', 'visible': false });
+    }
+  }
+
+  const tripsMeaning = tripsVisible && trips.length === 0
+    ? 'No click→lead pairs in this dataset'
+    : 'Click → lead conversion path';
+
+  return (
+    <div className='flex flex-col gap-2.5'>
+      <div className='flex flex-col gap-1'>
+        <EncodingSwitchRow
+          checked={layerVisibility.arcs}
+          id='legend-encoding-arcs'
+          label='Arc'
+          meaning='Campaign association — pockets joined by shared campaign'
+          onCheckedChange={(checked) => { dispatch({ 'layer': 'arcs', 'type': 'SET_LAYER_VISIBILITY', 'visible': checked }); }}
+          symbol={ARC_SYMBOL}
+        />
+        <EncodingSwitchRow
+          checked={tripsVisible}
+          disabled={tripsPending}
+          id='legend-encoding-trips'
+          label='Trips (animated)'
+          meaning={tripsMeaning}
+          onCheckedChange={handleTripsToggle}
+          swatch={TRIPS_SWATCH}
+        />
+        <EncodingSwitchRow
+          checked={layerVisibility.heatmap}
+          id='legend-encoding-heatmap'
+          label='Heatmap'
+          meaning='Density — tier scale to tier poison gradient'
+          onCheckedChange={(checked) => { dispatch({ 'layer': 'heatmap', 'type': 'SET_LAYER_VISIBILITY', 'visible': checked }); }}
+          symbol={HEATMAP_SYMBOL}
+        />
+        <EncodingSwitchRow
+          checked={layerVisibility.drilldownScope}
+          id='legend-encoding-drilldown-scope'
+          label='Drilldown overlay'
+          meaning='Active drilldown query boundary'
+          onCheckedChange={(checked) => { dispatch({ 'layer': 'drilldownScope', 'type': 'SET_LAYER_VISIBILITY', 'visible': checked }); }}
+          swatch={DRILLDOWN_SWATCH}
+        />
+        <EncodingSwitchRow
+          checked={geohashLod.coarse}
+          id='legend-encoding-geohash-coarse'
+          label='Coarse cells'
+          meaning='Geohash aggregation — regional-scale cell counts'
+          onCheckedChange={(checked) => { dispatch({ 'level': 'coarse', 'type': 'SET_GEOHASH_LOD', 'visible': checked }); }}
+          swatch={GEOHASH_COARSE_SWATCH}
+        />
+        <EncodingSwitchRow
+          checked={geohashLod.fine}
+          id='legend-encoding-geohash-fine'
+          label='Fine cells'
+          meaning='Geohash aggregation — neighborhood-scale cell counts'
+          onCheckedChange={(checked) => { dispatch({ 'level': 'fine', 'type': 'SET_GEOHASH_LOD', 'visible': checked }); }}
+          swatch={GEOHASH_FINE_SWATCH}
+        />
+      </div>
+      <hr className='border-[var(--border)]' />
+      <Legend items={DESCRIPTIVE_ENCODING_ITEMS} />
+    </div>
+  );
+}
 
 /** Collapsible, tabbed legend overlay for the deck.gl map canvas (2D and 3D modes). */
 export function MapLegend(): React.JSX.Element {
@@ -254,6 +349,31 @@ export function MapLegend(): React.JSX.Element {
     };
   }, []);
 
+  // Radix's Collapsible has no built-in outside-click dismissal (unlike
+  // Popover/DropdownMenu) — only registered while open, so a click on the
+  // toggle button (inside overlayRef's subtree) never races this listener.
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+
+    function handleOutsideClick(event: MouseEvent): void {
+      if (overlayRef.current === null) {
+        return;
+      }
+      if (event.target instanceof Node && overlayRef.current.contains(event.target)) {
+        return;
+      }
+      setOpen(false);
+      _legendOpenStore.set(false);
+    }
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [open]);
+
   const toggleLabel = open ? 'Hide map legend' : 'Show map legend';
 
   return (
@@ -296,10 +416,10 @@ export function MapLegend(): React.JSX.Element {
               <TabsTrigger className='text-[10px] px-2 h-full flex-1' value='encodings'>Encodings</TabsTrigger>
             </TabsList>
             <TabsContent className='m-0 p-2.5' value='tiers'>
-              <TierFilterSection />
+              <TierScopeSection />
             </TabsContent>
             <TabsContent className='m-0 p-2.5' value='encodings'>
-              <Legend items={ENCODING_ITEMS} />
+              <EncodingsSection />
             </TabsContent>
           </Tabs>
         </CollapsibleContent>

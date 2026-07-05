@@ -31,6 +31,7 @@ import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { shallowEqual } from '../../src/app/react/shallowEqual.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -65,6 +66,32 @@ function makeReject(overrides: Partial<Protocol.RejectedRowType> = {}): Protocol
   };
 }
 
+function makeDiscovery(selectedGrouping: string[] = []): Protocol.DrilldownDiscoveryType {
+  return {
+    'availableProperties': selectedGrouping.map((name) => {
+      return { 'cardinality': 2, 'coverage': 1, 'name': name, 'nullCount': 0, 'type': 'string' };
+    }),
+    'recommendedGrouping': selectedGrouping,
+    'selectedGrouping': selectedGrouping,
+    'totalRecords': 1
+  };
+}
+
+function makeDrilldownPayload(opts: {
+  'counters': Protocol.DrilldownCountersType;
+  'recordCount': number;
+  'scope': Protocol.DrilldownScopeType;
+}): Protocol.DrilldownPayloadType {
+  return {
+    'counters': opts.counters,
+    'discovery': makeDiscovery(['recordType']),
+    'groupRoot': { 'counters': opts.counters, 'grouped': null, 'property': null, 'recordCount': opts.recordCount, 'value': null },
+    'retainedCount': opts.recordCount,
+    'sampleIris': [],
+    'scope': opts.scope
+  };
+}
+
 // ── F-PERF-1 (reducer half): batched, bounded REJECT_ROW ─────────────────────
 
 test('REJECT_ROW appends every row in the batch, not just one per dispatch', () => {
@@ -93,6 +120,98 @@ test('REJECT_ROW caps state.rejects at a fixed size instead of growing unbounded
   assert.equal(state.rejects.length, 500);
   assert.equal(state.rejects[0]?.rowIndex, 100, 'oldest 100 rows must have aged out, keeping the most recent 500');
   assert.equal(state.rejects[499]?.rowIndex, 599, 'the very last dispatched row must be retained');
+});
+
+test('RESET_DRILLDOWN restores the default drilldown config and empty grouping state', () => {
+  const machine = new AppMachine();
+  let state = machine.getInitialState();
+  const drilldownConfig = {
+    ...DrillDownConfig.DEFAULT,
+    'granularity': { 'date': 'week' as const }
+  };
+
+  state = machine.reduce(state, {
+    'drilldownConfig': drilldownConfig,
+    'queryId': 'dd-config-test',
+    'scope': DrilldownScope.all(),
+    'type': 'RUN_DRILLDOWN'
+  }).state;
+
+  assert.equal(state.drilldownConfig.granularity?.date, 'week');
+
+  state = machine.reduce(state, { 'groupBy': ['occurredAtUtc'], 'queryId': 'q-group', 'type': 'SET_GROUP_BY' }).state;
+  state = machine.reduce(state, { 'queryId': 'dd-reset-config-test', 'type': 'RESET_DRILLDOWN' }).state;
+  assert.deepEqual(state.drilldownConfig, DrillDownConfig.DEFAULT);
+  assert.deepEqual(state.groupBy, []);
+  assert.deepEqual(state.drilldownScope, DrilldownScope.all());
+});
+
+test('SET_GROUP_BY queries drilldown when records are loaded', () => {
+  const machine = new AppMachine();
+  const scope = DrilldownScope.country('US');
+  const initial = {
+    ...machine.getInitialState(),
+    'drilldownScope': scope,
+    'recordCount': 12
+  };
+
+  const { effects, state } = machine.reduce(initial, { 'groupBy': ['source', 'device'], 'queryId': 'q-group-loaded', 'type': 'SET_GROUP_BY' });
+
+  assert.equal(state.drilldownStatus.status, 'loading');
+  assert.equal(state.drilldownPendingQueryId, 'q-group-loaded');
+  assert.deepEqual(state.groupBy, ['source', 'device']);
+  assert.equal(effects.length, 1);
+  assert.deepEqual(effects[0], {
+    'message': {
+      'drilldownConfig': DrilldownScope.configForGrouping(['source', 'device'], DrillDownConfig.DEFAULT),
+      'queryId': 'q-group-loaded',
+      'queryVariant': 'drilldown',
+      'scope': scope,
+      'type': 'query'
+    },
+    'variant': 'sendWorker'
+  });
+});
+
+test('DRILLDOWN_RESULT syncs the drilldownConfig to the discovered grouping while preserving the existing knobs', () => {
+  const machine = new AppMachine();
+  let state = machine.getInitialState();
+  const drilldownConfig = {
+    ...DrillDownConfig.DEFAULT,
+    'granularity': { 'date': 'week' as const }
+  };
+
+  state = machine.reduce(state, {
+    'drilldownConfig': drilldownConfig,
+    'queryId': 'dd-config-sync',
+    'scope': DrilldownScope.all(),
+    'type': 'RUN_DRILLDOWN'
+  }).state;
+
+  const payload = makeDrilldownPayload({
+    'counters': { 'totalCount': 3, 'retainedCount': 3, 'rootCount': 1 },
+    'recordCount': 3,
+    'scope': DrilldownScope.all()
+  });
+  payload.discovery = {
+    ...payload.discovery,
+    'availableProperties': [
+      { 'cardinality': 8, 'coverage': 1, 'name': 'platform', 'nullCount': 0, 'type': 'string' },
+      { 'cardinality': 4, 'coverage': 1, 'name': 'device', 'nullCount': 0, 'type': 'string' }
+    ],
+    'recommendedGrouping': ['platform', 'device'],
+    'selectedGrouping': ['platform', 'device'],
+    'totalRecords': 3
+  };
+
+  state = machine.reduce(state, {
+    'payload': payload,
+    'queryId': 'dd-config-sync',
+    'type': 'DRILLDOWN_RESULT'
+  }).state;
+
+  assert.deepEqual(state.drilldownConfig.propertyPriority, ['platform', 'device']);
+  assert.equal(state.drilldownConfig.granularity?.date, 'week');
 });
 
 // ── F-T-1: variant is derived from stage.phase ───────────────────────────────
@@ -260,41 +379,145 @@ test('DRILLDOWN_RESULT drops a stale, out-of-order response and retains the late
   // before the first pocket's worker response lands) — q2 is the latest.
   state = machine.reduce(state, {
     'drilldownConfig': DrillDownConfig.DEFAULT,
-    'pocketId': 'geo:us:tx:dallas',
     'queryId': 'dd-q1',
+    'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' },
     'type': 'RUN_DRILLDOWN'
   }).state;
   state = machine.reduce(state, {
     'drilldownConfig': DrillDownConfig.DEFAULT,
-    'pocketId': 'geo:us:ca:la',
     'queryId': 'dd-q2',
+    'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:ca:la' },
     'type': 'RUN_DRILLDOWN'
   }).state;
   assert.equal(state.drilldownPendingQueryId, 'dd-q2');
 
-  const q2Payload: Protocol.DrilldownPayloadType = {
+  const q2Payload = makeDrilldownPayload({
     'counters': { 'approvedCount': 2, 'clickCount': 10, 'leadCount': 5, 'postbackCount': 1, 'rejectedCount': 0, 'revenue': 100, 'spend': 50, 'totalCount': 10 },
-    'groupRoot': { 'counters': { 'approvedCount': 2, 'clickCount': 10, 'leadCount': 5, 'postbackCount': 1, 'rejectedCount': 0, 'revenue': 100, 'spend': 50, 'totalCount': 10 }, 'grouped': null, 'property': null, 'recordCount': 10, 'value': null },
-    'pocketId': 'geo:us:ca:la',
-    'retainedCount': 10,
-    'sampleIris': []
-  };
-  const q1Payload: Protocol.DrilldownPayloadType = {
+    'recordCount': 10,
+    'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:ca:la' }
+  });
+  const q1Payload = makeDrilldownPayload({
     'counters': { 'approvedCount': 999, 'clickCount': 999, 'leadCount': 999, 'postbackCount': 999, 'rejectedCount': 999, 'revenue': 999, 'spend': 999, 'totalCount': 999 },
-    'groupRoot': { 'counters': { 'approvedCount': 999, 'clickCount': 999, 'leadCount': 999, 'postbackCount': 999, 'rejectedCount': 999, 'revenue': 999, 'spend': 999, 'totalCount': 999 }, 'grouped': null, 'property': null, 'recordCount': 999, 'value': null },
-    'pocketId': 'geo:us:tx:dallas',
-    'retainedCount': 999,
-    'sampleIris': []
-  };
+    'recordCount': 999,
+    'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' }
+  });
 
   // Deliver out of order: q2's result first, then q1's stale result arrives after.
   state = machine.reduce(state, { 'payload': q2Payload, 'queryId': 'dd-q2', 'type': 'DRILLDOWN_RESULT' }).state;
-  assert.equal(state.drilldownPocketId, 'geo:us:ca:la');
+  assert.deepEqual(state.drilldownScope, { 'kind': 'pocket', 'pocketId': 'geo:us:ca:la' });
 
   state = machine.reduce(state, { 'payload': q1Payload, 'queryId': 'dd-q1', 'type': 'DRILLDOWN_RESULT' }).state;
 
-  assert.equal(state.drilldownPocketId, 'geo:us:ca:la', 'the stale q1 response must not overwrite q2\'s state');
+  assert.deepEqual(state.drilldownScope, { 'kind': 'pocket', 'pocketId': 'geo:us:ca:la' }, 'the stale q1 response must not overwrite q2\'s state');
   assert.equal(state.drilldownTree?.recordCount, 10);
+});
+
+test('DRILLDOWN_RESULT derives dateWindow from date-range drilldown groups and RESET_DRILLDOWN clears it', () => {
+  const machine = new AppMachine();
+  const state0 = machine.getInitialState();
+  const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': '{"country":"ZZ","daypart":0,"device":"desktop","geohash":"000","page":null}' };
+
+  const pending = machine.reduce(state0, {
+    'drilldownConfig': DrillDownConfig.DEFAULT,
+    'queryId': 'q-date-dd',
+    'scope': scope,
+    'type': 'RUN_DRILLDOWN'
+  }).state;
+
+  const payload = makeDrilldownPayload({
+    'counters': { 'approvedCount': 1, 'clickCount': 5, 'leadCount': 2, 'postbackCount': 1, 'rejectedCount': 0, 'revenue': 120, 'spend': 50, 'totalCount': 8 },
+    'recordCount': 8,
+    'scope': scope
+  });
+  payload.groupRoot = {
+    'counters': payload.counters,
+    'grouped': [
+      {
+        'counters': payload.counters,
+        'grouped': null,
+        'property': 'occurredAtUtc',
+        'recordCount': 3,
+        'richValue': { 'after': '2024-01-01T00:00:00.000Z', 'before': '2024-02-01T00:00:00.000Z' },
+        'value': null
+      },
+      {
+        'counters': payload.counters,
+        'grouped': null,
+        'property': 'occurredAtUtc',
+        'recordCount': 5,
+        'richValue': { 'after': '2024-02-01T00:00:00.000Z', 'before': '2024-03-01T00:00:00.000Z' },
+        'value': null
+      }
+    ],
+    'property': null,
+    'recordCount': 8,
+    'value': null
+  };
+
+  const result = machine.reduce(pending, {
+    'payload': payload,
+    'queryId': 'q-date-dd',
+    'type': 'DRILLDOWN_RESULT'
+  });
+
+  assert.deepEqual(result.state.dateWindow, {
+    'end': new Date('2024-02-29T23:59:59.999Z').getTime(),
+    'start': new Date('2024-01-01T00:00:00.000Z').getTime()
+  });
+
+  const reset = machine.reduce(result.state, { 'queryId': 'dd-reset-date-test', 'type': 'RESET_DRILLDOWN' }).state;
+  assert.deepEqual(reset.dateWindow, { 'end': null, 'start': null });
+});
+
+test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query path', () => {
+  const machine = new AppMachine();
+  let state = machine.getInitialState();
+  state = {
+    ...state,
+    'drilldownDiscovery': {
+      'availableProperties': [{
+        'bounds': { 'max': '2024-03-31T00:00:00.000Z', 'min': '2024-01-01T00:00:00.000Z', 'type': 'date' },
+        'cardinality': 90,
+        'coverage': 1,
+        'name': 'occurredAtUtc',
+        'nullCount': 0,
+        'type': 'date'
+      }],
+      'recommendedGrouping': ['country'],
+      'selectedGrouping': ['country'],
+      'totalRecords': 90
+    },
+    'drilldownScope': DrilldownScope.all(),
+    'recordCount': 90
+  };
+
+  const start = new Date('2024-02-01T00:00:00.000Z').getTime();
+  const end = new Date('2024-02-29T00:00:00.000Z').getTime();
+  const step = machine.reduce(state, {
+    'end': end,
+    'property': null,
+    'queryId': 'dd-date-filter',
+    'start': start,
+    'type': 'SET_DRILLDOWN_DATE_RANGE'
+  });
+
+  assert.equal(step.effects.length, 1);
+  assert.equal(step.state.drilldownStatus.status, 'loading');
+  assert.equal(step.state.drilldownPendingQueryId, 'dd-date-filter');
+  assert.deepEqual(step.state.drilldownConfig.filter, [{
+    'max': '2024-02-29T00:00:00.000Z',
+    'min': '2024-02-01T00:00:00.000Z',
+    'property': 'occurredAtUtc',
+    'type': 'date'
+  }]);
+
+  const payload = makeDrilldownPayload({
+    'counters': { 'approvedCount': 1, 'clickCount': 5, 'leadCount': 2, 'postbackCount': 1, 'rejectedCount': 0, 'revenue': 120, 'spend': 50, 'totalCount': 8 },
+    'recordCount': 8,
+    'scope': DrilldownScope.all()
+  });
+  const result = machine.reduce(step.state, { 'payload': payload, 'queryId': 'dd-date-filter', 'type': 'DRILLDOWN_RESULT' });
+  assert.deepEqual(result.state.dateWindow, { 'end': end, 'start': start });
 });
 
 test('EVIDENCE_RESULT drops a stale, out-of-order response and retains the latest query\'s evidence', () => {
@@ -335,17 +558,15 @@ test('drilldownStatus: RUN_DRILLDOWN → loading, DRILLDOWN_RESULT → ready, a 
   assert.deepEqual(state.drilldownStatus, { 'status': 'idle' });
 
   state = machine.reduce(state, {
-    'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': 'geo:us:tx:dallas', 'queryId': 'dl-q1', 'type': 'RUN_DRILLDOWN'
+    'drilldownConfig': DrillDownConfig.DEFAULT, 'queryId': 'dl-q1', 'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' }, 'type': 'RUN_DRILLDOWN'
   }).state;
   assert.deepEqual(state.drilldownStatus, { 'queryId': 'dl-q1', 'status': 'loading' });
 
-  const payload: Protocol.DrilldownPayloadType = {
+  const payload = makeDrilldownPayload({
     'counters': { 'approvedCount': 1, 'clickCount': 1, 'leadCount': 1, 'postbackCount': 1, 'rejectedCount': 0, 'revenue': 1, 'spend': 1, 'totalCount': 1 },
-    'groupRoot': { 'counters': { 'approvedCount': 1, 'clickCount': 1, 'leadCount': 1, 'postbackCount': 1, 'rejectedCount': 0, 'revenue': 1, 'spend': 1, 'totalCount': 1 }, 'grouped': null, 'property': null, 'recordCount': 1, 'value': null },
-    'pocketId': 'geo:us:tx:dallas',
-    'retainedCount': 1,
-    'sampleIris': []
-  };
+    'recordCount': 1,
+    'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' }
+  });
   state = machine.reduce(state, { 'payload': payload, 'queryId': 'dl-q1', 'type': 'DRILLDOWN_RESULT' }).state;
   assert.deepEqual(state.drilldownStatus, { 'status': 'ready' });
 
@@ -355,17 +576,17 @@ test('drilldownStatus: RUN_DRILLDOWN → loading, DRILLDOWN_RESULT → ready, a 
   assert.deepEqual(state.drilldownStatus, { 'status': 'ready' }, 'an error for an already-resolved query must be dropped, not applied');
 });
 
-test('drilldownStatus: a genuine in-flight error flips status to error, and CLOSE_DRILLDOWN resets it to idle', () => {
+test('drilldownStatus: a genuine in-flight error flips status to error, and RESET_DRILLDOWN resets it to idle when no records are loaded', () => {
   const machine = new AppMachine();
   let state = machine.getInitialState();
 
   state = machine.reduce(state, {
-    'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': 'geo:us:tx:dallas', 'queryId': 'dl-q1', 'type': 'RUN_DRILLDOWN'
+    'drilldownConfig': DrillDownConfig.DEFAULT, 'queryId': 'dl-q1', 'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' }, 'type': 'RUN_DRILLDOWN'
   }).state;
   state = machine.reduce(state, { 'message': 'worker threw', 'projection': 'drilldown', 'queryId': 'dl-q1', 'type': 'QUERY_ERROR' }).state;
   assert.deepEqual(state.drilldownStatus, { 'message': 'worker threw', 'status': 'error' });
 
-  state = machine.reduce(state, { 'type': 'CLOSE_DRILLDOWN' }).state;
+  state = machine.reduce(state, { 'queryId': 'dd-reset-error-test', 'type': 'RESET_DRILLDOWN' }).state;
   assert.deepEqual(state.drilldownStatus, { 'status': 'idle' });
 });
 

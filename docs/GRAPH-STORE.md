@@ -89,14 +89,12 @@ Four logical graphs, plus per-upload partitions:
 
 All reads are bounded and on-demand — never in a render loop.
 
-- **[READ-1] Drilldown** — given a selected pocket, `Query.drilldownFromGraph` issues a
-  per-dimension SPARQL query keyed on the pocket's primary dimension (platform); every
-  record is then refined client-side to the exact dimension values (country → `'ZZ'`,
-  daypart via `localHour`, device/offer/region, exact geohash-4 cell) mirroring the
-  fold's key construction. The query returns every record in the pocket — no bounded
-  sample grouping. `DrillDown` (with temporal bucketing and CIDR/semver/range/date
-  handlers) builds the grouping tree. One `src/dimensions/Geohash.encode` encoder is
-  shared by the fold and the drilldown.
+- **[READ-1] Drilldown** — given the active drilldown scope, `Query.drilldownFromRetained`
+  filters the retained canonical record ring against the scoped fold buckets, then
+  `DrillDown.analyze` discovers fields and `DrillDown.group` builds the grouping tree.
+  The payload reports `retainedCount` separately from bucket counters so the UI can
+  show an honest retention banner when the full bucket count exceeds retained rows.
+  Viewport record LOD uses graph-backed reconstruction separately from drilldown.
 - **[READ-2] Evidence** — given a flagged pocket, `sparqlConstruct` its sample records
   + their scores' deterministic inputs (sample size, metric values, threshold crossed)
   for the evidence pane. The aggregate's back-reference IRIs scope the query.
@@ -134,15 +132,17 @@ All reads are bounded and on-demand — never in a render loop.
 
 ## 7. Persistence & session
 
-- **[PERSIST-1] Ephemeral by default.** The demo flow is upload → see it run; an
-  in-memory N3 store reset per session is the simplest correct behavior.
-- **[PERSIST-2] Optional snapshot.** `serializeHotToNQuads()` → OPFS (or IndexedDB)
-  gives reload-survival and shareable/persisted view state (PRD "shareable view
-  state"). Pair with the Dagonizer `IndexedDbCheckpointStore` from
-  `@studnicky/dagonizer-store-indexeddb` (planned — REMEDIATION P7; not yet a
-  dependency) for DAG resume.
-- **[PERSIST-3] Snapshot is a user action**, not automatic — consistent with "the user
-  uploads to see it run."
+- **[PERSIST-1] Browser snapshot store.** `PersistenceStore` persists the fold,
+  graph N-Quads snapshot, vector index, and keyword index in IndexedDB, with an
+  in-memory fallback for headless or unavailable IndexedDB environments.
+- **[PERSIST-2] Hydrate on boot.** The worker hydrates persisted pockets, graph,
+  vectors, and keyword state on startup so a reload can restore the current session
+  without a re-upload.
+- **[PERSIST-3] Checkpoint resume.** `IndexedDbCheckpointStore` backs DAG
+  checkpoint/resume in the browser, with `MemoryCheckpointStore` for headless runs.
+- **[PERSIST-4] Clear wipes persisted state.** The app's clear path wipes fold,
+  graph, vector, keyword, and checkpoint state so stale data does not survive a user
+  reset.
 
 ## 8. Scale ceiling
 

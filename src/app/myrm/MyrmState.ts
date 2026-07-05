@@ -12,6 +12,7 @@
 import { NodeStateBase } from '@studnicky/dagonizer';
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { MyrmMemoryType } from '../../myrm/MyrmMemoryType.js';
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { AppEventType } from '../machine/AppEvent.js';
@@ -19,6 +20,9 @@ import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposal
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import { MyrmMemory } from '../../myrm/MyrmMemory.js';
+import { MyrmSkillIndex } from '../../myrm/MyrmSkillIndex.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 
 /** Default step budget — see MyrmState.maxSteps for the invariant this bounds. */
@@ -28,8 +32,12 @@ type InitType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
+  readonly 'drilldownConfig': DrillDownConfig.Type;
+  readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
+  readonly 'groupBy': readonly string[];
   /** Step budget for this run; defaults to DEFAULT_MAX_STEPS when omitted. */
   readonly 'maxSteps'?: number;
+  readonly 'memory'?: MyrmMemoryType;
   readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
   readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
@@ -45,12 +53,22 @@ export class MyrmState extends NodeStateBase {
   pockets: readonly Protocol.GeoSegmentMetricsType[] = [];
   /** Active pipeline config for grounding tool suggestions and tune-config previews. */
   config: ConfigEntity.Type = ConfigEntity.CONFIG_DEFAULTS;
+  /** Active drilldown config for stateful deterministic navigation. */
+  drilldownConfig: DrillDownConfig.Type = DrillDownConfig.DEFAULT;
+  /** Active drilldown scope for stateful deterministic projections. */
+  drilldownScope: Protocol.DrilldownScopeType | null = null;
+  /** Active drilldown grouping for stateful deterministic navigation. */
+  groupBy: readonly string[] = [];
   /** Current anomaly list from ANOMALIES_DETECTED — empty until anomaly detection runs. */
   anomalies: readonly Anomaly.Type[] = [];
   /** Pending source detections awaiting confirmation, keyed by uploadId — snapshot for confirm-source default resolution. */
   pendingSourceConfirm: ReadonlyMap<string, SourceDetectionType> = new Map();
   /** Pending schema mapping proposals awaiting confirmation, keyed by uploadId — snapshot for confirm-mapping default resolution. */
   pendingSchemaMapping: ReadonlyMap<string, SchemaMappingProposalType> = new Map();
+  /** Registry-derived capability shortlist selected for this question before the ReAct prompt is built. */
+  skillClassification: MyrmSkillIndex.ClassificationType = MyrmSkillIndex.classifyLexical('');
+  /** Durable bounded recall from prior MYRM runs. */
+  memory: MyrmMemoryType = MyrmMemory.empty();
   /** Accumulated observations from query capability calls. */
   scratchpad: string[] = [];
   /** Every step the LLM emitted, in order, paired with its observation. Surfaced to the UI as debug transcript. */
@@ -78,11 +96,21 @@ export class MyrmState extends NodeStateBase {
     state.anomalies = init.anomalies ?? [];
     state.config = init.config;
     state.conversation = init.conversation ?? [];
+    state.drilldownConfig = init.drilldownConfig ?? DrillDownConfig.DEFAULT;
+    state.drilldownScope = init.drilldownScope ?? null;
+    state.groupBy = init.groupBy ?? [];
     state.maxSteps = init.maxSteps ?? DEFAULT_MAX_STEPS;
+    state.memory = MyrmMemory.normalize(init.memory);
     state.pendingSourceConfirm = init.pendingSourceConfirm ?? new Map();
     state.pendingSchemaMapping = init.pendingSchemaMapping ?? new Map();
     state.pockets = init.pockets ?? [];
     state.question = init.question;
+    state.skillClassification = MyrmSkillIndex.classifyLexical(state.question, {
+      'context': {
+        'pendingSchemaMapping': state.pendingSchemaMapping.size > 0,
+        'pendingSourceConfirm': state.pendingSourceConfirm.size > 0
+      }
+    });
     return state;
   }
 }

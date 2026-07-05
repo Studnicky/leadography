@@ -41,7 +41,7 @@ export function TermHint({ children, term }: TermHintProps): React.JSX.Element {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span style={{ 'cursor': 'help', 'textDecoration': 'underline dotted' }}>
+        <span className='cursor-help underline decoration-dotted'>
           {display}
         </span>
       </TooltipTrigger>

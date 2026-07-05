@@ -21,6 +21,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import { DAGBuilder, Dagonizer } from '@studnicky/dagonizer';
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { MyrmMemoryType } from '../../myrm/MyrmMemoryType.js';
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { AppEventType } from '../machine/AppEvent.js';
@@ -29,18 +30,28 @@ import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
+import { MyrmMemory } from '../../myrm/MyrmMemory.js';
+import { MyrmSkillIndex } from '../../myrm/MyrmSkillIndex.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import { PocketLabel } from '../lib/PocketLabel.js';
 import { MyrmCapabilityExecutor } from './MyrmCapabilityExecutor.js';
+import { MyrmIntentRouter } from './MyrmIntentRouter.js';
 import { MyrmState } from './MyrmState.js';
 import { MyrmStepNode } from './MyrmStepNode.js';
+import { PocketNav } from './PocketNav.js';
 
 type RunInputType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
+  readonly 'drilldownConfig': DrillDownConfig.Type;
+  readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
+  readonly 'groupBy': readonly string[];
   /** Step budget for this run; defaults to MyrmState's DEFAULT_MAX_STEPS (6) when omitted — a safety bound, not a per-run tunable most callers need to set. */
   readonly 'maxSteps'?: number;
+  readonly 'memory'?: MyrmMemoryType;
   readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
   readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
@@ -56,8 +67,31 @@ type RunOutputType = {
   readonly 'transcript': MyrmTranscriptEntryType[];
 };
 
+/** Renders semantic search hits into readable lines, preferring a pocket label over the raw record IRI when a hit resolves to a known pocket. */
+class SemanticHits {
+  static format(hits: readonly Protocol.SemanticHitType[], pockets: readonly Protocol.GeoSegmentMetricsType[]): string {
+    const lines = hits.map(h => {
+      const pocket = h.pocketId !== undefined ? pockets.find(p => { return p.pocketId === h.pocketId; }) : undefined;
+      const label = pocket !== undefined ? PocketLabel.format(pocket) : h.id;
+      const snippet = h.embeddingText !== undefined ? ` — "${h.embeddingText.slice(0, 120)}"` : '';
+      return `  ${label} (score ${h.score.toFixed(3)})${snippet}`;
+    });
+    return lines.join('\n');
+  }
+}
+
 /**
- * Fallback answer used when the ReAct loop ends without a usable final step.
+ * Fallback answer used when the ReAct loop ends without a usable final step —
+ * always true when no LLM backend is configured, since there is no model to
+ * run the ReAct loop with at all.
+ *
+ * Before falling through to raw semantic search (embedding similarity over
+ * ingested record text — which has no way to answer aggregate or ranking
+ * questions like "best", "worst", or "most profitable"), MyrmIntentRouter
+ * checks the question against common business-question shapes a media
+ * buyer/seller/advertiser/publisher would ask and answers them directly from
+ * already-computed pocket/anomaly data. Only a genuinely open-ended question
+ * falls through to the semantic search below.
  *
  * The trailing sentence reflects why the loop fell back: `llm` is checked
  * against `NoopLlmClient` (the client used when no backend is configured) to
@@ -66,24 +100,105 @@ type RunOutputType = {
  * real calls to a configured backend in the latter case, so telling the user
  * to configure one would be false.
  */
-function myrmFallback(state: MyrmState, llm: LlmClientInterface): string {
+async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClient: WorkerQueryClient): Promise<string> {
   if (state.pockets.length === 0) {
     return 'No data loaded yet.';
   }
   const reason = llm instanceof NoopLlmClient
     ? 'Configure an LLM backend in the Config tab to chat about your data.'
     : 'That one needs a bigger brain than the model I\'m running on. Open the Config tab to add an API key or switch to a stronger backend, then ask me again.';
-  const top = [...state.pockets].sort((a, b) => { return b.score - a.score; })[0]!;
-  return `Top pocket: ${top.pocketId} (${top.tier}, score ${top.score.toFixed(3)}). ${reason}`;
+
+  const routed = await MyrmIntentRouter.route(state, queryClient);
+  if (routed !== null) {
+    return `${routed} ${reason}`;
+  }
+
+  let hits: readonly Protocol.SemanticHitType[];
+  try {
+    const searchResult = await queryClient.semantic({ 'queryText': state.question, 'topK': 5 });
+    hits = searchResult.hits;
+  } catch {
+    return `I couldn't find anything relevant to that in your data. ${reason}`;
+  }
+
+  if (hits.length === 0) {
+    return `I couldn't find anything relevant to that in your data. ${reason}`;
+  }
+
+  const topHitPocket = hits[0]!.pocketId !== undefined
+    ? state.pockets.find(p => { return p.pocketId === hits[0]!.pocketId; })
+    : undefined;
+  if (topHitPocket !== undefined) {
+    state.emittedEvents.push(...PocketNav.events(topHitPocket, state.drilldownConfig, state.groupBy));
+  }
+
+  return `Here's what I found:\n${SemanticHits.format(hits, state.pockets)}\n\n${reason}`;
+}
+
+async function classifySkills(state: MyrmState, queryClient: WorkerQueryClient): Promise<void> {
+  const context = {
+    'pendingSchemaMapping': state.pendingSchemaMapping.size > 0,
+    'pendingSourceConfirm': state.pendingSourceConfirm.size > 0
+  };
+  try {
+    const result = await queryClient.myrmIntent({
+      'pendingSchemaMapping': context.pendingSchemaMapping,
+      'pendingSourceConfirm': context.pendingSourceConfirm,
+      'queryText': state.question
+    }, 2_500);
+    const capabilityNames = MyrmSkillIndex.normalizeCapabilityNames(result.capabilityNames);
+    if (capabilityNames.length === 0) {
+      state.skillClassification = MyrmSkillIndex.classifyLexical(state.question, { 'context': context });
+      return;
+    }
+    state.skillClassification = {
+      'capabilityNames': capabilityNames,
+      'hits': result.hits.map((hit) => {
+        return {
+          'capabilityName': hit.capabilityName,
+          'cosineScore': hit.cosineScore,
+          'lexicalScore': hit.lexicalScore,
+          'score': hit.score
+        };
+      }),
+      'method': result.method
+    };
+  } catch {
+    state.skillClassification = MyrmSkillIndex.classifyLexical(state.question, { 'context': context });
+  }
+}
+
+function recordIntentTrace(state: MyrmState): void {
+  const shortlist = state.skillClassification.capabilityNames;
+  const list = shortlist.length > 0 ? shortlist.join(', ') : 'no specific capability';
+  state.transcript.push({
+    'capabilityNames': shortlist,
+    'kind': 'intent',
+    'method': state.skillClassification.method,
+    'observation': null,
+    'thought': `Based on the user query, they likely want to perform: ${list}.`
+  });
+}
+
+function recordMemoryTrace(state: MyrmState): void {
+  const lines = MyrmMemory.describe(state.memory);
+  state.transcript.push({
+    'kind': 'memory',
+    'memory': state.memory,
+    'observation': null,
+    'thought': `Durable memory used: ${lines.join(' ')}`
+  });
 }
 
 export class MyrmAgent {
   readonly #engine: Dagonizer<MyrmState>;
-  readonly #fallback: (state: MyrmState) => string;
+  readonly #fallback: (state: MyrmState) => Promise<string>;
+  readonly #queryClient: WorkerQueryClient;
 
-  private constructor(engine: Dagonizer<MyrmState>, fallback: (state: MyrmState) => string) {
+  private constructor(engine: Dagonizer<MyrmState>, fallback: (state: MyrmState) => Promise<string>, queryClient: WorkerQueryClient) {
     this.#engine = engine;
     this.#fallback = fallback;
+    this.#queryClient = queryClient;
   }
 
   /**
@@ -93,7 +208,7 @@ export class MyrmAgent {
    * @param deps.queryClient - Worker query client for capability execution.
    */
   static build(deps: { 'llm': LlmClientInterface; 'queryClient': WorkerQueryClient }): MyrmAgent {
-    const fallback = (state: MyrmState): string => { const result = myrmFallback(state, deps.llm);
+    const fallback = (state: MyrmState): Promise<string> => { const result = myrmFallback(state, deps.llm, deps.queryClient);
       return result; };
     const executor = new MyrmCapabilityExecutor();
     const stepNode = new MyrmStepNode({
@@ -116,6 +231,9 @@ export class MyrmAgent {
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'drilldownConfig': DrillDownConfig.DEFAULT,
+        'drilldownScope': null,
+        'groupBy': [],
         'pendingSchemaMapping': new Map(),
         'pendingSourceConfirm': new Map(),
         'pockets': [],
@@ -124,7 +242,7 @@ export class MyrmAgent {
       return result;
     });
 
-    return new MyrmAgent(engine, fallback);
+    return new MyrmAgent(engine, fallback, deps.queryClient);
   }
 
   /**
@@ -136,11 +254,15 @@ export class MyrmAgent {
    */
   async run(input: RunInputType): Promise<RunOutputType> {
     const state = MyrmState.create(input);
+    await classifySkills(state, this.#queryClient);
+    recordMemoryTrace(state);
+    recordIntentTrace(state);
     const result = await this.#engine.execute('myrm', state);
     const finalState = result.state;
+    const answer = finalState.finalAnswer ?? await this.#fallback(finalState);
 
     return {
-      'answer': finalState.finalAnswer ?? this.#fallback(finalState),
+      'answer': answer,
       'events': finalState.emittedEvents,
       'scratchpad': finalState.scratchpad,
       'transcript': finalState.transcript

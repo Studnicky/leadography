@@ -2,7 +2,7 @@
  * InsightChartData — shapes a `{columns, rows}` result (an insight preset's
  * result table, or an ask/semantic-hit list adapted to the same shape) into
  * a recharts-ready series. Pure and React-free so it's directly
- * unit-testable, mirroring `DrilldownChartData`'s idiom.
+ * unit-testable.
  *
  * Rows are heterogeneous (`Protocol.InsightRowType = Record<string, null |
  * number | string>`) — a column only counts as chartable-numeric if every
@@ -21,6 +21,8 @@ const MAX_ROWS = 15;
 type InsightChartSeriesType = {
   /** Already row-capped and shaped: `{ 'label': string, [seriesKey]: number }[]`. */
   'data': Record<string, number | string>[];
+  /** Column whose value is shown on the category axis. */
+  'labelKey': string;
   /** Numeric column names, in column order — one recharts `<Bar>` per key. */
   'seriesKeys': string[];
   /** Rows actually charted (≤ `MAX_ROWS`). */
@@ -65,6 +67,6 @@ export class InsightChartData {
       return shaped;
     });
 
-    return { 'data': data, 'seriesKeys': numericKeys, 'shownCount': capped.length, 'totalCount': rows.length };
+    return { 'data': data, 'labelKey': labelKey, 'seriesKeys': numericKeys, 'shownCount': capped.length, 'totalCount': rows.length };
   }
 }

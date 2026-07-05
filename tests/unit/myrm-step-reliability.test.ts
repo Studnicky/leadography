@@ -3,12 +3,15 @@
  *
  *   - MyrmStep.Schema's discriminated union structurally enforces exactly one
  *     of an action step or a final step (F-T-2).
- *   - The capability enum stays in sync with MyrmCapabilities.registry, with
- *     a drift tripwire that fails if either list gains an entry the other lacks (F-Y-5).
+ *   - The capability enum is sourced from MyrmCapabilities.registry and remains
+ *     a real validation boundary for unknown capability names (F-Y-5).
  *   - LlmCall.structured() rejects syntactically-valid-but-degenerate JSON via
  *     the validate guard, the same as a parse failure (F-Y-2).
  *   - MyrmAgent's fallback copy only claims "no LLM configured" when the LLM
  *     actually is a NoopLlmClient — a degraded real backend gets honest copy (F-Y-2).
+ *   - The same fallback runs a real semantic search against the question rather
+ *     than always naming the top-scoring pocket, surfacing grounded hits and
+ *     dispatching SELECT_POCKET/RUN_DRILLDOWN/FLY_TO for the top hit's pocket when resolvable.
  *
  * No real LLM network calls — every LLM dependency is a synchronous in-memory mock.
  *
@@ -26,8 +29,10 @@ import type { WorkerQueryClient } from '../../src/app/runtime/WorkerQueryClient.
 
 import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
 import { LlmCall } from '../../src/app/myrm/LlmCall.js';
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmCapabilities } from '../../src/myrm/MyrmCapabilities.js';
 import { MyrmStep } from '../../src/myrm/MyrmStep.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { NoopLlmClient } from '../../src/llm/NoopLlmClient.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
@@ -65,6 +70,17 @@ function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protoc
     'tier': 'poison',
     ...overrides
   };
+}
+
+/** A WorkerQueryClient stub whose only exercised method is semantic(), returning the given hits. */
+function makeSemanticQueryClientStub(hits: readonly Protocol.SemanticHitType[]): WorkerQueryClient {
+  const stub = {
+    'semantic': (): Promise<Protocol.SemanticResultMsgType> => {
+      const result: Protocol.SemanticResultMsgType = { 'hits': [...hits], 'queryId': 'q-semantic', 'type': 'semantic:result' };
+      return Promise.resolve(result);
+    }
+  };
+  return stub as unknown as WorkerQueryClient;
 }
 
 // ── MyrmStep.Schema — discriminated union invariant (F-T-2) ───────────────────
@@ -114,18 +130,29 @@ describe('MyrmStep.validate — discriminated union enforces exactly one of acti
 
 // ── Capability enum drift tripwire (F-Y-5) ─────────────────────────────────────
 
-describe('MyrmStep.Schema capability enum stays in sync with MyrmCapabilities.registry', () => {
-  it('the enum and the registry contain exactly the same capability names', () => {
+describe('MyrmStep.Schema capability enum is sourced from MyrmCapabilities.registry', () => {
+  it('the schema enum uses the registry names directly, in registry order', () => {
     const actionShape = MyrmStep.Schema.properties.step.oneOf[0];
     const enumNames = [...actionShape.properties.capability.enum];
     const registryNames = MyrmCapabilities.registry.map((c) => { return c.name; });
 
-    const missingFromEnum = registryNames.filter((n) => { return !enumNames.includes(n); });
-    const extraInEnum = enumNames.filter((n) => { return !registryNames.includes(n); });
+    assert.deepEqual(enumNames, registryNames);
+    assert.equal(new Set(enumNames).size, enumNames.length, 'capability names must be unique');
+    assert.ok(enumNames.length > 0, 'capability enum must not be empty');
+  });
 
-    assert.deepEqual(missingFromEnum, [], `registered capabilities missing from MyrmStep.Schema's enum: ${missingFromEnum.join(', ')}`);
-    assert.deepEqual(extraInEnum, [], `MyrmStep.Schema's enum lists capabilities not in the registry: ${extraInEnum.join(', ')}`);
-    assert.equal(enumNames.length, registryNames.length);
+  it('accepts every registered capability and rejects an unknown capability', () => {
+    for (const capability of MyrmCapabilities.names) {
+      assert.equal(MyrmStep.validate({
+        'step': { 'args': {}, 'capability': capability, 'type': 'action' },
+        'thought': 'invoke capability'
+      }), true, `registered capability should validate: ${capability}`);
+    }
+
+    assert.equal(MyrmStep.validate({
+      'step': { 'args': {}, 'capability': 'not-registered', 'type': 'action' },
+      'thought': 'invalid capability'
+    }), false);
   });
 });
 
@@ -151,7 +178,7 @@ describe('LlmCall.structured', () => {
     assert.deepEqual(result, payload);
   });
 
-  it('without a validate guard, still trusts syntactically valid JSON (backward-compatible default)', async () => {
+  it('without a validate guard, trusts syntactically valid JSON', async () => {
     const payload = { 'anything': 'goes' };
     const llm = makeTextLlm(JSON.stringify(payload));
     const result = await LlmCall.structured<typeof payload>(llm, 'prompt', MyrmStep.Schema);
@@ -163,11 +190,17 @@ describe('LlmCall.structured', () => {
 
 describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', () => {
   it('claims "configure a backend" only when the LLM is a NoopLlmClient (never configured)', async () => {
-    const agent = MyrmAgent.build({ 'llm': new NoopLlmClient(), 'queryClient': {} as WorkerQueryClient });
+    const queryClient = makeSemanticQueryClientStub([
+      { 'embeddingText': 'high-intent dallas visitor', 'id': 'urn:leadography:record:click:abc', 'lat': 32.7767, 'lng': -96.797, 'pocketId': 'geo:us:tx:dallas', 'score': 0.81 }
+    ]);
+    const agent = MyrmAgent.build({ 'llm': new NoopLlmClient(), 'queryClient': queryClient });
     const result = await agent.run({
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [makePocket()],
@@ -175,6 +208,23 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
     });
 
     assert.match(result.answer, /Configure an LLM backend/);
+    // Grounded in the real semantic hit, not a generic top-pocket stub.
+    assert.match(result.answer, /Here's what I found/);
+    assert.match(result.answer, /score 0\.810/);
+    // The top hit resolves to a known pocket, so the map is navigated to it.
+    assert.deepEqual(
+      result.events.map(e => { return e.type; }),
+      ['SELECT_POCKET', 'RUN_DRILLDOWN', 'FLY_TO']
+    );
+    const selectEvent = result.events[0];
+    assert.equal(selectEvent?.type, 'SELECT_POCKET');
+    if (selectEvent?.type !== 'SELECT_POCKET') { assert.fail('events[0] must be SELECT_POCKET'); }
+    assert.deepEqual(result.events[1], {
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'queryId': selectEvent.queryId,
+      'scope': DrilldownScope.pocket('geo:us:tx:dallas', { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': ['geo:us:tx:dallas'] } }),
+      'type': 'RUN_DRILLDOWN'
+    });
   });
 
   it('gives honest "needs a bigger brain" copy when a configured backend degrades every attempt', async () => {
@@ -182,11 +232,17 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
     // discriminant — LlmCall.structured rejects it via MyrmStep.validate every time,
     // exhausting the step budget without ever claiming "no backend configured".
     const degradedLlm = makeTextLlm(JSON.stringify({ 'action': null, 'final': null, 'thought': 'stuck' }));
-    const agent = MyrmAgent.build({ 'llm': degradedLlm, 'queryClient': {} as WorkerQueryClient });
+    const queryClient = makeSemanticQueryClientStub([
+      { 'embeddingText': 'high-intent dallas visitor', 'id': 'urn:leadography:record:click:abc', 'lat': 32.7767, 'lng': -96.797, 'pocketId': 'geo:us:tx:dallas', 'score': 0.81 }
+    ]);
+    const agent = MyrmAgent.build({ 'llm': degradedLlm, 'queryClient': queryClient });
     const result = await agent.run({
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [makePocket()],
@@ -195,5 +251,27 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
 
     assert.doesNotMatch(result.answer, /Configure an LLM backend/);
     assert.match(result.answer, /bigger brain/);
+    assert.match(result.answer, /Here's what I found/);
+  });
+
+  it('falls back to "couldn\'t find anything relevant" copy when semantic search returns no hits', async () => {
+    const queryClient = makeSemanticQueryClientStub([]);
+    const agent = MyrmAgent.build({ 'llm': new NoopLlmClient(), 'queryClient': queryClient });
+    const result = await agent.run({
+      'anomalies': [],
+      'config': ConfigEntity.CONFIG_DEFAULTS,
+      'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
+      'pockets': [makePocket()],
+      'question': 'why is this pocket bad?'
+    });
+
+    assert.match(result.answer, /couldn't find anything relevant/);
+    assert.match(result.answer, /Configure an LLM backend/);
+    assert.equal(result.events.length, 0);
   });
 });

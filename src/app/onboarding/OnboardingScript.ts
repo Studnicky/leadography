@@ -13,7 +13,7 @@
  *   0 — Goal statement (truth-layer thesis)
  *   1 — Load GOOD_SAMPLE demo data via generate-demo path (blocks until ready)
  *   2 — Map orientation + open Pockets tab
- *   3 — Drilldown tab
+ *   3 — Drilldown controls and bottom readout
  *   4 — Anomalies tab
  *   5 — Data Gaps tab
  *   6 — Insights tab + tour-complete narration
@@ -69,12 +69,12 @@ const _steps: readonly OnboardingStepType[] = [
     'waitForReady': false
   },
 
-  // Step 3 — Drilldown tab
+  // Step 3 — Drilldown controls and bottom readout
   {
     'action': (): AppEventType[] => {return [{ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' }];},
     'narration':
-      'The Drilldown tab breaks a selected pocket down by any dimension — device, daypart, source, publisher, offer. '
-      + 'Click any pocket on the map to select it, then come here to see exactly which sub-segment is poisoning the aggregate. '
+      'The Drilldown section in the left rail controls how visual panels break a selected pocket down by dimension — device, daypart, source, publisher, offer. '
+      + 'Click any pocket on the map or in Pockets to select it, then read the grouped data in the Drilldown drawer. '
       + 'A pocket that looks amber overall may contain a single device or daypart that is fully poisoned, hiding in the average.',
     'waitForReady': false
   },

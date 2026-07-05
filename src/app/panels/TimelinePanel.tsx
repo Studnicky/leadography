@@ -37,7 +37,7 @@ export function TimelinePanel(): React.JSX.Element {
 
   if (timelineStatus.status === 'loading') {
     return (
-      <MapOverlayControl position='center'>
+      <MapOverlayControl embedded>
         <Spinner className='h-full items-center justify-center' label="Loading timeline…" />
       </MapOverlayControl>
     );
@@ -45,7 +45,7 @@ export function TimelinePanel(): React.JSX.Element {
 
   if (timelineStatus.status === 'error') {
     return (
-      <MapOverlayControl position='center'>
+      <MapOverlayControl embedded>
         <p className='type-label text-[var(--severity-critical)]!'>Timeline failed: {timelineStatus.message}</p>
       </MapOverlayControl>
     );
@@ -53,7 +53,7 @@ export function TimelinePanel(): React.JSX.Element {
 
   if (timeline === null) {
     return (
-      <MapOverlayControl position='center'>
+      <MapOverlayControl embedded>
         <Button
           className='h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap text-[var(--foreground)]'
           onClick={() => {
@@ -76,13 +76,11 @@ export function TimelinePanel(): React.JSX.Element {
 
   return (
     <>
-      {/* Chart sits above the transport pill — stacked via the same
-        * bottomPx-offset convention MapOverlayControl's own doc comment
-        * describes for a second control above another (36px pill height +
-        * 12px default margin + 8px gap = 56px). */}
+      {/* Chart sits directly above its nearest positioned ancestor's top
+        * edge, offset by an 8px gap (mb-2), so it stacks above the
+        * transport pill regardless of the pill's own height or position. */}
       <div
-        className='absolute z-10 left-1/2 -translate-x-1/2 w-80 rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'
-        style={{ 'bottom': '56px' }}
+        className='absolute z-10 bottom-full mb-2 left-1/2 -translate-x-1/2 w-80 rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'
       >
         <TimelineChart
           buckets={buckets}
@@ -90,7 +88,7 @@ export function TimelinePanel(): React.JSX.Element {
           playCursorMs={playCursorMs}
         />
       </div>
-      <MapOverlayControl position='center'>
+      <MapOverlayControl embedded>
         <Button
           aria-label={transportLabel}
           onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}

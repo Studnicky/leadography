@@ -24,7 +24,9 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { WorkerQueryClient } from '../../src/app/runtime/WorkerQueryClient.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
@@ -118,6 +120,9 @@ describe('MyrmAgent — compound multi-step chain (semantic-search then drilldow
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [],
@@ -129,17 +134,24 @@ describe('MyrmAgent — compound multi-step chain (semantic-search then drilldow
     assert.equal(result.answer, 'Found strong roofing matches; the Dallas pocket breaks down cleanly by device then daypart.');
     assert.equal(result.events.length, 0, 'query capabilities emit no AppEvents');
 
-    assert.equal(result.transcript.length, 3);
+    assert.equal(result.transcript.length, 5);
 
-    const [semanticEntry, drilldownEntry, finalEntry] = result.transcript;
-    assert.ok(semanticEntry !== undefined && drilldownEntry !== undefined && finalEntry !== undefined);
+    const [memoryEntry, intentEntry, semanticEntry, drilldownEntry, finalEntry] = result.transcript;
+    assert.ok(memoryEntry !== undefined && intentEntry !== undefined && semanticEntry !== undefined && drilldownEntry !== undefined && finalEntry !== undefined);
+    assert.equal(memoryEntry.kind, 'memory');
+    assert.match(memoryEntry.thought, /Durable memory used/);
+    assert.equal(intentEntry.kind, 'intent');
+    assert.match(intentEntry.thought, /Based on the user query/);
+    assert.ok(intentEntry.capabilityNames.length > 0);
 
+    assert.equal(semanticEntry.kind, 'step');
     assert.equal(semanticEntry.step.step.type, 'action');
     if (semanticEntry.step.step.type === 'action') {
       assert.equal(semanticEntry.step.step.capability, 'semantic-search');
     }
     assert.ok(semanticEntry.observation !== null && semanticEntry.observation.includes('urn:leadography:record:click:abc123'));
 
+    assert.equal(drilldownEntry.kind, 'step');
     assert.equal(drilldownEntry.step.step.type, 'action');
     if (drilldownEntry.step.step.type === 'action') {
       assert.equal(drilldownEntry.step.step.capability, 'drilldown');
@@ -150,6 +162,7 @@ describe('MyrmAgent — compound multi-step chain (semantic-search then drilldow
     }
     assert.ok(drilldownEntry.observation !== null && drilldownEntry.observation.includes('total=30'));
 
+    assert.equal(finalEntry.kind, 'step');
     assert.equal(finalEntry.step.step.type, 'final');
     assert.equal(finalEntry.observation, null, 'final steps never get an observation');
   });

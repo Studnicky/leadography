@@ -1,20 +1,30 @@
-# Leadography — Remaining Work
+# Leadography — Current Working State
 
-> Ticket board for work **not yet done**. Completed work is removed — git history and
-> the audit log are the record. Plan set: [PRD](./PRD.md) · [TRD](./TRD.md) ·
+> Ticket board for work **not yet done** and the verified local gate for this working
+> tree. Completed work is tracked in git history and the audit log. Plan set: [PRD](./PRD.md) · [TRD](./TRD.md) ·
 > [ARCHITECTURE](./ARCHITECTURE.md) · [AUDIT](./AUDIT.md) (test matrix + architecture
 > principles) · [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) (running findings log) ·
 > [ONBOARDING-STEPS](./ONBOARDING-STEPS.md) · [FUTURE](./FUTURE.md) (post-contest).
 
-## Current state (delivered & green)
+## Verified baseline
 
-> The product owner's acceptance review rejected this state as final and opened an
-> eleven-directive acceptance round ([AUDIT.md](./AUDIT.md) §9,
-> [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §12) — see "Remaining work" below; all
-> eleven directives are FIXED and live-confirmed in the team lead's final
-> end-of-round pass. Everything in this section is still delivered and in the
-> tree; the acceptance round added new requirements and reopened specific claims
-> on top of it, now closed.
+This document reflects the current working tree, including the broad in-progress
+diff already present in `src/app/**`, `src/orchestration/worker.ts`, and generated
+`.orchestration/tools/**` artifacts. It does not assume a clean git state.
+
+Verified on July 4, 2026:
+
+- `npm run typecheck:app` passes.
+- `npm run typecheck` passes.
+- `npx litany lint` passes.
+- Focused drilldown projection/shared-filter/tier/group/Myrm-router regression
+  tests pass: 93/93.
+- Focused Myrm/control-plane regression tests pass: 166/166.
+- `npm test` passes: 1156/1156 across 132 suites.
+- `npm run build` passes with bundle warnings: `node:fs`/`node:url` are externalized
+  from `SqliteVecStore.ts`, luma/deck emits a WebGL circular-dependency warning,
+  `StreamDownload.ts` is both dynamically and statically imported, and several chunks
+  exceed 500 kB.
 
 The end-to-end pipeline is correct and the demo produces a believable result. The
 design/information-architecture audit's remediation pass reached its prior
@@ -37,8 +47,8 @@ never joined; the live demo's tier mix collapsed toward uncertain/poison), and a
 lazy stage-component chunk failure could black out the entire app shell with no
 recovery. The one remaining open item, Gemini Nano's `expectedOutputs`, stays
 documented-only since its source lives outside this repo.
-Build gate: `tsc` node config clean; `tsc` app config clean; `npx litany lint` clean;
-full unit suite **869/869** across 115 suites; `vite build` clean.
+Build gate: local typecheck, lint, full unit suite, targeted tests, and production
+build are green. The production build still emits bundle warnings.
 
 - **Ingestion is a trust boundary.** Junk provider values normalize to null at the
   decode seam (`JunkNull`, `EntityDefaults`) and are validated by json-tology
@@ -61,9 +71,10 @@ full unit suite **869/869** across 115 suites; `vite build` clean.
   `GOOD_SAMPLE`. No hardcoded generator constants. Campaigns pick a country →
   in-country area anchors → clustered lat/lng (coherent geohash-3 pockets). Every
   setting is a DemoDataPanel control bound to FSM state.
-- **Myrm drives the app.** 34 capabilities including `set-bottom-tab`, `set-daypart`,
-  `toggle-trips`, `set-theme`, `generate-demo`, `set-gen-config`, `confirm-source`,
-  `confirm-mapping`, `set-llm-backend`, `recheck-llm-backends`. Config edits dispatch
+- **Myrm drives the app.** 40 capabilities including `set-bottom-tab`,
+  `set-date-window`, `set-tier-filter`, `toggle-trips`, `set-theme`,
+  `generate-demo`, `set-gen-config`, `confirm-source`, `confirm-mapping`,
+  `set-llm-backend`, and `recheck-llm-backends`. Config edits dispatch
   through the FSM so the UI reflects them. **Persistent onboarding memory** (localStorage
   via `PersistedStore`) + a deterministic, no-LLM **guided tour** (`Onboarding` +
   `OnboardingScript`) that loads `GOOD_SAMPLE`, explains the map/tiers, and walks the
@@ -75,6 +86,13 @@ full unit suite **869/869** across 115 suites; `vite build` clean.
   per-node CPL/spend/approved-rate/margin, not just record counts. An always-available
   `MapLegend` decodes every visual encoding. Popovers are opaque (theme tokens). Myrm
   panel is recent-top with mood fade + auto-reset.
+- **Drilldown discovery is automatic for loaded data.** `AppShell` runs
+  `DrilldownFilterSync` whenever records exist for the current scope, and the left-rail
+  Drilldown panel also ensures discovery exists when opened against hydrated/preloaded
+  data. The group/sort/filter controls populate from the worker's
+  `DrilldownPayloadType.discovery` (`availableProperties`, `selectedGrouping`, value
+  options), apply immediately, and the bottom Drilldown drawer renders the scoped
+  result tree and metrics.
 - **Persistence.** `PersistedStore` domain module (get/set/clear + lifecycle),
   `clearAll()`, centralized key registry; LLM + onboarding stores use it.
 - **Observability.** Worker logs forward through a single transport, dispatched by level
@@ -91,21 +109,45 @@ full unit suite **869/869** across 115 suites; `vite build` clean.
   guard so repeated navigation to the same pocket is deterministic; `useAppSelector`
   lets a consumer subscribe to a state slice instead of the full tree on every
   dispatch.
-- **Theme system is complete.** `iridis` now ships a 5-hue base schema plus an 8-hue
-  (`vividRoleSchema`) and a 12-hue (`spectrumRoleSchema`) categorical taxonomy; Myrm's
-  ambient sprite and the graph explorer's canvas/inspector all repaint on every
-  theme/palette change instead of holding a hardcoded palette.
+- **Theme system is complete.** `iridis` drives the app from direct seed/color
+  selection. Myrm's ambient sprite and the graph explorer's canvas/inspector repaint on
+  every theme/palette change instead of holding a hardcoded palette.
 - **Graph explorer renders at full fidelity.** No node/depth cap; node-type color
   coding is wired to the live palette via `OntologyPalette.resolve`.
-- **Drilldown and Experiments have real charts.** `recharts` (previously an unused
-  dependency) now drives `DrilldownChart.tsx`/`ExperimentsChart.tsx`.
+- **Drilldown-driven consumers have visual analytics.** `recharts` drives
+  `InsightChart.tsx`, `ExperimentsChart.tsx`, `DataGapChart.tsx`,
+  `AnomalyChart.tsx`, and `RejectChart.tsx`; each chart uses the same scoped rows
+  as the adjacent table or list. Drilldown itself owns the scope, projection
+  metadata, grouping, filters, retained-count banner, and grouped metrics table
+  that those consumers read from. Chart and row selections in Insights, Rejects,
+  Data Gaps, Anomalies, Pockets, and Experiments dispatch `RUN_DRILLDOWN` with a
+  pocket, exact pocket-set, or shared filter scope, so the map and drawer consume
+  the same selected view. Semantic result-set selections and dataset-wide data-gap
+  warnings also write drilldown projections, using exact pocket sets over resolved
+  hit pockets or the currently scoped pocket surface. Map pocket clicks, country
+  clicks, map stat-rail counters, graph pocket clicks, toast anomaly jumps,
+  experiment deep links, and Myrm pocket navigation all write the same drilldown
+  state while preserving the active grouping/config. Experiments renders analysis-
+  specific views: holdout priority scatter, creative lift bars, and landing before/
+  after bars.
 - **Myrm is materially stronger.** `MyrmPrompts` is a real class of composable static
   methods with named-variable templates; `LlmCall.structured()` validates its parsed
   shape before trusting it; pending `confirm-source`/`confirm-mapping` confirmations
   are surfaced directly in the prompt so they're reachable via chat; the Reasoning tab
-  shows args/observations, not just capability names; semantic-search and SPARQL-graph
-  query infrastructure are built and tested — only the last step (registering
-  `query-graph` as an invocable capability) remains, tracked in Remaining work below.
+  shows args/observations, not just capability names; `query-graph`,
+  `compose-sparql`, `trace-lineage`, and `describe-schema` are the Myrm-only
+  analytical tools for scratchpad reasoning over raw records, guarded SPARQL,
+  graph lineage, and schema/config introspection. The ReAct prompt directs
+  analytical answers toward app-rendered visual surfaces. `show-insight` and
+  `show-search` open charted Insights surfaces; `run-experiment` writes an
+  `experiments` drilldown projection, runs the experiment, and opens Experiments.
+  Deterministic routes open Pockets, Rejects, Data Gaps, Anomalies, or Experiments
+  as the question requires. Myrm command navigation and experiment commands receive
+  the active drilldown scope/config/grouping and emit scope-preserving drilldown
+  events instead of default-reset scopes.
+- **LLM backend state is explicit on first render.** The Config tab materializes the
+  best runnable backend after probing, so the active switch, open backend row, and
+  summary line agree even when the user has never manually selected a provider.
 - **Information architecture matches how a user reaches for things.** Demo Data
   generation UX is redesigned; Experiments is a first-class action, not a 7th flat
   bottom tab; the two previously-mismatched vendor-identification pickers
@@ -125,16 +167,33 @@ full unit suite **869/869** across 115 suites; `vite build` clean.
 
 ## Remaining work
 
-### Acceptance round (all eleven directives FIXED and live-confirmed — see [AUDIT.md](./AUDIT.md) §9 for the verbatim directives, [AUDIT-FINDINGS](./AUDIT-FINDINGS.md) §12 for the full per-finding record)
+### Current finish blockers
 
-The product owner's acceptance review rejected the prior closure. Eleven directives
-(F-U-1 through F-U-11 — the tenth found once the ninth's brighter palette exposed
-it, the eleventh an owner-reported drilldown/counter contradiction) were opened;
-all eleven are FIXED and confirmed in the team lead's final end-of-round live pass
-(fresh dev server, real Chrome, a fresh `GOOD_SAMPLE` ingest), and the
-semantic-intention re-review of every previously-closed remediation (did the fix
-satisfy what the finding MEANT, not merely its cheapest literal reading) is
-COMPLETE across all three tranches:
+- **Browser-bundle warnings.** The production build succeeds, but the browser bundle
+  still includes warning paths that need an owner decision or remediation:
+  `SqliteVecStore.ts` importing Node modules in a browser-reachable build, the
+  luma/deck WebGL circular-dependency warning, mixed static/dynamic import of
+  `StreamDownload.ts`, and oversized chunks.
+- **Browser acceptance smoke.** The current tree still benefits from one live drive
+  through ingest, map 2D/3D/graph, Ask, Myrm, drilldown, table sorting, faceted filters,
+  and map visualization controls before release.
+- **Historical appendices.** Current-state sections are reconciled to this baseline.
+  Older wave logs remain as historical record unless superseded by the current-state
+  sections.
+
+### Acceptance round
+
+The acceptance-round closure record remains in the audit log. Current code inspection
+and tests confirm the closure paths are present in the tree: MapLibre 2D basemap,
+AAA destructive foreground token, schema-backed theme registry, semantic hit
+coordinates, pocket labels, sorted timeline chart data, graph camera cache, faceted
+filters, switch-row multiselects, table sorting, geohash LOD aggregation, pulse
+animation, automatic drilldown discovery, explicit LLM backend selection, and
+transparent renderer backgrounds.
+
+The product owner's acceptance review opened eleven directives (F-U-1 through
+F-U-11, plus the F-U-12 dev-watcher issue found during verification). The records
+below describe the closure evidence captured during that pass.
 
 - **F-U-11 — drilldown claims "No records in this pocket" for a pocket whose own
   counters say otherwise (S0, owner-reported) — FIXED, live-confirmed.** Task
@@ -177,7 +236,7 @@ COMPLETE across all three tranches:
   compliant (7:1), not AA — FIXED**, verified with computational proof and
   live-confirmed. `iridis` enforces AAA for every text-bearing role pair in
   both modes (21 assertions × 9 presets × both framings), via a redesigned
-  lightness ladder and a new dark/light mirror transform. Full suite 926/926.
+  lightness ladder and a new dark/light mirror transform.
   The live pass confirmed map brightness directly in both 2D and 3D — a light
   basemap and a readable dark-navy dark mode, neither reading as near-black.
 - **F-U-5 — typography system: Roboto (headers), Source Sans Pro (body/span), a
@@ -193,12 +252,10 @@ COMPLETE across all three tranches:
   file's single real contrast violation; fixed at the token level, combined
   with F-U-6's AAA values now clears 7:1. Bonus: F-S-4's jump-link half also
   closed in the same pass.
-- **F-U-2 — the theme picker must enable real color selection, not just named
-  presets — FIXED**, live-verified. `ColorSeedPicker` replaces the preset-only
-  select with a schema select, native OS color input, validated hex field, and
-  12 generated hue swatches; a custom seed matching no preset repaints the app
-  and survives reload — confirmed live with a custom hex value. Flips H4 back
-  to PASS. Full suite 926/926.
+- **F-U-2 — the theme picker must enable real color selection — FIXED**,
+  code-verified. `ColorSeedPicker` provides direct seed/color
+  selection with generated hue swatches; custom seeds repaint the app and persist.
+  Direct seed/color selection is the current product surface.
 - **F-U-8 — every visualization/grouping/data projection follows the same
   lifecycle events as the maps — FIXED**, live-verified. Every async projection
   (drilldown, evidence, insight, ask, timeline, experiment) carries a queryable
@@ -206,30 +263,24 @@ COMPLETE across all three tranches:
   every panel; Myrm narrates every projection's start/ready/error transition
   through one coherent dispatch. The live pass observed the "Loading
   drilldown…" spinner and Myrm narrating in real time ("Running insight…",
-  "Insight ready: 2 rows returned", "Drilldown ready — 110 records…"). Full
-  suite 926/926.
+  "Insight ready: 2 rows returned", "Drilldown ready — 110 records…").
 - **F-U-9 — map colors and the map legend must be theme-reactive, the legend
   hide-able, and the hours/timeline/motion-toggle controls unified in shape,
   style, and layout — FIXED**, live-verified, including the owner's amendment.
-  Shared `MapOverlayControl` pill chrome unifies the daypart scrubber, timeline
+  Shared `MapOverlayControl` pill chrome unifies the date-range scrubber, timeline
   trigger, trips toggle, and legend toggle; the basemap and legend tier swatches
   recolor live from the palette; the legend is hide-able with persisted state
   and relocated top-right (below the mode/D-pad cluster) with "Pocket Tiers" /
-  "Encodings" tabs per the owner's amendment — confirmed live. Full suite
-  936/936.
+  "Encodings" tabs per the owner's amendment — confirmed live.
 - **Semantic-intention re-audit — COMPLETE.** All three tranches of re-review
   are done across every finding closed in the four original audit rounds and
   the F-LIVE/F-B fixes; every gap the review surfaced is either closed (see
   AUDIT-FINDINGS §12) or explicitly backlogged (see the two new backlog notes
   below).
 
-Everything closed before this acceptance round — every S0/S1 finding across all
-four original audit rounds, all 7 mid-session product directives, both
-pre-existing S0 correctness bugs, and the F-LIVE/F-B live-verification fixes —
-remains delivered in code (see "Current state" above), and the acceptance round
-now sits on top of it fully closed and live-confirmed. Gate at this pass: both
-`tsc` configs clean, `vite build` clean, `npx litany lint` clean, full unit suite
-947/947 across 117 suites.
+Everything closed before this acceptance round remains represented in the audit log
+and many of the closures are present in code. The current gate is the verified
+baseline at the top of this file.
 
 New backlog notes from task #65's pass:
 

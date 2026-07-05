@@ -1,10 +1,11 @@
 /**
  * ColorSeedPicker — lets the user choose the theme's seed colors from a
  * fixed hex-packed grid of color dots (`ColorSeed.CANDIDATE_GRID`), styled as
- * a cluster of glass orbs. Clicking a dot toggles it in or out of the
- * selection (1-12 seeds, FIFO eviction past 12); the iridis engine resolves
- * whichever seeds are selected into every app role via OKLCH nearest-seed
- * assignment (F-U-2: "the theme picker does not enable color selection").
+ * flat swatches (same convention as `MapLegend`'s `TierRow`). Clicking a dot
+ * toggles it in or out of the selection (1-12 seeds, FIFO eviction past 12);
+ * the iridis engine resolves whichever seeds are selected into every app role
+ * via OKLCH nearest-seed assignment (F-U-2: "the theme picker does not enable
+ * color selection").
  *
  * Props-driven, no external state: the host owns `dispatch(SET_THEME)` and
  * `ThemePreference.save(...)`, exactly like `MyrmPanel`'s theme accordion.
@@ -21,6 +22,7 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 
 import { cn } from '../lib/cn.js';
+import { Button } from '../ui/button.js';
 import { ColorSeed } from './ColorSeed.js';
 
 type ColorSeedPickerProps = {
@@ -56,25 +58,17 @@ const _GRID_RADIUS_PX = ColorSeed.CANDIDATE_GRID.reduce((max, slot) => {
 
 const _GRID_SIZE_PX = 2 * (_GRID_RADIUS_PX + _DOT_DIAMETER_PX / 2 + _GRID_PADDING_PX);
 
-// ── Glass orb rendering ────────────────────────────────────────────────────────
-// Layered radial-gradients (specular highlight, inner shadow, body color) via
-// CSS color-mix — no images. Selection is shown as an intensified highlight
-// plus a two-layer ring (a surface-colored gap, then a primary-colored ring).
+// ── Flat swatch rendering ──────────────────────────────────────────────────────
+// Each dot is a flat, solid-fill circle (its own resolved hex color as
+// `backgroundColor`, no gradients) — the same "flat swatch" convention as
+// `MapLegend`'s `TierRow`. Selection reuses this kit's own checked-state ring
+// convention (`checkbox.tsx`'s `--ring`-driven focus/checked ring), rendered as
+// a persistent ring rather than only on focus.
 
-function _orbBackground(hex: string, selected: boolean): string {
-  const highlight = selected ? 92 : 68;
-  return [
-    `radial-gradient(circle at 32% 26%, color-mix(in oklch, white ${highlight}%, transparent), transparent 46%)`,
-    'radial-gradient(circle at 68% 74%, color-mix(in oklch, black 40%, transparent), transparent 55%)',
-    `radial-gradient(circle at 50% 42%, color-mix(in oklch, ${hex} 55%, white 45%) 0%, ${hex} 55%, color-mix(in oklch, ${hex} 78%, black 22%) 100%)`
-  ].join(', ');
-}
-
-function _orbBoxShadow(selected: boolean): string {
-  const depth = 'inset 0 1px 2px color-mix(in oklch, white 45%, transparent), inset 0 -3px 5px color-mix(in oklch, black 45%, transparent), 0 1px 3px color-mix(in oklch, black 55%, transparent)';
-  if (!selected) { return depth; }
-  return `${depth}, 0 0 0 2px var(--surface), 0 0 0 4px var(--primary)`;
-}
+// Each dot's appearance comes entirely from the inline style + className below;
+// this class only strips Button's own size/padding/hover-background defaults so
+// the swatch's exact circular footprint survives the swap.
+const _DOT_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
 
 // ── _ColorDot ──────────────────────────────────────────────────────────────────
 
@@ -92,25 +86,26 @@ function _ColorDot({ hex, onToggle, position, selected, shaking }: ColorDotProps
     : { 'left': `calc(50% + ${position.x}px)`, 'top': `calc(50% + ${position.y}px)` };
 
   return (
-    <button
+    <Button
       aria-label={`${selected ? 'Deselect' : 'Select'} color ${hex}`}
       aria-pressed={selected}
       className={cn(
-        'shrink-0 cursor-pointer rounded-full outline-none transition-transform duration-150',
-        'focus-visible:ring-[3px] focus-visible:ring-[var(--primary)]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)]',
-        selected ? 'scale-105' : 'hover:scale-105',
+        _DOT_BUTTON_CLASS,
+        'shrink-0 cursor-pointer rounded-full shadow-xs outline-none transition-transform duration-150',
+        'focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)]',
+        selected ? 'ring-2 ring-ring ring-offset-2 ring-offset-[var(--surface)]' : 'hover:scale-105',
         position !== undefined && 'absolute -translate-x-1/2 -translate-y-1/2',
         shaking && 'seed-dot-shake'
       )}
       onClick={() => { onToggle(hex); }}
       style={{
-        'backgroundImage': _orbBackground(hex, selected),
-        'boxShadow': _orbBoxShadow(selected),
+        'backgroundColor': hex,
         'height': _DOT_DIAMETER_PX,
         'width': _DOT_DIAMETER_PX,
         ...positionStyle
       }}
       type='button'
+      variant='ghost'
     />
   );
 }

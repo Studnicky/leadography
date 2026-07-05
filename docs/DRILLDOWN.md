@@ -3,26 +3,35 @@
 > Part of the Leadography doc set ([PRD](./PRD.md) · [TRD](./TRD.md) ·
 > [ARCHITECTURE](./ARCHITECTURE.md) · [FRONTEND](./FRONTEND.md) ·
 > [UI-FRAMEWORK](./UI-FRAMEWORK.md)). This document traces the complete data lifecycle
-> from file upload through to the operator surfaces — map, drilldown table, charts — and
+> from file upload through to the operator surfaces — map, drilldown execution, charts — and
 > specifies how the adopted kit (TanStack Table, Recharts, deck.gl) integrates with the
 > `AppMachine` FSM contract. Use it as the build contract for [S4]–[S5] and the
 > cross-panel synchronization described in [FRONTEND §7](./FRONTEND.md).
 
-> **Current-state reconciliation (after rebasing onto `develop`).** Verified against the
-> rebased tree: the protocol now returns a `DrilldownPayloadType` with a pocket-level
-> `counters` block (`approvedCount`, `clickCount`, `leadCount`, `postbackCount`,
-> `rejectedCount`, `spend`, `totalCount`) plus a `groupRoot` tree of
-> `{ grouped, property, recordCount, richValue?, value }`. Gap status now:
-> **[DD-3]** moot — the map renders pocket nodes via `ScatterplotLayer` (lat/lng), there is
-> no `H3HexagonLayer`, so the `h3Cell`-is-geohash mismatch never reaches the map (no H3
-> conversion needed). **[DD-4]** still open — signals/approvedRate/margin/confidence remain
-> worker-only (evidence query), absent from the wire pocket. **[DD-5]** still open — group
-> nodes carry only `recordCount`; per-group CPL/approved%/rejected% must be derived
-> main-thread from `counters` + `sampleIris`. **[DD-7]** still open — `tableViews` /
-> `TABLE_VIEW_CHANGED` absent from `AppState`; the current `DrilldownPanel` is a bespoke
-> recursive `GroupNode` with local `useState`, not TanStack. **[DD-9]** the timeline query
-> path now exists (`REQUEST_TIMELINE`→`TIMELINE_RESULT`, `AppState.timeline`) but is still
-> disjoint from drilldown (no shared dimension filter). Recharts is not yet a dependency.
+> **Current-state reconciliation.** Verified against the current tree: the protocol
+> returns a `DrilldownPayloadType` with a pocket-level `counters` block (`approvedCount`,
+> `clickCount`, `leadCount`, `postbackCount`, `rejectedCount`, `spend`, `totalCount`) plus
+> a `groupRoot` tree of `{ counters, grouped, property, recordCount, richValue?, value }`
+> — every group node, not just the root, carries its own pre-aggregated `counters`. Gap
+> status now: **[DD-3]** moot — the map renders pocket nodes via `ScatterplotLayer`
+> (lat/lng), there is no `H3HexagonLayer`, so the `h3Cell`-is-geohash mismatch never
+> reaches the map (no H3 conversion needed). **[DD-4]** still open — signals/
+> approvedRate/margin/confidence remain worker-only (evidence query), absent from the
+> wire pocket. **[DD-5]** resolved — every `DrilldownGroupNodeType` carries its own
+> `counters`, computed worker-side; CPL/approved-rate/margin render directly from
+> `node.counters`, no main-thread flat-record aggregation. **[DD-7]** the drilldown tree
+> is a deliberate bespoke recursive `GroupNode` component (§3.1), not TanStack Table —
+> `tableViews`/`TABLE_VIEW_CHANGED` exist in `AppState`/`AppEvent` and other table panels
+> (`RejectPanel`) use them, but the tree's unbounded recursive depth and execution
+> controls don't map cleanly onto TanStack's flat-row model, so Drilldown doesn't.
+> **[DD-9]** the timeline query path exists (`REQUEST_TIMELINE`→`TIMELINE_RESULT`,
+> `AppState.timeline`) as a separate projection, while its date-window controls and
+> panel consumers derive from drilldown discovery and scope.
+> Recharts is a real dependency, driving the consumer visualizations:
+> `InsightChart`, `ExperimentsChart`, `RejectChart`, `DataGapChart`, and
+> `AnomalyChart`. Drilldown supplies the source scope, grouping, filters,
+> projection metadata, and metrics those consumers render from; it does not render
+> charts itself.
 
 ---
 
@@ -291,16 +300,25 @@ Reciprocal Rank Fusion (weights: dense 0.7, keyword 0.3).
 ### 2.1 Triggering the drilldown
 
 The drilldown runs in response to `RUN_DRILLDOWN`
-(`{ type: 'RUN_DRILLDOWN', pocketId, queryId, groupBy?: string[] }`).
-The FSM reducer sends a `query` worker message with `queryVariant: 'drilldown'`.
-The worker fetches the records associated with the pocket via `sampleIris`,
-groups them through `HierarchicalGrouper`, and returns
-`query:result → DrilldownPayloadType`. The FSM stores the result as:
+(`{ type: 'RUN_DRILLDOWN', scope, queryId, drilldownConfig }`).
+The FSM reducer sends a `query` worker message with `queryVariant: 'drilldown'`
+and the same `DrilldownScopeType`. A pocket scope resolves one accumulator
+bucket; a pocket-set scope resolves an exact derived set from a drawer projection;
+a filter scope resolves every bucket matching the active shared dimensions. Filter
+and exact single-pocket scopes carry `projection: null | DrilldownProjectionScopeType`
+when a drawer-derived action produced the scope. Drawer views such as
+`anomalies severity=high`, `reject reason=X`, `data-gaps signal=missing-email`,
+`experiments landingPageUrl=X`, and `pockets tier=scale` are represented in the
+same canonical state as country/device/source/tier/geo filters. The worker
+decodes the scoped records from the graph, analyzes their available fields through `DrillDown.analyze()`, groups them through
+`DrillDown.group()`, and returns `query:result → DrilldownPayloadType`.
+The FSM stores the result as:
 
 ```ts
-AppState.drilldownTree:    DrilldownGroupNodeType | null
-AppState.drilldownPocketId: string | null
-AppState.groupBy:          string[]   // active property priority
+AppState.drilldownTree:      DrilldownGroupNodeType | null
+AppState.drilldownScope:     DrilldownScopeType | null
+AppState.drilldownDiscovery: DrilldownDiscoveryType | null
+AppState.groupBy:            string[]   // engine-selected or user-selected property order
 ```
 
 In parallel the worker emits `drilldown:map → DRILLDOWN_MAP_RESULT` carrying the
@@ -310,26 +328,38 @@ geo points for the scoped map highlight, stored as:
 AppState.drilldownMapScope: { points: Protocol.MapPointType[] } | null
 ```
 
-### 2.2 HierarchicalGrouper and RulesProcessor
+### 2.2 DrillDown field discovery and grouping
 
-**Modules:** `src/drilldown/modules/HierarchicalGrouper.ts`,
-`src/drilldown/modules/RulesProcessor.ts`.
+**Modules:** `src/drilldown/modules/DrillDown.ts`,
+`src/drilldown/modules/DataAnalyzer.ts`, `src/drilldown/modules/rules/*`.
 
-`RulesProcessor.generateRules(data, config)` inspects the record set and builds a
-`DrilldownRulesType` — a set of typed partitioning rules, one per property in the
-priority list. `HierarchicalGrouper.group(data, options)` then recursively partitions
-the records using those rules, producing a `GroupNodeType` tree. The wire-format
-projection of that tree is `DrilldownGroupNodeType`.
+When `propertyPriority` is present, `DrillDown.group(data, config)` consumes that
+ordered list as the grouping path. When `propertyPriority` is omitted,
+`ruleGenerator.orderProperties()` analyzes the decoded records, scores groupable
+fields by cardinality, coverage, and distribution balance, then
+`valueDiscoveryEngine` builds type-aware group values for strings, numbers, dates,
+CIDR ranges, semantic versions, and sequential values. The same discovery result
+is returned in `DrilldownPayloadType.discovery` so the panel and Myrm can show
+the selected grouping and available fields.
 
-### 2.3 Default property priority
+### 2.3 Default discovery config
 
 ```ts
-const DEFAULT_GROUP_BY = ['platform', 'campaignId', 'offerId', 'device']
+DrillDownConfig.DEFAULT = {
+  autoGrouping: { mode: 'count', target: 10 },
+  excludeProperties: ['id', 'iri', 'latitude', 'longitude', 'sourceFileId', 'sourceRowNumber'],
+  maxDepth: 4,
+  maxNodes: 250,
+  minGroupSize: 2,
+  sort: [{ property: '$groupCount', direction: 'desc' }]
+}
 ```
 
-Declared in `src/app/panels/DrilldownPanel.tsx`. The operator reorders this list via
-`SET_GROUP_BY: { type: 'SET_GROUP_BY', groupBy: string[] }`, which updates
-`AppState.groupBy` and triggers a fresh `RUN_DRILLDOWN`.
+The default intentionally omits `propertyPriority`, so normal pocket and country
+clicks use engine discovery against the actual records in scope. The panel can
+rerun auto-discovery or send an explicit property order built from
+`drilldownDiscovery.availableProperties`; `DRILLDOWN_RESULT` writes the engine's
+`selectedGrouping` back to `AppState.groupBy`.
 
 ### 2.4 Range types
 
@@ -366,110 +396,107 @@ Leaf nodes have `grouped: null`. Inner nodes carry the partitioning `property` a
 
 ### 2.6 Per-node metrics
 
-Each `DrilldownGroupNodeType` exposes `recordCount`. Higher-level aggregates (approved
-rate, rejection rate, CPL) are derived by the UI from the flat record set returned by
-the `query:result` payload — they are not pre-aggregated in the tree node itself.
-
-**[DD-5]** The worker does not pre-aggregate `approvedLeadRate`, `cplSeries`, or
-`signals` per group node. The rendering layer must compute group-level metrics from the
-raw record fields carried in the `DrilldownPayloadType`.
+Each `DrilldownGroupNodeType` exposes `recordCount` and its own pre-aggregated
+`counters` (`Protocol.DrilldownCountersType` — `approvedCount`, `clickCount`,
+`leadCount`, `postbackCount`, `rejectedCount`, `revenue`, `spend`, `totalCount`),
+computed worker-side for that group specifically. `DrilldownMetrics` (CPL, approved
+rate, margin) derives directly from a node's own `counters` — no main-thread
+aggregation over flat records is needed to render group-level metrics.
 
 ### 2.7 FSM events for the drilldown
 
 | Event | Payload | Effect |
 |---|---|---|
-| `RUN_DRILLDOWN` | `{ pocketId, queryId, groupBy?: string[] }` | Worker query; stores `drilldownTree`, `drilldownPocketId`, begins map-scope query |
-| `SET_GROUP_BY` | `{ groupBy: string[] }` | Updates `AppState.groupBy`; panel re-runs `RUN_DRILLDOWN` |
-| `CLOSE_DRILLDOWN` | — | Clears `drilldownTree`, `drilldownPocketId`, `drilldownMapScope` |
+| `RUN_DRILLDOWN` | `{ scope, queryId, drilldownConfig }` | Worker query; stores `drilldownTree`, `drilldownScope`, `drilldownDiscovery`, begins map-scope query |
+| `SET_GROUP_BY` | `{ groupBy: string[], queryId }` | Updates `AppState.groupBy`; when records are loaded the reducer immediately queries the current scope with the new grouping |
+| `SET_SHARED_FILTER` | `{ dimension, values, queryId }` | Writes a country/device/geo/source filter into `drilldownScope`; when records are loaded the reducer immediately queries the new scope |
+| `SET_TIER_FILTER` | `{ tier, enabled, queryId }` | Writes tier selection into `drilldownScope`; when records are loaded the reducer immediately queries the new scope |
+| `RESET_DRILLDOWN` | `{ queryId }` | Restores all-data scope, default config, empty grouping, clears derived tree/map data, and runs an all-data query when records are loaded |
 | `DRILLDOWN_MAP_RESULT` | `{ points: MapPointType[], queryId }` | Stores `drilldownMapScope` |
 
 ---
 
 ## 3. Kit integration: tables, charts, map
 
-### 3.1 TanStack Table — hierarchical drilldown table
+### 3.1 The drilldown tree — a bespoke recursive component, not TanStack Table
 
-**[DD-6]** The drilldown table uses TanStack Table's `getSubRows` accessor to expose
-the `DrilldownGroupNodeType` tree as a natively expandable table — no bespoke
-row-expansion logic.
+The drilldown tree renders as a plain HTML `<table>` whose body is a recursive
+`GroupNode` component (`src/app/panels/DrilldownPanel.tsx`), not a TanStack Table
+instance. Each `GroupNode` renders one `DrilldownGroupNodeType` row and recurses
+into `node.grouped` for its children:
 
 ```ts
-// src/app/panels/DrilldownPanel.tsx (column-def module level)
-const table = useReactTable({
-  data:       [drilldownTree].filter(Boolean),
-  columns:    drilldownColumns,
-  getSubRows: (row) => row.grouped ?? [],
-  state:      tableViews.drilldown,
-  ...tableView('drilldown', tableViews.drilldown, dispatch),   // controlled adapter [UI-6]
-  getCoreRowModel:     getCoreRowModel(),
-  getExpandedRowModel: getExpandedRowModel(),
-})
+// src/app/panels/DrilldownPanel.tsx
+function GroupNode({ depth, node, rootCount }: GroupNodePropsType): React.JSX.Element {
+  const [expanded, setExpanded] = useState(depth === 0);
+  // ...renders <tr> for this node, then maps node.grouped into child <GroupNode>s
+  // when `expanded` is true.
+}
 ```
 
-Per [UI-6] the controlled adapter (`src/app/react/controlled.ts`) resolves TanStack
-updaters and dispatches `TABLE_VIEW_CHANGED` — the only event the table emits. Expansion
-state lives in `AppState.tableViews.drilldown.expanded` (a `Record<string, boolean>` keyed
-by row id).
+Expand/collapse state is local `useState` per `GroupNode` instance (the root node
+starts expanded, every other depth starts collapsed) — there is no centralized
+local `useState` expansion. Other bottom panels (`RejectPanel.tsx`) do use
+the generic `tableViews`/`TABLE_VIEW_CHANGED` mechanism (`AppStateType`/`AppEventType`,
+`src/app/react/tableView.ts`) for their TanStack tables; Drilldown's own tree does
+not, since the tree's shape (unbounded recursive grouping depth plus execution
+controls) doesn't map cleanly onto TanStack's flat-row model.
 
-**Column definitions** (module-level pure data per [UI-7]):
+**Column definitions** (rendered as literal `<td>` cells per row, not a `ColumnDef[]`):
 
 | Column | Source | Notes |
 |---|---|---|
-| Group | `value` / `richValue` | Renders scalar or range label |
-| Records | `recordCount` | Right-aligned numeric |
-| Approved % | computed from flat records | Derived in cell renderer |
-| Rejected % | computed from flat records | |
-| CPL | computed from flat records | `spend / approvedCount`; `—` if no spend |
-| Tier | derived badge | `scale / watchlist / uncertain / poison` via `var(--tier-*)` |
+| Group | `value` / `richValue` via `GroupLabel.format` | Renders scalar or typed-range label |
+| Records | `recordCount` | Right-aligned numeric, with % share of the root |
+| CPL | `DrilldownMetrics.cpl(node.counters)` | `—` when no spend |
+| Spend | `node.counters.spend` | `—` when zero |
+| Approved % | `DrilldownMetrics.approvedRate(node.counters)` | |
+| Margin | `DrilldownMetrics.margin(node.counters)` | |
 
-**[DD-7]** `tableViews` and `TABLE_VIEW_CHANGED` are specified as additive fields in
-[UI-FRAMEWORK §2.1](./UI-FRAMEWORK.md) but are not yet in `AppStateType` or
-`AppEventType`. The drilldown table build requires these fields to land first (Wave 1
-substrate per [UI-FRAMEWORK §7]).
+Every row's counters already arrive pre-aggregated in `DrilldownGroupNodeType.counters`
+(`Protocol.DrilldownCountersType`) — no flat-record post-aggregation on the main
+thread.
 
-**Faceted filters:** `onColumnFiltersChange` dispatches `TABLE_VIEW_CHANGED` with a
-`columnFilters` patch; the `property` column supports a group-by reorder button that
-dispatches `SET_GROUP_BY` with the new priority array.
+**Group-by reorder:** `GroupByPicker` renders the current `AppState.groupBy` order
+from `drilldownDiscovery.selectedGrouping` and offers additional discovered fields
+from `drilldownDiscovery.availableProperties`. Reordering dispatches
+`SET_GROUP_BY`; the FSM updates `propertyPriority` and reruns the active scope when
+data is loaded. Auto grouping reruns discovery for the active scope.
 
-**Group-by reorder:** a drag-handle row above the table shows the current
-`AppState.groupBy` order as pill badges. Reordering dispatches `SET_GROUP_BY` — the
-only event that exits the controlled adapter pattern, since it changes the tree
-structure rather than the view of the current tree.
+**Execution role:** expanding a row reveals deeper grouped records and metrics.
+Charts belong to consumer panels that use the active drilldown scope, projection
+metadata, and filtered row set.
 
-### 3.2 Recharts — metric charts at each drilldown level
+### 3.2 Recharts — consumer charts driven by drilldown state
 
-Charts respond to the selected row in the drilldown table; the selected row's path is
-stored in `tableViews.drilldown.rowSelection`.
+Drilldown does not render charts. It tells charts what to render by maintaining the
+active scope, grouping order, filters, projection metadata, and grouped result tree.
+Consumer panels choose the visual grammar that matches their analytical question:
 
-**[DD-8]** Chart series use `fill="var(--chart-N)"` tokens — never hard-coded colors —
-so every chart respects the iridis palette ([RT-7]).
-
-#### Per-drilldown-level chart recommendations
-
-| Drilldown level | Chart | Data source |
+| Consumer | Chart | Drilldown contract |
 |---|---|---|
-| Pocket overview | Radar/spider — 7 signal scores | `evidence` query result |
-| Platform top level | Stacked bar — `approvedCount`, `rejectedCount`, `duplicateCount` per platform | Group metrics computed from flat records |
-| CampaignId level | Horizontal bar — CPL per campaign | Computed from flat records |
-| OfferId level | Stacked bar — revenue vs spend per offer | Computed from flat records |
-| Device level | Pie or donut — device split | `recordCount` per device node |
-| Time (via timeline) | Line/area — `timeline:result` buckets | Separate `timeline:query`; see [DD-9] |
+| Insights / Ask | Horizontal bars for chartable result rows or semantic hit scores | Rows are scoped by `drilldownScope`; row/chart selection writes an `insights` projection or exact pocket scope with projection metadata; semantic result-set selection writes an exact pocket-set projection over resolved hit pockets |
+| Experiments | Holdout scatter, creative-lift bars, landing before/after bars | Running an analysis writes an `experiments analysis=...` projection; chart/table selections write exact pocket-set scopes when rows expose or resolve to pocket IDs through the current pocket dimensions, otherwise projection-filter scopes |
+| Rejects | Reason-category bar chart | Reason selection writes a `rejects` projection, using an exact pocket-set scope when rejected rows expose pocket IDs and a projection-filter scope otherwise |
+| Data Gaps | Signal distribution bars | Signal/group selection writes a `data-gaps` projection and exact pocket-set scope; dataset-wide surface warnings write a `data-gaps globalWarning` projection over the currently scoped pockets |
+| Anomalies | Metric by severity stacked bars | Severity/metric selection writes an `anomalies` projection and exact pocket-set scope; pocket rows keep anomaly projection metadata |
+| Pockets | Tier summaries and grouped pocket lists | Tier/group/pocket selection writes a `pockets` projection and exact pocket-set or exact pocket scope |
 
-All `<ResponsiveContainer>` wrappers bind to `tableViews.drilldown.rowSelection` via
-`useAppState()` — selecting a table row filters the chart without a separate event,
-because the chart reads the same `rowSelection` slice.
+**[DD-8]** Consumer chart series use `fill="var(--chart-N)"` tokens — never hard-coded
+colors — so every chart respects the iridis palette ([RT-7]).
 
-**[DD-9]** The time-series chart requires the `timeline:query` path — a separate
-worker request and a separate `AppState.timeline` slice. The drilldown `query:result`
-does not include time-bucketed data; time is not a grouping dimension in
-`HierarchicalGrouper`. A `REQUEST_TIMELINE` event must be dispatched alongside
-`RUN_DRILLDOWN` to populate the timeline chart.
+**[DD-9]** The time-series chart uses the `timeline:query` path — a separate worker
+request and a separate `AppState.timeline` slice. Drilldown discovery supplies the
+date bounds and the shared double-slider writes `SET_DRILLDOWN_DATE_RANGE`; map
+density, deep-zoom records, and bottom-drawer projections read the resulting
+drilldown scope/config rather than maintaining an independent date filter.
 
 ### 3.3 deck.gl map — drilldown scope highlight
 
 When `AppState.drilldownMapScope` is non-null the map renders an additional layer over
-the existing pockets, showing only the records belonging to the selected pocket. This
-produces the "scope narrowing" visual: the rest of the map dims, the scope points pulse.
+the existing pockets, showing the records belonging to the active drilldown scope.
+This produces the scope-narrowing visual: the rest of the map dims, and the scoped
+points pulse.
 
 **Implementation:**
 
@@ -490,23 +517,17 @@ new ScatterplotLayer({
 
 All colors come from `palette.rgba` ([UI-3], [RT-7]); no hard-coded constants.
 
-**Cross-highlight — the §7 synchronized surfaces loop:**
-
-```
-select table row
-  → dispatch TABLE_VIEW_CHANGED { rowSelection }
-    → AppState.tableViews.drilldown.rowSelection updated
-      → LeadoMap reads rowSelection, highlights matching points
-      → Recharts reads rowSelection, filters/highlights series
-      → (no additional events needed — state is the signal)
-```
-
-Deselecting a row clears the chart filter and map highlight by the same mechanism.
-`CLOSE_DRILLDOWN` clears `drilldownMapScope`, removing the scope layer entirely.
-
-**Fly-to:** when `RUN_DRILLDOWN` fires the pocket's centroid (`lat`, `lng` from the
-wire pocket) is used to dispatch `FLY_TO: { lat, lng, zoom }` — the camera tracks the
-scope. This mirrors the [S7] semantic-search fly-to behavior ([MAP-5]).
+`drilldownMapScope` is populated by `RUN_DRILLDOWN`'s parallel `drilldown:map`
+reply (§2.1). Map pocket clicks, country clicks, map stat-rail counters, graph
+pocket clicks, toast anomaly jumps, bottom-drawer rows, bottom-drawer chart
+selections, experiment analysis launches, experiment deep links, Myrm navigation
+commands, and Myrm experiment commands all converge on `RUN_DRILLDOWN` or the
+drilldown-aware FSM events. Myrm's scratchpad-only `drilldown` query reads with the
+active drilldown config/grouping when no explicit config is supplied. These writers
+preserve the active drilldown scope, config, and grouping unless the user explicitly
+changes them, so the map reflects the same filter, group, and projection state that
+the active drawer view is using. `RESET_DRILLDOWN` clears `drilldownMapScope` while
+the all-data reset query runs.
 
 ---
 
@@ -594,55 +615,58 @@ The EvidenceView ([S4]) renders the 7 signals with provenance badges: `trafficQu
 `tier`, the full `SignalsBreakdownType`, sample size with the `confidence` value, and
 each field's `provided / derived / inferred` badge from `enrichment.provenance`.
 
-### 4.4 Run drilldown → table expands
+### 4.4 Run drilldown → execution state updates
 
-From the PocketsPanel or EvidenceView the operator clicks "Drilldown".
+From the map, graph, PocketsPanel, MYRM, or the left-rail Drilldown controls, the
+operator executes drilldown for a pocket or shared filter scope.
 
 ```
-dispatch RUN_DRILLDOWN { pocketId, queryId: nextId(), groupBy: DEFAULT_GROUP_BY }
+dispatch RUN_DRILLDOWN { scope: { kind: 'pocket', pocketId, projection }, queryId: nextId(), drilldownConfig: DrilldownScope.configForGrouping(groupBy, activeConfig) }
   → FSM: sends query to worker
-  → worker: fetches sampleIris, runs HierarchicalGrouper
-          : groups on ['platform', 'campaignId', 'offerId', 'device']
-          : returns DrilldownGroupNodeType tree
+  → worker: resolves scope, decodes graph records, runs DrillDown.analyze/group
+          : discovers selectedGrouping and availableProperties
+          : returns DrilldownGroupNodeType tree plus discovery metadata
           : in parallel: drilldown:map → DRILLDOWN_MAP_RESULT
   → FSM: AppState.drilldownTree = tree
-       : AppState.drilldownPocketId = pocketId
+       : AppState.drilldownScope = scope
+       : AppState.drilldownDiscovery = discovery
        : AppState.drilldownMapScope = { points }
+       : AppState.groupBy mirrors the active grouping order
   → map: LeadoLayerFactory adds 'drilldown-scope' ScatterplotLayer
        : FLY_TO dispatched to center on Phoenix
-  → bottom tab: SET_BOTTOM_TAB { tab: 'drilldown' } auto-triggers
 ```
 
-The TanStack table renders the `DrilldownGroupNodeType` tree via `getSubRows`. First
-level: `platform` (meta, everflow, …). Expanding the `meta` row reveals campaigns.
-Expanding the lying campaign shows offer ids with near-zero approved% and a CPL
-column showing `—` (no revenue returned).
+The left rail owns Drilldown as the immediate control surface for scope, grouping,
+filters, and sort. The bottom Drilldown drawer shows the active scope, metrics,
+retained-record status, export, and grouped result tree. Drilldown supplies the
+scope, grouping order, filters, and result tree that the visual panels consume.
 
-### 4.5 Chart responds to table row selection
+### 4.5 Charts consume drilldown state
 
-Operator clicks the `meta / lyingCampaignId` row.
+The operator changes grouping or filters in Drilldown.
 
 ```
-click table row
-  → dispatch TABLE_VIEW_CHANGED { id: 'drilldown', patch: { rowSelection: { 'meta/lyingCampaignId': true } } }
-  → AppState.tableViews.drilldown.rowSelection updated
-  → Recharts: stacked bar filters to that campaign's group metrics
-            : shows approvedCount ≈ 0, rejectedCount ≈ N, reportedConversions >> postbackCount
+change Drilldown grouping/filter/sort, or select a data view from map/graph/Myrm/panels
+  → dispatch SET_GROUP_BY, SET_SHARED_FILTER, SET_TIER_FILTER, or RUN_DRILLDOWN
+  → AppState.drilldownScope / groupBy / drilldownTree update
+  → Pockets, Insights, Experiments, Rejects, Data Gaps, and Anomalies read the shared scope/group state
+  → each consumer renders its own center text/table area and right-side chart/graph area
   → map: LeadoLayerFactory highlights matching points in drilldownMapScope
-       : non-matching points dimmed to palette.rgba['muted']
 ```
 
-The campaign-level chart shows a bar with 0 approved, high rejected, and a
-`reportedConversions` ghost bar (dashed or separate series) visually demonstrating the
-platform overstatement — the core evidence for Finding 3.
+The consuming chart shows the grouped records, counts, rates, or experiment
+series for the active drilldown state. A campaign-level consumer can show 0
+approved, high rejected, and a `reportedConversions` ghost bar visually
+demonstrating platform overstatement.
 
-### 4.6 Close drilldown
+### 4.6 Reset drilldown
 
 ```
-dispatch CLOSE_DRILLDOWN
-  → FSM: drilldownTree = null, drilldownPocketId = null, drilldownMapScope = null
-  → map: 'drilldown-scope' layer removed; full pocket view restored
-  → table: clears; bottom tab shows placeholder
+dispatch RESET_DRILLDOWN
+  → FSM: drilldownScope = all, groupBy = [], drilldownConfig = DrillDownConfig.DEFAULT
+  → FSM: drilldownTree = null, drilldownDiscovery = null, drilldownMapScope = null
+  → worker: all-data drilldown query runs when records are loaded
+  → bottom Drilldown drawer shows the reset result when the query returns
 ```
 
 ---
@@ -654,37 +678,23 @@ dispatch CLOSE_DRILLDOWN
 `metrics.signals` (the 7-signal breakdown), `approvedLeadRate`, `revenuePerLead`,
 `confidence`, and `margin` are computed in the worker fold but absent from
 `Protocol.GeoSegmentMetricsType`. The evidence query (`evidence:result`) returns
-these for a single selected pocket — but any chart rendering per-group signal
-breakdowns within a drilldown needs either:
+these for a single selected pocket. Any consumer panel that visualizes per-group
+signal breakdowns from an active drilldown requires either:
 - (a) a dedicated per-group evidence sub-query dispatched per group node expansion, or
 - (b) an extended `DrilldownPayloadType` that includes pre-aggregated signal scores
   per group node.
 
 Option (b) is simpler but increases payload size. Option (a) keeps payload small but
-requires additional round-trips. Resolution needed before building the signal-breakdown
-chart.
-
-### [DD-5] Group node metrics not pre-aggregated in the tree
-
-`DrilldownGroupNodeType` carries only `recordCount`. All other metrics (`approvedLeadRate`,
-CPL, rejected %) must be computed from the flat record payload in `DrilldownPayloadType`.
-If the flat records are large (>5 000 rows) this computation runs on the main thread.
-Consider moving group-level metric aggregation into the worker query response.
-
-### [DD-7] `tableViews` / `TABLE_VIEW_CHANGED` not yet in AppState
-
-These additive fields are specified in [UI-FRAMEWORK §2.1](./UI-FRAMEWORK.md) but do
-not currently appear in `src/app/machine/AppState.ts` or `src/app/machine/AppEvent.ts`.
-The drilldown table, rejects table, and anomaly table all depend on them. These must
-land in Wave 1 before any table panel is implemented.
+requires additional round-trips. Resolution needed before adding a signal-breakdown
+consumer visualization.
 
 ### [DD-9] Time-series requires a separate `REQUEST_TIMELINE`
 
 The drilldown query (`queryVariant: 'drilldown'`) does not include time-bucketed data.
-Populating a time-series chart alongside the drilldown table requires dispatching
-`REQUEST_TIMELINE` with the pocket's dimension constraints. The timeline result lands in
-`AppState.timeline`, separate from `AppState.drilldownTree`. The chart must reconcile
-two separate state slices.
+A consumer panel that visualizes a time series for the active drilldown scope
+dispatches `REQUEST_TIMELINE` with the pocket's dimension constraints. The timeline
+result lands in `AppState.timeline`, separate from `AppState.drilldownTree`, so the
+consumer reconciles both state slices.
 
 ### [DD-3] `h3Cell` naming mismatch
 
@@ -693,18 +703,18 @@ The wire-format field `h3Cell` contains a geohash-4 string, not an H3 index. Any
 before feeding deck.gl. A rename of the field to `geohashCell` in the protocol would
 remove the ambiguity; this requires a coordinated worker + FSM + map change.
 
-### [DD-10] Drilldown has no time-range filter
+### [DD-10] Drilldown date scoping
 
-`HierarchicalGrouper` operates over the full set of records returned by `sampleIris`.
-There is no mechanism to scope the drilldown to a time window (e.g. "show me the
-Phoenix pocket but only for week 3"). The timeline and drilldown are separate query
-paths with no shared filter. An operator wanting a time-scoped breakdown must rely on
-the `DateRangeType` partition if the time field appears in the data, which is an
-indirect workaround rather than a direct `dateRange` parameter on `RUN_DRILLDOWN`.
+`DrillDown` operates over the records resolved by the active scope and supports
+date filters in `drilldownConfig.filter` plus date grouping through `granularity.date`.
+The map date-range control uses the discovered date-property bounds from the active
+drilldown payload and applies its range as a drilldown date filter. Map density and
+record overlays read `AppState.dateWindow` as a projection of the active drilldown
+config/result; they do not maintain an independent temporal filter.
 
-### [DD-11] `DEFAULT_GROUP_BY` declaration location
+### [DD-11] Default grouping source
 
-The default priority `['platform', 'campaignId', 'offerId', 'device']` is declared in
-`src/app/panels/DrilldownPanel.tsx`. Moving it to the protocol or AppState initial
-state would allow Myrm and the ⌘K command list to reference it as data without
-importing the panel module.
+The default grouping source is `DrillDownConfig.DEFAULT` in
+`src/drilldown/schema/DrillDownConfig.ts`. It is discovery-driven and shared by
+map clicks, pocket rows, graph selection, Myrm drilldown queries, and
+open-drilldown commands.

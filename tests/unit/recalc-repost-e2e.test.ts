@@ -20,6 +20,7 @@ import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTrans
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 import { buildInProcessTransport, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
@@ -54,8 +55,14 @@ test('a set-config recalc re-posts timeline:result once a timeline has already b
 
   await ingestBundleWithPockets(transport, { 'count': 40, 'seed': 424242 });
 
-  transport.send({ 'queryId': 'recalc-tl-1', 'type': 'timeline:query' });
-  const first = await waitForMessage(transport, 'timeline:result', (m) => { return m.queryId === 'recalc-tl-1'; }, 30_000);
+  const firstTimeline = waitForMessage(transport, 'timeline:result', (m) => { return m.queryId === 'recalc-tl-1'; }, 30_000);
+  transport.send({
+    'drilldownConfig': DrillDownConfig.DEFAULT,
+    'queryId': 'recalc-tl-1',
+    'scope': DrilldownScope.all(),
+    'type': 'timeline:query'
+  });
+  const first = await firstTimeline;
   assert.ok(first.buckets.length > 0, 'initial timeline:query must produce at least one bucket for a 40-record ingest');
 
   const changedConfig: ConfigEntity.Type = {
@@ -77,16 +84,18 @@ test('a set-config recalc re-posts the drilldown query:result once a pocket dril
   const pockets = await ingestBundleWithPockets(transport, { 'count': 40, 'seed': 515151 });
   const pocket = pockets.find((p) => { return p.count > 0; });
   assert.ok(pocket !== undefined, 'ingest must produce at least one non-empty pocket to drill into');
-  const pocketId = pocket!.pocketId;
+  if (pocket === undefined) { return; }
+  const pocketId = pocket.pocketId;
 
+  const firstDrilldown = waitForMessage(transport, 'query:result', (m) => { return m.queryId === 'recalc-dd-1'; }, 30_000);
   transport.send({
     'drilldownConfig': DrillDownConfig.DEFAULT,
-    'pocketId': pocketId,
     'queryId': 'recalc-dd-1',
     'queryVariant': 'drilldown',
+    'scope': { 'kind': 'pocket', 'pocketId': pocketId },
     'type': 'query'
   });
-  const first = await waitForMessage(transport, 'query:result', (m) => { return m.queryId === 'recalc-dd-1'; }, 30_000);
+  const first = await firstDrilldown;
   assert.ok(first.payload !== null, 'initial drilldown query must resolve with a non-null payload for a populated pocket');
 
   const changedConfig: ConfigEntity.Type = {
@@ -101,6 +110,7 @@ test('a set-config recalc re-posts the drilldown query:result once a pocket dril
   transport.send({ 'config': changedConfig, 'type': 'set-config' });
   const refreshed = await repost;
 
-  assert.ok(refreshed.payload !== null, 'the recalc repost must resolve the same pocketId drilldown again, not drop it');
-  assert.equal(refreshed.payload.pocketId, pocketId);
+  assert.ok(refreshed.payload !== null, 'the recalc repost must resolve the same pocket scope drilldown again, not drop it');
+  assert.ok('scope' in refreshed.payload, 'reposted query payload must be a drilldown payload');
+  assert.deepEqual(refreshed.payload.scope, { 'kind': 'pocket', 'pocketId': pocketId });
 });

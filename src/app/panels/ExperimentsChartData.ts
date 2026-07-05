@@ -1,7 +1,6 @@
 /**
- * ExperimentsChartData — shapes landing-page diff rows into the flat
- * before/after series recharts needs. Pure and React-free so it's directly
- * unit-testable.
+ * ExperimentsChartData — shapes experiment rows into the flat series Recharts
+ * needs. Pure and React-free so it is directly unit-testable.
  *
  * `LandingPageDiff.diff` (src/experiments/LandingPageDiff.ts) already sorts by
  * magnitude descending, so slicing the first N rows here keeps the chart to
@@ -18,6 +17,31 @@ import type { Protocol } from '../worker/protocol.js';
 const CHART_ROW_CAP = 15;
 
 export class ExperimentsChartData {
+  static creativeLiftSeriesFrom(
+    rows: readonly Protocol.ExperimentRowType[]
+  ): { 'label': string; 'lift': number; 'signalMean': number }[] {
+    const result = rows.slice(0, CHART_ROW_CAP).map((row) => {
+      const label = typeof row['dimensionValue'] === 'string' ? row['dimensionValue'] : '(none)';
+      const signalMean = typeof row['signalMean'] === 'number' ? row['signalMean'] * 100 : 0;
+      const lift = typeof row['lift'] === 'number' ? row['lift'] * 100 : 0;
+      return { 'label': label, 'lift': lift, 'signalMean': signalMean };
+    });
+    return result;
+  }
+
+  static holdoutPriorityPointsFrom(
+    rows: readonly Protocol.ExperimentRowType[]
+  ): { 'confidence': number; 'infoGain': number; 'label': string; 'score': number }[] {
+    const result = rows.slice(0, CHART_ROW_CAP).map((row) => {
+      const label = typeof row['pocketId'] === 'string' ? row['pocketId'] : '(none)';
+      const confidence = typeof row['currentConfidence'] === 'number' ? row['currentConfidence'] * 100 : 0;
+      const infoGain = typeof row['expectedInformationGain'] === 'number' ? row['expectedInformationGain'] * 100 : 0;
+      const score = typeof row['currentScore'] === 'number' ? row['currentScore'] * 100 : 0;
+      return { 'confidence': confidence, 'infoGain': infoGain, 'label': label, 'score': score };
+    });
+    return result;
+  }
+
   /**
    * Shapes the top `CHART_ROW_CAP` landing-page-diff rows (by the caller's
    * existing magnitude-descending order) into a recharts-ready

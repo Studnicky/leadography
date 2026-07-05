@@ -1,10 +1,10 @@
 /**
- * tier-filter-fsm.test.ts — F-M-2 legend tier click-to-filter.
+ * tier-filter-fsm.test.ts — F-M-2 legend tier drilldown scope control.
  *
  * Covers the SET_TIER_FILTER reducer (per-tier set semantics, idempotence,
- * RETUNE-preserve, CLEARED-reset-to-all-true), the TierFilter pure filter
- * function LeadoMap feeds into LeadoLayerFactory, and the set-tier-filter
- * Myrm capability handler.
+ * RETUNE-preserve, CLEARED-reset-to-all-true), the drilldown-derived pocket
+ * layer selector LeadoMap and GraphExplorer feed into their renderers, and
+ * the set-tier-filter Myrm capability handler.
  *
  * Drives the real AppMachine (no mocks).
  *
@@ -16,21 +16,38 @@ import { test } from 'node:test';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
+import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
-import { TierFilter } from '../../src/app/map/TierFilter.js';
-import { MyrmActions } from '../../src/myrm/MyrmActions.js';
+import { PocketLayerSelection } from '../../src/app/map/PocketLayerSelection.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
+import { MyrmActions as RawMyrmActions } from '../../src/myrm/MyrmActions.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const noopLookup = (_pocketId: string): { 'lat': number; 'lng': number } | null => {return null;};
 const makeId = (): string => {return 'q-1';};
+const actionContext = { 'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': null, 'groupBy': [] } as const;
+const MyrmActions = {
+  'toEvents': (
+    capability: string,
+    args: Record<string, unknown>,
+    lookup: (pocketId: string) => { 'lat': number; 'lng': number } | null,
+    makeQueryId: () => string
+  ) => { const result = RawMyrmActions.toEvents(capability, args, lookup, makeQueryId, actionContext);
+    return result; }
+} as const;
 
-function pocket(pocketId: string, tier: Protocol.LeadTierType): Protocol.GeoSegmentMetricsType {
+function pocket(
+  pocketId: string,
+  tier: Protocol.LeadTierType,
+  overrides: Partial<Protocol.GeoSegmentMetricsType> = {}
+): Protocol.GeoSegmentMetricsType {
   return {
     'count': 10,
+    'country': 'US',
     'daypart': null,
     'device': null,
-    'geoType': 'exact',
+    'geoType': 'provided',
     'h3Cell': 'h3-1',
     'lat': 40,
     'lng': -100,
@@ -40,7 +57,8 @@ function pocket(pocketId: string, tier: Protocol.LeadTierType): Protocol.GeoSegm
     'sampleIris': [],
     'score': 0.5,
     'source': null,
-    'tier': tier
+    'tier': tier,
+    ...overrides
   };
 }
 
@@ -49,104 +67,171 @@ function pocket(pocketId: string, tier: Protocol.LeadTierType): Protocol.GeoSegm
 test('initial state has all four tiers enabled', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
-  assert.deepEqual(initial.tierFilter, { 'poison': true, 'scale': true, 'uncertain': true, 'watchlist': true });
+  assert.deepEqual(initial.drilldownScope, DrilldownScope.all());
 });
 
 test('SET_TIER_FILTER sets exactly the named tier, leaving the other three untouched', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const { state } = machine.reduce(initial, { 'enabled': false, 'tier': 'poison', 'type': 'SET_TIER_FILTER' });
+  const { state } = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-poison', 'tier': 'poison', 'type': 'SET_TIER_FILTER' });
 
-  assert.deepEqual(state.tierFilter, { 'poison': false, 'scale': true, 'uncertain': true, 'watchlist': true });
+  assert.deepEqual(
+    state.drilldownScope,
+    DrilldownScope.fromFilterState({
+      'country': null,
+      'device': null,
+      'geo': null,
+      'source': null,
+      'tier': { 'poison': false, 'scale': true, 'uncertain': true, 'watchlist': true }
+    })
+  );
 });
 
 test('SET_TIER_FILTER is a set, not a toggle — repeating the same event is idempotent', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const first = machine.reduce(initial, { 'enabled': false, 'tier': 'scale', 'type': 'SET_TIER_FILTER' });
-  const second = machine.reduce(first.state, { 'enabled': false, 'tier': 'scale', 'type': 'SET_TIER_FILTER' });
+  const first = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-scale-1', 'tier': 'scale', 'type': 'SET_TIER_FILTER' });
+  const second = machine.reduce(first.state, { 'enabled': false, 'queryId': 'q-scale-2', 'tier': 'scale', 'type': 'SET_TIER_FILTER' });
 
-  assert.deepEqual(first.state.tierFilter, second.state.tierFilter);
-  assert.equal(second.state.tierFilter.scale, false);
+  assert.deepEqual(first.state.drilldownScope, second.state.drilldownScope);
+  assert.deepEqual(
+    second.state.drilldownScope,
+    DrilldownScope.fromFilterState({
+      'country': null,
+      'device': null,
+      'geo': null,
+      'source': null,
+      'tier': { 'poison': true, 'scale': false, 'uncertain': true, 'watchlist': true }
+    })
+  );
 });
 
 test('SET_TIER_FILTER can re-enable a disabled tier', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const off = machine.reduce(initial, { 'enabled': false, 'tier': 'watchlist', 'type': 'SET_TIER_FILTER' });
-  const on = machine.reduce(off.state, { 'enabled': true, 'tier': 'watchlist', 'type': 'SET_TIER_FILTER' });
+  const off = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-watch-off', 'tier': 'watchlist', 'type': 'SET_TIER_FILTER' });
+  const on = machine.reduce(off.state, { 'enabled': true, 'queryId': 'q-watch-on', 'tier': 'watchlist', 'type': 'SET_TIER_FILTER' });
 
-  assert.equal(off.state.tierFilter.watchlist, false);
-  assert.deepEqual(on.state.tierFilter, initial.tierFilter);
+  assert.deepEqual(
+    off.state.drilldownScope,
+    DrilldownScope.fromFilterState({
+      'country': null,
+      'device': null,
+      'geo': null,
+      'source': null,
+      'tier': { 'poison': true, 'scale': true, 'uncertain': true, 'watchlist': false }
+    })
+  );
+  assert.deepEqual(on.state.drilldownScope, initial.drilldownScope);
 });
 
-test('SET_TIER_FILTER produces no side-effect messages', () => {
+test('SET_TIER_FILTER produces no side-effect messages before data is loaded', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const { effects } = machine.reduce(initial, { 'enabled': false, 'tier': 'uncertain', 'type': 'SET_TIER_FILTER' });
+  const { effects } = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-uncertain', 'tier': 'uncertain', 'type': 'SET_TIER_FILTER' });
 
   assert.deepEqual(effects, []);
 });
 
+test('SET_TIER_FILTER queries drilldown when data is loaded', () => {
+  const machine = new AppMachine();
+  const initial = { ...machine.getInitialState(), 'recordCount': 1 };
+
+  const { effects, state } = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-tier-loaded', 'tier': 'uncertain', 'type': 'SET_TIER_FILTER' });
+
+  assert.equal(state.drilldownStatus.status, 'loading');
+  assert.equal(state.drilldownPendingQueryId, 'q-tier-loaded');
+  assert.equal(effects.length, 1);
+  assert.deepEqual(effects[0], {
+    'message': {
+      'drilldownConfig': state.drilldownConfig,
+      'queryId': 'q-tier-loaded',
+      'queryVariant': 'drilldown',
+      'scope': state.drilldownScope,
+      'type': 'query'
+    },
+    'variant': 'sendWorker'
+  });
+});
+
 // ── Reset semantics: CLEARED resets, RETUNE preserves ────────────────────────
 
-test('CLEARED resets tierFilter to all-enabled, even if tiers were filtered before the clear', () => {
+test('CLEARED resets tier selection to all-enabled, even if tiers were scoped before the clear', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const filtered = machine.reduce(initial, { 'enabled': false, 'tier': 'poison', 'type': 'SET_TIER_FILTER' });
+  const filtered = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-poison', 'tier': 'poison', 'type': 'SET_TIER_FILTER' });
   const cleared = machine.reduce(filtered.state, { 'type': 'CLEARED' });
 
-  assert.deepEqual(cleared.state.tierFilter, { 'poison': true, 'scale': true, 'uncertain': true, 'watchlist': true });
+  assert.deepEqual(cleared.state.drilldownScope, DrilldownScope.all());
 });
 
-test('RETUNE preserves the tier filter — a re-band under new thresholds does not reset the user\'s filter intent', () => {
+test('RETUNE preserves tier selection — a re-band under new thresholds does not reset the user\'s scope intent', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const filtered = machine.reduce(initial, { 'enabled': false, 'tier': 'poison', 'type': 'SET_TIER_FILTER' });
+  const filtered = machine.reduce(initial, { 'enabled': false, 'queryId': 'q-poison', 'tier': 'poison', 'type': 'SET_TIER_FILTER' });
   const retuned = machine.reduce(filtered.state, { 'type': 'RETUNE' });
 
-  assert.deepEqual(retuned.state.tierFilter, filtered.state.tierFilter);
-  assert.equal(retuned.state.tierFilter.poison, false);
+  assert.deepEqual(retuned.state.drilldownScope, filtered.state.drilldownScope);
 });
 
-// ── TierFilter pure function ─────────────────────────────────────────────────
+// ── Pocket layer drilldown selector ──────────────────────────────────────────
 
-test('TierFilter.filter keeps only pockets whose tier is enabled', () => {
+test('PocketLayerSelection.apply keeps only pockets allowed by the active tier scope', () => {
   const pockets = [
     pocket('p-scale', 'scale'),
     pocket('p-poison', 'poison'),
     pocket('p-watch', 'watchlist'),
     pocket('p-uncertain', 'uncertain')
   ];
-  const tierFilter = { 'poison': false, 'scale': true, 'uncertain': true, 'watchlist': true };
+  const scope = DrilldownScope.fromFilterState({
+    'country': null,
+    'device': null,
+    'geo': null,
+    'source': null,
+    'tier': { 'poison': false, 'scale': true, 'uncertain': true, 'watchlist': true }
+  });
 
-  const result = TierFilter.filter(pockets, tierFilter);
+  const result = PocketLayerSelection.apply(pockets, scope);
 
   assert.deepEqual(result.map((p) => { return p.pocketId; }), ['p-scale', 'p-watch', 'p-uncertain']);
 });
 
-test('TierFilter.filter with all-enabled returns every pocket, order preserved', () => {
+test('PocketLayerSelection.apply returns every pocket for the open drilldown scope', () => {
   const pockets = [pocket('a', 'poison'), pocket('b', 'scale')];
-  const allEnabled = { 'poison': true, 'scale': true, 'uncertain': true, 'watchlist': true };
 
-  const result = TierFilter.filter(pockets, allEnabled);
+  const result = PocketLayerSelection.apply(pockets, DrilldownScope.all());
 
   assert.deepEqual(result.map((p) => { return p.pocketId; }), ['a', 'b']);
 });
 
-test('TierFilter.filter with all-disabled returns an empty list', () => {
-  const pockets = [pocket('a', 'poison'), pocket('b', 'scale'), pocket('c', 'uncertain'), pocket('d', 'watchlist')];
-  const allDisabled = { 'poison': false, 'scale': false, 'uncertain': false, 'watchlist': false };
+test('PocketLayerSelection.apply applies country, device, source, geo, tier, and pocket scopes', () => {
+  const pockets = [
+    pocket('match', 'scale', { 'country': 'US', 'device': 'mobile', 'lat': 34, 'lng': -118, 'source': 'paid' }),
+    pocket('country-miss', 'scale', { 'country': 'CA', 'device': 'mobile', 'lat': 43, 'lng': -79, 'source': 'paid' }),
+    pocket('device-miss', 'scale', { 'country': 'US', 'device': 'desktop', 'lat': 34, 'lng': -118, 'source': 'paid' }),
+    pocket('source-miss', 'scale', { 'country': 'US', 'device': 'mobile', 'lat': 34, 'lng': -118, 'source': 'organic' }),
+    pocket('geo-miss', 'scale', { 'country': 'US', 'device': 'mobile', 'geoType': 'none', 'lat': 0, 'lng': 0, 'source': 'paid' }),
+    pocket('tier-miss', 'poison', { 'country': 'US', 'device': 'mobile', 'lat': 34, 'lng': -118, 'source': 'paid' })
+  ];
+  const scoped = DrilldownScope.fromFilterState({
+    'country': new Set(['US']),
+    'device': new Set(['mobile']),
+    'geo': new Set(['resolved']),
+    'source': new Set(['paid']),
+    'tier': { 'poison': false, 'scale': true, 'uncertain': false, 'watchlist': false }
+  });
 
-  const result = TierFilter.filter(pockets, allDisabled);
+  const filtered = PocketLayerSelection.apply(pockets, scoped);
+  const pocketOnly = PocketLayerSelection.apply(pockets, { 'kind': 'pocket', 'pocketId': 'source-miss' });
 
-  assert.deepEqual(result, []);
+  assert.deepEqual(filtered.map((p) => { return p.pocketId; }), ['match']);
+  assert.deepEqual(pocketOnly.map((p) => { return p.pocketId; }), ['source-miss']);
 });
 
 // ── set-tier-filter Myrm capability handler ──────────────────────────────────
@@ -154,11 +239,11 @@ test('TierFilter.filter with all-disabled returns an empty list', () => {
 test('set-tier-filter produces a SET_TIER_FILTER event for each valid tier + enabled combination', () => {
   assert.deepEqual(
     MyrmActions.toEvents('set-tier-filter', { 'enabled': false, 'tier': 'poison' }, noopLookup, makeId),
-    [{ 'enabled': false, 'tier': 'poison', 'type': 'SET_TIER_FILTER' }]
+    [{ 'enabled': false, 'queryId': 'q-1', 'tier': 'poison', 'type': 'SET_TIER_FILTER' }]
   );
   assert.deepEqual(
     MyrmActions.toEvents('set-tier-filter', { 'enabled': true, 'tier': 'scale' }, noopLookup, makeId),
-    [{ 'enabled': true, 'tier': 'scale', 'type': 'SET_TIER_FILTER' }]
+    [{ 'enabled': true, 'queryId': 'q-1', 'tier': 'scale', 'type': 'SET_TIER_FILTER' }]
   );
 });
 

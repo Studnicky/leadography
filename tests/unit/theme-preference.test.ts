@@ -69,10 +69,10 @@ test('save then load round-trips a valid 4-seed preference exactly', () => {
 
 test('a second save overwrites — last write wins', () => {
   ThemePreference.save({ 'mode': 'dark', 'schema': 'leadography', 'seeds': ['#7FE7D8', '#9B6FE0', '#E0B04A', '#D45BA0'] });
-  ThemePreference.save({ 'mode': 'light', 'schema': 'myrm', 'seeds': ['#123456', '#654321', '#111111', '#222222'] });
+  ThemePreference.save({ 'mode': 'light', 'schema': 'leadography', 'seeds': ['#123456', '#654321', '#111111', '#222222'] });
   assert.deepEqual(
     ThemePreference.load(),
-    { 'mode': 'light', 'schema': 'myrm', 'seeds': ['#123456', '#654321', '#111111', '#222222'] }
+    { 'mode': 'light', 'schema': 'leadography', 'seeds': ['#123456', '#654321', '#111111', '#222222'] }
   );
 });
 
@@ -149,4 +149,11 @@ test('load falls back to leadography schema when schema is missing', () => {
   mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'seeds': ['#111111', '#222222', '#333333', '#444444'] }));
   const loaded = ThemePreference.load();
   assert.equal(loaded?.schema, 'leadography');
+});
+
+test('load canonicalizes stored schema ids to leadography', () => {
+  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'light', 'schema': 'archived-theme-id', 'seeds': ['#111111'] }));
+  const loaded = ThemePreference.load();
+  assert.equal(loaded?.schema, 'leadography');
+  assert.deepEqual(loaded?.seeds, ['#111111']);
 });

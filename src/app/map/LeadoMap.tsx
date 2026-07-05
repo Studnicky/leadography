@@ -1,4 +1,4 @@
-import type { GlobeViewState, MapViewState, PickingInfo } from '@deck.gl/core';
+import type { GlobeViewState, Layer, MapViewState, PickingInfo } from '@deck.gl/core';
 
 import { _GlobeView, FlyToInterpolator, WebMercatorViewport } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
@@ -7,23 +7,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
 import { DeckMapController } from '../dpad/DeckMapController.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { Pluralize } from '../lib/Pluralize.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
 import { StageViewCache } from '../stage/StageViewCache.js';
 import { useStageController } from '../stage/useStageController.js';
-import { DaypartFilter } from './DaypartFilter.js';
+import { CountryGeoIndex } from './CountryGeoIndex.js';
 import { GeoFilter } from './GeoFilter.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
 import { MapLegend } from './MapLegend.js';
 import { MapLibreCanvas } from './MapLibreCanvas.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
+import { MapStatRail } from './MapStatRail.js';
 import { PocketGrouping } from './PocketGrouping.js';
-import { TierFilter } from './TierFilter.js';
+import { PocketLayerSelection } from './PocketLayerSelection.js';
+import { PulseGate } from './PulseGate.js';
+import { useGeohashLodLevel } from './useGeohashLodLevel.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WorldCountries } from './worldCountries.js';
 
@@ -37,6 +41,20 @@ import { WorldCountries } from './worldCountries.js';
 // viewport doesn't refetch.
 const RECORD_LOD_ZOOM_THRESHOLD = 8;
 const RECORD_LOD_DEBOUNCE_MS = 400;
+// Standard cluster UX — clicking a LOD group marker flies/zooms into its
+// extent instead of a silent no-op. Just past PocketGrouping's own
+// "ungrouped" breakpoint (zoom >= 5) so the fly-to always lands the group's
+// members as real, individually-clickable pockets, regardless of which
+// grouping tier (precision 1 or 2) the click originated from.
+const GROUP_REVEAL_ZOOM = 5.5;
+
+// Same cursor-affordance fix as MapLibreCanvas's MapboxOverlay, for the 3D
+// globe's own <DeckGL> element — deck's default getCursor ignores hover
+// state entirely, so no pickable marker showed a pointer cursor.
+function pointerOnHoverCursor({ isDragging, isHovering }: { 'isDragging': boolean; 'isHovering': boolean }): string {
+  if (isDragging) { return 'grabbing'; }
+  return isHovering ? 'pointer' : 'grab';
+}
 // Stacked below the map legend toggle (topPx 12, height 36) — matches the
 // "12 + 36 + 8 = 56" stacking rhythm MapOverlayControl's doc already documents.
 const RECORD_LOD_CHIP_TOP_PX = 56;
@@ -74,32 +92,52 @@ const CONTAINER_STYLE: React.CSSProperties = {
   'width': '100%'
 };
 
+// Retina/HiDPI displays (devicePixelRatio 2-3) otherwise render the globe's
+// heatmap/basemap-texture/GeoJsonLayer fragment work at 4-9x the pixel count
+// of a standard display every frame — the single biggest per-frame GPU cost
+// during pan/rotate. Capping it trades a small amount of sharpness (still
+// sharp enough at 1.5x) for materially cheaper frames; deck.gl's 2D MapView
+// doesn't need this because MapLibre's own vector-tile basemap (not a deck
+// layer) does the heavy per-pixel work there instead.
+const GLOBE_MAX_DEVICE_PIXEL_RATIO = 1.5;
+
 // ── LeadoMap ──────────────────────────────────────────────────────────────────
 // The architecture worldmonitor.app uses: a MapLibre vector-tile basemap for
 // 2D, with deck.gl's data layers (heatmap/nodes/arcs/trips/highlight/scope)
 // composited on top via `MapboxOverlay` (see MapLibreCanvas.tsx). 3D uses
 // deck's own experimental `_GlobeView`, which has no MapLibre-globe
 // equivalent in this stack yet, so it keeps a deck-rendered basemap
-// (LeadoLayerFactory.basemap — filled land plus country outlines, see
-// WorldCountries's doc for how it avoids the antimeridian fill-wrap artifact).
+// (LeadoLayerFactory.basemap — a real equirectangular Earth texture curved
+// onto the sphere via BitmapLayer, plus country-outline overlay; see
+// WorldCountries's doc for how the outline avoids the antimeridian
+// fill-wrap artifact). This is the same "one pre-baked texture on the
+// sphere" technique worldmonitor's globe.gl (Three.js) renderer uses —
+// deck.gl's GlobeViewport auto-subdivides BitmapLayer to curve correctly on
+// the globe, so this stays on deck.gl rather than adopting a second
+// rendering library just for that capability.
 
 export function LeadoMap(): React.JSX.Element {
   const {
-    cameraTarget, drilldownMapScope, mapMode, mapReady, 'palette': paletteArtifact,
-    'pockets': pocketsMap, selectedDaypart, selectedPocketId, 'stagePhase': stagePhase,
-    tierFilter, timeline, trips, tripsVisible
+    'anomalies': anomalies, cameraTarget, dateWindow, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
+    'pockets': pocketsMap, selectedPocketId, 'stagePhase': stagePhase,
+    timeline, trips, tripsVisible
   } = useAppSelector(
     (s) => {return {
+      'anomalies': s.anomalies,
       'cameraTarget': s.cameraTarget,
+      'dateWindow': s.dateWindow,
+      'drilldownConfig': s.drilldownConfig,
       'drilldownMapScope': s.drilldownMapScope,
+      'drilldownScope': s.drilldownScope,
+      'geohashLod': s.geohashLod,
+      'groupBy': s.groupBy,
+      'layerVisibility': s.layerVisibility,
       'mapMode': s.mapMode,
       'mapReady': s.mapReady,
       'palette': s.palette,
       'pockets': s.pockets,
-      'selectedDaypart': s.selectedDaypart,
       'selectedPocketId': s.selectedPocketId,
       'stagePhase': s.stage.phase,
-      'tierFilter': s.tierFilter,
       'timeline': s.timeline,
       'trips': s.trips,
       'tripsVisible': s.tripsVisible
@@ -109,11 +147,21 @@ export function LeadoMap(): React.JSX.Element {
   const dispatch = useDispatch();
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+  const groupByRef = useRef(groupBy);
+  groupByRef.current = groupBy;
+  const drilldownConfigRef = useRef(drilldownConfig);
+  drilldownConfigRef.current = drilldownConfig;
 
   // Restore the camera position cached from a prior mount (F-T-6 step 2)
   // instead of always starting at INITIAL_VIEW_STATE — e.g. switching to
   // Graph mode and back no longer resets where the user was looking.
   const [viewState, setViewState] = useState<ViewStateType>(() => {return StageViewCache.restore() ?? INITIAL_VIEW_STATE;});
+  // Whether THIS mount restored a real cached camera — used below to skip
+  // the [is3D] reframe effect's mandatory first run (React always runs a
+  // fresh effect once on mount, whether or not its deps "changed"), which
+  // otherwise unconditionally overwrote the just-restored camera with a
+  // hardcoded zoom on every Graph → 2D mode switch.
+  const restoredCameraOnMountRef = useRef(StageViewCache.restore() !== null);
   const [currentTime, setCurrentTime] = useState(0);
   const { animTimeMs } = usePlaybackController();
   const rafRef = useRef<number | null>(null);
@@ -124,14 +172,17 @@ export function LeadoMap(): React.JSX.Element {
   );
   const pockets = useMemo(
     () => {
-      const byDaypart = DaypartFilter.filter(allPockets, selectedDaypart);
-      const result = TierFilter.filter(byDaypart, tierFilter);
+      const result = PocketLayerSelection.apply(allPockets, drilldownScope);
       return result;
     },
-    [allPockets, selectedDaypart, tierFilter]
+    [allPockets, drilldownScope]
   );
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
+  // Read inside handleMapClick's toggle logic (F-geo-select) — the handler
+  // is a stable useCallback([]) so it needs a ref, same pattern as pocketsRef.
+  const drilldownScopeRef = useRef(drilldownScope);
+  drilldownScopeRef.current = drilldownScope;
 
   // Level-of-detail (F-LOD-1): `pockets` above stays the full, ungrouped set —
   // fit()/center() and the arc/evidence machinery all need TRUE per-pocket
@@ -188,6 +239,25 @@ export function LeadoMap(): React.JSX.Element {
     return () => { cancelled = true; };
   }, [stagePhase, pocketsMap.size]);
 
+  // Absolute date-range windowing (dateWindow) — a session-wide, viewport-
+  // independent density overlay derived from the active drilldown date filter
+  // or date-group ranges. Both bounds null means no drilldown date range is active.
+  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
+  useEffect(() => {
+    if (dateWindow.start === null || dateWindow.end === null) {
+      setWindowedDensities(null);
+      return undefined;
+    }
+    const start = dateWindow.start;
+    const end = dateWindow.end;
+    const timer = setTimeout(() => {
+      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
+        .then((result) => { setWindowedDensities(result.densities); })
+        .catch(() => { /* leave the last-known windowed densities in place on error */ });
+    }, RECORD_LOD_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); };
+  }, [dateWindow]);
+
   // Record-level LOD tier (F-map-lod-1) — individual record points for the
   // pockets visible in the viewport once zoom crosses RECORD_LOD_ZOOM_THRESHOLD.
   const [viewportRecords, setViewportRecords] = useState<Protocol.RecordPointType[]>([]);
@@ -227,7 +297,7 @@ export function LeadoMap(): React.JSX.Element {
         return;
       }
 
-      const cacheKey = visiblePocketIds.join('|');
+      const cacheKey = `${visiblePocketIds.join('|')}|${dateWindow.start ?? ''}|${dateWindow.end ?? ''}`;
       const cached = viewportRecordsCacheRef.current.get(cacheKey);
       if (cached !== undefined) {
         setViewportRecords(cached.points);
@@ -235,7 +305,7 @@ export function LeadoMap(): React.JSX.Element {
         return;
       }
 
-      queryClientRef.current.viewportRecords({ 'pocketIds': visiblePocketIds })
+      queryClientRef.current.viewportRecords({ 'dateWindow': dateWindow, 'pocketIds': visiblePocketIds })
         .then((result) => {
           viewportRecordsCacheRef.current.set(cacheKey, { 'points': result.points, 'returned': result.returned, 'total': result.total });
           setViewportRecords(result.points);
@@ -244,7 +314,86 @@ export function LeadoMap(): React.JSX.Element {
         .catch(() => { /* leave the last-known viewport records in place on error */ });
     }, RECORD_LOD_DEBOUNCE_MS);
     return () => { clearTimeout(timer); };
-  }, [viewState]);
+  }, [viewState, dateWindow]);
+
+  // Geohash-precision LOD aggregation tiers (F-map-geohash-lod) — coarse and
+  // fine cell layers, each independently toggle-gated by MapLegend and
+  // debounce-fetched by useGeohashLodLevel from the current viewport.
+  const coarseCells = useGeohashLodLevel({
+    'enabled': geohashLod.coarse,
+    'precision': 2,
+    'queryClient': queryClient,
+    'viewState': viewState
+  });
+  const fineCells = useGeohashLodLevel({
+    'enabled': geohashLod.fine,
+    'precision': 4,
+    'queryClient': queryClient,
+    'viewState': viewState
+  });
+
+  // Gated pulse animation (F-map-pulse) — pulses a stroked ring over pockets
+  // carrying a newly-detected critical/high-severity anomaly (PulseGate's
+  // module doc). The setInterval driving the pulse clock only runs while
+  // PulseGate says the gate is open, and self-terminates once its cooldown
+  // expires — zero idle cost when nothing is notable.
+  const pulseGateRef = useRef(new PulseGate());
+  const seenAnomalyKeysRef = useRef<Set<string>>(new Set());
+  const pulseIntervalRef = useRef<number | null>(null);
+  const [pulseTimeMs, setPulseTimeMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const now = Date.now();
+    const nextKeys = new Set<string>();
+    let sawNewQualifying = false;
+    for (const a of anomalies) {
+      const key = `${a.category}|${a.metric}|${a.pocketId}`;
+      nextKeys.add(key);
+      if ((a.severity === 'critical' || a.severity === 'high') && !seenAnomalyKeysRef.current.has(key)) {
+        sawNewQualifying = true;
+      }
+    }
+    seenAnomalyKeysRef.current = nextKeys;
+    if (sawNewQualifying) {
+      pulseGateRef.current.noteQualifying(now);
+    }
+    if (pulseGateRef.current.isActive(now) && pulseIntervalRef.current === null) {
+      pulseIntervalRef.current = window.setInterval(() => {
+        const tickNow = Date.now();
+        if (!pulseGateRef.current.isActive(tickNow)) {
+          if (pulseIntervalRef.current !== null) { window.clearInterval(pulseIntervalRef.current); }
+          pulseIntervalRef.current = null;
+          setPulseTimeMs(null);
+          return;
+        }
+        setPulseTimeMs(tickNow);
+      }, PulseGate.TICK_MS);
+    }
+  }, [anomalies]);
+
+  useEffect(() => {
+    return () => {
+      if (pulseIntervalRef.current !== null) { window.clearInterval(pulseIntervalRef.current); }
+    };
+  }, []);
+
+  const pulsePockets = useMemo(
+    () => {
+      if (pulseTimeMs === null) { return []; }
+      const qualifyingPocketIds = new Set(
+        anomalies
+          .filter((a) => { return a.severity === 'critical' || a.severity === 'high'; })
+          .map((a) => { const result = a.pocketId; return result; })
+      );
+      const result: Protocol.GeoSegmentMetricsType[] = [];
+      for (const pocketId of qualifyingPocketIds) {
+        const p = pocketLookup.get(pocketId);
+        if (p !== undefined) { result.push(p); }
+      }
+      return result;
+    },
+    [pulseTimeMs, anomalies, pocketLookup]
+  );
 
   // Camera fly-to when FLY_TO sets a target (e.g. a semantic-search hit). Gated
   // on mapReady (deck onLoad → MAP_READY): a fly-to that arrives before the map
@@ -305,7 +454,18 @@ export function LeadoMap(): React.JSX.Element {
   // Globe and mercator use different zoom scales — reframe on mode change. On the
   // globe, center on the data's centroid so the nodes face front; the flat map
   // shows the whole world.
+  // React always runs a freshly-declared effect once on mount regardless of
+  // whether its deps "changed" — that mandatory first run used to
+  // unconditionally overwrite a just-restored StageViewCache camera with a
+  // hardcoded reframe (e.g. zoom 1.2 in 2D), so a Graph → 2D mode switch
+  // (which remounts LeadoMap) always reset the camera. Skipped exactly once,
+  // only when this mount actually restored a cached camera; every later
+  // real is3D toggle reframes as before.
   useEffect(() => {
+    if (restoredCameraOnMountRef.current) {
+      restoredCameraOnMountRef.current = false;
+      return;
+    }
     setViewState((prev) => {
       const prevLat = (prev as { 'latitude'?: number }).latitude ?? 20;
       const prevLng = (prev as { 'longitude'?: number }).longitude ?? 0;
@@ -320,35 +480,107 @@ export function LeadoMap(): React.JSX.Element {
   }, [is3D]);
 
   const palette: PaletteArtifactType['rgba'] | null = paletteArtifact !== null ? paletteArtifact.rgba : null;
-  // F-PERF-2: static layers (basemap/heatmap/arcs/nodes/highlight/drilldown
-  // scope) are memoized on data/selection only — NOT currentTime/animTimeMs —
-  // so GeoFilter.partition's full traversal and the heatmap's filter passes
-  // run once per genuine change, not ~60x/sec during trips/timeline playback.
-  // Dynamic layers (trips, timeline centroids) are cheap thin layer-prop
-  // construction and recompute every render since they must reflect the
-  // per-frame clock.
-  const staticLayers = useMemo(
-    () => { const result = LeadoLayerFactory.buildStatic({
+  // Geo-plottable partition of displayPockets, memoized independently of
+  // selectedPocketId/drilldownMapScope — see baseLayers below for why that
+  // separation matters.
+  const plottablePockets = useMemo(
+    () => { const result = GeoFilter.partition(displayPockets).plottable; return result; },
+    [displayPockets]
+  );
+  // F-PERF-2 + layer-signature memoization: basemap/heatmap/arcs/nodes are
+  // memoized on data/palette/visibility only — NOT selectedPocketId,
+  // drilldownMapScope, or currentTime/animTimeMs — so selecting a pocket or
+  // receiving a drilldown result rebuilds only highlightLayer/
+  // drilldownScopeLayerMemo below (each independently memoized on just its
+  // own inputs), not this whole group with fresh `pockets`/heatmap/arc data
+  // array references that would force deck.gl to re-upload every pocket's
+  // GPU attributes on an interaction that never touched the dataset itself.
+  const baseLayers = useMemo(
+    () => { const result = LeadoLayerFactory.buildBase({
       'associations': associations,
       'countryMesh': WorldCountries.mesh,
-      'countryPolygons': WorldCountries.landPolygons,
-      'drilldownMapScope': drilldownMapScope,
+      'layerVisibility': layerVisibility,
       'palette': palette,
       'pocketLookup': pocketLookup,
-      'pockets': displayPockets,
+      'pockets': plottablePockets,
       // 2D's basemap comes from MapLibreCanvas's vector tiles, not a deck
       // layer — only the 3D globe needs LeadoLayerFactory's own basemap.
-      'renderBasemap': is3D,
-      'selectedPocketId': selectedPocketId
+      'renderBasemap': is3D
     }); return result; },
-    [associations, displayPockets, drilldownMapScope, is3D, palette, pocketLookup, selectedPocketId]
+    [associations, is3D, layerVisibility, palette, plottablePockets, pocketLookup]
+  );
+  const highlightLayer = useMemo(
+    () => {
+      if (selectedPocketId === null) { return null; }
+      const result = LeadoLayerFactory.highlight(plottablePockets, selectedPocketId, palette);
+      return result;
+    },
+    // is3D: a deck.gl Layer instance mounted into one WebGL context (the 2D
+    // MapboxOverlay's or the 3D DeckGL's own LayerManager) carries internal
+    // GPU state keyed to that context — reusing the identical instance across
+    // a mode switch hands a foreign-context object to the new LayerManager,
+    // which corrupts rendering (deck.gl assertion failures / blank basemap).
+    // Every layer feeding the shared `layers` array below must therefore
+    // rebuild a fresh instance whenever is3D flips.
+    [plottablePockets, selectedPocketId, palette, is3D]
+  );
+  const drilldownScopeLayerMemo = useMemo(
+    () => {
+      if (drilldownMapScope === null || !layerVisibility.drilldownScope) { return null; }
+      const result = LeadoLayerFactory.drilldownScopeLayer(drilldownMapScope.points, palette);
+      return result;
+    },
+    [drilldownMapScope, layerVisibility.drilldownScope, palette, is3D]
+  );
+  // Country click-target (F-geo-select) — invisible but pickable, memoized
+  // once (its constant transparent fill never changes) and rendered first
+  // (see `layers` below) so pocket nodes — drawn later, on top — still win
+  // the pick where a marker overlaps.
+  const countryHitAreaLayer = useMemo(
+    () => { const result = LeadoLayerFactory.countryHitArea(CountryGeoIndex.selectable); return result; },
+    // is3D — see highlightLayer's doc above: a shared Layer instance across
+    // the 2D/3D WebGL-context boundary corrupts rendering, so this must
+    // rebuild whenever is3D flips instead of living for the component's
+    // entire lifetime.
+    [is3D]
+  );
+  // Country selection highlight (F-geo-select) — independently memoized on
+  // the shared country filter only, so toggling a country doesn't rebuild
+  // baseLayers' heatmap/arc/node data.
+  const countrySelectionHighlightLayer = useMemo(
+    () => { const result = LeadoLayerFactory.countrySelectionHighlight(CountryGeoIndex.selectable, DrilldownScope.sharedFilter(drilldownScope).country, palette); return result; },
+    [drilldownScope, palette, is3D]
+  );
+  // Dynamic layers (trips, timeline centroids) reflect the per-frame clock,
+  // so this Layer construction itself recomputes every render — but the
+  // (potentially large) underlying data arrays are pre-shaped once here and
+  // memoized on the stable trips/timeline references, so a ~60x/sec
+  // animation tick no longer re-walks the full trips/centroids list, only
+  // rebuilds the cheap Layer prop object whose accessor closures must
+  // capture the new clock value.
+  const tripsData = useMemo(
+    () => {
+      const result = trips.map((t) => {
+        return {
+          'path': [[t.fromLng, t.fromLat], [t.toLng, t.toLat]] as [number, number][],
+          'timestamps': [t.startMs, t.endMs]
+        };
+      });
+      return result;
+    },
+    [trips]
+  );
+  const timelineCentroidsData = useMemo(
+    () => { const result = timeline === null ? null : LeadoLayerFactory.timelineCentroidsData(timeline.buckets); return result; },
+    [timeline]
   );
   const dynamicLayers = LeadoLayerFactory.buildDynamic({
     'animTimeMs': animTimeMs,
     'currentTime': currentTime,
     'palette': palette,
-    'timeline': timeline,
-    'trips': trips,
+    'timelineData': timelineCentroidsData,
+    'timelineRange': timeline?.range ?? null,
+    'tripsData': tripsData,
     'tripsVisible': tripsVisible
   });
   // Record-level LOD tier (F-map-lod-1) — a distinct point layer, only present
@@ -359,34 +591,133 @@ export function LeadoMap(): React.JSX.Element {
       const result = LeadoLayerFactory.recordPoints(viewportRecords, palette);
       return result;
     },
-    [viewportRecords, palette]
+    [viewportRecords, palette, is3D]
+  );
+  // Absolute date-range windowing overlay — a distinct point layer, only
+  // present once the drilldown date range is active and the worker has
+  // returned a windowed-density response; null otherwise.
+  const densityLayer = useMemo(
+    () => {
+      if (windowedDensities === null) { return null; }
+      const result = LeadoLayerFactory.densityNodes(windowedDensities, palette);
+      return result;
+    },
+    [windowedDensities, palette, is3D]
+  );
+  // Geohash-precision LOD aggregation cells (F-map-geohash-lod) — each level's
+  // flat colored badge + count-label pair, only present once its toggle is on
+  // and the worker has returned cells for the current viewport; null otherwise.
+  const geohashCoarseLayers = useMemo(
+    () => {
+      if (coarseCells.length === 0) { return null; }
+      const result = LeadoLayerFactory.geohashLodCells(coarseCells, 'coarse', palette);
+      return result;
+    },
+    [coarseCells, palette, is3D]
+  );
+  const geohashFineLayers = useMemo(
+    () => {
+      if (fineCells.length === 0) { return null; }
+      const result = LeadoLayerFactory.geohashLodCells(fineCells, 'fine', palette);
+      return result;
+    },
+    [fineCells, palette, is3D]
+  );
+  // Gated pulse ring (F-map-pulse) — a distinct overlay layer, only present
+  // while PulseGate's setInterval is actively ticking; null (and the interval
+  // torn down) otherwise. See the pulse-gate effect above.
+  const pulseLayer = useMemo(
+    () => {
+      if (pulseTimeMs === null || pulsePockets.length === 0) { return null; }
+      const result = LeadoLayerFactory.severityPulse(pulsePockets, PulseGate.radiusScale(pulseTimeMs), palette);
+      return result;
+    },
+    [pulseTimeMs, pulsePockets, palette, is3D]
   );
   // Not memoized: dynamicLayers is already a fresh array every render (it
   // must reflect the per-frame clock), so wrapping this concat in its own
   // useMemo would just add bookkeeping cost with no memoization benefit.
-  const layers = recordLayer !== null
-    ? [...staticLayers, ...dynamicLayers, recordLayer]
-    : [...staticLayers, ...dynamicLayers];
+  // Additive: recordLayer, densityLayer, pulseLayer, and the geohash-LOD
+  // layer pairs each overlay on top of the static/dynamic set whenever
+  // present — none ever replaces another. geohashCoarseLayers/
+  // geohashFineLayers each contribute a Layer[] (badge + label) rather than a
+  // single Layer, so this list mixes single layers and layer arrays before
+  // flattening one level to the flat Layer[] deck.gl/MapLibreCanvas expect.
+  const overlayLayersRaw: (Layer | Layer[] | null)[] = [recordLayer, densityLayer, pulseLayer, geohashCoarseLayers, geohashFineLayers];
+  const overlayLayers = overlayLayersRaw
+    .filter((layer): layer is Layer | Layer[] => { return layer !== null; })
+    .flat();
+  // countryHitAreaLayer sits below baseLayers (pickable but invisible, so
+  // pocket-node picks still win where a marker overlaps a country — see its
+  // own doc); countrySelectionHighlightLayer sits ABOVE baseLayers instead of
+  // alongside it — in 3D, `renderBasemap`'s opaque `basemap-earth-texture`
+  // layer (inside baseLayers) would otherwise draw over and fully hide this
+  // translucent highlight. Non-pickable, so moving it above the pocket nodes
+  // doesn't affect click-picking, only visual stacking.
+  const layers = [countryHitAreaLayer, ...baseLayers, countrySelectionHighlightLayer, highlightLayer, drilldownScopeLayerMemo, ...dynamicLayers, ...overlayLayers]
+    .filter((layer) => { return layer !== null; });
   // Only the 3D branch renders through deck's own <DeckGL views=...>; 2D
   // renders through MapLibreCanvas instead (see the render below), so this
   // view is only ever constructed for the globe.
   const globeView = useMemo(() => { return new _GlobeView({ 'id': 'globe' }); }, []);
+  // Resolved once per mount (monitor DPR essentially never changes mid-session)
+  // — caps the globe's render resolution on HiDPI screens (GLOBE_MAX_DEVICE_PIXEL_RATIO's
+  // doc above). A standard-DPI display is left untouched (Math.min never raises it).
+  const globeDevicePixelRatio = useMemo(
+    () => { const result = Math.min(window.devicePixelRatio > 0 ? window.devicePixelRatio : 1, GLOBE_MAX_DEVICE_PIXEL_RATIO); return result; },
+    []
+  );
+  // deck.gl's own GlobeController already clamps zoom to `viewState.minZoom`/
+  // `maxZoom` (defaulting to 0/20 when unset) on every direct mouse-wheel/
+  // pinch/drag interaction — DeckGlobeController's D-pad buttons clamp
+  // separately in JS. Setting these explicitly keeps both interaction paths
+  // bounded by the exact same constants instead of two independently-tuned
+  // ranges that could drift apart.
+  const globeViewState = useMemo(
+    () => { const result = { ...viewState, 'maxZoom': DeckGlobeController.ZOOM_MAX, 'minZoom': DeckGlobeController.ZOOM_MIN }; return result; },
+    [viewState]
+  );
 
-  const handlePocketClick = useCallback((info: PickingInfo) => {
-    const id = LeadoLayerFactory.pickedPocketId(info);
-    // A LOD group marker (PocketGrouping.group's synthetic `grp:` id) has no
-    // matching worker-side pocket — evidence/drilldown/select would just
-    // look up an id the worker has never seen. Zooming in (LOD's own
-    // zoom-driven expansion) is how a group's individual pockets surface;
-    // a click on the group itself is a no-op rather than a dead dispatch.
-    if (id !== null && PocketGrouping.isGroupPocketId(id)) {
+  const handleMapClick = useCallback((info: PickingInfo) => {
+    const picked = LeadoLayerFactory.pickedPocket(info);
+    if (picked !== null) {
+      // A LOD group marker (PocketGrouping.group's synthetic `grp:` id) has no
+      // matching worker-side pocket — evidence/drilldown/select would just
+      // look up an id the worker has never seen. Standard cluster UX: fly the
+      // camera into the group's extent instead, which is how its individual
+      // pockets surface (LOD's own zoom-driven expansion).
+      if (PocketGrouping.isGroupPocketId(picked.pocketId)) {
+        dispatchRef.current({ 'lat': picked.lat, 'lng': picked.lng, 'type': 'FLY_TO', 'zoom': GROUP_REVEAL_ZOOM });
+        return;
+      }
+      dispatchRef.current({ 'pocketId': picked.pocketId, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
+      dispatchRef.current({
+        'drilldownConfig': DrilldownScope.configForGrouping(groupByRef.current, drilldownConfigRef.current),
+        'queryId': `dd-${Date.now()}`,
+        'scope': DrilldownScope.pocket(picked.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': [picked.pocketId] } }),
+        'type': 'RUN_DRILLDOWN'
+      });
       return;
     }
-    if (id !== null) {
-      dispatchRef.current({ 'pocketId': id, 'queryId': `ev-${Date.now()}`, 'type': 'SELECT_POCKET' });
-      dispatchRef.current({ 'drilldownConfig': DrillDownConfig.DEFAULT, 'pocketId': id, 'queryId': `dd-${Date.now()}`, 'type': 'RUN_DRILLDOWN' });
-      dispatchRef.current({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' });
-    }
+    // Country selection (F-geo-select) — click toggles the clicked country
+    // in/out of the drilldown scope's country allow-list so map-click and
+    // drilldown selection stay on the same state.
+    const countryCode = LeadoLayerFactory.pickedCountryCode(info);
+    if (countryCode === null) { return; }
+    const next = new Set(DrilldownScope.sharedFilter(drilldownScopeRef.current).country ?? []);
+    const wasSelected = next.has(countryCode);
+    if (wasSelected) { next.delete(countryCode); } else { next.add(countryCode); }
+    const currentFilter = DrilldownScope.filterState(drilldownScopeRef.current);
+    const scope = DrilldownScope.fromFilterState({
+      ...currentFilter,
+      'country': next.size === 0 ? null : next
+    });
+    dispatchRef.current({
+      'drilldownConfig': DrilldownScope.configForGrouping(groupByRef.current, drilldownConfigRef.current),
+      'queryId': `dd-country-${countryCode}-${Date.now()}`,
+      'scope': scope,
+      'type': 'RUN_DRILLDOWN'
+    });
   }, []);
 
   const handleMapReady = useCallback(() => { dispatchRef.current({ 'type': 'MAP_READY' }); }, []);
@@ -478,17 +809,19 @@ export function LeadoMap(): React.JSX.Element {
       {is3D ? (
         <DeckGL
           controller={true}
+          getCursor={pointerOnHoverCursor}
           layers={layers}
-          onClick={handlePocketClick}
+          onClick={handleMapClick}
           onLoad={handleMapReady}
           onViewStateChange={(params) => { setViewState(params.viewState); }}
-          viewState={viewState}
+          useDevicePixels={globeDevicePixelRatio}
+          viewState={globeViewState}
           views={globeView}
         />
       ) : (
         <MapLibreCanvas
           layers={layers}
-          onClick={handlePocketClick}
+          onClick={handleMapClick}
           onLoad={handleMapReady}
           onViewStateChange={(next) => { setViewState(next); }}
           palette={palette}
@@ -496,10 +829,11 @@ export function LeadoMap(): React.JSX.Element {
         />
       )}
       <MapLegend />
+      <MapStatRail />
       {viewportRecordsInfo !== null && viewportRecordsInfo.returned < viewportRecordsInfo.total && (
         <MapOverlayControl position='left' topPx={RECORD_LOD_CHIP_TOP_PX}>
           <span className='type-hint whitespace-nowrap'>
-            {`Showing ${viewportRecordsInfo.returned} of ${viewportRecordsInfo.total} records — zoom in further`}
+            {`Showing ${viewportRecordsInfo.returned} of ${viewportRecordsInfo.total} ${Pluralize.word(viewportRecordsInfo.total, 'record')} — zoom in further`}
           </span>
         </MapOverlayControl>
       )}

@@ -29,6 +29,7 @@ import { describe, it } from 'node:test';
 import type { DrillDownConfigType } from '../../src/drilldown/types/index.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import {
   buildInProcessTransport,
   buildQueryClient,
@@ -57,7 +58,7 @@ async function findReconstructablePocket(
   const sorted = [...candidates].sort((a, b) => b.count - a.count);
   for (const candidate of sorted) {
     const res = await queryClient.query(
-      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'pocketId': candidate.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope(candidate.pocketId) },
       30_000
     );
     const payload = asDrilldownPayload(res.payload);
@@ -69,8 +70,77 @@ async function findReconstructablePocket(
 }
 
 const targetPocket = await findReconstructablePocket(pockets);
+const targetCountry = await findReconstructableCountry(pockets);
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
+
+function pocketScope(pocketId: string): Protocol.DrilldownScopeType {
+  return { 'kind': 'pocket', 'pocketId': pocketId };
+}
+
+function countryScope(country: string): Protocol.DrilldownScopeType {
+  return {
+    'country': [country],
+    'device': null,
+    'geo': null,
+    'kind': 'filters',
+    'source': null,
+    'tier': null
+  };
+}
+
+type CountryCandidateType = {
+  'country': string;
+  'pockets': Protocol.GeoSegmentMetricsType[];
+};
+
+async function findReconstructableCountry(
+  candidates: readonly Protocol.GeoSegmentMetricsType[]
+): Promise<CountryCandidateType> {
+  const byCountry = new Map<string, Protocol.GeoSegmentMetricsType[]>();
+  for (const pocket of candidates) {
+    if (pocket.country === 'ZZ') { continue; }
+    const existing = byCountry.get(pocket.country) ?? [];
+    existing.push(pocket);
+    byCountry.set(pocket.country, existing);
+  }
+  const sorted = Array.from(byCountry.entries())
+    .map(([country, countryPockets]) => { return { 'country': country, 'pockets': countryPockets }; })
+    .sort((a, b) => {
+      const countDelta = sumPocketCounts(b.pockets) - sumPocketCounts(a.pockets);
+      if (countDelta !== 0) { return countDelta; }
+      return a.country.localeCompare(b.country);
+    });
+  for (const candidate of sorted) {
+    const res = await queryClient.query(
+      { 'drilldownConfig': DrillDownConfig.DEFAULT, 'queryVariant': 'drilldown', 'scope': countryScope(candidate.country) },
+      30_000
+    );
+    const payload = asDrilldownPayload(res.payload);
+    if (payload !== null && payload.groupRoot !== null && payload.discovery.totalRecords > 0) {
+      return candidate;
+    }
+  }
+  throw new Error('drilldown-counters-e2e: no country reconstructed a non-null drilldown tree');
+}
+
+function sampleIrisForPockets(countryPockets: readonly Protocol.GeoSegmentMetricsType[]): string[] {
+  const seen = new Set<string>();
+  const sampleIris: string[] = [];
+  for (const pocket of countryPockets) {
+    for (const iri of pocket.sampleIris) {
+      if (!seen.has(iri)) {
+        seen.add(iri);
+        sampleIris.push(iri);
+      }
+    }
+  }
+  return sampleIris;
+}
+
+function sumPocketCounts(countryPockets: readonly Protocol.GeoSegmentMetricsType[]): number {
+  return countryPockets.reduce((sum, pocket) => { return sum + pocket.count; }, 0);
+}
 
 /** Narrow a query:result payload to DrilldownPayloadType via its unique field. */
 function asDrilldownPayload(
@@ -186,7 +256,7 @@ const RECORD_TYPE_EXPECTATIONS: Record<string, (counters: Protocol.DrilldownCoun
 describe('DrilldownPayloadType.counters — revenue is part of the wire shape', () => {
   it('a real drilldown query result includes a numeric, non-negative revenue counter', async () => {
     const res = await queryClient.query(
-      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'pocketId': targetPocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
       30_000
     );
     const payload = asDrilldownPayload(res.payload);
@@ -195,15 +265,47 @@ describe('DrilldownPayloadType.counters — revenue is part of the wire shape', 
     assert.ok(payload.counters.revenue >= 0, 'counters.revenue must be non-negative');
   });
 
-  it('the empty-pocket fallback (unknown pocketId) reports counters.revenue: 0 and a null groupRoot', async () => {
+  it('the empty-scope fallback (unknown pocket scope) reports counters.revenue: 0 and a null groupRoot', async () => {
     const res = await queryClient.query(
-      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'pocketId': 'nonexistent-pocket-id-xyz', 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope('nonexistent-pocket-id-xyz') },
       30_000
     );
     const payload = asDrilldownPayload(res.payload);
-    assert.ok(payload !== null, 'even an unknown pocketId must return a DrilldownPayloadType (not null)');
-    assert.deepEqual(payload.counters, EMPTY_COUNTERS, 'unknown-pocket counters must be all-zero, including revenue');
-    assert.equal(payload.groupRoot, null, 'unknown-pocket groupRoot must be null');
+    assert.ok(payload !== null, 'even an unknown scope must return a DrilldownPayloadType (not null)');
+    assert.deepEqual(payload.counters, EMPTY_COUNTERS, 'unknown-scope counters must be all-zero, including revenue');
+    assert.equal(payload.groupRoot, null, 'unknown-scope groupRoot must be null');
+    assert.deepEqual(payload.discovery, { 'availableProperties': [], 'recommendedGrouping': [], 'selectedGrouping': [], 'totalRecords': 0 });
+  });
+});
+
+describe('DrilldownQuery — country scope uses the engine discovery path', () => {
+  it('aggregates every pocket in the country and returns discovered grouping metadata', async () => {
+    const res = await queryClient.query(
+      { 'drilldownConfig': DrillDownConfig.DEFAULT, 'queryVariant': 'drilldown', 'scope': countryScope(targetCountry.country) },
+      30_000
+    );
+    const payload = asDrilldownPayload(res.payload);
+    assert.ok(payload !== null, 'country drilldown query must return a DrilldownPayloadType');
+    assert.deepEqual(payload.scope, countryScope(targetCountry.country), 'payload scope must preserve the requested country');
+    assert.equal(
+      payload.counters.totalCount,
+      sumPocketCounts(targetCountry.pockets),
+      'country-scope counters must include every pocket in the selected country'
+    );
+    assert.deepEqual(
+      payload.sampleIris,
+      sampleIrisForPockets(targetCountry.pockets),
+      'country-scope sample IRIs must merge every scoped pocket in stable order'
+    );
+    assert.equal(
+      payload.discovery.totalRecords,
+      payload.retainedCount,
+      'discovery must describe the decoded records the engine grouped'
+    );
+    assert.ok(payload.retainedCount > 0, 'the selected country must retain decoded records');
+    assert.ok(payload.discovery.availableProperties.length > 0, 'country drilldown must expose discovered fields');
+    assert.ok(payload.discovery.selectedGrouping.length > 0, 'default country drilldown must use engine-selected grouping');
+    assert.ok(payload.groupRoot !== null, 'country drilldown must produce a real group tree');
   });
 });
 
@@ -212,7 +314,7 @@ describe('DrilldownPayloadType.counters — revenue is part of the wire shape', 
 describe('DrilldownSerializer — per-node counters sum bottom-up', () => {
   it('every node in a single-level (recordType) tree has counters equal to the sum of its children', async () => {
     const res = await queryClient.query(
-      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'pocketId': targetPocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
       30_000
     );
     const payload = asDrilldownPayload(res.payload);
@@ -228,7 +330,7 @@ describe('DrilldownSerializer — per-node counters sum bottom-up', () => {
   it('every node in a two-level (platform, recordType) tree has counters equal to the sum of its children', async () => {
     const config: DrillDownConfigType = { 'maxDepth': 2, 'propertyPriority': ['platform', 'recordType'] };
     const res = await queryClient.query(
-      { 'drilldownConfig': config, 'pocketId': targetPocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': config, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
       30_000
     );
     const payload = asDrilldownPayload(res.payload);
@@ -245,7 +347,7 @@ describe('DrilldownSerializer — per-node counters sum bottom-up', () => {
 describe('DrilldownSerializer — leaf counters correctly classify mixed recordType records', () => {
   it('each recordType-grouped leaf carries non-zero counts only in the fields that recordType can produce', async () => {
     const res = await queryClient.query(
-      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'pocketId': targetPocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
       30_000
     );
     const payload = asDrilldownPayload(res.payload);
@@ -275,7 +377,7 @@ describe('DrilldownSerializer — leaf counters correctly classify mixed recordT
 describe('DrilldownSerializer — a node with both matched children and residual ungrouped records reports its full count', () => {
   it('groupOutliers=false on recordType (partial explicit match) preserves the same total as full auto-grouping', async () => {
     const flatRes = await queryClient.query(
-      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'pocketId': targetPocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
       30_000
     );
     const flatPayload = asDrilldownPayload(flatRes.payload);
@@ -300,7 +402,7 @@ describe('DrilldownSerializer — a node with both matched children and residual
       }
     };
     const mixedRes = await queryClient.query(
-      { 'drilldownConfig': mixedConfig, 'pocketId': targetPocket.pocketId, 'queryVariant': 'drilldown' },
+      { 'drilldownConfig': mixedConfig, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
       30_000
     );
     const mixedPayload = asDrilldownPayload(mixedRes.payload);
@@ -308,7 +410,7 @@ describe('DrilldownSerializer — a node with both matched children and residual
     assert.ok(mixedPayload.groupRoot !== null, 'the target pocket must have decodable records under the mixed config too');
 
     // Both configs run against the identical underlying record fetch for the
-    // same pocketId — the total record count (and counters.totalCount) must
+    // same scope — the total record count (and counters.totalCount) must
     // match regardless of how the tree is shaped, including when the root
     // carries both a matched grouped child AND its own ungrouped residue.
     assert.equal(
