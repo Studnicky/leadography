@@ -149,7 +149,7 @@ function PocketGroupedGaps({ drilldownConfig, groupBy, lowSamplePocketIds, rows 
               <Button
                 type='button'
                 variant='link'
-                className='h-auto p-0 type-value font-semibold hover:text-[var(--primary)]!'
+                className='h-auto p-0 type-value font-semibold hover:text-[var(--primary)]'
                 title={`${section.key} — run drilldown for this pocket`}
                 onClick={() => {
                   ProjectionDrilldown.runPocket({
@@ -203,7 +203,7 @@ function GenericGroupedGaps({ drilldownConfig, group, lowSamplePocketIds, rows, 
           <Button
             type='button'
             variant='link'
-            className='h-auto p-0 type-section mb-1 hover:text-[var(--primary)]!'
+            className='h-auto p-0 type-section mb-1 hover:text-[var(--primary)]'
             onClick={() => {
               ProjectionDrilldown.runPocketSet({
                 'config': drilldownConfig,
@@ -404,7 +404,7 @@ export function DataGapPanel(): React.JSX.Element {
                   <Button
                     type='button'
                     variant='link'
-                    className='h-auto p-0 text-left whitespace-normal justify-start text-[12px] text-[var(--foreground-muted)] hover:text-[var(--primary)]!'
+                    className='h-auto p-0 text-left whitespace-normal justify-start text-[12px] text-[var(--foreground-muted)] hover:text-[var(--primary)]'
                     onClick={() => { handleGlobalWarningSelect(row.warning); }}
                   >
                     {row.warning}

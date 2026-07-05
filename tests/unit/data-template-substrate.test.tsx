@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import type { TableViewStateType } from '../../src/app/machine/TableViewStateType.js';
+
+import { DataExport } from '../../src/app/lib/DataExport.js';
+import { DataSort } from '../../src/app/lib/DataSort.js';
+import { ChartDataEquivalent } from '../../src/app/templates/chart/ChartDataEquivalent.js';
+import { DataValueCell } from '../../src/app/templates/data/DataValueCell.js';
+import { ResultWindowFooter } from '../../src/app/templates/data/ResultWindowFooter.js';
+import { DrilldownExportRows } from '../../src/app/panels/DrilldownExportRows.js';
+import { tableView } from '../../src/app/react/tableView.js';
+
+test('tableView exposes defaults and dispatches resolved TanStack patches', () => {
+  const events: unknown[] = [];
+  const slice: TableViewStateType = tableView.defaults();
+  const adapter = tableView('rejects', slice, (event) => {
+    events.push(event);
+  });
+
+  adapter.onPaginationChange((previous) => {
+    return { ...previous, 'pageIndex': previous.pageIndex + 1 };
+  });
+  adapter.onSortingChange([{ 'desc': true, 'id': 'score' }]);
+
+  assert.deepEqual(adapter.state, {
+    'columnFilters': [],
+    'pagination': { 'pageIndex': 0, 'pageSize': 25 },
+    'rowSelection': {},
+    'sorting': []
+  });
+  assert.deepEqual(events, [
+    { 'id': 'rejects', 'patch': { 'pagination': { 'pageIndex': 1, 'pageSize': 25 } }, 'type': 'TABLE_VIEW_CHANGED' },
+    { 'id': 'rejects', 'patch': { 'sorting': [{ 'desc': true, 'id': 'score' }] }, 'type': 'TABLE_VIEW_CHANGED' }
+  ]);
+});
+
+test('DataSort and DataExport preserve stable analytical table behavior', () => {
+  const rows = [{ 'name': 'b', 'score': 2 }, { 'name': 'a', 'score': 1 }];
+  assert.deepEqual(DataSort.by(rows, (row) => { return row.name; }, 'asc').map((row) => { return row.name; }), ['a', 'b']);
+  assert.deepEqual(DataSort.nextSort(null, 'score'), { 'direction': 'asc', 'key': 'score' });
+  assert.equal(DataExport.toCsv(rows, ['name', 'score']), 'name,score\r\nb,2\r\na,1');
+});
+
+test('data and chart templates render compact value, footer, and table equivalents', () => {
+  const value = renderToStaticMarkup(<DataValueCell value={0.125} format='percent' />);
+  const footer = renderToStaticMarkup(<ResultWindowFooter visibleCount={5} totalCount={12} label='lead' />);
+  const chart = renderToStaticMarkup(<ChartDataEquivalent caption='Chart data' rows={[{ 'label': 'A', 'value': 3 }]} />);
+
+  assert.ok(value.includes('12.5%'));
+  assert.ok(footer.includes('5 of 12 leads'));
+  assert.ok(chart.includes('<caption class="sr-only">Chart data</caption>'));
+  assert.ok(chart.includes('<td'));
+});
+
+test('drilldown export rows are shared by drawer actions and drilldown tables', () => {
+  const rows = DrilldownExportRows.fromTree({
+    'counters': { 'approvedCount': 5, 'clickCount': 10, 'leadCount': 10, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 50, 'spend': 20, 'totalCount': 10 },
+    'grouped': [{
+      'counters': { 'approvedCount': 2, 'clickCount': 4, 'leadCount': 4, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 25, 'spend': 8, 'totalCount': 4 },
+      'grouped': [],
+      'property': 'source',
+      'recordCount': 4,
+      'richValue': null,
+      'value': 'google'
+    }],
+    'property': null,
+    'recordCount': 10,
+    'richValue': null,
+    'value': null
+  });
+
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], {
+    'approvedRate': 0.5,
+    'cpl': 2,
+    'group': 'google',
+    'margin': 0.68,
+    'records': 4,
+    'share': 0.4,
+    'spend': 8
+  });
+});

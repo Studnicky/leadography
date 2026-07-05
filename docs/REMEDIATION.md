@@ -21,21 +21,23 @@
 - **All DAG nodes already extend Dagonizer base classes** (`ScalarNode`/`MonadicNode`,
   `DecisionNode`) — no handrolled nodes. No work needed there. The pipeline work is the
   EventBus lifecycle and decoupling embedding.
-- **Front-end is future.** `FRONTEND.md` is a build descriptor for work that lands
-  after the substrate. Interactive components (data-gap warnings, evidence "why",
-  hex/heat/trips, schema-mapping panel) are not yet built; docs state them as future.
-  The build standard: every interactive component exists in a plain (unstyled) front
-  end and is wired into the FSM dispatch/reducer — no styling in scope yet.
+- **Front-end is live.** The application has the FSM-driven front end, worker bridge,
+  schema mapping, data gaps, experiments, insights, maps, graph, drilldown, Myrm, theme
+  controls, charts, and persistence surfaces. Current frontend remediation is not a
+  greenfield build; it is the shared-template, responsive, accessibility, browser-smoke,
+  and documentation reconciliation pass tracked below.
 - **`maplibre-gl`, `@deck.gl/mapbox` — KEEP.** The 2D renderer intentionally uses a
   MapLibre vector-tile basemap with deck.gl `MapboxOverlay`; 3D remains deck.gl
   `_GlobeView`. Older pure-deck basemap work is superseded by the current renderer.
 
 ## Data residency (answer to "is all our data in the graph?")
 
-No. The N3 graph holds only the capped sample of canonical records plus provenance.
-The **fold accumulator (pockets/counters), the vector index, and the tuning config are
-in-memory only** and lost on reload; the graph is never persisted either. IndexedDB is
-therefore real, needed infrastructure for non-graph entities — see P7.
+No. The N3 graph holds canonical record quads plus provenance; the fold accumulator,
+vector index, keyword index, configuration, LLM settings, onboarding state, and Myrm
+context are separate runtime stores. Browser persistence uses IndexedDB-backed
+snapshots/checkpoints with in-memory fallback where IndexedDB is unavailable. Clear-data
+owns the wipe path for persisted fold, graph, vector, keyword, checkpoint, and UI
+session state. Release confidence still requires the browser acceptance smoke in CUR-4.
 
 ---
 
@@ -46,23 +48,38 @@ record below remains context for substrate work. Current remediation is UI- and
 verification-focused: the live code is the source of truth, and every item below needs
 code inspection plus browser acceptance before release.
 
+Implementation dispatch for the UI sweep lives in
+[UI-REMEDIATION-IMPLEMENTATION.md](./UI-REMEDIATION-IMPLEMENTATION.md). Use this file
+as the findings tracker; use the implementation plan for phase order, shared substrate
+work, and file ownership boundaries.
+
+### Current open-work classification
+
+| Class | Items |
+| --- | --- |
+| Open release blockers | CUR-2 tests TypeScript coverage, CUR-3 production build warnings, CUR-4 browser acceptance smoke, CUR-5 remote/Pages deploy setup. |
+| Open runtime checks | RUN-2 N3 hydrate/load failure and hydrated Drilldown discovery loss; RUN-4 primitive-wide ref consistency outside the observed overlay path. |
+| Open UI remediation | `KIT-*`, `FRAME-*`, `UI-*`, `MAP-*`, `SIDE-*`, and `DOC-*` findings that are assigned in `UI-REMEDIATION-IMPLEMENTATION.md`. |
+| Closed in current code | Drilldown source-of-truth data control, Myrm control-plane commands, direct color seed picker, LLM backend initial state, charted drilldown consumers, local verification gate. |
+| Superseded docs/plans | Historical audit sections, onboarding cold-run observations, graph-explorer build plan, and stale UI-framework wave claims. Current-state sections and this tracker supersede them. |
+| External to this repo | Gemini Nano `expectedOutputs` adapter source and the release remote/Pages owner action. |
+
 ### Verification and release blockers
 
-#### CUR-1 — Local test status needs a clean verification run
+#### CUR-1 — Local verification gate
 
-**Severity:** S1 release confidence.
+**Status:** CLOSED for the current working tree.
 
-**Evidence:** `docs/STATUS.md`, `docs/AUDIT-FINDINGS.md`, and
-`docs/CLAUDE-HANDOFF.md` record passing test totals, but this audit pass does not have a
-completed clean `npm test` result. The sandboxed run fails on IPC permissions and the
-escalated run hangs until killed.
+**Evidence:** July 4, 2026 local gate: `npm run typecheck:app`, `npm run typecheck`,
+`npx litany lint`, focused drilldown/router tests 93/93, focused Myrm/control-plane
+tests 166/166, focused Myrm e2e tests 91/91, `npm test` 1193/1193 across 137 suites,
+and `npm run build` pass. Build warnings are tracked in CUR-3.
 
-**Remediation:** Run the full suite in a stable local environment, record the exact
-suite/test counts in `STATUS.md`, and keep the audit log aligned with that result.
+**Remediation:** Keep `STATUS.md`, `AUDIT-FINDINGS.md`, and this tracker aligned when
+the gate changes.
 
-**Acceptance criteria:** `npm test`, `npm run typecheck`, `npm run typecheck:app`,
-lint, and `npm run build` have current results in `STATUS.md`; no doc claims a test
-count that is not from the current working tree.
+**Acceptance criteria:** No document claims a test count that is not from the current
+working tree.
 
 #### CUR-2 — `tests/` is outside TypeScript project coverage
 
@@ -125,15 +142,14 @@ workflow.
 
 #### RUN-1 — React ref warning in overlay/control composition
 
-**Severity:** S1 runtime quality.
+**Status:** CLOSED for the observed overlay path.
 
-**Evidence:** `src/app/ui/TooltipTrigger.tsx` and
-`src/app/ui/CollapsibleTrigger.tsx` are plain function wrappers around Radix trigger
-primitives. They are used in `asChild` and trigger-composition paths where refs need to
-flow through the composed element.
+**Evidence:** Chrome smoke reproduced React's function-component ref warning through
+`CollapsibleTrigger` / `TooltipTrigger` in `MapOverlayControl` / `MapLegend`. The shared
+trigger wrappers now use `React.forwardRef`; a fresh Vite restart and clean Chrome tab
+loads without that warning.
 
-**Remediation:** Convert the wrapper triggers to `React.forwardRef` with the underlying
-Radix element types, matching the shared `Button` ref behavior.
+**Remediation:** Keep the trigger wrappers on the shared forward-ref path.
 
 **Acceptance criteria:** Browser console is free of function-component ref warnings
 through map overlays, graph overlays, accordion sections, and tooltips.
@@ -142,16 +158,18 @@ through map overlays, graph overlays, accordion sections, and tooltips.
 
 **Severity:** S1 data reliability.
 
-**Evidence:** `src/app/orchestration/worker.ts` calls
-`graphStore.loadNQuads(result.graphNQuads)`. `src/graph/adapters/N3StoreAdapter.ts`
-returns `{ success: false }` on parse/load failure, but the hydrate path does not treat
-that result as a visible app state.
+**Evidence:** Chrome smoke on a persisted session logs
+`N3StoreAdapter loadNQuads failed: Disallowed triple term as subject on line 209341`
+during `worker.hydrate`. The fold restores 966 pockets and the map/pocket list render,
+but the left Drilldown panel shows `AVAILABLE FIELDS` = 0 and no exact-value filters,
+so hydrated drilldown cannot sort/group/filter restored data.
 
 **Remediation:** Inspect the failing N-Quads payload, fix malformed serialization if
 present, and surface a visible hydrate/degraded-state error when load fails.
 
-**Acceptance criteria:** Hydrate either loads the graph successfully or emits a clear
-toast/status path with no silent console-only failure.
+**Acceptance criteria:** Hydrate loads the graph successfully and Drilldown discovery
+repopulates for the restored dataset, or the app emits a clear visible degraded-state
+toast/status explaining that restored graph/drilldown data is unavailable.
 
 #### RUN-3 — Legend placement records conflict with current code
 
@@ -171,10 +189,10 @@ docs name that position once.
 
 **Severity:** S2 framework conformance.
 
-**Evidence:** `Button` is `React.forwardRef`, but several Radix wrapper components are
-plain functions: `SelectTrigger`, `DropdownMenuTrigger`, `TabsTrigger`, `TooltipTrigger`,
-`CollapsibleTrigger`, `Checkbox`, and `Input`. These wrappers are used in composition
-paths that rely on refs for focus, measurement, or `asChild` composition.
+**Evidence:** `Button` is `React.forwardRef`, and the observed overlay path is fixed by
+forward-ref support in `TooltipTrigger`, `CollapsibleTrigger`, `DropdownMenuTrigger`,
+`DialogTrigger`, and `SelectTrigger`. Several other shared wrappers still need the
+primitive-wide audit: `TabsTrigger`, `Checkbox`, `Input`, and related field controls.
 
 **Remediation:** Standardize shared UI primitives around `React.forwardRef`, preserving
 the underlying Radix/DOM element types and display names.

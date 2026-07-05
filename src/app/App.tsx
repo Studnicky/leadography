@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { PanelLeftCloseIcon, PanelLeftOpenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { DrilldownScope } from './drilldown/DrilldownScope.js';
 import { MapBottomBar } from './map/MapBottomBar.js';
@@ -8,9 +10,31 @@ import { MyrmPanel } from './panels/MyrmPanel.js';
 import { ToastHost } from './panels/ToastHost.js';
 import { MachineProvider } from './react/MachineProvider.js';
 import { shallowEqual } from './react/shallowEqual.js';
+import { Button } from './ui/button.js';
 import { useAppSelector } from './react/useAppSelector.js';
 import { useDispatch } from './react/useDispatch.js';
 import { MainStage } from './stage/MainStage.js';
+
+const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
+const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
+const TABLET_BREAKPOINT_PX = 900;
+const TABLET_LEFT_RAIL_DEFAULT = 270;
+const TABLET_RIGHT_RAIL_DEFAULT = 270;
+const STAGE_MIN_WIDTH = 220;
+
+type DragRailType = 'left' | 'right';
+
+function clamp(value: number, min: number, max: number): number {
+  const result = Math.min(max, Math.max(min, value));
+  return result;
+}
+
+function initialRailWidth(rail: DragRailType): number {
+  if (typeof window !== 'undefined' && window.innerWidth <= TABLET_BREAKPOINT_PX) {
+    return rail === 'left' ? TABLET_LEFT_RAIL_DEFAULT : TABLET_RIGHT_RAIL_DEFAULT;
+  }
+  return rail === 'left' ? LEFT_RAIL.default : RIGHT_RAIL.default;
+}
 
 export function App(): React.JSX.Element {
   return (
@@ -23,26 +47,108 @@ export function App(): React.JSX.Element {
 function AppShell(): React.JSX.Element {
   const mapMode = useAppSelector((s) => { const result = s.mapMode;
     return result; });
+  const [leftRailWidth, setLeftRailWidth] = useState<number>(() => { return initialRailWidth('left'); });
+  const [rightRailWidth, setRightRailWidth] = useState<number>(() => { return initialRailWidth('right'); });
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
   const isGraphMode = mapMode === 'graph';
+
+  useEffect(() => {
+    function handleResize(): void {
+      setLeftRailWidth((width) => {
+        const otherRailWidth = rightCollapsed ? 0 : rightRailWidth;
+        const maxWidth = Math.max(LEFT_RAIL.min, Math.min(LEFT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
+        return clamp(width, LEFT_RAIL.min, maxWidth);
+      });
+      setRightRailWidth((width) => {
+        const otherRailWidth = leftCollapsed ? 0 : leftRailWidth;
+        const maxWidth = Math.max(RIGHT_RAIL.min, Math.min(RIGHT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
+        return clamp(width, RIGHT_RAIL.min, maxWidth);
+      });
+    }
+
+    window.addEventListener('resize', handleResize);
+    handleResize();
+    return () => { window.removeEventListener('resize', handleResize); };
+  }, [leftCollapsed, leftRailWidth, rightCollapsed, rightRailWidth]);
+
+  function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = rail === 'left' ? leftRailWidth : rightRailWidth;
+
+    function handleMouseMove(moveEvent: MouseEvent): void {
+      const delta = moveEvent.clientX - startX;
+      if (rail === 'left') {
+        const otherRailWidth = rightCollapsed ? 0 : rightRailWidth;
+        const maxWidth = Math.max(LEFT_RAIL.min, Math.min(LEFT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
+        setLeftRailWidth(clamp(startWidth + delta, LEFT_RAIL.min, maxWidth));
+        return;
+      }
+      const otherRailWidth = leftCollapsed ? 0 : leftRailWidth;
+      const maxWidth = Math.max(RIGHT_RAIL.min, Math.min(RIGHT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
+      setRightRailWidth(clamp(startWidth - delta, RIGHT_RAIL.min, maxWidth));
+    }
+
+    function handleMouseUp(): void {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    }
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp, { 'once': true });
+  }
 
   return (
     <>
       <DrilldownFilterSync />
       <ToastHost />
-      <main className='grid grid-cols-[minmax(180px,260px)_1fr_minmax(200px,300px)] grid-rows-[1fr_35vh] h-dvh overflow-hidden bg-[var(--background)]'>
-        <aside aria-label='Configuration' className='col-start-1 row-start-1 min-w-0 overflow-hidden border-r border-[var(--border)] flex flex-col'>
+      <main
+        className='layout-app-shell h-dvh overflow-hidden bg-[var(--background)]'
+        style={{
+          '--layout-rail-left-width': leftCollapsed ? '0px' : `${leftRailWidth}px`,
+          '--layout-rail-right-width': rightCollapsed ? '0px' : `${rightRailWidth}px`
+        } as React.CSSProperties}
+      >
+        <aside aria-label='Configuration' className='layout-rail layout-rail-left border-r flex flex-col'>
+          {!leftCollapsed && (
+            <>
+              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-left' aria-label='Collapse configuration rail' onClick={() => { setLeftCollapsed(true); }}>
+                <PanelLeftCloseIcon />
+              </Button>
+              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' onMouseDown={(event) => { startRailDrag('left', event); }} />
+            </>
+          )}
           <LeftPanel />
         </aside>
-        <section className='col-start-2 row-start-1 relative min-w-0 overflow-hidden'>
+        <section className='layout-stage relative min-w-0 overflow-hidden'>
           <MainStage />
           {!isGraphMode && <MapBottomBar />}
         </section>
-        <aside aria-label='Myrm assistant' className='col-start-3 row-start-1 min-w-0 overflow-hidden border-l border-[var(--border)] flex flex-col'>
+        <aside aria-label='Myrm assistant' className='layout-rail layout-rail-right border-l flex flex-col'>
+          {!rightCollapsed && (
+            <>
+              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-right' aria-label='Collapse Myrm rail' onClick={() => { setRightCollapsed(true); }}>
+                <PanelRightCloseIcon />
+              </Button>
+              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' onMouseDown={(event) => { startRailDrag('right', event); }} />
+            </>
+          )}
           <MyrmPanel />
         </aside>
-        <footer className='col-span-3 row-start-2 min-w-0 border-t border-[var(--border)] flex flex-col overflow-hidden'>
+        <footer className='layout-bottom-drawer min-w-0 border-t flex flex-col'>
           <BottomTabBar />
         </footer>
+        {leftCollapsed && (
+          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-left' aria-label='Show configuration rail' onClick={() => { setLeftCollapsed(false); }}>
+            <PanelLeftOpenIcon />
+          </Button>
+        )}
+        {rightCollapsed && (
+          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-right' aria-label='Show Myrm rail' onClick={() => { setRightCollapsed(false); }}>
+            <PanelRightOpenIcon />
+          </Button>
+        )}
       </main>
     </>
   );

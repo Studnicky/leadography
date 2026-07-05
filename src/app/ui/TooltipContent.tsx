@@ -3,15 +3,14 @@ import * as React from 'react';
 
 import { cn } from '../lib/cn';
 
-function TooltipContent({
-  children,
-  className,
-  sideOffset = 0,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+const TooltipContent = React.forwardRef<
+  React.ElementRef<typeof TooltipPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
+>(function TooltipContent({ children, className, sideOffset = 0, ...props }, ref) {
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
+        ref={ref}
         data-slot='tooltip-content'
         sideOffset={sideOffset}
         className={cn(
@@ -25,6 +24,7 @@ function TooltipContent({
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   );
-}
+});
+TooltipContent.displayName = 'TooltipContent';
 
 export { TooltipContent };

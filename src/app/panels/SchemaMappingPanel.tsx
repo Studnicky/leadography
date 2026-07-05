@@ -129,46 +129,48 @@ function ProposalForm({ proposal, vendorSelection }: ProposalFormProps): React.J
           Best vendor match: <span className="text-[var(--foreground)]">{VendorVocabulary.label(bestVendorMatch)}</span>
         </p>
       )}
-      <table className="w-full text-[11px] border-collapse">
-        <thead>
-          <tr>
-            <th className="text-left type-section pb-1 pr-2">Column</th>
-            <th className="text-left type-section pb-1 pr-2">Maps to</th>
-            <th className="text-left type-section pb-1">Confidence</th>
-          </tr>
-        </thead>
-        <tbody>
-          {proposal.columns.map(col => {return (
-            <tr key={col.column} className="border-t border-[var(--border-subtle)]">
-              <td className="py-1 pr-2 align-middle type-value">{col.column}</td>
-              <td className="py-1 pr-2 align-middle min-w-0">
-                <Select
-                  value={mapping[col.column] ?? SKIP_VALUE}
-                  onValueChange={v => { handleChange(col.column, v); }}
-                >
-                  <SelectTrigger size="sm" className="w-full min-w-32 text-[11px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={SKIP_VALUE}>— skip —</SelectItem>
-                    {PREDICATE_OPTIONS.map(opt => {return (
-                      <SelectItem key={opt} title={opt} value={opt}>{_predicateLabel(opt)}</SelectItem>
-                    );})}
-                  </SelectContent>
-                </Select>
-                {mapping[col.column] !== SKIP_VALUE ? (
-                  <div className="type-hint font-mono mt-0.5 min-w-0 break-words">
-                    {mapping[col.column]}
-                  </div>
-                ) : null}
-              </td>
-              <td className="py-1 text-[var(--foreground-muted)] font-mono align-middle">
-                {col.confidence !== null ? `${(col.confidence * 100).toFixed(0)}%` : '—'}
-              </td>
+      <div className='layout-horizontal-scroll-shell'>
+        <table className="w-full min-w-[20rem] text-[11px] border-collapse">
+          <thead>
+            <tr>
+              <th className="text-left type-section pb-1 pr-2">Column</th>
+              <th className="text-left type-section pb-1 pr-2">Maps to</th>
+              <th className="text-left type-section pb-1">Confidence</th>
             </tr>
-          );})}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {proposal.columns.map(col => {return (
+              <tr key={col.column} className="border-t border-[var(--border-subtle)]">
+                <td className="py-1 pr-2 align-middle type-value">{col.column}</td>
+                <td className="py-1 pr-2 align-middle min-w-0">
+                  <Select
+                    value={mapping[col.column] ?? SKIP_VALUE}
+                    onValueChange={v => { handleChange(col.column, v); }}
+                  >
+                    <SelectTrigger size="sm" className="w-full min-w-32 text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={SKIP_VALUE}>— skip —</SelectItem>
+                      {PREDICATE_OPTIONS.map(opt => {return (
+                        <SelectItem key={opt} title={opt} value={opt}>{_predicateLabel(opt)}</SelectItem>
+                      );})}
+                    </SelectContent>
+                  </Select>
+                  {mapping[col.column] !== SKIP_VALUE ? (
+                    <div className="type-hint font-mono mt-0.5 min-w-0 break-words">
+                      {mapping[col.column]}
+                    </div>
+                  ) : null}
+                </td>
+                <td className="py-1 text-[var(--foreground-muted)] font-mono align-middle">
+                  {col.confidence !== null ? `${(col.confidence * 100).toFixed(0)}%` : '—'}
+                </td>
+              </tr>
+            );})}
+          </tbody>
+        </table>
+      </div>
       {allSkipped && (
         <div role='alert' className="px-2 py-1.5 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)] text-[11px] space-y-1.5">
           <p>Every column is set to Skip — map at least one column, or remove the file.</p>

@@ -46,7 +46,7 @@ export function TimelinePanel(): React.JSX.Element {
   if (timelineStatus.status === 'error') {
     return (
       <MapOverlayControl embedded>
-        <p className='type-label text-[var(--severity-critical)]!'>Timeline failed: {timelineStatus.message}</p>
+        <p className='type-label text-[var(--severity-critical)]'>Timeline failed: {timelineStatus.message}</p>
       </MapOverlayControl>
     );
   }

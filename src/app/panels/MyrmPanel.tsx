@@ -259,15 +259,15 @@ function _ThemeTab({ dispatch, theme }: {
 
   return (
     <div className='flex flex-col'>
-      <div className='w-full flex items-center gap-2 px-3 py-2 border-b border-[var(--border-subtle)]'>
+      <div className='w-full flex items-center gap-2 px-3 py-2 border-b border-[var(--sidebar-border)]'>
         <Label className='type-section flex-1'>Theme</Label>
-        <SunIcon className='size-3.5 text-[var(--foreground-muted)]' />
+        <SunIcon className='size-3.5 text-[var(--sidebar-foreground)] opacity-70' />
         <Switch
           aria-label='Toggle dark mode'
           checked={theme.mode === 'dark'}
           onCheckedChange={(checked) => { commit(checked ? 'dark' : 'light', theme.seeds); }}
         />
-        <MoonIcon className='size-3.5 text-[var(--foreground-muted)]' />
+        <MoonIcon className='size-3.5 text-[var(--sidebar-foreground)] opacity-70' />
       </div>
       <div className='px-3 pb-3 pt-1'>
         <ColorSeedPicker
@@ -1148,13 +1148,11 @@ export function MyrmPanel(): React.JSX.Element {
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
       <h2 className='sr-only'>Ask Myrm</h2>
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
-        <TabsList className='shrink-0 w-full rounded-none border-b border-[var(--border)] bg-[var(--surface)] justify-start h-8 px-1 gap-0'>
-          {/* Active-tab color carries `!` so it beats .type-section's unlayered
-           * muted color, matching BottomTabBar's active-tab convention. */}
-          <TabsTrigger value='chat' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Chat</TabsTrigger>
-          <TabsTrigger value='reasoning' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Reasoning</TabsTrigger>
-          <TabsTrigger value='config' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Config</TabsTrigger>
-          <TabsTrigger value='theme' className='type-section px-3 h-full data-[state=active]:text-[var(--primary)]!'>Theme</TabsTrigger>
+        <TabsList className='shrink-0 w-full min-w-0 overflow-x-auto rounded-none border-b border-[var(--sidebar-border)] bg-[var(--sidebar-background)] justify-start h-8 px-1 gap-0'>
+          <TabsTrigger value='chat' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Chat</TabsTrigger>
+          <TabsTrigger value='reasoning' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Reasoning</TabsTrigger>
+          <TabsTrigger value='config' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Config</TabsTrigger>
+          <TabsTrigger value='theme' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Theme</TabsTrigger>
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>
@@ -1240,7 +1238,7 @@ export function MyrmPanel(): React.JSX.Element {
           </form>
 
           {isDegraded && (
-            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)]! type-label shrink-0'>
+            <div role='alert' className='mx-3 mt-2 px-3 py-2 rounded bg-[var(--severity-high)]/15 text-[var(--severity-high)] type-label shrink-0'>
               No <TermHint term='llm'>LLM</TermHint> connected. Configure one in Config tab.
             </div>
           )}
@@ -1250,7 +1248,7 @@ export function MyrmPanel(): React.JSX.Element {
           )}
 
           {error !== null && (
-            <p role='alert' className='px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)]! type-label rounded mx-3 mt-1 shrink-0'>
+            <p role='alert' className='px-3 py-1 bg-[var(--severity-critical)]/20 text-[var(--severity-critical)] type-label rounded mx-3 mt-1 shrink-0'>
               {error}
             </p>
           )}
@@ -1260,7 +1258,7 @@ export function MyrmPanel(): React.JSX.Element {
               type='button'
               variant='link'
               onClick={handleClearChat}
-              className='h-auto p-0 type-hint text-[var(--foreground-faint)]! hover:text-[var(--foreground-muted)]! hover:no-underline transition-colors'
+              className='h-auto p-0 type-hint text-[var(--foreground-faint)] hover:text-[var(--foreground-muted)] hover:no-underline transition-colors'
             >
               Clear chat
             </Button>

@@ -7,9 +7,7 @@
  * @module
  */
 
-import type React from 'react';
-
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldMapType.js';
@@ -203,7 +201,7 @@ function SemanticHitRow({ dispatch, drilldownConfig, groupBy, hit }: SemanticHit
           <Button
             type="button"
             variant="link"
-            className="h-auto p-0 type-label font-semibold hover:text-[var(--primary)]!"
+            className="h-auto p-0 type-label font-semibold hover:text-[var(--primary)]"
             title="Select pocket and fly to on map"
             onClick={() => {
               dispatch({ 'pocketId': target.pocketId, 'queryId': `ask-${String(Date.now())}`, 'type': 'SELECT_POCKET' });
@@ -411,18 +409,10 @@ export function AskPanel(): React.JSX.Element {
 
   return (
     <BottomPanelLayout
-      header={<h3 className="type-section">Insights</h3>}
-      filterBar={
-        state.insightResult !== null && state.insightResult.ready && insightRows.length > 0 ? (
-          <div className="flex items-center justify-end gap-3">
-            <DataExportButton rows={displayInsightRows} columns={state.insightResult.columns} filenameBase={insightFilenameBase} />
-          </div>
-        ) : undefined
-      }
       utility={
         <div className="flex flex-col gap-3">
           <form
-            className="flex flex-col gap-1.5"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5"
             onSubmit={e => {
               e.preventDefault();
               if (queryText.trim() !== '') {
@@ -436,11 +426,16 @@ export function AskPanel(): React.JSX.Element {
               placeholder="Ask a question about your leads…"
               onChange={e => { const result = setQueryText(e.target.value); return result; }}
             />
-            <Button type="submit" size="sm" disabled={queryText.trim() === ''}>Ask</Button>
+            <Button type="submit" size="compact" disabled={queryText.trim() === ''}>Ask</Button>
+            {state.insightResult !== null && state.insightResult.ready && insightRows.length > 0 && (
+              <div className="col-span-2 flex justify-end">
+                <DataExportButton rows={displayInsightRows} columns={state.insightResult.columns} filenameBase={insightFilenameBase} />
+              </div>
+            )}
           </form>
           {state.askStatus.status === 'loading' && <Spinner />}
           {state.askStatus.status === 'error' && (
-            <p className="type-label text-[var(--severity-critical)]!">Search failed: {state.askStatus.message}</p>
+            <p className="type-label text-[var(--severity-critical)]">Search failed: {state.askStatus.message}</p>
           )}
 
           {state.insightCatalog.length > 0 && (
@@ -494,7 +489,7 @@ export function AskPanel(): React.JSX.Element {
           )}
 
           {state.insightStatus.status === 'error' && (
-            <p className="type-label text-[var(--severity-critical)]!">Insight failed: {state.insightStatus.message}</p>
+            <p className="type-label text-[var(--severity-critical)]">Insight failed: {state.insightStatus.message}</p>
           )}
 
           {state.insightStatus.status !== 'loading' && state.insightResult !== null && (

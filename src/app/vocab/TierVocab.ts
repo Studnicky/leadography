@@ -12,19 +12,21 @@ import type { Protocol } from '../worker/protocol.js';
 
 type TierEntry = {
   readonly 'action': string;
+  readonly 'badgeClassName': string;
   readonly 'code': 'P' | 'S' | 'U' | 'W';
   readonly 'label': string;
   readonly 'meaning': string;
   readonly 'rgba': [number, number, number, number];
+  readonly 'role': string;
 };
 
 type TierWithEntry = TierEntry & { readonly 'tier': Protocol.LeadTierType };
 
 const TIER_MAP: ReadonlyMap<Protocol.LeadTierType, TierEntry> = new Map<Protocol.LeadTierType, TierEntry>([
-  ['poison',    { 'action': 'Cut / suppress', 'code': 'P',    'label': 'Poison',     'meaning': 'Losing money — suppress',    'rgba': [220, 50,  50,  235] }],
-  ['scale',     { 'action': 'Increase spend', 'code': 'S',     'label': 'Scale', 'meaning': 'Profitable — proven segment',    'rgba': [0,   200, 120, 235] }],
-  ['uncertain', { 'action': 'Collect more data', 'code': 'U', 'label': 'Uncertain',         'meaning': 'Not enough data yet', 'rgba': [255, 150, 40,  235] }],
-  ['watchlist', { 'action': 'Watch closely', 'code': 'W', 'label': 'Watchlist',        'meaning': 'Borderline — monitor',     'rgba': [255, 205, 60,  235] }]
+  ['poison',    { 'action': 'Suppress segment', 'badgeClassName': 'bg-[var(--tier-poison)]/20 text-[var(--tier-poison)] border-transparent', 'code': 'P', 'label': 'Poison', 'meaning': 'Losing money; suppress this traffic.', 'rgba': [220, 50,  50,  235], 'role': 'tier-poison' }],
+  ['scale',     { 'action': 'Increase spend', 'badgeClassName': 'bg-[var(--tier-scale)]/20 text-[var(--tier-scale)] border-transparent', 'code': 'S', 'label': 'Scale', 'meaning': 'Profitable segment with enough evidence.', 'rgba': [0,   200, 120, 235], 'role': 'tier-scale' }],
+  ['uncertain', { 'action': 'Collect more data', 'badgeClassName': 'bg-[var(--tier-uncertain)]/20 text-[var(--tier-uncertain)] border-transparent', 'code': 'U', 'label': 'Uncertain', 'meaning': 'Not enough data for a confident call.', 'rgba': [255, 150, 40,  235], 'role': 'tier-uncertain' }],
+  ['watchlist', { 'action': 'Watch closely', 'badgeClassName': 'bg-[var(--tier-watchlist)]/20 text-[var(--tier-watchlist)] border-transparent', 'code': 'W', 'label': 'Watchlist', 'meaning': 'Borderline segment that needs monitoring.', 'rgba': [255, 205, 60,  235], 'role': 'tier-watchlist' }]
 ]);
 
 /** Stable display order for legend and summary rendering. */
@@ -67,5 +69,12 @@ export class TierVocab {
     const entry = TierVocab.get(tier);
     if (palette === null) { return entry.rgba; }
     return palette[`tier-${tier}-base`] ?? entry.rgba;
+  }
+
+  static legend(palette: ResolvedPaletteType | null): readonly (TierWithEntry & { readonly 'swatch': [number, number, number, number] })[] {
+    const result = TierVocab.all().map((entry) => {
+      return { ...entry, 'swatch': TierVocab.resolve(entry.tier, palette) };
+    });
+    return result;
   }
 }
