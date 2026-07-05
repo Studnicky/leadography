@@ -10,12 +10,21 @@ const tabsTriggerDensity: Record<TabsTriggerDensity, string> = {
   'default': 'h-[calc(100%-1px)] px-2 py-1 text-sm'
 };
 
+function shrinkableTextChildren(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (typeof child === 'string' || typeof child === 'number') {
+      return <span className='min-w-0 truncate'>{child}</span>;
+    }
+    return child;
+  });
+}
+
 const TabsTrigger = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger> & {
     readonly 'density'?: TabsTriggerDensity
   }
->(function TabsTrigger({ className, density = 'default', ...props }, ref) {
+>(function TabsTrigger({ children, className, density = 'default', ...props }, ref) {
   return (
     <TabsPrimitive.Trigger
       ref={ref}
@@ -27,7 +36,9 @@ const TabsTrigger = React.forwardRef<
         className
       )}
       {...props}
-    />
+    >
+      {shrinkableTextChildren(children)}
+    </TabsPrimitive.Trigger>
   );
 });
 TabsTrigger.displayName = 'TabsTrigger';

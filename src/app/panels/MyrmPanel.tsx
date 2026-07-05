@@ -1148,11 +1148,11 @@ export function MyrmPanel(): React.JSX.Element {
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
       <h2 className='sr-only'>Ask Myrm</h2>
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
-        <TabsList className='shrink-0 w-full min-w-0 overflow-x-auto rounded-none border-b border-[var(--sidebar-border)] bg-[var(--sidebar-background)] justify-start h-8 px-1 gap-0'>
-          <TabsTrigger value='chat' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Chat</TabsTrigger>
-          <TabsTrigger value='reasoning' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Reasoning</TabsTrigger>
-          <TabsTrigger value='config' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Config</TabsTrigger>
-          <TabsTrigger value='theme' className='type-section h-full shrink-0 px-3 data-[state=active]:text-[var(--primary)]'>Theme</TabsTrigger>
+        <TabsList className='grid h-8 w-full min-w-0 shrink-0 grid-cols-4 gap-0 overflow-hidden rounded-none border-b border-[var(--sidebar-border)] bg-[var(--sidebar-background)] px-1'>
+          <TabsTrigger value='chat' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:text-[var(--primary)]'>Chat</TabsTrigger>
+          <TabsTrigger value='reasoning' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:text-[var(--primary)]'>Reasoning</TabsTrigger>
+          <TabsTrigger value='config' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:text-[var(--primary)]'>Config</TabsTrigger>
+          <TabsTrigger value='theme' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:text-[var(--primary)]'>Theme</TabsTrigger>
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>

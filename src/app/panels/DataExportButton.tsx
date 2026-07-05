@@ -19,7 +19,7 @@ import { DropdownMenuItem } from '../ui/DropdownMenuItem.js';
 import { DropdownMenuTrigger } from '../ui/DropdownMenuTrigger.js';
 
 type DataExportButtonPropsType = {
-  readonly 'columns'?: readonly string[];
+  readonly 'columns'?: readonly string[] | undefined;
   readonly 'filenameBase': string;
   readonly 'rows': readonly Record<string, unknown>[];
 };

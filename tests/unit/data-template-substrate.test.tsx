@@ -8,11 +8,18 @@ import type { TableViewStateType } from '../../src/app/machine/TableViewStateTyp
 
 import { DataExport } from '../../src/app/lib/DataExport.js';
 import { DataSort } from '../../src/app/lib/DataSort.js';
+import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { ChartDataEquivalent } from '../../src/app/templates/chart/ChartDataEquivalent.js';
 import { DataValueCell } from '../../src/app/templates/data/DataValueCell.js';
 import { ResultWindowFooter } from '../../src/app/templates/data/ResultWindowFooter.js';
+import { BottomDrawerExportRows } from '../../src/app/panels/BottomDrawerExportRows.js';
 import { DrilldownExportRows } from '../../src/app/panels/DrilldownExportRows.js';
 import { tableView } from '../../src/app/react/tableView.js';
+import { Badge } from '../../src/app/ui/badge.js';
+import { Button } from '../../src/app/ui/button.js';
+import { Tabs } from '../../src/app/ui/Tabs.js';
+import { TabsList } from '../../src/app/ui/TabsList.js';
+import { TabsTrigger } from '../../src/app/ui/TabsTrigger.js';
 
 test('tableView exposes defaults and dispatches resolved TanStack patches', () => {
   const events: unknown[] = [];
@@ -56,6 +63,22 @@ test('data and chart templates render compact value, footer, and table equivalen
   assert.ok(chart.includes('<td'));
 });
 
+test('shared controls wrap direct text labels in shrinkable spans', () => {
+  const button = renderToStaticMarkup(<Button type='button'>Long action label</Button>);
+  const badge = renderToStaticMarkup(<Badge>Long status label</Badge>);
+  const tab = renderToStaticMarkup(
+    <Tabs defaultValue='reasoning'>
+      <TabsList>
+        <TabsTrigger value='reasoning'>Reasoning</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+
+  assert.ok(button.includes('min-w-0 truncate'));
+  assert.ok(badge.includes('min-w-0 truncate'));
+  assert.ok(tab.includes('min-w-0 truncate'));
+});
+
 test('drilldown export rows are shared by drawer actions and drilldown tables', () => {
   const rows = DrilldownExportRows.fromTree({
     'counters': { 'approvedCount': 5, 'clickCount': 10, 'leadCount': 10, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 50, 'spend': 20, 'totalCount': 10 },
@@ -83,4 +106,33 @@ test('drilldown export rows are shared by drawer actions and drilldown tables', 
     'share': 0.4,
     'spend': 8
   });
+});
+
+test('bottom drawer export rows follow the active report tab', () => {
+  const state = new AppMachine().getInitialState();
+  state.drilldownTree = {
+    'counters': { 'approvedCount': 5, 'clickCount': 10, 'leadCount': 10, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 50, 'spend': 20, 'totalCount': 10 },
+    'grouped': [{
+      'counters': { 'approvedCount': 2, 'clickCount': 4, 'leadCount': 4, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 25, 'spend': 8, 'totalCount': 4 },
+      'grouped': [],
+      'property': 'source',
+      'recordCount': 4,
+      'richValue': null,
+      'value': 'google'
+    }],
+    'property': null,
+    'recordCount': 10,
+    'richValue': null,
+    'value': null
+  };
+  state.rejects = [{ 'raw': { 'source': 'google' }, 'reason': 'invalid row', 'rowIndex': 7, 'uploadId': 'upload-1' }];
+
+  state.ui = { 'bottomTab': 'drilldown' };
+  assert.equal(BottomDrawerExportRows.fromState(state).filenameBase, 'drilldown');
+  assert.equal(BottomDrawerExportRows.fromState(state).rows[0]?.['group'], 'google');
+
+  state.ui = { 'bottomTab': 'rejects' };
+  const rejects = BottomDrawerExportRows.fromState(state);
+  assert.equal(rejects.filenameBase, 'rejects');
+  assert.deepEqual(rejects.rows, [{ 'reason': 'invalid row', 'rowIndex': 7, 'source': 'google', 'uploadId': 'upload-1' }]);
 });

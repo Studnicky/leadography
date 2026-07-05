@@ -828,13 +828,13 @@ export function DrilldownControlsPanel(): React.JSX.Element {
           <h3 className='type-section'>Available fields</h3>
           <span className='type-hint'>{discovery === null ? 'Waiting for data' : `${availableProperties.length.toLocaleString()} fields`}</span>
         </div>
-        <div className='flex flex-wrap gap-1.5'>
-          <Badge variant='outline' className='type-value'>{availableProperties.length.toLocaleString()} fields</Badge>
-          {recommendedGrouping.length > 0 && <Badge variant='outline' className='type-value'>{recommendedGrouping.length.toLocaleString()} recommended groups</Badge>}
-          {selectedGrouping.length > 0 && <Badge variant='outline' className='type-value'>{selectedGrouping.length.toLocaleString()} active groups</Badge>}
+        <div className='flex min-w-0 max-w-full flex-wrap gap-1.5 overflow-hidden'>
+          <Badge variant='outline' className='type-value max-w-full truncate'>{availableProperties.length.toLocaleString()} fields</Badge>
+          {recommendedGrouping.length > 0 && <Badge variant='outline' className='type-value max-w-full truncate'>{recommendedGrouping.length.toLocaleString()} recommended groups</Badge>}
+          {selectedGrouping.length > 0 && <Badge variant='outline' className='type-value max-w-full truncate'>{selectedGrouping.length.toLocaleString()} active groups</Badge>}
         </div>
         {recommendedGrouping.length > 0 && (
-          <div className='flex items-center gap-2 min-w-0'>
+          <div className='grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2'>
             <span className='type-hint shrink-0'>Recommended</span>
             <span className='type-value min-w-0 truncate'>{recommendedGrouping.map((name) => { const result = Humanize.label(name);
               return result; }).join(' > ')}</span>
@@ -843,7 +843,7 @@ export function DrilldownControlsPanel(): React.JSX.Element {
                 type='button'
                 variant='outline'
                 size='sm'
-                className='ml-auto h-8 px-2 shrink-0'
+                className='h-8 px-2 shrink-0'
                 onClick={useRecommendedGrouping}
                 aria-label='Use recommended grouping'
               >

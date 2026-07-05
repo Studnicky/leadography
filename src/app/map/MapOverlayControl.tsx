@@ -57,7 +57,7 @@ type MapOverlayControlPositionedProps = MapOverlayControlSharedProps & {
 
 type MapOverlayControlProps = MapOverlayControlEmbeddedProps | MapOverlayControlPositionedProps;
 
-const CHROME_CLASS = 'flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 shadow-lg backdrop-blur-sm';
+const CHROME_CLASS = 'flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 shadow-lg backdrop-blur-sm';
 
 export const MapOverlayControl = forwardRef<HTMLDivElement, MapOverlayControlProps>(
   function MapOverlayControl(props, ref) {

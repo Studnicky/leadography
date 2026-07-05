@@ -63,6 +63,7 @@ test('app shell CSS owns responsive rail and drawer placement', () => {
   assert.ok(css.includes('.layout-rail-right'));
   assert.ok(css.includes('.layout-stage'));
   assert.ok(css.includes('.layout-bottom-drawer'));
+  assert.ok(css.includes('.layout-bottom-drawer-resize-handle'));
   assert.ok(css.includes('.layout-rail-resize-handle'));
   assert.ok(css.includes('.layout-rail-collapse-button'));
   assert.ok(css.includes('.layout-rail-reveal'));
@@ -70,6 +71,7 @@ test('app shell CSS owns responsive rail and drawer placement', () => {
   assert.ok(css.includes('@media (max-width: 640px)'));
   assert.ok(css.includes('grid-template-columns: var(--layout-rail-left-width) minmax(0, 1fr) var(--layout-rail-right-width);'));
   assert.ok(css.includes('grid-template-columns: minmax(0, 1fr);'));
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*\.layout-stage\s*\{[\s\S]*grid-column:\s*1;[\s\S]*grid-row:\s*1;/u);
 });
 
 test('shared type roles keep zero letter spacing', () => {

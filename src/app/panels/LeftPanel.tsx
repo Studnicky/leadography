@@ -33,8 +33,8 @@ export function LeftPanel(): React.JSX.Element {
   const [vendorSelections, setVendorSelections] = useState<Record<string, string>>({});
 
   return (
-    <div className='flex flex-col h-full'>
-      <ScrollArea className='flex-1 min-h-0'>
+    <div className='flex min-w-0 flex-col h-full'>
+      <ScrollArea className='flex-1 min-h-0 min-w-0'>
 
         {/* Upload */}
         <AccordionSection
@@ -80,7 +80,7 @@ export function LeftPanel(): React.JSX.Element {
       </ScrollArea>
 
       {/* Sticky footer — global rail action: Clear data, always visible regardless of accordion scroll */}
-      <div className='border-t border-[var(--border)] px-3 py-2.5 flex-shrink-0 space-y-2'>
+      <div className='border-t border-[var(--border)] px-3 py-2.5 flex-shrink-0 space-y-2 min-w-0'>
         {pendingClear ? (
           <div className='space-y-1.5'>
             <p className='type-label'>Remove all ingested records?</p>

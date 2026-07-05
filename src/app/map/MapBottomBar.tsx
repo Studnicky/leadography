@@ -19,10 +19,10 @@ import { TripsToggle } from '../panels/TripsToggle.js';
 
 export function MapBottomBar(): React.JSX.Element {
   return (
-    <div className='absolute z-10 bottom-3 left-3 right-3 flex items-center justify-between gap-3 pointer-events-none'>
-      <div className='min-w-0 overflow-hidden pointer-events-auto'><DateRangeScrubber /></div>
-      <div className='relative shrink-0 pointer-events-auto'><TimelinePanel /></div>
-      <div className='min-w-0 overflow-hidden pointer-events-auto'><TripsToggle /></div>
+    <div className='absolute z-10 bottom-3 left-3 right-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 pointer-events-none max-[480px]:grid-cols-2 max-[480px]:gap-2'>
+      <div className='min-w-0 pointer-events-auto max-[480px]:col-span-2'><DateRangeScrubber /></div>
+      <div className='relative min-w-0 pointer-events-auto'><TimelinePanel /></div>
+      <div className='min-w-0 pointer-events-auto'><TripsToggle /></div>
     </div>
   );
 }

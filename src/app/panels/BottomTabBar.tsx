@@ -26,9 +26,9 @@ import { TabsList } from '../ui/TabsList.js';
 import { TabsTrigger } from '../ui/TabsTrigger.js';
 import { AnomalyPanel } from './AnomalyPanel.js';
 import { AskPanel } from './AskPanel.js';
+import { BottomDrawerExportRows } from './BottomDrawerExportRows.js';
 import { DataGapPanel } from './DataGapPanel.js';
 import { DataExportButton } from './DataExportButton.js';
-import { DrilldownExportRows } from './DrilldownExportRows.js';
 import { DrilldownPanel } from './DrilldownPanel.js';
 import { ExperimentsPanel } from './ExperimentsPanel.js';
 import { PocketsPanel } from './PocketsPanel.js';
@@ -45,9 +45,8 @@ const TAB_CONTENT_CLASS = 'h-full m-0';
 
 export function BottomTabBar(): React.JSX.Element {
   const tabsValue = useAppSelector((s) => { const result = s.ui.bottomTab; return result; });
-  const drilldownTree = useAppSelector((s) => { const result = s.drilldownTree; return result; });
+  const exportSpec = useAppSelector((s) => { const result = BottomDrawerExportRows.fromState(s); return result; });
   const dispatch = useDispatch();
-  const drilldownExportRows = DrilldownExportRows.fromTree(drilldownTree);
 
   const handleReadoutChange = (value: string): void => {
     if (ReadoutTab.isValue(value)) {
@@ -86,7 +85,7 @@ export function BottomTabBar(): React.JSX.Element {
             <RefreshCwIcon className='size-3.5' />
             Reset
           </Button>
-          <DataExportButton rows={drilldownExportRows} filenameBase='drilldown' />
+          <DataExportButton rows={exportSpec.rows} columns={exportSpec.columns} filenameBase={exportSpec.filenameBase} />
         </div>
       </nav>
       <div className='flex-1 overflow-y-auto p-0'>

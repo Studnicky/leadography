@@ -17,10 +17,12 @@ import { MainStage } from './stage/MainStage.js';
 
 const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
 const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
+const BOTTOM_DRAWER = { 'default': 320, 'maxRatio': 0.68, 'min': 220 } as const;
 const TABLET_BREAKPOINT_PX = 900;
 const TABLET_LEFT_RAIL_DEFAULT = 270;
 const TABLET_RIGHT_RAIL_DEFAULT = 270;
 const STAGE_MIN_WIDTH = 220;
+const STAGE_MIN_HEIGHT = 180;
 
 type DragRailType = 'left' | 'right';
 
@@ -36,6 +38,17 @@ function initialRailWidth(rail: DragRailType): number {
   return rail === 'left' ? LEFT_RAIL.default : RIGHT_RAIL.default;
 }
 
+function maxBottomDrawerHeight(): number {
+  if (typeof window === 'undefined') { return 448; }
+  return Math.max(BOTTOM_DRAWER.min, Math.floor(window.innerHeight * BOTTOM_DRAWER.maxRatio));
+}
+
+function initialBottomDrawerHeight(): number {
+  if (typeof window === 'undefined') { return BOTTOM_DRAWER.default; }
+  const responsiveHeight = Math.round(window.innerHeight * 0.35);
+  return clamp(responsiveHeight, BOTTOM_DRAWER.min, maxBottomDrawerHeight());
+}
+
 export function App(): React.JSX.Element {
   return (
     <MachineProvider>
@@ -49,6 +62,7 @@ function AppShell(): React.JSX.Element {
     return result; });
   const [leftRailWidth, setLeftRailWidth] = useState<number>(() => { return initialRailWidth('left'); });
   const [rightRailWidth, setRightRailWidth] = useState<number>(() => { return initialRailWidth('right'); });
+  const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => { return initialBottomDrawerHeight(); });
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const isGraphMode = mapMode === 'graph';
@@ -64,6 +78,10 @@ function AppShell(): React.JSX.Element {
         const otherRailWidth = leftCollapsed ? 0 : leftRailWidth;
         const maxWidth = Math.max(RIGHT_RAIL.min, Math.min(RIGHT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
         return clamp(width, RIGHT_RAIL.min, maxWidth);
+      });
+      setBottomDrawerHeight((height) => {
+        const maxHeight = Math.min(maxBottomDrawerHeight(), Math.max(BOTTOM_DRAWER.min, window.innerHeight - STAGE_MIN_HEIGHT));
+        return clamp(height, BOTTOM_DRAWER.min, maxHeight);
       });
     }
 
@@ -99,6 +117,26 @@ function AppShell(): React.JSX.Element {
     window.addEventListener('mouseup', handleMouseUp, { 'once': true });
   }
 
+  function startBottomDrawerDrag(event: React.MouseEvent<HTMLButtonElement>): void {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = bottomDrawerHeight;
+
+    function handleMouseMove(moveEvent: MouseEvent): void {
+      const delta = moveEvent.clientY - startY;
+      const maxHeight = Math.min(maxBottomDrawerHeight(), Math.max(BOTTOM_DRAWER.min, window.innerHeight - STAGE_MIN_HEIGHT));
+      setBottomDrawerHeight(clamp(startHeight - delta, BOTTOM_DRAWER.min, maxHeight));
+    }
+
+    function handleMouseUp(): void {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    }
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp, { 'once': true });
+  }
+
   return (
     <>
       <DrilldownFilterSync />
@@ -107,7 +145,8 @@ function AppShell(): React.JSX.Element {
         className='layout-app-shell h-dvh overflow-hidden bg-[var(--background)]'
         style={{
           '--layout-rail-left-width': leftCollapsed ? '0px' : `${leftRailWidth}px`,
-          '--layout-rail-right-width': rightCollapsed ? '0px' : `${rightRailWidth}px`
+          '--layout-rail-right-width': rightCollapsed ? '0px' : `${rightRailWidth}px`,
+          '--layout-bottom-drawer-height': `${bottomDrawerHeight}px`
         } as React.CSSProperties}
       >
         <aside aria-label='Configuration' className='layout-rail layout-rail-left border-r flex flex-col'>
@@ -137,6 +176,7 @@ function AppShell(): React.JSX.Element {
           <MyrmPanel />
         </aside>
         <footer className='layout-bottom-drawer min-w-0 border-t flex flex-col'>
+          <button type='button' className='layout-bottom-drawer-resize-handle' aria-label='Resize bottom drawer' onMouseDown={startBottomDrawerDrag} />
           <BottomTabBar />
         </footer>
         {leftCollapsed && (
