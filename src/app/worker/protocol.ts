@@ -3,7 +3,7 @@
  *
  * Worker → UI: progress | aggregate:delta | reject:row | query:result |
  *              semantic:result | insight:result | insight:catalog | cleared |
- *              reify:progress | reify:complete | embed:progress | embed:complete
+ *              reify:progress | reify:complete | embed:progress | pipeline:ready | embed:complete
  * UI → Worker: upload | remap | query | retune | semantic:query |
  *              insight:query | insight:list | clear | set-cap
  *
@@ -21,7 +21,9 @@
  *
  * Wave 3 additions:
  *   - ReifyProgressMsgType / ReifyCompleteMsgType: reify stage progress + completion.
- *   - EmbedProgressMsgType / EmbedCompleteMsgType: embed stage progress + completion.
+   *   - EmbedProgressMsgType / EmbedCompleteMsgType: embed stage progress + completion.
+   *   - PipelineReadyMsgType: graph/vector query surfaces are usable even if
+   *     deferred cross-upload reattribution is still posting trailing deltas.
  *
  * Wave 4 additions:
  *   - PreparePhaseMsgType: per-phase DI construction start/done events.
@@ -380,6 +382,8 @@ export namespace Protocol {
    * the deferred reify/embed stage may begin (Wave 2).
    */
   export type LoadCompleteMsgType = {
+    /** Absolute occurredAt window discovered while loading this upload. */
+    'dateWindow': { 'end': number | null; 'start': number | null } | null;
     /** Total records accepted into the fold accumulator. */
     'recordCount': number;
     /** Number of entries in the capped sample ring after this upload. */
@@ -389,6 +393,17 @@ export namespace Protocol {
 
   export type EmbedCompleteMsgType = {
     'type': 'embed:complete';
+    'vectorCount': number;
+  };
+
+  /**
+   * Emitted once reify/embed/coref have committed their shared graph/vector
+   * state and query surfaces are ready for use. Deferred pocket
+   * reattribution may still post later `aggregate:delta` / `data:gap` /
+   * `anomalies:detected` updates before or after `embed:complete`.
+   */
+  export type PipelineReadyMsgType = {
+    'type': 'pipeline:ready';
     'vectorCount': number;
   };
 
@@ -478,19 +493,23 @@ export namespace Protocol {
   };
 
   /**
-   * Result of a named insight preset query (columns + typed rows).
+   * Result of a named insight preset query (preset + columns + typed rows).
    *
    * `ready` distinguishes "the graph index isn't built yet" (false — reify/embed
    * haven't completed since the pipeline naturally makes pockets/map available
    * long before the index that Insights queries) from "the query genuinely
    * matched zero rows" (true, empty `rows`) — the two used to be indistinguishable
    * on the wire, so the UI silently showed an empty table in both cases.
+   *
+   * `auto` marks a pipeline-emitted refresh instead of a user-triggered query.
    */
   export type InsightResultMsgType = {
     'columns': string[];
+    'preset': string;
     'queryId': string;
     'ready': boolean;
     'rows': InsightRowType[];
+    'auto'?: boolean;
     'type': 'insight:result';
   };
 
@@ -550,9 +569,11 @@ export namespace Protocol {
     'toLng': number;
   };
 
-  /** UI→Worker: request all click→lead trip paths from the graph. */
+  /** UI→Worker: request click→lead trip paths scoped to the active drilldown. */
   export type TripsQueryMsgType = {
+    'drilldownConfig': DrillDownConfig.Type;
     'queryId': string;
+    'scope': DrilldownScopeType;
     'type': 'trips:query';
   };
 
@@ -675,6 +696,7 @@ export namespace Protocol {
   /** Worker→UI: experiment analysis result returned for an experiment:query. */
   export type ExperimentResultMsgType = {
     'analysis': ExperimentAnalysisType;
+    'auto'?: boolean;
     'queryId': string;
     'rows': ExperimentRowType[];
     'type': 'experiment:result';
@@ -872,6 +894,7 @@ export namespace Protocol {
     | LoadProgressMsgType
     | MyrmContextMsgType
     | MyrmIntentResultMsgType
+    | PipelineReadyMsgType
     | PreparePhaseMsgType
     | QueryErrorMsgType
     | QueryGraphResultMsgType

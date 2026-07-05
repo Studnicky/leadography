@@ -65,9 +65,14 @@ function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Ele
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function DemoDataPanel(): React.JSX.Element {
+type DemoDataPanelPropsType = {
+  readonly 'disabled'?: boolean;
+};
+
+export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): React.JSX.Element {
   const gc = useAppSelector((s) => { const result = s.genConfig; return result; });
   const isIngesting = useAppSelector((s) => {return s.variant === 'ingesting';});
+  const isLocked = disabled || isIngesting;
   const palette = useAppSelector((s) => {const result = s.palette;
     return result;});
   const dispatch = useDispatch();
@@ -102,13 +107,13 @@ export function DemoDataPanel(): React.JSX.Element {
         type='button'
         size="sm"
         className="w-full mb-3"
-        disabled={isIngesting}
+        disabled={isLocked}
         onClick={() => {
           dispatch({ 'genConfig': GenConfigEntity.GOOD_SAMPLE, 'type': 'GEN_CONFIG_CHANGE' });
           dispatch({ 'type': 'GENERATE_INGEST' });
         }}
       >
-        {isIngesting ? 'Ingesting…' : 'Try it now — load sample data'}
+        {isLocked ? 'Disabled while setup is running' : 'Try it now — add sample data'}
       </Button>
 
       <_Advanced>
@@ -118,7 +123,7 @@ export function DemoDataPanel(): React.JSX.Element {
             values={gc.selections.map(s => { const result = s.platform; return result; })}
             onChange={handlePlatformChange}
             placeholder='Select platforms…'
-            disabled={isIngesting}
+            disabled={isLocked}
           />
           <div className="space-y-1.5 mt-1.5">
             {PLATFORMS.map(p => {
@@ -137,7 +142,7 @@ export function DemoDataPanel(): React.JSX.Element {
                     value={sel.format}
                     onValueChange={(v) => { handleFormat(p.id, v as FileFormat.Type); }}
                   >
-                    <SelectTrigger size="sm" disabled={isIngesting} className="w-24 type-label">
+                    <SelectTrigger size="sm" disabled={isLocked} className="w-24 type-label">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -148,7 +153,7 @@ export function DemoDataPanel(): React.JSX.Element {
                     type='number'
                     min={1}
                     value={sel.weightPct}
-                    disabled={isIngesting}
+                    disabled={isLocked}
                     className="w-14 h-8 type-value"
                     onChange={e => { handleWeight(p.id, Number(e.target.value)); }}
                   />
@@ -174,7 +179,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={MAX_COUNT}
               step={500}
               value={gc.count}
-              disabled={isIngesting}
+                    disabled={isLocked}
               aria-label='Total rows'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'count': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -191,7 +196,7 @@ export function DemoDataPanel(): React.JSX.Element {
               min={0}
               max={2147483647}
               value={gc.seed}
-              disabled={isIngesting}
+            disabled={isLocked}
               className="w-full h-8 type-value"
               onChange={e => { dispatch({ 'genConfig': { 'seed': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
             />
@@ -202,7 +207,7 @@ export function DemoDataPanel(): React.JSX.Element {
             <Checkbox
               id="gzip"
               checked={gc.gzip}
-              disabled={isIngesting}
+              disabled={isLocked}
               onCheckedChange={(checked) => { dispatch({ 'genConfig': { 'gzip': checked === true }, 'type': 'GEN_CONFIG_CHANGE' }); }}
             />
             <Label htmlFor="gzip" className="type-label">Gzip output</Label>
@@ -218,7 +223,7 @@ export function DemoDataPanel(): React.JSX.Element {
               values={gc.targetCountries}
               onChange={(values) => { dispatch({ 'genConfig': { 'targetCountries': values }, 'type': 'GEN_CONFIG_CHANGE' }); }}
               placeholder='Any country (mixed)'
-              disabled={isIngesting}
+              disabled={isLocked}
             />
           </div>
 
@@ -236,7 +241,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={1}
               step={0.05}
               value={gc.geoClusterProb}
-              disabled={isIngesting}
+              disabled={isLocked}
               aria-label='Geo cluster probability'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'geoClusterProb': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -257,7 +262,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={1}
               step={0.05}
               value={gc.geoTierBias}
-              disabled={isIngesting}
+              disabled={isLocked}
               aria-label='Geo tier bias'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'geoTierBias': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -278,7 +283,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={5}
               step={0.05}
               value={gc.anchorJitterDeg}
-              disabled={isIngesting}
+              disabled={isLocked}
               aria-label='Anchor jitter in degrees'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'anchorJitterDeg': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -302,7 +307,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={1}
               step={0.05}
               value={[gc.emptyRateMin, gc.emptyRateMax]}
-              disabled={isIngesting}
+              disabled={isLocked}
               onValueChange={(values) => {
                 const emptyRateMin = values[0] ?? gc.emptyRateMin;
                 const emptyRateMax = values[1] ?? gc.emptyRateMax;
@@ -327,7 +332,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={90}
               step={1}
               value={Math.round((gc.blankFillRate ?? 0.1) * 100)}
-              disabled={isIngesting}
+              disabled={isLocked}
               aria-label='Blank fill rate'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'blankFillRate': Number(e.target.value) / 100 }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -348,7 +353,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={1}
               step={0.01}
               value={gc.approvalRateTierA}
-              disabled={isIngesting}
+              disabled={isLocked}
               aria-label='Approval rate tier A (US)'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'approvalRateTierA': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -368,7 +373,7 @@ export function DemoDataPanel(): React.JSX.Element {
               max={1}
               step={0.01}
               value={gc.approvalRateTierB}
-              disabled={isIngesting}
+              disabled={isLocked}
               aria-label='Approval rate tier B (CA/GB/AU)'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'approvalRateTierB': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -435,7 +440,7 @@ export function DemoDataPanel(): React.JSX.Element {
           variant="outline"
           size="sm"
           className="flex-1"
-          disabled={isIngesting || gc.selections.length === 0 || gc.count === 0}
+              disabled={isLocked || gc.selections.length === 0 || gc.count === 0}
           onClick={() => { dispatch({ 'type': 'GENERATE_DOWNLOAD' }); }}
         >
           Download
@@ -444,7 +449,7 @@ export function DemoDataPanel(): React.JSX.Element {
           type='button'
           size="sm"
           className="flex-1"
-          disabled={isIngesting || gc.selections.length === 0 || gc.count === 0}
+          disabled={isLocked || gc.selections.length === 0 || gc.count === 0}
           onClick={() => { dispatch({ 'type': 'GENERATE_INGEST' }); }}
         >
           {isIngesting ? 'Ingesting…' : 'Gen & Ingest'}

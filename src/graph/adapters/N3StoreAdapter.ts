@@ -187,6 +187,12 @@ class TripleIndex {
     this.#byPredicateObject.delete(graphKey);
   }
 
+  clearAll(): void {
+    this.#bySubject.clear();
+    this.#byPredicate.clear();
+    this.#byPredicateObject.clear();
+  }
+
   bySubject(graphKey: string, subjectValue: string): readonly RdfTripleType[] | undefined {
     const result = this.#bySubject.get(graphKey)?.get(subjectValue);
     return result;
@@ -286,11 +292,19 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
     }
   }
 
+  public replaceQuads(quads: readonly Quad[]): void {
+    const existing = this.store.getQuads(null, null, null, null);
+    if (existing.length > 0) {
+      this.store.removeQuads(existing);
+    }
+    this.index.clearAll();
+    this.addQuads(quads);
+  }
+
   public async addTriples(
     triples: readonly RdfTripleType[],
     options?: QueryOptionsType
   ): Promise<ModificationResultType> {
-    await Promise.resolve();
     const graph = options?.graph !== undefined
       ? DataFactory.namedNode(options.graph)
       : DataFactory.defaultGraph();
@@ -307,7 +321,6 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
   }
 
   public async connect(): Promise<OperationResultType> {
-    await Promise.resolve();
     this.connected = true;
     return { 'data': null, 'error': null, 'operationCount': 0, 'success': true };
   }
@@ -320,7 +333,6 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
   }
 
   public async disconnect(): Promise<OperationResultType> {
-    await Promise.resolve();
     this.connected = false;
     return { 'data': null, 'error': null, 'operationCount': 0, 'success': true };
   }
@@ -372,7 +384,6 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
   }
 
   public async healthCheck(): Promise<OperationResultType> {
-    await Promise.resolve();
     return { 'data': null, 'error': null, 'operationCount': 0, 'success': this.connected };
   }
 
@@ -380,7 +391,6 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
     payload: string,
     _options?: QueryOptionsType
   ): Promise<ModificationResultType> {
-    await Promise.resolve();
     try {
       const parser = new Parser({ 'format': 'N-Quads' });
       const quads = parser.parse(payload);

@@ -47,7 +47,7 @@ const LOADING_OVERLAY_STYLE: React.CSSProperties = {
 const FOCUS_DURATION_MS = 300;
 const FOCUS_ZOOM = 4;
 
-export function GraphExplorer(): React.JSX.Element {
+export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: boolean }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const { drilldownConfig, drilldownScope, graphFocusRequest, groupBy, palette, 'pockets': pocketsMap, 'stagePhase': stagePhase } = useAppSelector(
     (s) => {return {
@@ -74,6 +74,10 @@ export function GraphExplorer(): React.JSX.Element {
       return result; },
     [drilldownConfig, groupBy]
   );
+  const activeDateWindow = useMemo(
+    () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
+    [drilldownConfig]
+  );
   const graphFilterSignature = useMemo(
     () => { const result = `${DrilldownScope.signature(graphDrilldownScope)}:${JSON.stringify(graphDrilldownConfig)}`;
       return result; },
@@ -87,10 +91,27 @@ export function GraphExplorer(): React.JSX.Element {
   graphDrilldownScopeRef.current = graphDrilldownScope;
   const groupByRef = useRef(groupBy);
   groupByRef.current = groupBy;
-  const stageController = useStageController();
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
+  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
+  useEffect(() => {
+    if (activeDateWindow.start === null || activeDateWindow.end === null) {
+      setWindowedDensities(null);
+      return undefined;
+    }
+    const start = activeDateWindow.start;
+    const end = activeDateWindow.end;
+    const timer = setTimeout(() => {
+      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
+        .then((result) => { setWindowedDensities(result.densities); })
+        .catch(() => { /* keep the last-known graph windowed pockets on error */ });
+    }, 400);
+    return () => { clearTimeout(timer); };
+  }, [activeDateWindow]);
+  const stageController = useStageController();
+  const isLockedRef = useRef(false);
+  isLockedRef.current = isLocked;
 
   const [version, setVersion] = useState(0);
   const modelRef = useRef<GraphModel>(GraphModel.fromPockets([]));
@@ -121,8 +142,16 @@ export function GraphExplorer(): React.JSX.Element {
   // The graph consumes the same drilldown scope as the map; pocket nodes are
   // the source of truth for which graph edges can render.
   const pockets = useMemo(
-    () => { const result = PocketLayerSelection.apply(Array.from(pocketsMap.values()), drilldownScope); return result; },
-    [drilldownScope, pocketsMap]
+    () => {
+      const scopeFiltered = PocketLayerSelection.apply(Array.from(pocketsMap.values()), drilldownScope);
+      if (windowedDensities === null) {
+        return scopeFiltered;
+      }
+      const activePocketIds = new Set(windowedDensities.map((pocket) => { return pocket.pocketId; }));
+      const result = scopeFiltered.filter((pocket) => { return activePocketIds.has(pocket.pocketId); });
+      return result;
+    },
+    [drilldownScope, pocketsMap, windowedDensities]
   );
 
   const graphArgs = (entityIri: string, depth: number): Omit<Protocol.GraphQueryMsgType, 'queryId' | 'type'> => {
@@ -275,8 +304,9 @@ export function GraphExplorer(): React.JSX.Element {
   useEffect(() => {
     const graph = cosmosState?.graph;
     if (graph === undefined) {return;}
-    graph.setConfigPartial({
+      graph.setConfigPartial({
       'onPointClick': (index) => {
+        if (isLockedRef.current) { return; }
         const node = metaRef.current[index];
         if (node === undefined) {return;}
 
@@ -297,6 +327,7 @@ export function GraphExplorer(): React.JSX.Element {
           ? (pocketsMapRef.current.get(node.pocketId)?.sampleIris[0] ?? node.pocketId)
           : node.iri;
 
+        if (isLockedRef.current) { return; }
         if (seed === '' || expandedIris.current.has(seed)) {return;}
         expandedIris.current.add(seed);
 

@@ -28,6 +28,7 @@ import { MemoryVFS } from 'wa-sqlite/src/examples/MemoryVFS.js';
 import type { EmbeddedItemType } from './types/EmbeddedItemType.js';
 import type { MetadataFilterType } from './types/MetadataFilterType.js';
 import type { ScoredItemType } from './types/ScoredItemType.js';
+import type { VecStoreSnapshotType } from './types/VecStoreSnapshotType.js';
 import type { VectorStoreInterface } from './types/VectorStoreInterface.js';
 
 import { SemanticError } from './errors/SemanticError.js';
@@ -111,6 +112,25 @@ function isNodeUrlModule(value: unknown): value is NodeUrlModuleType {
     && typeof value.fileURLToPath === 'function';
 }
 
+function chunkArray<T>(values: readonly T[], chunkSize: number): T[][] {
+  if (values.length === 0) {
+    return [];
+  }
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += chunkSize) {
+    chunks.push(values.slice(index, index + chunkSize));
+  }
+  return chunks;
+}
+
+function buildPlaceholders(count: number): string {
+  const placeholders: string[] = [];
+  for (let i = 0; i < count; i++) {
+    placeholders.push('?');
+  }
+  return placeholders.join(', ');
+}
+
 // ── Schema (created once on connect) ─────────────────────────────────────────
 
 const DDL_COLLECTIONS = `
@@ -134,6 +154,9 @@ const DDL_VECTORS = `
 const DDL_INDEX = `
   CREATE INDEX IF NOT EXISTS idx_vectors_col ON _vectors (collection)
 `.trim();
+
+const UPSERT_CHUNK_SIZE = 100;
+const ID_CHUNK_SIZE = 200;
 
 // ── SqliteVecStore ────────────────────────────────────────────────────────────
 
@@ -227,41 +250,62 @@ export class SqliteVecStore implements VectorStoreInterface {
         `Collection "${collection}" does not exist. Call createCollection first.`
       );
     }
-    for (const item of items) {
-      const vectorBytes = Vec.encode(item.vector);
-      const metaJson = item.metadata !== undefined
-        ? JSON.stringify(item.metadata)
-        : null;
-      await this.#exec(
-        `INSERT OR REPLACE INTO _vectors
-           (collection, id, vector, text, metadata)
-         VALUES (?, ?, ?, ?, ?)`,
-        [collection, item.id, vectorBytes, item.text ?? null, metaJson]
-      );
-    }
+    const chunks = chunkArray(items, UPSERT_CHUNK_SIZE);
+    await this.#runInTransaction(async () => {
+      for (const chunk of chunks) {
+        const params: (null | number | string | Uint8Array)[] = [];
+        const valuesSql: string[] = [];
+        for (const item of chunk) {
+          const vectorBytes = Vec.encode(item.vector);
+          const metaJson = item.metadata !== undefined
+            ? JSON.stringify(item.metadata)
+            : null;
+          valuesSql.push('(?, ?, ?, ?, ?)');
+          params.push(collection, item.id, vectorBytes, item.text ?? null, metaJson);
+        }
+        await this.#exec(
+          `INSERT OR REPLACE INTO _vectors
+             (collection, id, vector, text, metadata)
+           VALUES ${valuesSql.join(', ')}`,
+          params
+        );
+      }
+    });
   }
 
   async delete(collection: string, ids: readonly string[]): Promise<void> {
     if (!(await this.#collectionExists(collection))) {
       throw SemanticError.create(`Collection "${collection}" does not exist.`);
     }
-    for (const id of ids) {
-      await this.#exec(
-        'DELETE FROM _vectors WHERE collection = ? AND id = ?',
-        [collection, id]
-      );
-    }
+    const chunks = chunkArray(ids, ID_CHUNK_SIZE);
+    await this.#runInTransaction(async () => {
+      for (const chunk of chunks) {
+        const params: (null | number | string | Uint8Array)[] = [collection, ...chunk];
+        await this.#exec(
+          `DELETE FROM _vectors
+           WHERE collection = ? AND id IN (${buildPlaceholders(chunk.length)})`,
+          params
+        );
+      }
+    });
   }
 
   async existingIds(collection: string, ids: readonly string[]): Promise<ReadonlySet<string>> {
     if (!(await this.#collectionExists(collection))) {return new Set<string>();}
+    if (ids.length === 0) {return new Set<string>();}
     const found = new Set<string>();
-    for (const id of ids) {
+    for (const chunk of chunkArray(ids, ID_CHUNK_SIZE)) {
       const result = await this.#exec(
-        'SELECT 1 FROM _vectors WHERE collection = ? AND id = ? LIMIT 1',
-        [collection, id]
+        `SELECT id FROM _vectors
+         WHERE collection = ? AND id IN (${buildPlaceholders(chunk.length)})`,
+        [collection, ...chunk]
       );
-      if (result.rows.length > 0) {found.add(id);}
+      for (const row of result.rows) {
+        const rowId = row[0];
+        if (typeof rowId === 'string') {
+          found.add(rowId);
+        }
+      }
     }
     return found;
   }
@@ -338,19 +382,18 @@ export class SqliteVecStore implements VectorStoreInterface {
       return new Map();
     }
 
-    const placeholders = ids.map(() => { const result = '?';
-      return result; }).join(', ');
-    const result = await this.#exec(
-      `SELECT id, vector FROM _vectors WHERE collection = ? AND id IN (${placeholders})`,
-      [collection, ...ids]
-    );
-
     const queryVectors = new Map<string, Float32Array>();
-    for (const row of result.rows) {
-      const rowId = row[0];
-      const blobVal = row[1];
-      if (typeof rowId !== 'string' || !(blobVal instanceof Uint8Array)) { continue; }
-      queryVectors.set(rowId, Vec.decode(blobVal));
+    for (const chunk of chunkArray(ids, ID_CHUNK_SIZE)) {
+      const result = await this.#exec(
+        `SELECT id, vector FROM _vectors WHERE collection = ? AND id IN (${buildPlaceholders(chunk.length)})`,
+        [collection, ...chunk]
+      );
+      for (const row of result.rows) {
+        const rowId = row[0];
+        const blobVal = row[1];
+        if (typeof rowId !== 'string' || !(blobVal instanceof Uint8Array)) { continue; }
+        queryVectors.set(rowId, Vec.decode(blobVal));
+      }
     }
 
     const allRows = await this.#fetchAll(collection);
@@ -373,6 +416,35 @@ export class SqliteVecStore implements VectorStoreInterface {
     return output;
   }
 
+  async serialize(): Promise<VecStoreSnapshotType> {
+    const collections = await this.#exec(
+      'SELECT name, dimensions FROM _collections ORDER BY name',
+      []
+    );
+    const snapshotCollections: Record<string, VecStoreSnapshotType['collections'][string]> = {};
+    for (const row of collections.rows) {
+      const name = row[0];
+      const dimensions = row[1];
+      if (typeof name !== 'string' || typeof dimensions !== 'number') {
+        continue;
+      }
+      const items = await this.#fetchAll(name);
+      snapshotCollections[name] = {
+        'dimensions': dimensions,
+        'items': items.map((item) => {
+          const snap = {
+            'id': item.id,
+            'vector': Array.from(item.vector),
+            ...(item.text !== undefined ? { 'text': item.text } : {}),
+            ...(item.metadata !== undefined ? { 'metadata': item.metadata } : {})
+          };
+          return snap;
+        })
+      };
+    }
+    return { 'collections': snapshotCollections };
+  }
+
   // ── Private helpers ─────────────────────────────────────────────────────────
 
   #requireDb(): { readonly 'db': number; readonly 'sqlite3': SQLiteAPI } {
@@ -391,6 +463,23 @@ export class SqliteVecStore implements VectorStoreInterface {
     const { db, sqlite3 } = this.#requireDb();
     const raw = await sqlite3.execWithParams(db, sql, [...params]);
     return { 'columns': raw.columns, 'rows': raw.rows as unknown[][] };
+  }
+
+  async #runInTransaction<T>(operation: () => Promise<T>): Promise<T> {
+    const { db, sqlite3 } = this.#requireDb();
+    await sqlite3.exec(db, 'BEGIN IMMEDIATE');
+    try {
+      const result = await operation();
+      await sqlite3.exec(db, 'COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        await sqlite3.exec(db, 'ROLLBACK');
+      } catch {
+        // Ignore rollback failures and rethrow the original error.
+      }
+      throw error;
+    }
   }
 
   async #collectionExists(name: string): Promise<boolean> {

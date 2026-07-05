@@ -84,7 +84,7 @@ class WorkerMsgToEvent {
       return { 'hits': msg.hits, 'queryId': msg.queryId, 'type': 'SEMANTIC_RESULT' };
     }
     if (msg.type === 'insight:result') {
-      return { 'columns': msg.columns, 'queryId': msg.queryId, 'ready': msg.ready, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
+      return { 'auto': msg.auto, 'columns': msg.columns, 'preset': msg.preset, 'queryId': msg.queryId, 'ready': msg.ready, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
     }
     if (msg.type === 'insight:catalog') {
       return { 'presets': msg.presets, 'queryId': msg.queryId, 'type': 'INSIGHT_CATALOG' };
@@ -104,7 +104,12 @@ class WorkerMsgToEvent {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'LOAD_PROGRESS' };
     }
     if (msg.type === 'load:complete') {
-      return { 'recordCount': msg.recordCount, 'sampleCount': msg.sampleCount, 'type': 'LOAD_COMPLETE' };
+      return {
+        'dateWindow': msg.dateWindow,
+        'recordCount': msg.recordCount,
+        'sampleCount': msg.sampleCount,
+        'type': 'LOAD_COMPLETE'
+      };
     }
     if (msg.type === 'reify:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'REIFY_PROGRESS' };
@@ -114,6 +119,9 @@ class WorkerMsgToEvent {
     }
     if (msg.type === 'embed:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'EMBED_PROGRESS' };
+    }
+    if (msg.type === 'pipeline:ready') {
+      return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
     }
     if (msg.type === 'embed:complete') {
       return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
@@ -157,7 +165,7 @@ class WorkerMsgToEvent {
       return { 'anomalies': msg.anomalies, 'type': 'ANOMALIES_DETECTED' };
     }
     if (msg.type === 'experiment:result') {
-      return { 'analysis': msg.analysis, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
+      return { 'analysis': msg.analysis, 'auto': msg.auto, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
     }
     if (msg.type === 'myrm:context') {
       return { 'turns': msg.turns, 'type': 'MYRM_CONTEXT' };
@@ -172,10 +180,14 @@ export class AppRuntime {
   private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
   private readonly _queryClient: WorkerQueryClient;
   private readonly _worker: WorkerClient;
+  private _drilldownSignature: string | null;
+  private _stateUnsubscribe: (() => void) | null;
   private _started: boolean;
 
   constructor() {
     this._started = false;
+    this._drilldownSignature = null;
+    this._stateUnsubscribe = null;
     const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
     this._bus = new LoggingEventBus<AppBusTopicMapType>(logger);
     this._worker = new WorkerClient();
@@ -196,6 +208,24 @@ export class AppRuntime {
     }
     this._started = true;
     this._interpreter.start();
+    this._stateUnsubscribe = this._interpreter.subscribe((state) => {
+      const nextSignature = AppRuntime.#drilldownSignature(state);
+      if (this._drilldownSignature === null) {
+        this._drilldownSignature = nextSignature;
+        return;
+      }
+      if (nextSignature === this._drilldownSignature) {
+        return;
+      }
+      this._drilldownSignature = nextSignature;
+
+      if (state.timeline !== null || state.timelineStatus.status === 'loading') {
+        void this.dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
+      }
+      if (state.tripsVisible) {
+        void this.dispatch({ 'queryId': `trips-${Date.now()}`, 'type': 'REQUEST_TRIPS' });
+      }
+    });
 
     // Bridge bus → machine. send() is async — errors from the interpreter's
     // drain are caught here so a single bad reducer can't permanently lock the
@@ -251,6 +281,10 @@ export class AppRuntime {
   }
 
   stop(): void {
+    if (this._stateUnsubscribe !== null) {
+      this._stateUnsubscribe();
+      this._stateUnsubscribe = null;
+    }
     this._interpreter.stop();
     this._worker.terminate();
   }
@@ -322,6 +356,9 @@ export class AppRuntime {
         const llmConfig = await LlmProvider.resolveConfig();
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
+        if (llmConfig !== null) {
+          this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+        }
         // F-PERF-12: generation is independent per platform — run all exports
         // concurrently instead of one-at-a-time. The worker sends below stay
         // sequential and in plan order: overlapping 'upload' messages would
@@ -357,9 +394,6 @@ export class AppRuntime {
           if (item === undefined || exp === undefined) { continue; }
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
-          if (llmConfig !== null) {
-            this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
-          }
           this._worker.send({ 'file': file, 'type': 'upload', 'uploadId': uploadId });
         }
       },
@@ -388,7 +422,7 @@ export class AppRuntime {
         const { StreamDownload } = await import('../io/StreamDownload.js');
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
-        for (const item of plan) {
+        const tasks = plan.map((item) => {
           const stream = Generators.stream({
             'options': {
               'anchorJitterDeg': gc.anchorJitterDeg,
@@ -412,10 +446,18 @@ export class AppRuntime {
             }
           });
           const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': gc.gzip, 'platform': item.platform });
-          await StreamDownload.save({ 'filename': filename, 'stream': stream });
-        }
+          return StreamDownload.save({ 'filename': filename, 'stream': stream });
+        });
+        await Promise.all(tasks);
       }
     };
+  }
+
+  static #drilldownSignature(state: AppStateType): string {
+    return JSON.stringify({
+      'drilldownConfig': state.drilldownConfig,
+      'drilldownScope': state.drilldownScope
+    });
   }
 
 }

@@ -26,12 +26,12 @@
  * @module
  */
 
-import type { DAGType, NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, DAGType, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
-import { DAGBuilder, Dagonizer, GatherStrategies, NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, DAGBuilder, Dagonizer, GatherStrategies, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
@@ -71,9 +71,10 @@ import { StageConfig } from './StageConfig.js';
 // ── ForcedModelNode ───────────────────────────────────────────────────────────
 
 type ForcedModelOutput = 'fallback' | 'hit';
+type ForcedModelItemType = ItemType<NormalizeFlowState>;
 
 /** Module-private: forces a specific detectedModel without coin-sort (used when `forcedModel` is set in dagOpts). */
-class ForcedModelNode extends ScalarNode<NormalizeFlowState, ForcedModelOutput> {
+class ForcedModelNode extends MonadicNode<NormalizeFlowState, ForcedModelOutput> {
   override readonly name = 'detect-model';
   override readonly outputs: readonly ForcedModelOutput[] = ['fallback', 'hit'];
 
@@ -88,13 +89,26 @@ class ForcedModelNode extends ScalarNode<NormalizeFlowState, ForcedModelOutput> 
     this.#model = model;
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
+  static #route(hitItems: readonly ForcedModelItemType[]): RoutedBatchType<ForcedModelOutput, NormalizeFlowState> {
+    return hitItems.length > 0
+      ? RoutedBatchBuilder.from([['hit', DagonizerBatch.from(hitItems)]])
+      : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<ForcedModelOutput>> {
-    await Promise.resolve();
-    state.detectedModel = this.#model;
-    return NodeOutputBuilder.of('hit');
+  ): Promise<RoutedBatchType<ForcedModelOutput, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
+    }
+
+    const hitItems: ForcedModelItemType[] = [];
+    for (const item of batch) {
+      item.state.detectedModel = this.#model;
+      hitItems.push(item);
+    }
+    return ForcedModelNode.#route(hitItems);
   }
 }
 

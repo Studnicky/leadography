@@ -1,29 +1,17 @@
 /**
  * VectorSinkNode — settles canonical records into the vector store.
  *
- * Two embedding paths, selected by whether a pipeline bus is wired:
- *
- *   Bus present (REQ-EMBED-1): publishes `entity:settled` with the pre-computed
- *     embedding text and returns immediately. The embedding subscriber handles
- *     embed + upsert off the per-row critical path — truly non-blocking.
- *     Callers must await `services.bus.drain()` after the DAG run to ensure
- *     all pending embeddings complete before querying the vector store.
- *
- *   No bus (headless / tests): embeds and upserts inline. This is the
- *     degradation path used when no bus subscriber is wired. Blocking, but
- *     correct for test and server-side scenarios where bus lifecycle is unset.
- *
- * Incremental: EmbedInputHash detects unchanged records and skips the
- * embedder call (REQ-EMBED-4). Hash cache is per node-instance (survives
- * within a worker session; resets on worker restart — acceptable for demo).
+ * Batch-native execution keeps the batch intact, computes embeddings once per
+ * surviving item, and routes the original `ItemType`s through the framework's
+ * batch builders.
  *
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { EventBus } from '@studnicky/event-bus';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { PipelineBusTopicMapType } from '../../dags/services/PipelineBusTopicMap.js';
@@ -34,7 +22,14 @@ import { EmbedInputHash } from '../../semantic/EmbedInputHash.js';
 
 type Output = 'indexed' | 'skipped';
 
-export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
+type PreparedItemType = {
+  readonly 'hash': string;
+  readonly 'iri': string;
+  readonly 'item': ItemType<GraphioRowState>;
+  readonly 'text': string;
+};
+
+export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
   readonly name = 'graphio:vector-sink';
   readonly outputs = ['indexed', 'skipped'] as const;
 
@@ -91,69 +86,98 @@ export class VectorSinkNode extends ScalarNode<GraphioRowState, Output> {
     return result;
   }
 
-  protected async executeOne(
-    state: GraphioRowState,
+  static #route(
+    indexedItems: readonly ItemType<GraphioRowState>[],
+    skippedItems: readonly ItemType<GraphioRowState>[]
+  ): RoutedBatchType<Output, GraphioRowState> {
+    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
+    if (indexedItems.length > 0) {
+      entries.push(['indexed', DagonizerBatch.from(indexedItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<GraphioRowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    const { canonicalRecord, enrichment, recordIri } = state;
-    if (canonicalRecord === null || recordIri === null) {
-      return NodeOutputBuilder.of('skipped');
+  ): Promise<RoutedBatchType<Output, GraphioRowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const embRecord = this.#buildEmbRecord(canonicalRecord);
-    const provenanceTypes = this.#buildProvenanceTypes(enrichment);
-    const renderArgs: EmbeddingText.RenderArgsType = provenanceTypes !== undefined
-      ? { 'provenanceTypes': provenanceTypes, 'record': embRecord }
-      : { 'record': embRecord };
-    const embeddingText = EmbeddingText.render(renderArgs);
-    const hash = EmbedInputHash.of({ 'embeddingText': embeddingText });
+    const skippedItems: ItemType<GraphioRowState>[] = [];
+    const prepared: PreparedItemType[] = [];
+    const collection = this.#services.config.vectorCollection;
 
-    // Skip unchanged records (hash cache hit)
-    if (this.#hashCache.get(recordIri) === hash) {
-      return NodeOutputBuilder.of('skipped');
+    for (const item of batch) {
+      const state = item.state;
+      const { canonicalRecord, enrichment, recordIri } = state;
+      if (canonicalRecord === null || recordIri === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const embRecord = this.#buildEmbRecord(canonicalRecord);
+      const provenanceTypes = this.#buildProvenanceTypes(enrichment);
+      const renderArgs: EmbeddingText.RenderArgsType = provenanceTypes !== undefined
+        ? { 'provenanceTypes': provenanceTypes, 'record': embRecord }
+        : { 'record': embRecord };
+      const embeddingText = EmbeddingText.render(renderArgs);
+      const hash = EmbedInputHash.of({ 'embeddingText': embeddingText });
+      if (this.#hashCache.get(recordIri) === hash) {
+        skippedItems.push(item);
+        continue;
+      }
+      prepared.push({ 'hash': hash, 'iri': recordIri, 'item': item, 'text': embeddingText });
     }
 
-    // Bus-driven path: publish entity:settled and return immediately.
-    // The embedding subscriber handles embed + upsert off the per-row critical path.
-    // Callers must await services.bus.drain() after the DAG run to ensure
-    // all pending embeddings complete before querying the vector store.
+    if (prepared.length === 0) {
+      return RoutedBatchBuilder.of('skipped', DagonizerBatch.from(skippedItems));
+    }
+
     if (this.#bus !== undefined) {
-      await this.#bus.publish('entity:settled', { 'iri': recordIri, 'text': embeddingText, 'type': 'item' });
-      this.#hashCache.set(recordIri, hash);
-      return NodeOutputBuilder.of('indexed');
+      for (const preparedItem of prepared) {
+        await this.#bus.publish('entity:settled', {
+          'iri': preparedItem.iri,
+          'text': preparedItem.text,
+          'type': 'item'
+        });
+        this.#hashCache.set(preparedItem.iri, preparedItem.hash);
+      }
+      return VectorSinkNode.#route(prepared.map((preparedItem) => { return preparedItem.item; }), skippedItems);
     }
 
-    // Inline path (no bus): headless mode and tests without a wired bus.
-    // Embeds and upserts synchronously — correct but blocking per row.
-
-    // Lazy initialization
     if (!this.#initialized) {
       try {
         await this.#services.vecStore.connect();
-        await this.#services.vecStore.createCollection(
-          this.#services.config.vectorCollection,
-          this.#services.embedder.dimensions
-        );
+        await this.#services.vecStore.createCollection(collection, this.#services.embedder.dimensions);
         this.#initialized = true;
       } catch {
-        return NodeOutputBuilder.of('skipped');
+        return VectorSinkNode.#route(
+          [],
+          [...skippedItems, ...prepared.map((preparedItem) => { return preparedItem.item; })]
+        );
       }
     }
 
-    const numbers = await this.#services.embedder.embed(embeddingText);
-    const vector = new Float32Array(numbers);
+    const vectors = await this.#services.embedder.embedBatch(prepared.map((preparedItem) => { return preparedItem.text; }));
+    const items = prepared.map((preparedItem, index) => {
+      const numbers = vectors[index];
+      return {
+        'id': preparedItem.iri,
+        'metadata': { 'recordIri': preparedItem.iri },
+        'text': preparedItem.text,
+        'vector': new Float32Array(numbers ?? [])
+      };
+    });
+    await this.#services.vecStore.upsert(collection, items);
+    for (const preparedItem of prepared) {
+      this.#hashCache.set(preparedItem.iri, preparedItem.hash);
+    }
 
-    await this.#services.vecStore.upsert(this.#services.config.vectorCollection, [
-      {
-        'id': recordIri,
-        'metadata': { 'recordIri': recordIri },
-        'text': embeddingText,
-        'vector': vector
-      }
-    ]);
-
-    this.#hashCache.set(recordIri, hash);
-
-    return NodeOutputBuilder.of('indexed');
+    return VectorSinkNode.#route(prepared.map((preparedItem) => { return preparedItem.item; }), skippedItems);
   }
 }

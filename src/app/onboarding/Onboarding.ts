@@ -1,12 +1,14 @@
 /**
- * Onboarding — persistent onboarding state for the Myrm-driven guided tour.
+ * Onboarding — persistent onboarding state for the platform tour.
  *
  * Stores `{ complete: boolean, step: number }` in localStorage via PersistedStore.
  * Deterministic; no LLM dependency.
  *
  * API:
- *   Onboarding.state()     — current persisted state (or fresh defaults when absent)
- *   Onboarding.isComplete() — true when the user has finished or skipped the tour
+ *   Onboarding.state()     — current persisted state (or fresh defaults when
+ *     absent)
+ *   Onboarding.isComplete() — true when the user has finished or skipped the
+ *     tour
  *   Onboarding.advance()   — increment the step counter and persist
  *   Onboarding.complete()  — mark the tour complete and persist
  *   Onboarding.reset()     — clear all onboarding state (for dev/test)

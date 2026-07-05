@@ -267,6 +267,24 @@ export class Kalman {
   }
 
   /**
+   * Process a complete series and return only the maximum absolute spike score.
+   *
+   * This avoids materializing the full per-step state array when callers only
+   * need the strongest anomaly in the series.
+   */
+  static maxAbsSpikeOverSeries(counts: readonly number[], opts?: KalmanFilterOptionsType): number {
+    const filter = new Kalman(opts);
+    let maxAbsSpikeScore = 0;
+    for (const count of counts) {
+      const spikeScore = Math.abs(filter.update(count).spikeScore);
+      if (spikeScore > maxAbsSpikeScore) {
+        maxAbsSpikeScore = spikeScore;
+      }
+    }
+    return maxAbsSpikeScore;
+  }
+
+  /**
    * Process a single observation (bucket mention count).
    *
    * O(1) — all operations are fixed-size 3×3 matrix arithmetic.

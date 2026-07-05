@@ -1,8 +1,8 @@
 /**
- * OnboardingScript — deterministic, ordered onboarding steps for the Myrm-driven tour.
+ * OnboardingScript — deterministic, ordered onboarding steps for the platform tour.
  *
  * Derived from the README onboarding guide. Each step carries:
- *   narration   — Myrm's message for this step.
+ *   narration   — coaching message for this step.
  *   action      — factory returning AppEvents to dispatch on step entry, or null.
  *   waitForReady — when true, MyrmPanel delays "Next" until stage.phase === 'ready'.
  *
@@ -16,7 +16,7 @@
  *   3 — Drilldown controls and bottom readout
  *   4 — Anomalies tab
  *   5 — Data Gaps tab
- *   6 — Insights tab + tour-complete narration
+ *   6 — Insights + tour-complete narration
  *
  * @module
  */
@@ -34,13 +34,13 @@ const _steps: readonly OnboardingStepType[] = [
   {
     'action': null,
     'narration':
-      'Leadography is the truth layer: it shows where reported ad performance diverges from real downstream value by geography and local time. '
-      + 'Spend looks great on a dashboard — but certain geos, publishers, or dayparts quietly drain budget while delivering nothing. '
-      + 'This tour will load a demo dataset and walk you through the tools that expose those gaps.',
+      'Leadography is the platform truth layer: it shows where reported ad performance diverges from real downstream value by geography and local time. '
+      + 'Spend can look healthy, but certain geos, publishers, or dayparts quietly drain budget while delivering nothing. '
+      + 'This tour loads a demo dataset and walks through the full platform: map, drilldown, anomalies, data quality, insights, experiments, and tuning.',
     'waitForReady': false
   },
 
-  // Step 1 — Load GOOD_SAMPLE demo data
+  // Step 1 — Add GOOD_SAMPLE demo data
   {
     'action': (): AppEventType[] => {
       const good = GenConfigEntity.GOOD_SAMPLE;
@@ -50,10 +50,12 @@ const _steps: readonly OnboardingStepType[] = [
       ];
     },
     'narration':
-      'Loading a demo dataset now — Google Ads + Everflow, 5,000 records, seed 1337. '
+      'Adding a demo dataset now: Google Ads + Everflow, 5,000 records, seed 1337. '
       + 'These two platforms combine an ad spend source (clicks, impressions, cost) with an affiliate postback network (leads, approvals, payouts). '
       + 'That join is the core truth-layer claim: where reported click volume does not match approved downstream value. '
-      + 'The map will fill in as records ingest — I\'ll tell you when it\'s ready.',
+      + 'It runs a lot better on high-end hardware, but this path uses your browser so we can keep this demo accessible and chip-costs low. '
+      + 'You will see this in three phases: Load (rows are parsed and normalized), Reify (graph entities are built), then Embedding (vector index is updated). '
+      + 'The map only becomes query-ready once all three finish. I\'ll keep you posted while it runs.',
     'waitForReady': true
   },
 
@@ -69,12 +71,12 @@ const _steps: readonly OnboardingStepType[] = [
     'waitForReady': false
   },
 
-  // Step 3 — Drilldown controls and bottom readout
+  // Step 3 — Drilldown controls and current readout
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' }];},
+    'action': (): AppEventType[] => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
     'narration':
-      'The Drilldown section in the left rail controls how visual panels break a selected pocket down by dimension — device, daypart, source, publisher, offer. '
-      + 'Click any pocket on the map or in Pockets to select it, then read the grouped data in the Drilldown drawer. '
+      'The Drilldown sections in the left rail control how the app breaks a selected pocket down by dimension — scope filters, exact-value filters, and grouping order. '
+      + 'Click any pocket on the map or in Pockets to select it, then read the current drilldown in the left rail instead of a bottom drawer. '
       + 'A pocket that looks amber overall may contain a single device or daypart that is fully poisoned, hiding in the average.',
     'waitForReady': false
   },
@@ -97,16 +99,20 @@ const _steps: readonly OnboardingStepType[] = [
       'Data Gaps shows which pockets are missing key signals — no geo, no timestamp, no source tag. '
       + 'Missing signals degrade a pocket\'s score confidence. '
       + 'A "poison" verdict on an under-signaled pocket is less reliable than on a fully-signaled one. '
-      + 'Fix your feed upstream, or use this tab to identify which vendors are sending incomplete data.',
+      + 'Fix your feed upstream, or use this tab to identify which vendors are sending incomplete data. '
+      + 'That helps you narrow the search space before testing fixes.',
     'waitForReady': false
   },
 
-  // Step 6 — Insights tab + tour complete
+  // Step 6 — Insights + tour complete
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }];},
+    'action': (): AppEventType[] => {
+      return [{ 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }];
+    },
     'narration':
       'Insights runs named analytical queries across all pockets at once — rotten publishers, top sources, funnel drop-off, spend-to-approval ratio. '
-      + 'Use these to surface the macro picture before drilling into individual pockets. '
+      + 'Experiment workflows run controlled comparisons to validate changes, and Tuning lets you refine scoring, model choice, and thresholds for your dataset. '
+      + 'Use those together with insights to confirm root cause before taking action. '
       + 'Tour complete. Ask me anything: "What are the top scoring pockets?", "Show me rotten publishers.", '
       + 'or "Why is this pocket poisoned?" — I\'m here to reason over your traffic data.',
     'waitForReady': false

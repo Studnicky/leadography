@@ -22,6 +22,7 @@ import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
+import type { EntityCandidateType } from '../semantic/types/EntityCandidateType.js';
 
 import { CorrelationEntity } from '../semantic/CorrelationEntity.js';
 import { EntityCandidateIndex } from '../semantic/EntityCandidateIndex.js';
@@ -52,7 +53,16 @@ const TOP_K = 5;
 
 export namespace CorefStage {
 
+  export type PlannedBatchType = {
+    readonly 'ambiguousCount': number;
+    readonly 'batchEnd': number;
+    readonly 'sameAsCount': number;
+    readonly 'triples': readonly RdfTripleType[];
+  };
+
   export type RunInputType = {
+    'connectCandidates'?: () => Promise<void>;
+    'lookupCandidatesByIds'?: (iris: readonly string[]) => Promise<ReadonlyMap<string, readonly EntityCandidateType[]>>;
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
     /** Record IRIs already embedded into services.config.vectorCollection (EmbedStage's keywordDocs ids). */
@@ -67,8 +77,8 @@ export namespace CorefStage {
     'sameAsCount': number;
   };
 
-  export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, iris, logger, onProgress, services, 'timing': timingOpt } = input;
+  export async function* planBatches(input: RunInputType): AsyncGenerator<PlannedBatchType, RunResultType, void> {
+    const { batchSize, connectCandidates, iris, logger, lookupCandidatesByIds, onProgress, services, 'timing': timingOpt } = input;
     const timing = timingOpt ?? NoOpTiming.create();
     const { corefAmbiguousMin, corefAutoThreshold } = services.config;
 
@@ -80,9 +90,15 @@ export namespace CorefStage {
     const candidateIndex = new EntityCandidateIndex(services.embedder, services.vecStore, {
       'collection': services.config.vectorCollection
     });
+    const candidateConnect = connectCandidates ?? (() => {
+      return candidateIndex.connect();
+    });
+    const batchLookup = lookupCandidatesByIds ?? ((batchIris: readonly string[]) => {
+      return candidateIndex.findCandidatesByIds(batchIris, TOP_K);
+    });
 
     try {
-      await candidateIndex.connect();
+      await candidateConnect();
     } catch {
       return { 'ambiguousCount': 0, 'sameAsCount': 0 };
     }
@@ -103,8 +119,10 @@ export namespace CorefStage {
       }));
 
       const batchTriples: RdfTripleType[] = [];
+      let batchSameAsCount = 0;
+      let batchAmbiguousCount = 0;
       const batchIris = iris.slice(batchStart, batchEnd);
-      const candidatesByIri = await candidateIndex.findCandidatesByIds(batchIris, TOP_K);
+      const candidatesByIri = await batchLookup(batchIris);
 
       for (const iri of batchIris) {
         const candidates = candidatesByIri.get(iri) ?? [];
@@ -126,21 +144,23 @@ export namespace CorefStage {
             });
             for (const t of quadsToTriples(result.correlationQuads)) { batchTriples.push(t); }
             for (const t of quadsToTriples(result.provenanceQuads)) { batchTriples.push(t); }
-            sameAsCount++;
+            batchSameAsCount++;
           } else if (cand.score >= corefAmbiguousMin) {
-            ambiguousCount++;
+            batchAmbiguousCount++;
           }
         }
       }
 
-      if (batchTriples.length > 0) {
-        timing.event(TimingEvent.create().component('coref-stage').operation('write').status(TIMING_STATUS.START).build());
-        await services.graphStore.addTriples(batchTriples);
-        timing.event(TimingEvent.create().component('coref-stage').operation('write').status(TIMING_STATUS.COMPLETE).build());
-      }
-
+      sameAsCount += batchSameAsCount;
+      ambiguousCount += batchAmbiguousCount;
       timing.event(TimingEvent.create().component('coref-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
       onProgress({ 'processed': batchEnd, 'total': total });
+      yield {
+        'ambiguousCount': batchAmbiguousCount,
+        'batchEnd': batchEnd,
+        'sameAsCount': batchSameAsCount,
+        'triples': batchTriples
+      };
       batchStart = batchEnd;
     }
 
@@ -152,6 +172,20 @@ export namespace CorefStage {
     }));
 
     return { 'ambiguousCount': ambiguousCount, 'sameAsCount': sameAsCount };
+  }
+
+  export async function run(input: RunInputType): Promise<RunResultType> {
+    let finalResult: RunResultType = { 'ambiguousCount': 0, 'sameAsCount': 0 };
+    for await (const batch of planBatches(input)) {
+      if (batch.triples.length > 0) {
+        await input.services.graphStore.addTriples(batch.triples);
+      }
+      finalResult = {
+        'ambiguousCount': finalResult.ambiguousCount + batch.ambiguousCount,
+        'sameAsCount': finalResult.sameAsCount + batch.sameAsCount
+      };
+    }
+    return finalResult;
   }
 
 }

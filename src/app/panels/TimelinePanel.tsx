@@ -15,7 +15,8 @@ import { DualSlider } from '../ui/DualSlider.js';
 import { Spinner } from '../ui/Spinner.js';
 import { TimelineChart } from './TimelineChart.js';
 
-export function TimelinePanel(): React.JSX.Element {
+export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+  const isLocked = locked ?? false;
   const pendingPlayRef = useRef(false);
   const { playCursorMs, playState, timeline, timelineStatus } = useAppSelector(
     (s) => {return { 'playCursorMs': s.playCursorMs, 'playState': s.playState, 'timeline': s.timeline, 'timelineStatus': s.timelineStatus };},
@@ -38,7 +39,7 @@ export function TimelinePanel(): React.JSX.Element {
   if (timelineStatus.status === 'loading') {
     return (
       <MapOverlayControl embedded className='w-full min-w-0'>
-        <Spinner className='h-full items-center justify-center' label="Loading timeline…" />
+        <Spinner className='h-full items-center justify-center' label={isLocked ? 'Loading timeline (wait)…' : 'Loading timeline…'} />
       </MapOverlayControl>
     );
   }
@@ -57,9 +58,11 @@ export function TimelinePanel(): React.JSX.Element {
         <Button
           className='h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap text-[var(--foreground)]'
           onClick={() => {
+            if (isLocked) { return; }
             pendingPlayRef.current = true;
             dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
           }}
+          disabled={isLocked}
           type='button'
           variant='ghost'
         >
@@ -90,8 +93,9 @@ export function TimelinePanel(): React.JSX.Element {
       </div>
       <MapOverlayControl embedded className='w-full min-w-0'>
         <Button
+          disabled={isLocked}
           aria-label={transportLabel}
-          onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
+          onClick={() => { if (isLocked) { return; } dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
           size='icon'
           title={transportLabel}
           type='button'
@@ -100,8 +104,9 @@ export function TimelinePanel(): React.JSX.Element {
           {isPlaying ? '⏸' : '▶'}
         </Button>
         <Button
+          disabled={isLocked}
           aria-label='Stop timeline'
-          onClick={() => { dispatch({ 'type': 'STOP_PLAYBACK' }); }}
+          onClick={() => { if (isLocked) { return; } dispatch({ 'type': 'STOP_PLAYBACK' }); }}
           size='icon'
           title='Stop timeline'
           type='button'
@@ -114,11 +119,13 @@ export function TimelinePanel(): React.JSX.Element {
           max={range.maxMs}
           min={range.minMs}
           onValueChange={(values) => {
+            if (isLocked) { return; }
             const [cursorMs] = values;
             if (cursorMs !== undefined) {
               dispatch({ 'cursorMs': cursorMs, 'type': 'SEEK' });
             }
           }}
+          disabled={isLocked}
           thumbLabels={['Timeline playback position']}
           value={[playCursorMs]}
         />

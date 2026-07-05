@@ -8,6 +8,27 @@
 
 ### Fixed
 
+## [1.1.0] - 2026-07-05
+
+### Added
+
+- Product and market analysis covering attribution suites, marketing data hubs, affiliate trackers, geospatial BI tools, and Leadography's unique traffic-quality investigation wedge.
+- README goal-fit section tying the current build back to the challenge requirements and release posture.
+
+### Changed
+
+- Drilldown owns active date scoping; map, graph, timeline/trips refresh, filters, grouping, and date range all derive from the shared drilldown state instead of a separate active date-window path.
+- Myrm onboarding and ingest narration now explain staged browser-side processing while preserving map interaction during setup and ingestion.
+- Ingest and enrichment paths use batched/streamed worker handoffs more consistently for source detection, row processing, graph mutation, vector writes, and projection refreshes.
+- Side rail, bottom drawer, drilldown readout, and collapse/resize controls use the shared panel primitives and keep current readout, editable active filters/groups, and drilldown configuration in separate accordion sections.
+
+### Fixed
+
+- Completed ingest progress panels dismiss after terminal pipeline states instead of lingering after completion.
+- Duplicate drilldown-ready narration is suppressed so Myrm does not repeat the same scoped readout event.
+- Map, graph, timeline, trips, exports, charts, and panel rows respect the current drilldown scope and config.
+- Restored sidebar drag handles and added matching bottom drawer expand/collapse and resize behavior.
+
 ## [1.0.0] - 2026-06-30
 
 ### Features

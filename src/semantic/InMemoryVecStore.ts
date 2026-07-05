@@ -20,6 +20,38 @@ type CollectionDataType = {
   readonly 'items': Map<string, EmbeddedItemType>;
 };
 
+type QueryVectorType = {
+  readonly 'id': string;
+  readonly 'vector': Float32Array;
+};
+
+function cosine(a: Float32Array, b: Float32Array): number {
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const ai = a[i] ?? 0;
+    const bi = b[i] ?? 0;
+    dot += ai * bi;
+    normA += ai * ai;
+    normB += bi * bi;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom === 0 ? 0 : dot / denom;
+}
+
+function passesFilter(
+  metadata: Readonly<Record<string, boolean | number | string>> | undefined,
+  filter: MetadataFilterType | undefined
+): boolean {
+  if (filter === undefined) {return true;}
+  if (metadata === undefined) {return false;}
+  for (const key of Object.keys(filter)) {
+    if (metadata[key] !== filter[key]) {return false;}
+  }
+  return true;
+}
+
 export class InMemoryVecStore implements VectorStoreInterface {
   readonly #collections: Map<string, CollectionDataType> = new Map();
   #connected = false;
@@ -100,43 +132,13 @@ export class InMemoryVecStore implements VectorStoreInterface {
     }
     const scored: ScoredItemType[] = [];
     for (const item of col.items.values()) {
-      if (filter !== undefined) {
-        const metadata = item.metadata;
-        if (metadata === undefined) {
-          continue;
-        }
-        const filterKeys = Object.keys(filter);
-        let passes = true;
-        for (let j = 0; j < filterKeys.length; j++) {
-          const key = filterKeys[j];
-          if (key === undefined) {
-            continue;
-          }
-          if (metadata[key] !== filter[key]) {
-            passes = false;
-            break;
-          }
-        }
-        if (!passes) {
-          continue;
-        }
+      if (!passesFilter(item.metadata, filter)) {
+        continue;
       }
-      let dot = 0;
-      let normA = 0;
-      let normB = 0;
-      for (let i = 0; i < vector.length; i++) {
-        const ai = vector[i] ?? 0;
-        const bi = item.vector[i] ?? 0;
-        dot += ai * bi;
-        normA += ai * ai;
-        normB += bi * bi;
-      }
-      const denom = Math.sqrt(normA) * Math.sqrt(normB);
-      const score = denom === 0 ? 0 : dot / denom;
       scored.push({
         'id': item.id,
         'metadata': item.metadata,
-        'score': score,
+        'score': cosine(vector, item.vector),
         'text': item.text
       });
     }
@@ -176,12 +178,36 @@ export class InMemoryVecStore implements VectorStoreInterface {
       throw SemanticError.create(`Collection "${collection}" does not exist.`);
     }
     const output = new Map<string, readonly ScoredItemType[]>();
+    const queryVectors: QueryVectorType[] = [];
     for (const id of ids) {
       const stored = col.items.get(id);
       if (stored === undefined) {
         continue;
       }
-      output.set(id, await this.query(collection, stored.vector, topK, filter));
+      queryVectors.push({ 'id': id, 'vector': stored.vector });
+    }
+    if (queryVectors.length === 0) {
+      return output;
+    }
+
+    const items = [...col.items.values()];
+    for (const queryVector of queryVectors) {
+      const scored: ScoredItemType[] = [];
+      for (const item of items) {
+        if (!passesFilter(item.metadata, filter)) {
+          continue;
+        }
+        scored.push({
+          'id': item.id,
+          'metadata': item.metadata,
+          'score': cosine(queryVector.vector, item.vector),
+          'text': item.text
+        });
+      }
+      scored.sort((a, b) => {
+        return b.score - a.score;
+      });
+      output.set(queryVector.id, scored.slice(0, topK));
     }
     return output;
   }

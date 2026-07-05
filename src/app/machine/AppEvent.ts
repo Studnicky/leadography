@@ -80,13 +80,13 @@ export type AppEventType =
   /** A projection's query failed in the worker (F-U-8) — see `ProjectionStatusType`. */
   | { 'message': string; 'projection': ProjectionKeyType; 'queryId': string; 'type': 'QUERY_ERROR'; }
   | { 'hits': Protocol.SemanticHitType[]; 'queryId': string; 'type': 'SEMANTIC_RESULT'; }
-  | { 'columns': string[]; 'queryId': string; 'ready': boolean; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
+  | { 'auto'?: boolean; 'columns': string[]; 'preset': string; 'queryId': string; 'ready': boolean; 'rows': Protocol.InsightRowType[]; 'type': 'INSIGHT_RESULT'; }
   | { 'presets': Protocol.PresetSummaryType[]; 'queryId': string; 'type': 'INSIGHT_CATALOG'; }
   | { 'type': 'CLEARED' }
   | { 'gaps': DataGap.Type[]; 'globalWarnings': string[]; 'lowSamplePocketIds': string[]; 'type': 'DATA_GAPS'; }
   // ── Stage events ────────────────────────────────────────────────────────────
   | { 'processed': number; 'total': number | undefined; 'type': 'LOAD_PROGRESS'; }
-  | { 'recordCount': number; 'sampleCount': number; 'type': 'LOAD_COMPLETE'; }
+  | { 'dateWindow': { 'end': number | null; 'start': number | null } | null; 'recordCount': number; 'sampleCount': number; 'type': 'LOAD_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'REIFY_PROGRESS'; }
   | { 'entityCount': number; 'quadCount': number; 'type': 'REIFY_COMPLETE'; }
   | { 'processed': number; 'total': number; 'type': 'EMBED_PROGRESS'; }
@@ -118,7 +118,7 @@ export type AppEventType =
   | { 'id': number; 'type': 'DISMISS_TOAST'; }
   // ── Experiment events ──────────────────────────────────────────────────────
   | { 'analysis': Protocol.ExperimentAnalysisType; 'params': Protocol.ExperimentQueryParamsType; 'queryId': string; 'type': 'RUN_EXPERIMENT'; }
-  | { 'analysis': Protocol.ExperimentAnalysisType; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
+  | { 'analysis': Protocol.ExperimentAnalysisType; 'auto'?: boolean; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
   // ── Narrative events ───────────────────────────────────────────────────────
   | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
   // ── Theme events ───────────────────────────────────────────────────────────

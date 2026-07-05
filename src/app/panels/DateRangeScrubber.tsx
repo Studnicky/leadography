@@ -62,12 +62,32 @@ class DateRange {
   }
 }
 
-export function DateRangeScrubber(): React.JSX.Element {
-  const { drilldownConfig, drilldownDiscovery, drilldownStatus } = useAppSelector(
+function loadedDateProperty(bounds: { 'end': number | null; 'start': number | null } | null): Protocol.DrilldownPropertyType | null {
+  if (bounds === null || bounds.start === null || bounds.end === null) {
+    return null;
+  }
+  return {
+    'bounds': {
+      'max': new Date(bounds.end).toISOString(),
+      'min': new Date(bounds.start).toISOString(),
+      'type': 'date'
+    },
+    'cardinality': 0,
+    'coverage': 1,
+    'name': 'occurredAtUtc',
+    'nullCount': 0,
+    'type': 'date'
+  };
+}
+
+export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+  const appLockedFinal = appLocked === true;
+  const { drilldownConfig, drilldownDiscovery, drilldownStatus, loadedDateWindow } = useAppSelector(
     (s) => { return {
       'drilldownConfig': s.drilldownConfig,
       'drilldownDiscovery': s.drilldownDiscovery,
-      'drilldownStatus': s.drilldownStatus
+      'drilldownStatus': s.drilldownStatus,
+      'loadedDateWindow': s.loadedDateWindow
     }; },
     shallowEqual
   );
@@ -75,10 +95,18 @@ export function DateRangeScrubber(): React.JSX.Element {
   const dateProperties = (drilldownDiscovery?.availableProperties ?? []).filter((property) => {
     return property.type === 'date' && DateRange.boundsMs(property) !== null;
   });
-  const activeProperty = DateRange.defaultProperty(dateProperties, drilldownConfig);
+  const fallbackDateProperty = loadedDateProperty(loadedDateWindow);
+  const activeProperty = DateRange.defaultProperty(
+    dateProperties.length > 0
+      ? dateProperties
+      : fallbackDateProperty === null
+        ? []
+        : [fallbackDateProperty],
+    drilldownConfig
+  );
   const sliderValue = activeProperty === null ? null : DateRange.currentValue(drilldownConfig, activeProperty);
   const [localValue, setLocalValue] = React.useState<[number, number] | null>(sliderValue);
-  const disabled = activeProperty === null || sliderValue === null || drilldownStatus.status === 'loading';
+  const disabled = appLockedFinal || activeProperty === null || sliderValue === null || drilldownStatus.status === 'loading';
 
   React.useEffect(() => {
     setLocalValue((current) => {

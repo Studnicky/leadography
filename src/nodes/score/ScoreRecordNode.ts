@@ -16,9 +16,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
@@ -33,7 +33,9 @@ type Output = 'error' | 'scored' | 'skip';
 
 // ── Node ──────────────────────────────────────────────────────────────────────
 
-export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
+type RoutedItemType = ItemType<NormalizeFlowState>;
+
+export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
 
   override readonly name = 'score-record';
   override readonly outputs: readonly Output[] = ['error', 'scored', 'skip'];
@@ -53,81 +55,107 @@ export class ScoreRecordNode extends ScalarNode<NormalizeFlowState, Output> {
     };
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
+  static #route(scoredItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[], errorItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
+    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
+    if (errorItems.length > 0) {
+      entries.push(['error', DagonizerBatch.from(errorItems)]);
+    }
+    if (scoredItems.length > 0) {
+      entries.push(['scored', DagonizerBatch.from(scoredItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skip', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
-
-    const canonicalRecord = state.canonicalRecord;
-    if (canonicalRecord === null) {
-      return NodeOutputBuilder.of('skip');
+  ): Promise<RoutedBatchType<Output, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const decodeOutcome = state.decodeOutcome;
-    const enrichment = state.enrichment;
-    const platform = state.detectedModel ?? 'unknown';
-    const recordIri = state.recordIri;
+    const scoredItems: RoutedItemType[] = [];
+    const skippedItems: RoutedItemType[] = [];
+    const errorItems: RoutedItemType[] = [];
 
-    const recordType = decodeOutcome?.ok === true ? decodeOutcome.recordType : null;
+    for (const item of batch) {
+      const state = item.state;
+      const canonicalRecord = state.canonicalRecord;
+      if (canonicalRecord === null) {
+        skippedItems.push(item);
+        continue;
+      }
 
-    if (recordType === null) {
-      return NodeOutputBuilder.of('skip');
+      const decodeOutcome = state.decodeOutcome;
+      const enrichment = state.enrichment;
+      const platform = state.detectedModel ?? 'unknown';
+      const recordIri = state.recordIri;
+      const recordType = decodeOutcome?.ok === true ? decodeOutcome.recordType : null;
+
+      if (recordType === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordType);
+      const { 'campaignIdFacet': campaignIdFacet, 'dimensionKey': dimensionKey, 'offerIdFacet': offerIdFacet, 'regionFacet': regionFacet } =
+        ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment);
+
+      const isQualityRecordType = recordType === 'lead_fact'
+        || recordType === 'postback_fact'
+        || recordType === 'quality_fact';
+
+      const qualityEval = isQualityRecordType
+        ? this.#scoring.evaluate({
+          'approved': deltas.approvedDelta,
+          'authenticityScore': null,
+          'cplDeviation': null,
+          'duplicates': 0,
+          'rejected': deltas.rejectedDelta,
+          'spikeContamination': null,
+          'total': 1,
+          'unsubscribed': 0,
+          'valid': deltas.approvedDelta
+        })
+        : null;
+
+      const contribution: ScoreContribution.Type = {
+        'approvalLatencyCountDelta': deltas.approvalLatencyCountDelta,
+        'approvalLatencyMsDelta': deltas.approvalLatencyMsDelta,
+        'approvedDelta': deltas.approvedDelta,
+        'campaignIdFacet': campaignIdFacet,
+        'clickDelta': deltas.clickDelta,
+        'complaintDelta': deltas.complaintDelta,
+        'dimensionKey': dimensionKey,
+        'duplicateDelta': deltas.duplicateDelta,
+        'leadDelta': deltas.leadDelta,
+        'offerIdFacet': offerIdFacet,
+        'payoutDelta': deltas.payoutDelta,
+        'perRecordComposite': qualityEval !== null ? qualityEval.composite : null,
+        'perRecordTier': qualityEval !== null ? qualityEval.tier : null,
+        'platformFacet': platform,
+        'postbackDelta': deltas.postbackDelta,
+        'recordIri': recordIri,
+        'refundValueDelta': deltas.refundValueDelta,
+        'regionFacet': regionFacet,
+        'rejectedDelta': deltas.rejectedDelta,
+        'reportedConversionsDelta': deltas.reportedConversionsDelta,
+        'revenueDelta': deltas.revenueDelta,
+        'saleValueDelta': deltas.saleValueDelta,
+        'spendDelta': deltas.spendDelta,
+        'totalDelta': 1,
+        'unsubscribeDelta': deltas.unsubscribeDelta,
+        'validContactDelta': deltas.validContactDelta
+      };
+
+      state.setMetadata(ScoreContribution.METADATA_KEY, contribution);
+      scoredItems.push(item);
     }
 
-    const deltas = ScoreRecordNode.computeDeltas(canonicalRecord, recordType);
-    const { 'campaignIdFacet': campaignIdFacet, 'dimensionKey': dimensionKey, 'offerIdFacet': offerIdFacet, 'regionFacet': regionFacet } =
-      ScoreRecordNode.buildDimensionKey(canonicalRecord, enrichment);
-
-    const isQualityRecordType = recordType === 'lead_fact'
-      || recordType === 'postback_fact'
-      || recordType === 'quality_fact';
-
-    const qualityEval = isQualityRecordType
-      ? this.#scoring.evaluate({
-        'approved': deltas.approvedDelta,
-        'authenticityScore': null,
-        'cplDeviation': null,
-        'duplicates': 0,
-        'rejected': deltas.rejectedDelta,
-        'spikeContamination': null,
-        'total': 1,
-        'unsubscribed': 0,
-        'valid': deltas.approvedDelta
-      })
-      : null;
-
-    const contribution: ScoreContribution.Type = {
-      'approvalLatencyCountDelta': deltas.approvalLatencyCountDelta,
-      'approvalLatencyMsDelta': deltas.approvalLatencyMsDelta,
-      'approvedDelta': deltas.approvedDelta,
-      'campaignIdFacet': campaignIdFacet,
-      'clickDelta': deltas.clickDelta,
-      'complaintDelta': deltas.complaintDelta,
-      'dimensionKey': dimensionKey,
-      'duplicateDelta': deltas.duplicateDelta,
-      'leadDelta': deltas.leadDelta,
-      'offerIdFacet': offerIdFacet,
-      'payoutDelta': deltas.payoutDelta,
-      'perRecordComposite': qualityEval !== null ? qualityEval.composite : null,
-      'perRecordTier': qualityEval !== null ? qualityEval.tier : null,
-      'platformFacet': platform,
-      'postbackDelta': deltas.postbackDelta,
-      'recordIri': recordIri,
-      'refundValueDelta': deltas.refundValueDelta,
-      'regionFacet': regionFacet,
-      'rejectedDelta': deltas.rejectedDelta,
-      'reportedConversionsDelta': deltas.reportedConversionsDelta,
-      'revenueDelta': deltas.revenueDelta,
-      'saleValueDelta': deltas.saleValueDelta,
-      'spendDelta': deltas.spendDelta,
-      'totalDelta': 1,
-      'unsubscribeDelta': deltas.unsubscribeDelta,
-      'validContactDelta': deltas.validContactDelta
-    };
-
-    state.setMetadata(ScoreContribution.METADATA_KEY, contribution);
-    return NodeOutputBuilder.of('scored');
+    return ScoreRecordNode.#route(scoredItems, skippedItems, errorItems);
   }
 
   // ── Private static helpers ──────────────────────────────────────────────────

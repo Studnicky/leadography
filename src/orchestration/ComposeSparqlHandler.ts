@@ -89,10 +89,12 @@ class BindingProjection {
   /** Ordered, deduplicated union of every variable bound across all rows — first-seen order. */
   static columns(bindings: readonly SparqlBindingType[]): string[] {
     const seen: string[] = [];
+    const seenSet = new Set<string>();
     for (const binding of bindings) {
       for (const key of Object.keys(binding.bindings)) {
-        if (!seen.includes(key)) {
+        if (!seenSet.has(key)) {
           seen.push(key);
+          seenSet.add(key);
         }
       }
     }

@@ -18,9 +18,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
@@ -126,7 +126,9 @@ class IriFor {
 
 // ── Node ──────────────────────────────────────────────────────────────────────
 
-export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
+type RoutedItemType = ItemType<NormalizeFlowState>;
+
+export class ProjectQuadsNode extends MonadicNode<NormalizeFlowState, Output> {
 
   override readonly name = 'project-quads';
   override readonly outputs: readonly Output[] = ['projected', 'rejected'];
@@ -145,52 +147,75 @@ export class ProjectQuadsNode extends ScalarNode<NormalizeFlowState, Output> {
     };
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
+  static #route(projectedItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
+    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
+    if (projectedItems.length > 0) {
+      entries.push(['projected', DagonizerBatch.from(projectedItems)]);
+    }
+    if (rejectedItems.length > 0) {
+      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
-    const canonical = state.canonicalRecord;
-    const decodeOutcome = state.decodeOutcome;
-
-    if (canonical === null || decodeOutcome?.ok !== true) {
-      return NodeOutputBuilder.of('rejected');
+  ): Promise<RoutedBatchType<Output, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const { recordType } = decodeOutcome;
-    const schema = SCHEMA_BY_TYPE.get(recordType);
+    const projectedItems: RoutedItemType[] = [];
+    const rejectedItems: RoutedItemType[] = [];
 
-    if (schema === undefined) {
-      return NodeOutputBuilder.of('rejected');
+    for (const item of batch) {
+      const state = item.state;
+      const canonical = state.canonicalRecord;
+      const decodeOutcome = state.decodeOutcome;
+
+      if (canonical === null || decodeOutcome?.ok !== true) {
+        rejectedItems.push(item);
+        continue;
+      }
+
+      const { recordType } = decodeOutcome;
+      const schema = SCHEMA_BY_TYPE.get(recordType);
+      if (schema === undefined) {
+        rejectedItems.push(item);
+        continue;
+      }
+
+      const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
+      const iriFor = IriFor.build(requiredKeys, recordType, this.#iriMint);
+      const recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
+
+      if (recordIri === undefined || recordIri === '') {
+        const reject: RejectCapture.Type = {
+          'detectedModel': state.detectedModel,
+          'fileId': state.fileId,
+          'rawRow': state.rawRow,
+          'reason': `IRI minting returned falsy for recordType=${recordType}`,
+          'rowIndex': state.rowIndex,
+          'stage': 'reify',
+          'timestamp': Date.now()
+        };
+        state.rejects.push(reject);
+        rejectedItems.push(item);
+        continue;
+      }
+
+      const quads = LeadographyRegistry.toQuads(schema, canonical, {
+        'graphIri': LeadographyIris.dataGraph,
+        'iriFor': iriFor
+      });
+
+      state.quads = quads;
+      state.recordIri = recordIri;
+      projectedItems.push(item);
     }
 
-    const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
-    const iriFor = IriFor.build(requiredKeys, recordType, this.#iriMint);
-
-    const recordIri = iriFor({ 'depth': 0, 'path': '', 'value': canonical });
-    if (recordIri === undefined || recordIri === '') {
-      const reject: RejectCapture.Type = {
-        'detectedModel': state.detectedModel,
-        'fileId': state.fileId,
-        'rawRow': state.rawRow,
-        'reason': `IRI minting returned falsy for recordType=${recordType}`,
-        'rowIndex': state.rowIndex,
-        'stage': 'reify',
-        'timestamp': Date.now()
-      };
-      state.rejects.push(reject);
-      return NodeOutputBuilder.of('rejected');
-    }
-
-    const quads = LeadographyRegistry.toQuads(schema, canonical, {
-      'graphIri': LeadographyIris.dataGraph,
-      'iriFor': iriFor
-    });
-
-    state.quads = quads;
-    state.recordIri = recordIri;
-
-    return NodeOutputBuilder.of('projected');
+    return ProjectQuadsNode.#route(projectedItems, rejectedItems);
   }
 
 }

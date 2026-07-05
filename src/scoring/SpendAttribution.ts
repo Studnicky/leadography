@@ -23,6 +23,47 @@ import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 
 export namespace SpendAttribution {
 
+  export type CampaignTotalClicksType = Record<string, number>;
+
+  export function buildCampaignTotalClicks(
+    accumulators: GeoSegmentMetrics.CampaignAccumulatorsType
+  ): CampaignTotalClicksType {
+    const totals: CampaignTotalClicksType = {};
+    for (const clickMap of Object.values(accumulators.campaignCellClicks)) {
+      for (const [campaignId, count] of Object.entries(clickMap)) {
+        totals[campaignId] = (totals[campaignId] ?? 0) + count;
+      }
+    }
+    return totals;
+  }
+
+  export function attributeWithTotals(
+    accumulators: GeoSegmentMetrics.CampaignAccumulatorsType,
+    campaignTotalClicks: CampaignTotalClicksType,
+    bucketKey: string
+  ): number {
+    const { campaignCellClicks, campaignSpend } = accumulators;
+    const cellClicksByCampaign = campaignCellClicks[bucketKey];
+    if (cellClicksByCampaign === undefined) {
+      return 0;
+    }
+
+    let attributed = 0;
+    for (const [campaignId, cellClicks] of Object.entries(cellClicksByCampaign)) {
+      const spend = campaignSpend[campaignId] ?? 0;
+      if (spend === 0) {
+        continue;
+      }
+      const totalClicks = campaignTotalClicks[campaignId] ?? 0;
+      if (totalClicks === 0) {
+        continue;
+      }
+      attributed += spend * (cellClicks / totalClicks);
+    }
+
+    return attributed;
+  }
+
   /**
    * Compute the attributed ad spend for a single geo pocket (bucket).
    *
@@ -37,32 +78,8 @@ export namespace SpendAttribution {
     accumulators: GeoSegmentMetrics.CampaignAccumulatorsType,
     bucketKey: string
   ): number {
-    const { campaignCellClicks, campaignSpend } = accumulators;
-    const cellClicksByCampaign = campaignCellClicks[bucketKey] ?? {};
-
-    // Pre-compute total clicks per campaign across all cells once, avoiding
-    // a nested loop per entry.
-    const campaignTotalClicks: Record<string, number> = {};
-    for (const [bk, clickMap] of Object.entries(campaignCellClicks)) {
-      // bk is used here only to iterate all bucket contributions per campaign
-      void bk;
-      for (const [campaignId, count] of Object.entries(clickMap)) {
-        campaignTotalClicks[campaignId] = (campaignTotalClicks[campaignId] ?? 0) + count;
-      }
-    }
-
-    let attributed = 0;
-    for (const [campaignId, spend] of Object.entries(campaignSpend)) {
-      const totalClicks = campaignTotalClicks[campaignId] ?? 0;
-      if (totalClicks === 0) {
-        // Campaign has spend but no click_fact traffic — cannot distribute.
-        continue;
-      }
-      const cellClicks = cellClicksByCampaign[campaignId] ?? 0;
-      attributed += spend * (cellClicks / totalClicks);
-    }
-
-    return attributed;
+    const campaignTotalClicks = buildCampaignTotalClicks(accumulators);
+    return attributeWithTotals(accumulators, campaignTotalClicks, bucketKey);
   }
 
   /**

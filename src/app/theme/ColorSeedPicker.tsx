@@ -28,6 +28,7 @@ import { ColorSeed } from './ColorSeed.js';
 type ColorSeedPickerProps = {
   readonly 'onChange': (seeds: readonly string[]) => void;
   readonly 'seeds': readonly string[];
+  readonly 'disabled'?: boolean;
 };
 
 // ── Hex-ring layout math ──────────────────────────────────────────────────────
@@ -79,12 +80,13 @@ const _DOT_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
 type ColorDotProps = {
   readonly 'hex': string;
   readonly 'onToggle': (hex: string) => void;
+  readonly 'disabled': boolean;
   readonly 'position'?: PixelPointType;
   readonly 'selected': boolean;
   readonly 'shaking': boolean;
 };
 
-function _ColorDot({ hex, onToggle, position, selected, shaking }: ColorDotProps): React.JSX.Element {
+function _ColorDot({ disabled, hex, onToggle, position, selected, shaking }: ColorDotProps): React.JSX.Element {
   const positionStyle: React.CSSProperties = position === undefined
     ? {}
     : { 'left': `calc(50% + ${position.x}px)`, 'top': `calc(50% + ${position.y}px)` };
@@ -107,6 +109,7 @@ function _ColorDot({ hex, onToggle, position, selected, shaking }: ColorDotProps
         ...positionStyle
       }}
       type='button'
+      disabled={disabled}
       variant='ghost'
     />
   );
@@ -114,7 +117,7 @@ function _ColorDot({ hex, onToggle, position, selected, shaking }: ColorDotProps
 
 // ── ColorSeedPicker ─────────────────────────────────────────────────────────────
 
-export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): React.JSX.Element {
+export function ColorSeedPicker({ disabled = false, onChange, seeds }: ColorSeedPickerProps): React.JSX.Element {
   const [shakeHex, setShakeHex] = useState<string | null>(null);
 
   useEffect(() => {
@@ -124,6 +127,7 @@ export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): Reac
   }, [shakeHex]);
 
   function handleToggle(hex: string): void {
+    if (disabled) { return; }
     const next = ColorSeed.toggled(seeds, hex);
     if (next === seeds) {
       setShakeHex(hex);
@@ -144,6 +148,7 @@ export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): Reac
               <_ColorDot
                 hex={slot.hex}
                 key={slot.hex}
+                disabled={disabled}
                 onToggle={handleToggle}
                 position={_axialToPixel(slot.q, slot.r)}
                 selected={ColorSeed.isSelected(seeds, slot.hex)}
@@ -160,6 +165,7 @@ export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): Reac
               <_ColorDot
                 hex={hex}
                 key={hex}
+                disabled={disabled}
                 onToggle={handleToggle}
                 selected
                 shaking={shakeHex === hex}

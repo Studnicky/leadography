@@ -16,10 +16,10 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
@@ -39,7 +39,9 @@ type StepNodeDepsType = {
   'queryClient': WorkerQueryClient;
 };
 
-export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
+type RoutedItemType = ItemType<MyrmState>;
+
+export class MyrmStepNode extends MonadicNode<MyrmState, OutputType> {
   readonly name = 'myrm-step';
   readonly outputs = ['done', 'step'] as const;
 
@@ -63,72 +65,101 @@ export class MyrmStepNode extends ScalarNode<MyrmState, OutputType> {
     };
   }
 
-  protected async executeOne(
-    state: MyrmState,
-    ctx: NodeContextType
-  ): Promise<NodeOutputType<OutputType>> {
-    const forceFinal = state.stepCount >= state.maxSteps;
-    const prompt = MyrmPrompts.step(state, { 'forceFinal': forceFinal });
-    state.stepCount += 1;
-
-    const step = await LlmCall.structured<MyrmStep.Type>(
-      this.#llm,
-      prompt,
-      MyrmStep.Schema,
-      { 'signal': ctx.signal, 'systemPrompt': MyrmPrompts.systemPrompt(), 'validate': MyrmStep.validate }
-    );
-
-    if (step === null) {
-      if (forceFinal) {
-        const fallbackAnswer = await this.#fallback(state);
-        state.finalAnswer = fallbackAnswer;
-        state.transcript.push({
-          'kind': 'step',
-          'observation': null,
-          'step': {
-            'step': { 'answer': fallbackAnswer, 'type': 'final' },
-            'thought': 'The model did not return a parseable structured step before the step budget ended, so MYRM is answering from deterministic app state.'
-          }
-        });
-        return NodeOutputBuilder.of('done');
-      }
-      state.scratchpad.push('(no parseable step returned; reconsider, then act or answer)');
-      return NodeOutputBuilder.of('step');
+  static #route(doneItems: readonly RoutedItemType[], stepItems: readonly RoutedItemType[]): RoutedBatchType<OutputType, MyrmState> {
+    const entries: Array<readonly [OutputType, Batch<MyrmState>]> = [];
+    if (doneItems.length > 0) {
+      entries.push(['done', DagonizerBatch.from(doneItems)]);
     }
-
-    const entry: MyrmTranscriptEntryType = { 'kind': 'step', 'observation': null, 'step': step };
-    state.transcript.push(entry);
-
-    if (step.step.type === 'final' && step.step.answer.length > 0) {
-      state.finalAnswer = step.step.answer;
-      return NodeOutputBuilder.of('done');
+    if (stepItems.length > 0) {
+      entries.push(['step', DagonizerBatch.from(stepItems)]);
     }
-
-    if (forceFinal) {
-      state.finalAnswer = await this.#fallback(state);
-      return NodeOutputBuilder.of('done');
-    }
-
-    if (step.step.type === 'action') {
-      const lookup = (id: string): { 'lat': number; 'lng': number } | null => {
-        const p = state.pockets.find(x => { return x.pocketId === id; });
-        return p !== undefined ? { 'lat': p.lat, 'lng': p.lng } : null;
-      };
-      const makeQueryId = (): string => { const result = crypto.randomUUID();
-        return result; };
-      const obs = await this.#executor.execute(
-        step.step.capability,
-        step.step.args,
-        state,
-        { 'llm': this.#llm, 'lookup': lookup, 'makeQueryId': makeQueryId, 'queryClient': this.#queryClient }
-      );
-      entry.observation = obs;
-      state.scratchpad.push(`[${step.step.capability}] ${obs}`);
-      return NodeOutputBuilder.of('step');
-    }
-
-    // step.step.type === 'final' with an empty answer — reconsider rather than end on nothing.
-    state.scratchpad.push('(empty final answer; reconsider, then act or answer)');
-    return NodeOutputBuilder.of('step');
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
+
+  async execute(
+    batch: Batch<MyrmState>,
+    ctx: NodeContextType
+  ): Promise<RoutedBatchType<OutputType, MyrmState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
+    }
+
+    const doneItems: RoutedItemType[] = [];
+    const stepItems: RoutedItemType[] = [];
+
+    for (const item of batch) {
+      const state = item.state;
+      const forceFinal = state.stepCount >= state.maxSteps;
+      const prompt = MyrmPrompts.step(state, { 'forceFinal': forceFinal });
+      state.stepCount += 1;
+
+      const step = await LlmCall.structured<MyrmStep.Type>(
+        this.#llm,
+        prompt,
+        MyrmStep.Schema,
+        { 'signal': ctx.signal, 'systemPrompt': MyrmPrompts.systemPrompt(), 'validate': MyrmStep.validate }
+      );
+
+      if (step === null) {
+        if (forceFinal) {
+          const fallbackAnswer = await this.#fallback(state);
+          state.finalAnswer = fallbackAnswer;
+          state.transcript.push({
+            'kind': 'step',
+            'observation': null,
+            'step': {
+              'step': { 'answer': fallbackAnswer, 'type': 'final' },
+              'thought': 'The model did not return a parseable structured step before the step budget ended, so MYRM is answering from deterministic app state.'
+            }
+          });
+          doneItems.push(item);
+        } else {
+          state.scratchpad.push('(no parseable step returned; reconsider, then act or answer)');
+          stepItems.push(item);
+        }
+        continue;
+      }
+
+      const entry: MyrmTranscriptEntryType = { 'kind': 'step', 'observation': null, 'step': step };
+      state.transcript.push(entry);
+
+      if (step.step.type === 'final' && step.step.answer.length > 0) {
+        state.finalAnswer = step.step.answer;
+        doneItems.push(item);
+        continue;
+      }
+
+      if (forceFinal) {
+        state.finalAnswer = await this.#fallback(state);
+        doneItems.push(item);
+        continue;
+      }
+
+      if (step.step.type === 'action') {
+        const lookup = (id: string): { 'lat': number; 'lng': number } | null => {
+          const p = state.pockets.find(x => { return x.pocketId === id; });
+          return p !== undefined ? { 'lat': p.lat, 'lng': p.lng } : null;
+        };
+        const makeQueryId = (): string => { const result = crypto.randomUUID();
+          return result; };
+        const obs = await this.#executor.execute(
+          step.step.capability,
+          step.step.args,
+          state,
+          { 'llm': this.#llm, 'lookup': lookup, 'makeQueryId': makeQueryId, 'queryClient': this.#queryClient }
+        );
+        entry.observation = obs;
+        state.scratchpad.push(`[${step.step.capability}] ${obs}`);
+        stepItems.push(item);
+        continue;
+      }
+
+      // step.step.type === 'final' with an empty answer — reconsider rather than end on nothing.
+      state.scratchpad.push('(empty final answer; reconsider, then act or answer)');
+      stepItems.push(item);
+    }
+
+    return MyrmStepNode.#route(doneItems, stepItems);
+  }
+
 }

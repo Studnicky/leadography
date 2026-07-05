@@ -1,18 +1,16 @@
 /**
  * EmitProvenanceGraphNode — emits PROV-O activity quads to the provenance graph.
  *
- * Produces a base record-emit activity for the canonical record, plus one
- * activity per per-field enrichment provenance entry (REQ-PROV-2, REQ-PROV-4).
- * All quads target urn:leadography:graph:provenance — provenance and data are
- * never co-mingled (GRAPH-1).
+ * Batch-native execution accumulates provenance triples across the whole batch
+ * and writes them to the graph store once.
  *
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RdfTripleType } from '../../graph/types/RdfTripleType.js';
@@ -22,7 +20,9 @@ import { ProvenanceEntity } from '../../semantic/ProvenanceEntity.js';
 
 type Output = 'emitted' | 'skipped';
 
-export class EmitProvenanceGraphNode extends ScalarNode<GraphioRowState, Output> {
+type RoutedItemType = ItemType<GraphioRowState>;
+
+export class EmitProvenanceGraphNode extends MonadicNode<GraphioRowState, Output> {
   readonly name = 'graphio:emit-provenance-graph';
   readonly outputs = ['emitted', 'skipped'] as const;
 
@@ -61,41 +61,57 @@ export class EmitProvenanceGraphNode extends ScalarNode<GraphioRowState, Output>
     await this.#services.graphStore.addTriples(triples);
   }
 
-  protected async executeOne(
-    state: GraphioRowState,
+  static #route(emittedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, GraphioRowState> {
+    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
+    if (emittedItems.length > 0) {
+      entries.push(['emitted', DagonizerBatch.from(emittedItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<GraphioRowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    if (state.recordIri === null) {
-      return NodeOutputBuilder.of('skipped');
+  ): Promise<RoutedBatchType<Output, GraphioRowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const recordIri = state.recordIri;
-    const generatedAtIso = new Date().toISOString();
-    const agent = state.detectedModel ?? 'unknown';
+    const emittedItems: RoutedItemType[] = [];
+    const skippedItems: RoutedItemType[] = [];
     const allProvQuads: QuadInterface[] = [];
 
-    // Base activity: record-emit
-    const baseQuads = ProvenanceEntity.activityQuads({
-      'activityType': 'record-emit',
-      'agent': agent,
-      'generatedAtIso': generatedAtIso,
-      'subjectIri': recordIri
-    });
-    const baseLen = baseQuads.length;
-    for (let i = 0; i < baseLen; i++) {
-      const q = baseQuads[i];
-      if (q !== undefined) { allProvQuads.push(q); }
-    }
+    for (const item of batch) {
+      const state = item.state;
+      const recordIri = state.recordIri;
+      if (recordIri === null) {
+        skippedItems.push(item);
+        continue;
+      }
 
-    // Per-field enrichment provenance activities
-    const provMap = state.enrichment?.provenance;
-    if (provMap !== undefined) {
-      const entries = Object.entries(provMap);
-      const entriesLen = entries.length;
-      for (let j = 0; j < entriesLen; j++) {
-        const entry = entries[j];
-        if (entry === undefined) { continue; }
-        const [fieldName, fieldProv] = entry;
+      emittedItems.push(item);
+
+      const generatedAtIso = new Date().toISOString();
+      const agent = state.detectedModel ?? 'unknown';
+
+      const baseQuads = ProvenanceEntity.activityQuads({
+        'activityType': 'record-emit',
+        'agent': agent,
+        'generatedAtIso': generatedAtIso,
+        'subjectIri': recordIri
+      });
+      for (const q of baseQuads) {
+        allProvQuads.push(q);
+      }
+
+      const provMap = state.enrichment?.provenance;
+      if (provMap === undefined) {
+        continue;
+      }
+      for (const [fieldName, fieldProv] of Object.entries(provMap)) {
         const fieldQuads = ProvenanceEntity.activityQuads({
           'activityType': `enrich:${fieldName}`,
           'agent': fieldProv.agent,
@@ -105,16 +121,16 @@ export class EmitProvenanceGraphNode extends ScalarNode<GraphioRowState, Output>
           'generatedAtIso': generatedAtIso,
           'subjectIri': recordIri
         });
-        const fieldLen = fieldQuads.length;
-        for (let k = 0; k < fieldLen; k++) {
-          const fq = fieldQuads[k];
-          if (fq !== undefined) { allProvQuads.push(fq); }
+        for (const fq of fieldQuads) {
+          allProvQuads.push(fq);
         }
       }
     }
 
-    await this.#writeQuads(allProvQuads);
+    if (allProvQuads.length > 0) {
+      await this.#writeQuads(allProvQuads);
+    }
 
-    return NodeOutputBuilder.of('emitted');
+    return EmitProvenanceGraphNode.#route(emittedItems, skippedItems);
   }
 }

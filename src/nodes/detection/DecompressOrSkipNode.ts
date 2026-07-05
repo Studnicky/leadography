@@ -26,9 +26,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 import { unzipSync } from 'fflate';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
@@ -38,7 +38,9 @@ import { IdentifyFormatNode } from './IdentifyFormatNode.js';
 
 type DecompressOutputType = 'continue' | 'reject';
 
-export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, DecompressOutputType> {
+type RoutedItemType = ItemType<IngestUploadState>;
+
+export class DecompressOrSkipNode extends MonadicNode<IngestUploadState, DecompressOutputType> {
   public readonly name = 'detection:decompress-or-skip';
   public readonly outputs = ['continue', 'reject'] as const;
 
@@ -49,29 +51,64 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
     };
   }
 
-  protected override async executeOne(
-    state: IngestUploadState,
+  static #route(continueItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<DecompressOutputType, IngestUploadState> {
+    const entries: Array<readonly [DecompressOutputType, Batch<IngestUploadState>]> = [];
+    if (continueItems.length > 0) {
+      entries.push(['continue', DagonizerBatch.from(continueItems)]);
+    }
+    if (rejectItems.length > 0) {
+      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<IngestUploadState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<DecompressOutputType>> {
-    const compression = state.detectedCompression;
-
-    if (compression === 'gz') {
-      return await DecompressOrSkipNode.handleGzip(state);
+  ): Promise<RoutedBatchType<DecompressOutputType, IngestUploadState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    if (compression === 'zip') {
-      return await DecompressOrSkipNode.handleZip(state);
+    const continueItems: RoutedItemType[] = [];
+    const rejectItems: RoutedItemType[] = [];
+
+    for (const item of batch) {
+      const state = item.state;
+      const compression = state.detectedCompression;
+
+      if (compression === 'gz') {
+        const out = await DecompressOrSkipNode.handleGzip(state);
+        if (out.port === 'reject') {
+          rejectItems.push(item);
+        } else {
+          continueItems.push(item);
+        }
+        continue;
+      }
+
+      if (compression === 'zip') {
+        const out = await DecompressOrSkipNode.handleZip(state);
+        if (out.port === 'reject') {
+          rejectItems.push(item);
+        } else {
+          continueItems.push(item);
+        }
+        continue;
+      }
+
+      // 'none' or null (pass-through from the uncompressed port)
+      continueItems.push(item);
     }
 
-    // 'none' or null (pass-through from the uncompressed port)
-    return NodeOutputBuilder.of('continue');
+    return DecompressOrSkipNode.#route(continueItems, rejectItems);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
 
   private static async handleGzip(
     state: IngestUploadState
-  ): Promise<NodeOutputType<DecompressOutputType>> {
+  ): Promise<{ readonly port: DecompressOutputType }> {
     const blob = state.resolvedBlob;
     if (blob === null) {
       return DecompressOrSkipNode.appendReject(
@@ -114,7 +151,7 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
       );
     }
 
-    return NodeOutputBuilder.of('continue');
+    return { 'port': 'continue' };
   }
 
   /**
@@ -125,7 +162,7 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
 
   private static async handleZip(
     state: IngestUploadState
-  ): Promise<NodeOutputType<DecompressOutputType>> {
+  ): Promise<{ readonly port: DecompressOutputType }> {
     const blob = state.resolvedBlob;
     if (blob === null) {
       return DecompressOrSkipNode.appendReject(
@@ -208,14 +245,14 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
       );
     }
 
-    return NodeOutputBuilder.of('continue');
+    return { 'port': 'continue' };
   }
 
   private static appendReject(
     state: IngestUploadState,
     stage: RejectCapture.Type['stage'],
     reason: string
-  ): NodeOutputType<DecompressOutputType> {
+  ): { readonly port: DecompressOutputType } {
     const fileId = state.payload?.fileId ?? 'unknown';
     const reject: RejectCapture.Type = {
       'detectedModel': null,
@@ -227,7 +264,7 @@ export class DecompressOrSkipNode extends ScalarNode<IngestUploadState, Decompre
       'timestamp': Date.now()
     };
     state.rejects.push(reject);
-    return NodeOutputBuilder.of('reject');
+    return { 'port': 'reject' };
   }
 
   private static async decompressGzip(gzipBlob: Blob): Promise<Blob> {

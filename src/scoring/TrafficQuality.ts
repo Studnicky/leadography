@@ -124,16 +124,23 @@ export namespace TrafficQuality {
     const { signals, signalsConfig } = opts;
     const thresholds = opts.thresholds ?? DEFAULT_THRESHOLDS;
 
-    const POSITIVE_KEYS = ['validity', 'monetization', 'platformTruth', 'cadence'] as const;
     let positiveWeightedSum = 0;
     let positiveTotalWeight = 0;
-    for (const key of POSITIVE_KEYS) {
-      const cfg = signalsConfig[key];
-      const val = signals[key];
-      if (cfg.enabled && val !== null) {
-        positiveWeightedSum += val * cfg.weight;
-        positiveTotalWeight += cfg.weight;
-      }
+    if (signalsConfig.validity.enabled && signals.validity !== null) {
+      positiveWeightedSum += signals.validity * signalsConfig.validity.weight;
+      positiveTotalWeight += signalsConfig.validity.weight;
+    }
+    if (signalsConfig.monetization.enabled && signals.monetization !== null) {
+      positiveWeightedSum += signals.monetization * signalsConfig.monetization.weight;
+      positiveTotalWeight += signalsConfig.monetization.weight;
+    }
+    if (signalsConfig.platformTruth.enabled && signals.platformTruth !== null) {
+      positiveWeightedSum += signals.platformTruth * signalsConfig.platformTruth.weight;
+      positiveTotalWeight += signalsConfig.platformTruth.weight;
+    }
+    if (signalsConfig.cadence.enabled && signals.cadence !== null) {
+      positiveWeightedSum += signals.cadence * signalsConfig.cadence.weight;
+      positiveTotalWeight += signalsConfig.cadence.weight;
     }
 
     if (positiveTotalWeight === 0) {
@@ -142,14 +149,15 @@ export namespace TrafficQuality {
 
     const base = positiveWeightedSum / positiveTotalWeight;
 
-    const PENALTY_KEYS = ['contamination', 'suppression', 'delayedValue'] as const;
     let penalty = 0;
-    for (const key of PENALTY_KEYS) {
-      const cfg = signalsConfig[key];
-      const val = signals[key];
-      if (cfg.enabled && val !== null) {
-        penalty += val * cfg.weight;
-      }
+    if (signalsConfig.contamination.enabled && signals.contamination !== null) {
+      penalty += signals.contamination * signalsConfig.contamination.weight;
+    }
+    if (signalsConfig.suppression.enabled && signals.suppression !== null) {
+      penalty += signals.suppression * signalsConfig.suppression.weight;
+    }
+    if (signalsConfig.delayedValue.enabled && signals.delayedValue !== null) {
+      penalty += signals.delayedValue * signalsConfig.delayedValue.weight;
     }
 
     const score = Math.max(0, Math.min(1, base - penalty));

@@ -17,7 +17,7 @@ import type { SharedDataFilterCombinedType } from '../lib/SharedDataFilterCombin
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, ExperimentHistoryEntryType } from './AppStateType.js';
+import type { AppStateType, ExperimentHistoryEntryType, InsightHistoryEntryType } from './AppStateType.js';
 import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
 import type { SourceDetectionType } from './SourceDetectionType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
@@ -46,6 +46,7 @@ const REJECTS_CAP = 500;
 // Experiment history (F-PERF-11) — newest-first, retains the most recent
 // this-many runs across all analysis types combined.
 const EXPERIMENT_HISTORY_CAP = 20;
+const INSIGHT_HISTORY_CAP = 32;
 
 type DrilldownFilterRuleType = NonNullable<DrillDownConfig.Type['filter']>[number];
 type DrilldownDateFilterRuleType = Extract<DrilldownFilterRuleType, { 'type': 'date' }>;
@@ -60,24 +61,20 @@ function msOfIso(value: string | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function dateWindowFromConfig(config: DrillDownConfig.Type): AppStateType['dateWindow'] {
-  const rule = config.filter?.find(isDateFilterRule) ?? null;
-  if (rule === null) {
-    return { 'end': null, 'start': null };
+function mergeDateWindow(
+  current: { 'end': number | null; 'start': number | null } | null,
+  next: { 'end': number | null; 'start': number | null } | null
+): { 'end': number | null; 'start': number | null } | null {
+  if (next === null) {
+    return current;
+  }
+  if (current === null) {
+    return { ...next };
   }
   return {
-    'end': msOfIso(rule.max),
-    'start': msOfIso(rule.min)
+    'end': current.end === null ? next.end : next.end === null ? current.end : Math.max(current.end, next.end),
+    'start': current.start === null ? next.start : next.start === null ? current.start : Math.min(current.start, next.start)
   };
-}
-
-function drilldownDateWindow(tree: Protocol.DrilldownGroupNodeType | null, config: DrillDownConfig.Type): AppStateType['dateWindow'] {
-  const configured = dateWindowFromConfig(config);
-  if (configured.start !== null || configured.end !== null) {
-    return configured;
-  }
-  const bounds = DrilldownScope.dateWindow(tree);
-  return bounds.start === null || bounds.end === null ? { 'end': null, 'start': null } : bounds;
 }
 
 function drilldownFilterState(scope: Protocol.DrilldownScopeType | null): SharedDataFilterCombinedType {
@@ -97,7 +94,11 @@ function dateFilterProperty(state: AppStateType, requested: string | null): stri
     return requested;
   }
   const existing = state.drilldownConfig.filter?.find(isDateFilterRule);
-  return existing?.property ?? firstDiscoveredDateProperty(state);
+  return existing?.property ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : 'occurredAtUtc');
+}
+
+function insightLabelFor(state: AppStateType, preset: string): string {
+  return state.insightCatalog.find((entry) => { return entry.id === preset; })?.label ?? preset;
 }
 
 function withoutDateFilters(config: DrillDownConfig.Type, property: string | null): DrillDownConfig.Type {
@@ -144,7 +145,6 @@ function drilldownQueryStep(state: AppStateType, queryId: string, scope: Protoco
     'effects': [{ 'message': message, 'variant': 'sendWorker' }],
     'state': {
       ...state,
-      'dateWindow': { 'end': null, 'start': null },
       'drilldownConfig': config,
       'drilldownDiscovery': null,
       'drilldownPendingQueryId': queryId,
@@ -168,7 +168,7 @@ class InitialState {
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
-      'dateWindow': { 'end': null, 'start': null },
+      'loadedDateWindow': null,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownCounters': null,
       'drilldownDiscovery': null,
@@ -189,6 +189,7 @@ class InitialState {
       'graphFocusRequest': null,
       'groupBy': [],
       'ingestProgress': new Map(),
+      'insightHistory': [],
       'insightCatalog': [],
       'insightPendingPreset': null,
       'insightResult': null,
@@ -219,6 +220,7 @@ class InitialState {
       'toasts': [],
       'toastSeq': 0,
       'trips': [],
+      'tripsPendingQueryId': null,
       'tripsPending': false,
       'tripsVisible': false,
       'ui': { 'bottomTab': 'pockets' },
@@ -454,7 +456,6 @@ const REDUCERS: ReducerMapType = {
       'effects': [],
       'state': {
         ...state,
-        'dateWindow': drilldownDateWindow(payload.groupRoot, state.drilldownConfig),
         'drilldownConfig': payload.discovery.selectedGrouping.length > 0
           ? DrilldownScope.configForGrouping(payload.discovery.selectedGrouping, state.drilldownConfig)
           : state.drilldownConfig,
@@ -504,7 +505,8 @@ const REDUCERS: ReducerMapType = {
 
   'EXPERIMENT_RESULT': (state, event) => {
     // F-U-8: same staleness guard as the other projections.
-    if (state.experimentStatus.status !== 'loading' || event.queryId !== state.experimentStatus.queryId) {
+    const isAuto = event.auto === true;
+    if (!isAuto && (state.experimentStatus.status !== 'loading' || event.queryId !== state.experimentStatus.queryId)) {
       return { 'effects': [], 'state': state };
     }
     const entry: ExperimentHistoryEntryType = {
@@ -518,7 +520,7 @@ const REDUCERS: ReducerMapType = {
       'state': {
         ...state,
         'experimentHistory': [entry, ...state.experimentHistory].slice(0, EXPERIMENT_HISTORY_CAP),
-        'experimentPending': null,
+        'experimentPending': isAuto ? state.experimentPending : null,
         'experimentResult': { 'analysis': event.analysis, 'rows': event.rows },
         'experimentStatus': { 'status': 'ready' }
       }
@@ -607,17 +609,25 @@ const REDUCERS: ReducerMapType = {
 
   'INSIGHT_RESULT': (state, event) => {
     // F-U-8: same staleness guard as the other projections.
-    if (state.insightStatus.status !== 'loading' || event.queryId !== state.insightStatus.queryId) {
+    const isAuto = event.auto === true;
+    if (!isAuto && (state.insightStatus.status !== 'loading' || event.queryId !== state.insightStatus.queryId)) {
       return { 'effects': [], 'state': state };
     }
-    const presetLabel = state.insightCatalog.find((p) => { return p.id === state.insightPendingPreset; })?.label
-      ?? state.insightPendingPreset
-      ?? '';
+    const presetLabel = insightLabelFor(state, event.preset);
+    const entry: InsightHistoryEntryType = {
+      'columns': event.columns,
+      'id': crypto.randomUUID(),
+      'preset': presetLabel,
+      'ranAt': Date.now(),
+      'ready': event.ready,
+      'rows': event.rows
+    };
     return {
       'effects': [],
       'state': {
         ...state,
-        'insightPendingPreset': null,
+        'insightHistory': [entry, ...state.insightHistory].slice(0, INSIGHT_HISTORY_CAP),
+        'insightPendingPreset': isAuto ? state.insightPendingPreset : null,
         'insightResult': {
           'columns': event.columns,
           'preset': presetLabel,
@@ -629,9 +639,13 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'LOAD_COMPLETE': (state) => {return {
+  'LOAD_COMPLETE': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'loadProgress': null, 'phase': 'reifying' } }
+    'state': {
+      ...state,
+      'loadedDateWindow': mergeDateWindow(state.loadedDateWindow, event.dateWindow),
+      'stage': { ...state.stage, 'loadProgress': null, 'phase': 'reifying' }
+    }
   };},
 
   'LOAD_PROGRESS': (state, event) => {return {
@@ -754,10 +768,15 @@ const REDUCERS: ReducerMapType = {
   },
 
   'REQUEST_TRIPS': (state, event) => {
-    const message: Protocol.TripsQueryMsgType = { 'queryId': event.queryId, 'type': 'trips:query' };
+    const message: Protocol.TripsQueryMsgType = {
+      'drilldownConfig': state.drilldownConfig,
+      'queryId': event.queryId,
+      'scope': state.drilldownScope ?? DrilldownScope.all(),
+      'type': 'trips:query'
+    };
     return {
       'effects': [{ 'message': message, 'variant': 'sendWorker' }],
-      'state': { ...state, 'tripsPending': true, 'tripsVisible': true }
+      'state': { ...state, 'tripsPending': true, 'tripsPendingQueryId': event.queryId, 'tripsVisible': true }
     };
   },
 
@@ -766,7 +785,6 @@ const REDUCERS: ReducerMapType = {
     const drilldownConfig = DrillDownConfig.DEFAULT;
     const resetState: AppStateType = {
       ...state,
-      'dateWindow': { 'end': null, 'start': null },
       'drilldownConfig': drilldownConfig,
       'drilldownCounters': null,
       'drilldownDiscovery': null,
@@ -951,7 +969,6 @@ const REDUCERS: ReducerMapType = {
         'effects': [],
         'state': {
           ...state,
-          'dateWindow': { 'end': event.end, 'start': event.start },
           'drilldownConfig': nextConfig
         }
       };
@@ -1130,7 +1147,9 @@ const REDUCERS: ReducerMapType = {
 
   'TRIPS_RESULT': (state, event) => {return {
     'effects': [],
-    'state': { ...state, 'trips': event.trips, 'tripsPending': false }
+    'state': state.tripsPendingQueryId !== event.queryId
+      ? state
+      : { ...state, 'trips': event.trips, 'tripsPending': false, 'tripsPendingQueryId': null }
   };},
 
   'UPLOAD_FILES': (state, event) => {

@@ -89,6 +89,15 @@ function provQuadsToTriples(quads: readonly QuadInterface[]): RdfTripleType[] {
 
 export namespace ReifyStage {
 
+  export type PlannedBatchType = {
+    readonly 'batchEnd': number;
+    readonly 'dataTriples': readonly RdfTripleType[];
+    readonly 'entityCount': number;
+    readonly 'provTriples': readonly RdfTripleType[];
+    readonly 'quadCount': number;
+    readonly 'rejects': readonly RejectCapture.Type[];
+  };
+
   export type RunInputType = {
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
@@ -105,7 +114,7 @@ export namespace ReifyStage {
     'rejects': RejectCapture.Type[];
   };
 
-  export async function run(input: RunInputType): Promise<RunResultType> {
+  export async function* planBatches(input: RunInputType): AsyncGenerator<PlannedBatchType, RunResultType, void> {
     const { batchSize, logger, onProgress, records, services, 'timing': timingOpt } = input;
     const timing = timingOpt ?? NoOpTiming.create();
 
@@ -134,6 +143,8 @@ export namespace ReifyStage {
       const batchProvTriples: RdfTripleType[] = [];
       const batchRejects: RejectCapture.Type[] = [];
       const generatedAtIso = new Date().toISOString();
+      let batchEntityCount = 0;
+      let batchQuadCount = 0;
 
       for (let recIdx = 0; recIdx < batch.length; recIdx++) {
         const rec = batch[recIdx];
@@ -217,28 +228,23 @@ export namespace ReifyStage {
           batchProvTriples.push(t);
         }
 
-        entityCount++;
-        quadCount += quads.length;
+        batchEntityCount++;
+        batchQuadCount += quads.length;
       }
 
-      // Accumulate batch rejects into the global list (written to dead-letter by caller).
-      for (const r of batchRejects) {
-        rejects.push(r);
-      }
-
-      if (batchDataTriples.length > 0) {
-        timing.event(TimingEvent.create().component('reify-stage').operation('write-data').status(TIMING_STATUS.START).build());
-        await services.graphStore.addTriples(batchDataTriples, { 'graph': LeadographyIris.dataGraph });
-        timing.event(TimingEvent.create().component('reify-stage').operation('write-data').status(TIMING_STATUS.COMPLETE).build());
-      }
-      if (batchProvTriples.length > 0) {
-        timing.event(TimingEvent.create().component('reify-stage').operation('write-prov').status(TIMING_STATUS.START).build());
-        await services.graphStore.addTriples(batchProvTriples);
-        timing.event(TimingEvent.create().component('reify-stage').operation('write-prov').status(TIMING_STATUS.COMPLETE).build());
-      }
+      entityCount += batchEntityCount;
+      quadCount += batchQuadCount;
+      rejects.push(...batchRejects);
       timing.event(TimingEvent.create().component('reify-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
-
       onProgress({ 'processed': batchEnd, 'total': total });
+      yield {
+        'batchEnd': batchEnd,
+        'dataTriples': batchDataTriples,
+        'entityCount': batchEntityCount,
+        'provTriples': batchProvTriples,
+        'quadCount': batchQuadCount,
+        'rejects': batchRejects
+      };
       batchStart = batchEnd;
     }
 
@@ -248,6 +254,24 @@ export namespace ReifyStage {
       'message': `reify done entities=${entityCount} quads=${quadCount} rejects=${rejects.length}`,
       'operation': 'complete'
     }));
+    return { 'entityCount': entityCount, 'quadCount': quadCount, 'rejectCount': rejects.length, 'rejects': rejects };
+  }
+
+  export async function run(input: RunInputType): Promise<RunResultType> {
+    const rejects: RejectCapture.Type[] = [];
+    let entityCount = 0;
+    let quadCount = 0;
+    for await (const batch of planBatches(input)) {
+      rejects.push(...batch.rejects);
+      entityCount += batch.entityCount;
+      quadCount += batch.quadCount;
+      if (batch.dataTriples.length > 0) {
+        await input.services.graphStore.addTriples(batch.dataTriples, { 'graph': LeadographyIris.dataGraph });
+      }
+      if (batch.provTriples.length > 0) {
+        await input.services.graphStore.addTriples(batch.provTriples);
+      }
+    }
     return { 'entityCount': entityCount, 'quadCount': quadCount, 'rejectCount': rejects.length, 'rejects': rejects };
   }
 

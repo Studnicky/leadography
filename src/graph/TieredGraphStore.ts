@@ -12,7 +12,7 @@
  */
 
 import { Logger } from '@studnicky/logger';
-import { Writer } from 'n3';
+import { type Quad, Writer } from 'n3';
 
 import { N3StoreAdapter } from './adapters/N3StoreAdapter.js';
 import { GraphError } from './errors/GraphError.js';
@@ -35,15 +35,28 @@ export class TieredGraphStore extends N3StoreAdapter {
   }
 
   /**
-   * Serialize all triples in the hot N3 store to an N-Quads string.
-   * Useful for shipping a session-scope subgraph from server to browser.
+   * Capture a stable snapshot of all quads currently in the hot N3 store.
+   * The returned array is detached from the store, so later mutations do not
+   * affect it.
    */
-  public serializeHotToNQuads(): Promise<string> {
-    const store = this.rawStore;
+  public snapshotHotQuads(): Quad[] {
+    return this.rawStore.getQuads(null, null, null, null);
+  }
+
+  /**
+   * Replace the hot in-memory store contents with a detached quad snapshot.
+   */
+  public replaceHotWithSnapshotQuads(quads: readonly Quad[]): void {
+    this.replaceQuads(quads);
+  }
+
+  /**
+   * Serialize a detached quad snapshot to an N-Quads string.
+   */
+  public static serializeQuadsToNQuads(quads: readonly Quad[]): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       const writer = new Writer({ 'format': 'N-Quads' });
-      const quads = store.getQuads(null, null, null, null);
-      writer.addQuads(quads);
+      writer.addQuads([...quads]);
       writer.end((err: Error | null, result: string) => {
         if (err !== null) {
           const normalizedError = GraphError.create(
@@ -57,5 +70,35 @@ export class TieredGraphStore extends N3StoreAdapter {
         }
       });
     });
+  }
+
+  /**
+   * Build a detached one-tier store from a quad snapshot captured elsewhere.
+   * Hydration runs against the detached instance, so callers can release any
+   * external graph lock before this work begins.
+   */
+  public static async fromSnapshotQuads(
+    quads: readonly Quad[],
+    log: Logger = Logger.create()
+  ): Promise<TieredGraphStore> {
+    const store = TieredGraphStore.oneTier(log);
+    try {
+      store.addQuads(quads as unknown as Parameters<TieredGraphStore['addQuads']>[0]);
+    } catch (err: unknown) {
+      const errorOptions = err instanceof Error ? { 'cause': err } : undefined;
+      throw GraphError.create(
+        err instanceof Error ? err.message : 'TieredGraphStore snapshot hydration failed',
+        errorOptions
+      );
+    }
+    return store;
+  }
+
+  /**
+   * Serialize all triples in the hot N3 store to an N-Quads string.
+   * Useful for shipping a session-scope subgraph from server to browser.
+   */
+  public serializeHotToNQuads(): Promise<string> {
+    return TieredGraphStore.serializeQuadsToNQuads(this.snapshotHotQuads());
   }
 }

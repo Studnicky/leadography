@@ -17,16 +17,18 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { IngestUploadState } from './IngestUploadState.js';
 
 type ParseNdjsonOutputType = 'reject' | 'success';
 
-export class ParseNdjsonNode extends ScalarNode<IngestUploadState, ParseNdjsonOutputType> {
+type RoutedItemType = ItemType<IngestUploadState>;
+
+export class ParseNdjsonNode extends MonadicNode<IngestUploadState, ParseNdjsonOutputType> {
   public readonly name = 'detection:parse-ndjson';
   public readonly outputs = ['reject', 'success'] as const;
 
@@ -37,50 +39,75 @@ export class ParseNdjsonNode extends ScalarNode<IngestUploadState, ParseNdjsonOu
     };
   }
 
-  protected override async executeOne(
-    state: IngestUploadState,
+  static #route(successItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<ParseNdjsonOutputType, IngestUploadState> {
+    const entries: Array<readonly [ParseNdjsonOutputType, Batch<IngestUploadState>]> = [];
+    if (successItems.length > 0) {
+      entries.push(['success', DagonizerBatch.from(successItems)]);
+    }
+    if (rejectItems.length > 0) {
+      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<IngestUploadState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<ParseNdjsonOutputType>> {
-    const blob = state.resolvedBlob;
-    if (blob === null) {
-      state.rejects.push(ParseNdjsonNode.buildReject(state, 'No resolved blob for NDJSON parse', null));
-      return NodeOutputBuilder.of('reject');
+  ): Promise<RoutedBatchType<ParseNdjsonOutputType, IngestUploadState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const text = await blob.text();
-    const lines = text.split('\n');
-    const linesLen = lines.length;
-    let successCount = 0;
+    const successItems: RoutedItemType[] = [];
+    const rejectItems: RoutedItemType[] = [];
 
-    for (let i = 0; i < linesLen; i += 1) {
-      const rawLine: unknown = lines[i];
-      if (typeof rawLine !== 'string') {
-        continue;
-      }
-      const line = rawLine.trim();
-      if (line.length === 0) {
+    for (const item of batch) {
+      const state = item.state;
+      const blob = state.resolvedBlob;
+      if (blob === null) {
+        state.rejects.push(ParseNdjsonNode.buildReject(state, 'No resolved blob for NDJSON parse', null));
+        rejectItems.push(item);
         continue;
       }
 
-      const parsed = ParseNdjsonNode.parseLine(line);
-      if (parsed === null) {
-        state.rejects.push(ParseNdjsonNode.buildReject(state, `Invalid JSON on line ${String(i)}`, i));
-        continue;
+      const text = await blob.text();
+      const lines = text.split('\n');
+      const linesLen = lines.length;
+      let successCount = 0;
+
+      for (let i = 0; i < linesLen; i += 1) {
+        const rawLine: unknown = lines[i];
+        if (typeof rawLine !== 'string') {
+          continue;
+        }
+        const line = rawLine.trim();
+        if (line.length === 0) {
+          continue;
+        }
+
+        const parsed = ParseNdjsonNode.parseLine(line);
+        if (parsed === null) {
+          state.rejects.push(ParseNdjsonNode.buildReject(state, `Invalid JSON on line ${String(i)}`, i));
+          continue;
+        }
+
+        if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+          state.rejects.push(ParseNdjsonNode.buildReject(state, `Non-object value on line ${String(i)}`, i));
+          continue;
+        }
+
+        state.parsedRows.push(ParseNdjsonNode.toStringRow(parsed as Record<string, unknown>));
+        successCount += 1;
       }
 
-      if (typeof parsed !== 'object' || Array.isArray(parsed)) {
-        state.rejects.push(ParseNdjsonNode.buildReject(state, `Non-object value on line ${String(i)}`, i));
+      if (successCount === 0 && state.rejects.length > 0) {
+        rejectItems.push(item);
         continue;
       }
-
-      state.parsedRows.push(ParseNdjsonNode.toStringRow(parsed as Record<string, unknown>));
-      successCount += 1;
+      successItems.push(item);
     }
 
-    if (successCount === 0 && state.rejects.length > 0) {
-      return NodeOutputBuilder.of('reject');
-    }
-    return NodeOutputBuilder.of('success');
+    return ParseNdjsonNode.#route(successItems, rejectItems);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

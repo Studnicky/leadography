@@ -25,9 +25,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 import { DataFactory } from 'n3';
 
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
@@ -51,7 +51,9 @@ const XSD_DECIMAL = DataFactory.namedNode(`${LeadographyIris.XSD}decimal`);
 
 // ── Node ─────────────────────────────────────────────────────────────────────
 
-export class ProjectEnrichmentNode extends ScalarNode<NormalizeFlowState, Output> {
+type RoutedItemType = ItemType<NormalizeFlowState>;
+
+export class ProjectEnrichmentNode extends MonadicNode<NormalizeFlowState, Output> {
   override readonly name = 'project-enrichment';
   override readonly outputs: readonly Output[] = ['projected', 'skipped'];
 
@@ -62,70 +64,65 @@ export class ProjectEnrichmentNode extends ScalarNode<NormalizeFlowState, Output
     };
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
+  static #route(projectedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
+    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
+    if (projectedItems.length > 0) {
+      entries.push(['projected', DagonizerBatch.from(projectedItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
-
-    const { enrichment, recordIri } = state;
-
-    if (enrichment === null || recordIri === null) {
-      return NodeOutputBuilder.of('skipped');
+  ): Promise<RoutedBatchType<Output, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const subject = DataFactory.namedNode(recordIri);
-    const prov = enrichment.provenance;
+    const projectedItems: RoutedItemType[] = [];
+    const skippedItems: RoutedItemType[] = [];
 
-    // localHour — always derived from epochMs + timezone offset
-    if (enrichment.localHour !== null) {
-      state.quads.push(
-        DataFactory.quad(subject, LOCAL_HOUR_PRED, DataFactory.literal(String(enrichment.localHour), XSD_INTEGER), DATA_GRAPH)
-      );
+    for (const item of batch) {
+      const state = item.state;
+      const { enrichment, recordIri } = state;
+
+      if (enrichment === null || recordIri === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const subject = DataFactory.namedNode(recordIri);
+      const prov = enrichment.provenance;
+
+      if (enrichment.localHour !== null) {
+        state.quads.push(DataFactory.quad(subject, LOCAL_HOUR_PRED, DataFactory.literal(String(enrichment.localHour), XSD_INTEGER), DATA_GRAPH));
+      }
+      if (enrichment.weekday !== null) {
+        state.quads.push(DataFactory.quad(subject, WEEKDAY_PRED, DataFactory.literal(String(enrichment.weekday), XSD_INTEGER), DATA_GRAPH));
+      }
+      if (enrichment.lat !== null && prov['lat']?.provenanceType !== 'provided') {
+        state.quads.push(DataFactory.quad(subject, LAT_PRED, DataFactory.literal(String(enrichment.lat), XSD_DECIMAL), DATA_GRAPH));
+      }
+      if (enrichment.lng !== null && prov['lng']?.provenanceType !== 'provided') {
+        state.quads.push(DataFactory.quad(subject, LNG_PRED, DataFactory.literal(String(enrichment.lng), XSD_DECIMAL), DATA_GRAPH));
+      }
+      if (enrichment.country !== null && prov['country']?.provenanceType !== 'provided') {
+        state.quads.push(DataFactory.quad(subject, COUNTRY_PRED, DataFactory.literal(enrichment.country), DATA_GRAPH));
+      }
+      if (enrichment.timezone !== null && prov['timezone']?.provenanceType !== 'provided') {
+        state.quads.push(DataFactory.quad(subject, TIMEZONE_PRED, DataFactory.literal(enrichment.timezone), DATA_GRAPH));
+      }
+      if (enrichment.geohash !== null) {
+        state.quads.push(DataFactory.quad(subject, GEOHASH_PRED, DataFactory.literal(enrichment.geohash), DATA_GRAPH));
+      }
+
+      projectedItems.push(item);
     }
 
-    // weekday — always derived
-    if (enrichment.weekday !== null) {
-      state.quads.push(
-        DataFactory.quad(subject, WEEKDAY_PRED, DataFactory.literal(String(enrichment.weekday), XSD_INTEGER), DATA_GRAPH)
-      );
-    }
-
-    // latitude — project only when enrichment-inferred (centroid), not when provided by adapter
-    if (enrichment.lat !== null && prov['lat']?.provenanceType !== 'provided') {
-      state.quads.push(
-        DataFactory.quad(subject, LAT_PRED, DataFactory.literal(String(enrichment.lat), XSD_DECIMAL), DATA_GRAPH)
-      );
-    }
-
-    // longitude — same rule as latitude
-    if (enrichment.lng !== null && prov['lng']?.provenanceType !== 'provided') {
-      state.quads.push(
-        DataFactory.quad(subject, LNG_PRED, DataFactory.literal(String(enrichment.lng), XSD_DECIMAL), DATA_GRAPH)
-      );
-    }
-
-    // country — project only when derived from coordinates, not when provided by adapter
-    if (enrichment.country !== null && prov['country']?.provenanceType !== 'provided') {
-      state.quads.push(
-        DataFactory.quad(subject, COUNTRY_PRED, DataFactory.literal(enrichment.country), DATA_GRAPH)
-      );
-    }
-
-    // timezone — project only when derived from coordinates
-    if (enrichment.timezone !== null && prov['timezone']?.provenanceType !== 'provided') {
-      state.quads.push(
-        DataFactory.quad(subject, TIMEZONE_PRED, DataFactory.literal(enrichment.timezone), DATA_GRAPH)
-      );
-    }
-
-    // geohash — emit only when resolved; null means no coordinates, no triple emitted
-    if (enrichment.geohash !== null) {
-      state.quads.push(
-        DataFactory.quad(subject, GEOHASH_PRED, DataFactory.literal(enrichment.geohash), DATA_GRAPH)
-      );
-    }
-
-    return NodeOutputBuilder.of('projected');
+    return ProjectEnrichmentNode.#route(projectedItems, skippedItems);
   }
 }
