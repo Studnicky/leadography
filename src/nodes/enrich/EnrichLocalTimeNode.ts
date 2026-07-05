@@ -12,9 +12,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RowEnrichState } from './RowEnrichState.js';
@@ -104,7 +104,9 @@ function epochFromRecord(record: Record<string, unknown>): number | null {
 
 // ── Node ─────────────────────────────────────────────────────────────────────
 
-export class EnrichLocalTimeNode extends ScalarNode<RowEnrichState, Output> {
+type RoutedItemType = ItemType<RowEnrichState>;
+
+export class EnrichLocalTimeNode extends MonadicNode<RowEnrichState, Output> {
   public readonly name = 'enrich-localtime';
   public readonly outputs = ['derived', 'skipped'] as const;
 
@@ -119,50 +121,68 @@ export class EnrichLocalTimeNode extends ScalarNode<RowEnrichState, Output> {
     super();
   }
 
-  protected override executeOne(
-    state: RowEnrichState,
+  static #route(derivedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
+    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
+    if (derivedItems.length > 0) {
+      entries.push(['derived', DagonizerBatch.from(derivedItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<RowEnrichState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    const { canonicalRecord, enrichment } = state.row;
-
-    if (canonicalRecord === null || enrichment === null) {
-      return Promise.resolve(NodeOutputBuilder.of('skipped'));
+  ): Promise<RoutedBatchType<Output, RowEnrichState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const timezone = enrichment.timezone;
-    if (timezone === null) {
-      return Promise.resolve(NodeOutputBuilder.of('skipped'));
+    const derivedItems: RoutedItemType[] = [];
+    const skippedItems: RoutedItemType[] = [];
+
+    for (const item of batch) {
+      const state = item.state;
+      const { canonicalRecord, enrichment } = state.row;
+
+      if (canonicalRecord === null || enrichment === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const timezone = enrichment.timezone;
+      if (timezone === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const epochMs = epochFromRecord(canonicalRecord);
+      if (epochMs === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const utcOffsetMinutes = tzOffsetMinutes(timezone, epochMs);
+      if (utcOffsetMinutes === null) {
+        skippedItems.push(item);
+        continue;
+      }
+
+      const { localHour, weekday } = this.time.deriveLocal({ 'epochMs': epochMs, 'utcOffsetMinutes': utcOffsetMinutes });
+
+      enrichment.localHour = localHour;
+      enrichment.utcOffset = minutesToIsoOffset(utcOffsetMinutes);
+      enrichment.weekday = weekday;
+      enrichment.provenance['localHour'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
+      enrichment.provenance['weekday'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
+      canonicalRecord['localHour'] = localHour;
+      canonicalRecord['localWeekday'] = weekday;
+      state.row.enrichment = enrichment;
+      derivedItems.push(item);
     }
 
-    const epochMs = epochFromRecord(canonicalRecord);
-    if (epochMs === null) {
-      return Promise.resolve(NodeOutputBuilder.of('skipped'));
-    }
-
-    const utcOffsetMinutes = tzOffsetMinutes(timezone, epochMs);
-    if (utcOffsetMinutes === null) {
-      return Promise.resolve(NodeOutputBuilder.of('skipped'));
-    }
-
-    const { localHour, weekday } = this.time.deriveLocal({ 'epochMs': epochMs, 'utcOffsetMinutes': utcOffsetMinutes });
-
-    enrichment.localHour = localHour;
-    enrichment.utcOffset = minutesToIsoOffset(utcOffsetMinutes);
-    enrichment.weekday = weekday;
-
-    enrichment.provenance['localHour'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
-    enrichment.provenance['weekday'] = { 'agent': 'enrich-localtime', 'provenanceType': 'derived' };
-
-    // Write the derived local-time values back to the canonical record so the
-    // sample ring retains them and ReifyStage.toQuads emits localHour /
-    // localWeekday via TemporalBlock's x-jt-predicates. This makes the daypart
-    // dimension round-trip through the graph, matching the geohash write-back in
-    // EnrichGeoNode — without it, drilldown cannot reconstruct daypart membership.
-    canonicalRecord['localHour'] = localHour;
-    canonicalRecord['localWeekday'] = weekday;
-
-    state.row.enrichment = enrichment;
-
-    return Promise.resolve(NodeOutputBuilder.of('derived'));
+    return EnrichLocalTimeNode.#route(derivedItems, skippedItems);
   }
 }

@@ -37,6 +37,7 @@ export class IngestUploadState extends NodeStateBase {
     'campaignAccumulators': 'object',
     'detectedCompression': 'string',
     'detectedContentType': 'string',
+    'dateWindow': 'object',
     'geoSegments': 'object',
     'parsedRows': 'array',
     'rejects': 'array',
@@ -70,6 +71,15 @@ export class IngestUploadState extends NodeStateBase {
   campaignAccumulators: GeoSegmentMetrics.CampaignAccumulatorsType = {
     'campaignCellClicks': {},
     'campaignSpend': {}
+  };
+
+  /**
+   * Absolute occurredAt window discovered while loading the upload. The worker
+   * merges these per-upload bounds into the map's early date-range discovery.
+   */
+  dateWindow: { 'end': number | null; 'start': number | null } = {
+    'end': null,
+    'start': null
   };
 
   /**
@@ -123,6 +133,7 @@ export class IngestUploadState extends NodeStateBase {
     };
     cloned.detectedCompression = this.detectedCompression;
     cloned.detectedContentType = this.detectedContentType;
+    cloned.dateWindow = { ...this.dateWindow };
     cloned.geoSegments = { ...this.geoSegments };
     cloned.parsedRows = [...this.parsedRows];
     cloned.payload = this.payload;

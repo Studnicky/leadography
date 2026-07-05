@@ -30,9 +30,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
@@ -43,6 +43,8 @@ import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
 import { JunkNull } from './JunkNull.js';
 
 type Output = 'ok' | 'rejected';
+
+type RoutedItemType = ItemType<NormalizeFlowState>;
 
 // ── UTC normalisation ─────────────────────────────────────────────────────────
 
@@ -84,7 +86,7 @@ class OccurredAtUtc {
 
 // ── Node ──────────────────────────────────────────────────────────────────────
 
-export class DecodeEdgeGuardNode extends ScalarNode<NormalizeFlowState, Output> {
+export class DecodeEdgeGuardNode extends MonadicNode<NormalizeFlowState, Output> {
 
   override readonly name = 'decode-edge-guard';
   override readonly outputs: readonly Output[] = ['ok', 'rejected'];
@@ -103,88 +105,95 @@ export class DecodeEdgeGuardNode extends ScalarNode<NormalizeFlowState, Output> 
     };
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
+  static #route(okItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
+    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
+    if (okItems.length > 0) {
+      entries.push(['ok', DagonizerBatch.from(okItems)]);
+    }
+    if (rejectedItems.length > 0) {
+      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
-    const modelId = state.detectedModel;
-
-    if (modelId === null || modelId === 'ambiguous' || modelId === 'unknown') {
-      state.decodeOutcome = {
-        'ok': false,
-        'reason': `Cannot decode: detectedModel is ${modelId ?? 'null'}`
-      };
-      return NodeOutputBuilder.of('rejected');
+  ): Promise<RoutedBatchType<Output, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const adapter = this.#adapters.byId({ 'id': modelId });
-    if (adapter === undefined) {
-      state.decodeOutcome = {
-        'ok': false,
-        'reason': `No adapter registered for model: ${modelId}`
-      };
-      return NodeOutputBuilder.of('rejected');
-    }
+    const okItems: RoutedItemType[] = [];
+    const rejectedItems: RoutedItemType[] = [];
 
-    const outcome = adapter.decode({ 'row': state.rawRow });
-    state.decodeOutcome = outcome;
+    for (const item of batch) {
+      const state = item.state;
+      const modelId = state.detectedModel;
 
-    if (!outcome.ok) {
-      return NodeOutputBuilder.of('rejected');
-    }
-
-    const record = outcome.value;
-
-    // ── Step 1: junk strings → null ───────────────────────────────────────────
-    JunkNull.apply(record);
-
-    // ── Step 2: absent optional schema properties → null ─────────────────────
-    // Needed so `toQuads` at reify never sees `undefined` for a declared property.
-    const recordType = typeof record['recordType'] === 'string' ? record['recordType'] : null;
-    const schema = recordType !== null ? EntitySchemaByType.map.get(recordType) : undefined;
-
-    if (schema !== undefined) {
-      EntityDefaults.fill(schema, record);
-
-      // ── Step 3: non-throwing schema validation ───────────────────────────
-      const validationErrors = LeadographyRegistry.validate(schema, record);
-      if (!validationErrors.ok) {
-        const reason = validationErrors.items
-          .map((e) => { const result = `${e.path.length > 0 ? `${e.path}: ` : ''}${e.message}`; return result; })
-          .join('; ');
-        const rejectReason = `schema validation failed at load: ${reason}`;
-        state.decodeOutcome = { 'ok': false, 'reason': rejectReason };
-        // Push to state.rejects so the dead-letter graph captures load-stage
-        // validation failures (REQ-DAG-1 — never silently drop data).
-        state.rejects.push({
-          'detectedModel': state.detectedModel,
-          'fileId': state.fileId,
-          'rawRow': state.rawRow,
-          'reason': rejectReason,
-          'rowIndex': state.rowIndex,
-          'stage': 'decode',
-          'timestamp': Date.now()
-        });
-        return NodeOutputBuilder.of('rejected');
+      if (modelId === null || modelId === 'ambiguous' || modelId === 'unknown') {
+        state.decodeOutcome = {
+          'ok': false,
+          'reason': `Cannot decode: detectedModel is ${modelId ?? 'null'}`
+        };
+        rejectedItems.push(item);
+        continue;
       }
+
+      const adapter = this.#adapters.byId({ 'id': modelId });
+      if (adapter === undefined) {
+        state.decodeOutcome = {
+          'ok': false,
+          'reason': `No adapter registered for model: ${modelId}`
+        };
+        rejectedItems.push(item);
+        continue;
+      }
+
+      const outcome = adapter.decode({ 'row': state.rawRow });
+      state.decodeOutcome = outcome;
+
+      if (!outcome.ok) {
+        rejectedItems.push(item);
+        continue;
+      }
+
+      const record = outcome.value;
+      JunkNull.apply(record);
+      const recordType = typeof record['recordType'] === 'string' ? record['recordType'] : null;
+      const schema = recordType !== null ? EntitySchemaByType.map.get(recordType) : undefined;
+
+      if (schema !== undefined) {
+        EntityDefaults.fill(schema, record);
+        const validationErrors = LeadographyRegistry.validate(schema, record);
+        if (!validationErrors.ok) {
+          const reason = validationErrors.items
+            .map((e) => { const result = `${e.path.length > 0 ? `${e.path}: ` : ''}${e.message}`; return result; })
+            .join('; ');
+          const rejectReason = `schema validation failed at load: ${reason}`;
+          state.decodeOutcome = { 'ok': false, 'reason': rejectReason };
+          state.rejects.push({
+            'detectedModel': state.detectedModel,
+            'fileId': state.fileId,
+            'rawRow': state.rawRow,
+            'reason': rejectReason,
+            'rowIndex': state.rowIndex,
+            'stage': 'decode',
+            'timestamp': Date.now()
+          });
+          rejectedItems.push(item);
+          continue;
+        }
+      }
+
+      state.canonicalRecord = record;
+      OccurredAtUtc.set(state.canonicalRecord);
+      state.canonicalRecord['sourceFileId'] = state.fileId;
+      state.canonicalRecord['sourceRowNumber'] = state.rowIndex;
+      okItems.push(item);
     }
 
-    state.canonicalRecord = record;
-
-    // ── Step 4: UTC normalisation ────────────────────────────────────────────
-    OccurredAtUtc.set(state.canonicalRecord);
-
-    // ── Step 5: pipeline source locator stamp ────────────────────────────────
-    // Adapters always emit sourceFileId/sourceRowNumber as null. Stamp the
-    // pipeline-level locators here so downstream IRI minting can produce a
-    // per-row unique identifier (sourceFileId + sourceRowNumber uniquely locate
-    // the raw row per SourceBlock docs). Both fields are nullable in the schema,
-    // so overwriting null with non-null values is valid.
-    state.canonicalRecord['sourceFileId'] = state.fileId;
-    state.canonicalRecord['sourceRowNumber'] = state.rowIndex;
-
-    return NodeOutputBuilder.of('ok');
+    return DecodeEdgeGuardNode.#route(okItems, rejectedItems);
   }
 
 }

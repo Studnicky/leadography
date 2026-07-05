@@ -73,16 +73,17 @@ export class EntityCandidateIndex {
       return;
     }
 
-    const items = await Promise.all(
-      records.map(async (record) => {
-        const numbers = await this.#embedder.embed(record.text);
-        return {
-          'id': record.iri,
-          'text': record.text,
-          'vector': new Float32Array(numbers)
-        };
-      })
-    );
+    const vectors = await this.#embedder.embedBatch(records.map((record) => {
+      return record.text;
+    }));
+    const items = records.map((record, index) => {
+      const numbers = vectors[index];
+      return {
+        'id': record.iri,
+        'text': record.text,
+        'vector': new Float32Array(numbers ?? [])
+      };
+    });
 
     await this.#store.upsert(this.#collection, items);
   }

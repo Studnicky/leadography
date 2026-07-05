@@ -237,6 +237,7 @@ export function AskPanel(): React.JSX.Element {
       'drilldownConfig': s.drilldownConfig,
       'drilldownScope': s.drilldownScope,
       'groupBy': s.groupBy,
+      'insightHistory': s.insightHistory,
       'insightCatalog': s.insightCatalog,
       'insightPendingPreset': s.insightPendingPreset,
       'insightResult': s.insightResult,
@@ -293,6 +294,18 @@ export function AskPanel(): React.JSX.Element {
     return result; }) : sortedInsightRows;
 
   const insightFilenameBase = state.insightResult !== null ? `insight-${slugify(state.insightResult.preset)}` : 'insight';
+  const insightHistorySummaries = useMemo(() => {
+    const seen = new Set<string>();
+    const summaries: { 'preset': string; 'rows': number }[] = [];
+    for (const entry of state.insightHistory) {
+      if (seen.has(entry.preset)) {
+        continue;
+      }
+      seen.add(entry.preset);
+      summaries.push({ 'preset': entry.preset, 'rows': entry.rows.length });
+    }
+    return summaries;
+  }, [state.insightHistory]);
 
   // Insight-preset results are the mandated chart (F-U-7) — take priority
   // over semantic-hit scores when both are present. Chartability itself
@@ -436,6 +449,19 @@ export function AskPanel(): React.JSX.Element {
           {state.askStatus.status === 'loading' && <Spinner />}
           {state.askStatus.status === 'error' && (
             <p className="type-label !text-[var(--severity-critical)]">Search failed: {state.askStatus.message}</p>
+          )}
+
+          {insightHistorySummaries.length > 0 && (
+            <section aria-label="Insight refreshes" className="border-t border-[var(--border-subtle)] pt-2">
+              <h4 className="type-section pb-1">Insight refreshes</h4>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {insightHistorySummaries.map((entry) => {return (
+                  <li key={entry.preset} className="py-1.5 type-label">
+                    {entry.preset} — {entry.rows.toLocaleString()} {entry.rows === 1 ? 'row' : 'rows'}
+                  </li>
+                );})}
+              </ul>
+            </section>
           )}
 
           {state.insightCatalog.length > 0 && (

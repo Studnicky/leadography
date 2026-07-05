@@ -14,16 +14,18 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
 type Output = 'fallback' | 'hit';
 
-export class DetectModelNode extends ScalarNode<NormalizeFlowState, Output> {
+type RoutedItemType = ItemType<NormalizeFlowState>;
+
+export class DetectModelNode extends MonadicNode<NormalizeFlowState, Output> {
 
   override readonly name = 'detect-model';
   override readonly outputs: readonly Output[] = ['fallback', 'hit'];
@@ -42,21 +44,40 @@ export class DetectModelNode extends ScalarNode<NormalizeFlowState, Output> {
     };
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
-    _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
-    const result = this.#adapters.classify({ 'record': state.rawRow });
-    state.detectedModel = result.model;
+  static #route(hitItems: readonly RoutedItemType[], fallbackItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
+    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
+    if (hitItems.length > 0) {
+      entries.push(['hit', DagonizerBatch.from(hitItems)]);
+    }
+    if (fallbackItems.length > 0) {
+      entries.push(['fallback', DagonizerBatch.from(fallbackItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
 
-    if (result.passCount === 1) {
-      return NodeOutputBuilder.of('hit');
+  async execute(
+    batch: Batch<NormalizeFlowState>,
+    _context: NodeContextType
+  ): Promise<RoutedBatchType<Output, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    // passCount === 0 → 'unknown'; passCount > 1 → 'ambiguous'.
-    // Both route to the LLM-fallback out-port (§8a REQ-LLM-1); wired at W4-A.
-    return NodeOutputBuilder.of('fallback');
+    const hitItems: RoutedItemType[] = [];
+    const fallbackItems: RoutedItemType[] = [];
+
+    for (const item of batch) {
+      const state = item.state;
+      const result = this.#adapters.classify({ 'record': state.rawRow });
+      state.detectedModel = result.model;
+      if (result.passCount === 1) {
+        hitItems.push(item);
+      } else {
+        fallbackItems.push(item);
+      }
+    }
+
+    return DetectModelNode.#route(hitItems, fallbackItems);
   }
 
 }

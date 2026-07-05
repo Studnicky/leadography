@@ -14,7 +14,7 @@
  * @module
  */
 
-import { RefreshCwIcon, Rows3Icon } from 'lucide-react';
+import { RefreshCwIcon } from 'lucide-react';
 import React from 'react';
 
 import { useAppSelector } from '../react/useAppSelector.js';
@@ -29,7 +29,6 @@ import { AskPanel } from './AskPanel.js';
 import { BottomDrawerExportRows } from './BottomDrawerExportRows.js';
 import { DataGapPanel } from './DataGapPanel.js';
 import { DataExportButton } from './DataExportButton.js';
-import { DrilldownPanel } from './DrilldownPanel.js';
 import { ExperimentsPanel } from './ExperimentsPanel.js';
 import { PocketsPanel } from './PocketsPanel.js';
 import { ReadoutTab } from './ReadoutTab.js';
@@ -48,7 +47,10 @@ type BottomTabBarPropsType = {
 };
 
 export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React.JSX.Element {
-  const tabsValue = useAppSelector((s) => { const result = s.ui.bottomTab; return result; });
+  const tabsValue = useAppSelector((s) => {
+    const result = s.ui.bottomTab;
+    return ReadoutTab.isValue(result) ? result : 'pockets';
+  });
   const exportSpec = useAppSelector((s) => { const result = BottomDrawerExportRows.fromState(s); return result; });
   const dispatch = useDispatch();
 
@@ -74,17 +76,6 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
         <div className='ml-auto flex h-full shrink-0 items-center gap-1 border-l border-[var(--border-subtle)] pl-2'>
           <Button
             type='button'
-            variant={tabsValue === 'drilldown' ? 'secondary' : 'outline'}
-            size='compact'
-            className='gap-1.5'
-            disabled={disabled}
-            onClick={() => { if (disabled) { return; } dispatch({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' }); }}
-          >
-            <Rows3Icon className='size-3.5' />
-            Drilldown
-          </Button>
-          <Button
-            type='button'
             variant='outline'
             size='compact'
             className='gap-1.5'
@@ -99,7 +90,6 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
       </nav>
       <div className='flex-1 overflow-y-auto p-0'>
         <TabsContent className={TAB_CONTENT_CLASS} value='pockets'><PocketsPanel /></TabsContent>
-        <TabsContent className={TAB_CONTENT_CLASS} value='drilldown'><DrilldownPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='insights'><AskPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='rejects'><RejectPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='data-gaps'><DataGapPanel /></TabsContent>

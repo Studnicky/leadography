@@ -113,7 +113,7 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           dispatch({ 'type': 'GENERATE_INGEST' });
         }}
       >
-        {isLocked ? 'Disabled while setup is running' : 'Try it now — load sample data'}
+        {isLocked ? 'Disabled while setup is running' : 'Try it now — add sample data'}
       </Button>
 
       <_Advanced>

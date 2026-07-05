@@ -14,9 +14,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { RowEnrichState } from './RowEnrichState.js';
 
@@ -54,7 +54,9 @@ function normaliseKey(v: unknown): string | null {
 
 // ── Node ─────────────────────────────────────────────────────────────────────
 
-export class ResolveJoinKeysNode extends ScalarNode<RowEnrichState, Output> {
+type RoutedItemType = ItemType<RowEnrichState>;
+
+export class ResolveJoinKeysNode extends MonadicNode<RowEnrichState, Output> {
   public readonly name = 'resolve-join-keys';
   public readonly outputs = ['resolved', 'skipped'] as const;
 
@@ -65,47 +67,70 @@ export class ResolveJoinKeysNode extends ScalarNode<RowEnrichState, Output> {
     };
   }
 
-  protected override executeOne(
-    state: RowEnrichState,
+  static #route(resolvedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
+    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
+    if (resolvedItems.length > 0) {
+      entries.push(['resolved', DagonizerBatch.from(resolvedItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<RowEnrichState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    const { canonicalRecord } = state.row;
-    if (canonicalRecord === null) {
-      return Promise.resolve(NodeOutputBuilder.of('skipped'));
+  ): Promise<RoutedBatchType<Output, RowEnrichState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const enrichment = state.row.enrichment ?? {
-      'country': null,
-      'geohash': null,
-      'lat': null,
-      'lng': null,
-      'localHour': null,
-      'provenance': {},
-      'timezone': null,
-      'utcOffset': null,
-      'weekday': null
-    };
+    const resolvedItems: RoutedItemType[] = [];
+    const skippedItems: RoutedItemType[] = [];
 
-    let anyResolved = false;
+    for (const item of batch) {
+      const state = item.state;
+      const { canonicalRecord } = state.row;
+      if (canonicalRecord === null) {
+        skippedItems.push(item);
+        continue;
+      }
 
-    for (const field of JOIN_KEY_FIELDS as readonly JoinKeyField[]) {
-      const raw = canonicalRecord[field];
-      const normalised = normaliseKey(raw);
+      const enrichment = state.row.enrichment ?? {
+        'country': null,
+        'geohash': null,
+        'lat': null,
+        'lng': null,
+        'localHour': null,
+        'provenance': {},
+        'timezone': null,
+        'utcOffset': null,
+        'weekday': null
+      };
 
-      // Write normalised value back to the canonical record
-      canonicalRecord[field] = normalised;
+      let anyResolved = false;
+      for (const field of JOIN_KEY_FIELDS as readonly JoinKeyField[]) {
+        const raw = canonicalRecord[field];
+        const normalised = normaliseKey(raw);
+        canonicalRecord[field] = normalised;
+        if (normalised !== null) {
+          enrichment.provenance[`joinKey.${field}`] = {
+            'agent': 'resolve-join-keys',
+            'provenanceType': 'provided'
+          };
+          anyResolved = true;
+        }
+      }
 
-      if (normalised !== null) {
-        enrichment.provenance[`joinKey.${field}`] = {
-          'agent': 'resolve-join-keys',
-          'provenanceType': 'provided'
-        };
-        anyResolved = true;
+      state.row.enrichment = enrichment;
+      if (anyResolved) {
+        resolvedItems.push(item);
+      } else {
+        skippedItems.push(item);
       }
     }
 
-    state.row.enrichment = enrichment;
-
-    return Promise.resolve(NodeOutputBuilder.of(anyResolved ? 'resolved' : 'skipped'));
+    return ResolveJoinKeysNode.#route(resolvedItems, skippedItems);
   }
 }

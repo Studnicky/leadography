@@ -15,7 +15,7 @@ import { Button } from '../ui/button.js';
 import { ScrollArea } from '../ui/ScrollArea.js';
 import { AccordionSection } from './AccordionSection.js';
 import { DemoDataPanel } from './DemoDataPanel.js';
-import { DrilldownControlsPanel } from './DrilldownControlsPanel.js';
+import { DrilldownConfigPanel, DrilldownControlsPanel, DrilldownFiltersPanel, DrilldownReadoutPanel } from './DrilldownControlsPanel.js';
 import { SchemaMappingPanel } from './SchemaMappingPanel.js';
 import { SourceConfirmPanel } from './SourceConfirmPanel.js';
 import { UploadPanel } from './UploadPanel.js';
@@ -71,14 +71,44 @@ export function LeftPanel({ disabled = false }: LeftPanelPropsType): React.JSX.E
           <DemoDataPanel disabled={disabled} />
         </AccordionSection>
 
-        {/* Drilldown */}
+        {/* Drilldown readout */}
         <AccordionSection
-          label='Drilldown'
+          label='Current readout'
           defaultOpen={true}
           headingLevel='h2'
-          helpContext='Tune the active drilldown scope from the left rail. Type controls shape how discovered values are bucketed, the field list switches which properties participate in grouping, and the arrows keep the grouping order in sync with the rest of the interface.'
+          helpContext='This shows the active drilldown scope, the current record and group counts, and the retained-record readout. It stays separate from the editable filters, grouping, and configuration below.'
+        >
+          <DrilldownReadoutPanel disabled={disabled} />
+        </AccordionSection>
+
+        {/* Drilldown filters */}
+        <AccordionSection
+          label='Active filters'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='Edit the active scope here. The scope filters decide which pockets are in play, and the exact-value filters narrow by discovered values.'
+        >
+          <DrilldownFiltersPanel disabled={disabled} />
+        </AccordionSection>
+
+        {/* Drilldown groups */}
+        <AccordionSection
+          label='Active groups'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='Edit the active grouping shape here. The recommended grouping, active grouping order, and grouping field toggles live here.'
         >
           <DrilldownControlsPanel disabled={disabled} />
+        </AccordionSection>
+
+        {/* Drilldown config */}
+        <AccordionSection
+          label='Drilldown config'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='Tune how drilldown behaves here. Type controls shape discovered values, sort order controls result ordering, and exclusions keep specific fields out of auto-grouping.'
+        >
+          <DrilldownConfigPanel disabled={disabled} />
         </AccordionSection>
 
       </ScrollArea>

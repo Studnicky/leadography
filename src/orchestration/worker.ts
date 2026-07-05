@@ -451,6 +451,8 @@ let activeSemanticRuntimeState: SemanticRuntimeStateType = createEmptySemanticRu
 let aggregateDeltaCache: AggregateDeltaCacheType | null = null;
 let dataGapsCache: DataGapsCacheType | null = null;
 let anomaliesCache: AnomaliesCacheType | null = null;
+let autoExperimentReplayCache: { 'metricsVersion': number; 'sampleVersion': number } | null = null;
+let autoInsightReplayCache: { 'graphVersion': number } | null = null;
 let persistenceMetricsJsonCache: PersistenceMetricsJsonCacheType | null = null;
 
 /**
@@ -1530,6 +1532,7 @@ type IngestTaskErrorHandlerType = (error: Error, stage: IngestStage | undefined)
 
 type IngestLoadResultType = {
   'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
+  'dateWindow': { 'end': number | null; 'start': number | null } | null;
   'geoSegments': GeoSegmentMetrics.FoldAccumulatorType;
   'rejects': RejectCapture.Type[];
   'sampleRecords': GeoSegmentMetrics.SampleRecordsType;
@@ -3551,6 +3554,7 @@ async function runDeferredPocketReattribution(
     }
     if (committed.length > 0) {
       postAggregateDelta(ctx, committed);
+      postAutoExperiments(ctx);
     }
     logger.debug(Log.entry({
       'component': 'worker',
@@ -3631,6 +3635,13 @@ function schedulePostFinalizeTail(
       persistenceKeywordPromise,
       deferredReattributionPromise
     );
+  }, uploadId, (error) => {
+    postIngestError(ctx, uploadId, 'embed', error.message);
+  }, 'embed');
+
+  startPostFinalize(async () => {
+    postAutoExperiments(ctx);
+    await postAutoInsights(ctx);
   }, uploadId, (error) => {
     postIngestError(ctx, uploadId, 'embed', error.message);
   }, 'embed');
@@ -3937,7 +3948,7 @@ class IngestAndPost {
       ingestArgs.forcedModel = forcedModel;
     }
     const loadStartMs = Date.now();
-    const { campaignAccumulators, metrics, rejects, sampleRecords } = await runIngest(ingestArgs);
+    const { campaignAccumulators, dateWindow, metrics, rejects, sampleRecords } = await runIngest(ingestArgs);
     const loadElapsedMs = Math.max(1, Date.now() - loadStartMs);
     logger.debug(Log.entry({
       'component': 'worker',
@@ -3948,6 +3959,7 @@ class IngestAndPost {
     return {
       'campaignAccumulators': campaignAccumulators,
       'elapsedMs': loadElapsedMs,
+      'dateWindow': dateWindow,
       'geoSegments': metrics,
       'rejects': rejects,
       'sampleRecords': sampleRecords
@@ -4359,6 +4371,7 @@ class IngestAndPost {
     // the sample ring is stable for the deferred reify/embed stage (Wave 2).
     ctx.postMessage({
       'recordCount': finalizedRecordCount,
+      'dateWindow': loadResult.dateWindow,
       'sampleCount': activeSampleRuntimeState.records.length,
       'type': 'load:complete'
     } satisfies Protocol.LoadCompleteMsgType);
@@ -4777,6 +4790,8 @@ class Clear {
     aggregateDeltaCache = null;
     dataGapsCache = null;
     anomaliesCache = null;
+    autoExperimentReplayCache = null;
+    autoInsightReplayCache = null;
     persistenceMetricsJsonCache = null;
     activeVectorCollectionReady = false;
     registry.clear();
@@ -6021,8 +6036,8 @@ class SemanticQuery {
 class InsightQuery {
   static async handle(msg: Protocol.InsightQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const guard = captureGraphReplayGuard();
-    const graphStore = await captureQueryableGraphStore();
-    if (graphStore === null) {
+    const result = await runInsightPreset(msg.preset, msg.params);
+    if (!result.ready) {
       // The reify/embed phases haven't completed yet — pockets and the map
       // are usually already visible at this point (they populate at
       // load:complete, well before the graph index Insights queries), so a
@@ -6031,6 +6046,7 @@ class InsightQuery {
       // blank table indistinguishable from "no matching rows".
       ctx.postMessage({
         'columns': [],
+        'preset': msg.preset,
         'queryId': msg.queryId,
         'ready': false,
         'rows': [],
@@ -6039,32 +6055,16 @@ class InsightQuery {
       return;
     }
 
-    let columns: string[] = [];
-    let rows: Protocol.InsightRowType[] = [];
-    try {
-      const runArgs: Parameters<typeof Insights.run>[0] = {
-        'graphStore': graphStore,
-        'preset': msg.preset
-      };
-      if (msg.params !== undefined) {
-        runArgs.params = msg.params;
-      }
-      const result = await Insights.run(runArgs);
-      columns = [...result.columns];
-      rows = [...result.rows];
-    } catch {
-      // Error response: return empty columns/rows
-    }
-
     if (!isGraphReplayGuardCurrent(guard)) {
       return;
     }
 
     ctx.postMessage({
-      'columns': columns,
+      'columns': result.columns,
+      'preset': msg.preset,
       'queryId': msg.queryId,
-      'ready': true,
-      'rows': rows,
+      'ready': result.ready,
+      'rows': result.rows,
       'type': 'insight:result'
     } satisfies Protocol.InsightResultMsgType);
   }
@@ -6261,6 +6261,7 @@ class SetCap {
     postAggregateDelta(ctx);
     postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
+    postAutoExperiments(ctx);
     RepostStaleProjections.run(ctx);
   }
 }
@@ -6394,6 +6395,7 @@ class Recalc {
     RepostStaleProjections.run(ctx);
     postDataGaps(ctx, config.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
+    postAutoExperiments(ctx);
   }
 }
 
@@ -6439,8 +6441,23 @@ class TripsQuery {
       return;
     }
 
+    const services = ActiveServices.get();
+    if (services === null) {
+      ctx.postMessage({
+        'degenerateCount': 0,
+        'queryId': msg.queryId,
+        'trips': [],
+        'type': 'trips:result'
+      } satisfies Protocol.TripsResultMsgType);
+      return;
+    }
+
+    const scopedFreshness = Query.captureScopedFreshnessForScope(msg.scope);
+    const snapshot = await captureQueryStateSnapshotForPocketIds(scopedFreshness?.scopedPocketIds ?? null);
+    const recordFilter = Query.graphRecordFilter(msg, services, snapshot);
+
     const sparql = `
-SELECT ?clickId ?clickLat ?clickLng ?clickTime ?leadLat ?leadLng ?leadTime
+SELECT ?click ?clickId ?clickLat ?clickLng ?clickTime ?lead ?leadLat ?leadLng ?leadTime
 WHERE {
   GRAPH <urn:leadography:graph:data> {
     ?click <urn:leadography:predicate:recordType> "click_fact" .
@@ -6471,14 +6488,21 @@ LIMIT 500
     if (result !== null && result.success && result.data !== null) {
       for (const binding of result.data) {
         const bm = binding.bindings;
+        const clickIriV = bm['click'];
+        const leadIriV = bm['lead'];
         const clickLatV = bm['clickLat'];
         const clickLngV = bm['clickLng'];
         const clickTimeV = bm['clickTime'];
         const leadLatV = bm['leadLat'];
         const leadLngV = bm['leadLng'];
         const leadTimeV = bm['leadTime'];
-        if (clickLatV === undefined || clickLngV === undefined || clickTimeV === undefined ||
+        if (clickIriV === undefined || leadIriV === undefined ||
+            clickLatV === undefined || clickLngV === undefined || clickTimeV === undefined ||
             leadLatV === undefined || leadLngV === undefined || leadTimeV === undefined) {
+          continue;
+        }
+        if (recordFilter.allowedRecordIris !== null
+            && (!recordFilter.allowedRecordIris.has(clickIriV.value) || !recordFilter.allowedRecordIris.has(leadIriV.value))) {
           continue;
         }
         const fromLat = Number(clickLatV.value);
@@ -6733,76 +6757,167 @@ class MyrmIntentQuery {
   }
 }
 
+async function runInsightPreset(
+  preset: string,
+  params?: Record<string, number | string>,
+  graphStore?: TieredGraphStore | null
+): Promise<{ 'columns': string[]; 'ready': boolean; 'rows': Protocol.InsightRowType[]; }> {
+  const store = graphStore ?? await captureQueryableGraphStore();
+  if (store === null) {
+    return { 'columns': [], 'ready': false, 'rows': [] };
+  }
+  try {
+    const runArgs: Parameters<typeof Insights.run>[0] = { 'graphStore': store, 'preset': preset };
+    if (params !== undefined) {
+      runArgs.params = params;
+    }
+    const result = await Insights.run(runArgs);
+    return { 'columns': [...result.columns], 'ready': true, 'rows': [...result.rows] };
+  } catch {
+    return { 'columns': [], 'ready': true, 'rows': [] };
+  }
+}
+
+function runExperimentRows(
+  analysis: Protocol.ExperimentAnalysisType,
+  params: Protocol.ExperimentQueryParamsType | undefined
+): Protocol.ExperimentRowType[] {
+  if (analysis === 'holdout') {
+    const pockets: HoldoutSuggester.PocketSummaryType[] = [];
+    for (const [pocketId, bucket] of Object.entries(activePocketRuntimeState.metrics)) {
+      pockets.push({
+        'confidence': bucket.metrics.confidence,
+        'pocketId': pocketId,
+        'sampleSize': bucket.counters.totalCount,
+        'tier': bucket.metrics.tier ?? null,
+        'trafficQuality': bucket.metrics.trafficQuality
+      });
+    }
+    return HoldoutSuggester.suggest(pockets);
+  }
+  if (analysis === 'creative') {
+    const dimField = (
+      typeof params?.dimensionField === 'string' && params.dimensionField.length > 0
+        ? params.dimensionField
+        : 'platform'
+    ) as CreativeAngleCorrelator.DimensionFieldType;
+    const sig = (
+      typeof params?.signal === 'string' && params.signal.length > 0
+        ? params.signal
+        : 'approvedLeadRate'
+    ) as CreativeAngleCorrelator.CorrelationSignalType;
+    const records: TrafficJoinRecord.Type[] = activeSampleRuntimeState.records.flatMap((raw) => {
+      const projected = TrafficJoinProjector.fromSampleRecord(raw);
+      return projected !== null ? [projected] : [];
+    });
+    return CreativeAngleCorrelator.correlate({
+      'dimensionField': dimField,
+      'records': records,
+      'signal': sig
+    });
+  }
+
+  // landing — split sample records into before/after time-halves by index
+  const mid = Math.floor(activeSampleRuntimeState.records.length / 2);
+
+  const buildSnapshots = (recs: Record<string, unknown>[]): LandingPageDiff.PageSnapshotType[] => {
+    const groups = new Map<string | null, { 'approved': number; 'total': number }>();
+    for (const r of recs) {
+      const url = typeof r['landingPageUrl'] === 'string' ? r['landingPageUrl'] : null;
+      const acc = groups.get(url) ?? { 'approved': 0, 'total': 0 };
+      acc.total += 1;
+      if (r['leadQualityStatus'] === 'approved') { acc.approved += 1; }
+      groups.set(url, acc);
+    }
+    const result: LandingPageDiff.PageSnapshotType[] = [];
+    for (const [url, acc] of groups) {
+      result.push({
+        'approvedLeadRate': acc.total === 0 ? null : acc.approved / acc.total,
+        'landingPageUrl': url,
+        'sampleSize': acc.total
+      });
+    }
+    return result;
+  };
+
+  return LandingPageDiff.diff({
+    'after': buildSnapshots(activeSampleRuntimeState.records.slice(mid)),
+    'before': buildSnapshots(activeSampleRuntimeState.records.slice(0, mid))
+  });
+}
+
 class ExperimentQuery {
   static handle(msg: Protocol.ExperimentQueryMsgType, ctx: WorkerContextType): void {
     const { analysis, params, queryId } = msg;
-    let rows: Protocol.ExperimentRowType[] = [];
-
-    if (analysis === 'holdout') {
-      const pockets: HoldoutSuggester.PocketSummaryType[] = [];
-      for (const [pocketId, bucket] of Object.entries(activePocketRuntimeState.metrics)) {
-        pockets.push({
-          'confidence': bucket.metrics.confidence,
-          'pocketId': pocketId,
-          'sampleSize': bucket.counters.totalCount,
-          'tier': bucket.metrics.tier ?? null,
-          'trafficQuality': bucket.metrics.trafficQuality
-        });
-      }
-      rows = HoldoutSuggester.suggest(pockets);
-    } else if (analysis === 'creative') {
-      const dimField = (
-        typeof params.dimensionField === 'string' && params.dimensionField.length > 0
-          ? params.dimensionField
-          : 'platform'
-      ) as CreativeAngleCorrelator.DimensionFieldType;
-      const sig = (
-        typeof params.signal === 'string' && params.signal.length > 0
-          ? params.signal
-          : 'approvedLeadRate'
-      ) as CreativeAngleCorrelator.CorrelationSignalType;
-      const records: TrafficJoinRecord.Type[] = activeSampleRuntimeState.records.flatMap((raw) => {
-        const projected = TrafficJoinProjector.fromSampleRecord(raw);
-        return projected !== null ? [projected] : [];
-      });
-      rows = CreativeAngleCorrelator.correlate({
-        'dimensionField': dimField,
-        'records': records,
-        'signal': sig
-      });
-    } else {
-      // landing — split sample records into before/after time-halves by index
-      const mid = Math.floor(activeSampleRuntimeState.records.length / 2);
-
-      const buildSnapshots = (recs: Record<string, unknown>[]): LandingPageDiff.PageSnapshotType[] => {
-        const groups = new Map<string | null, { 'approved': number; 'total': number }>();
-        for (const r of recs) {
-          const url = typeof r['landingPageUrl'] === 'string' ? r['landingPageUrl'] : null;
-          const acc = groups.get(url) ?? { 'approved': 0, 'total': 0 };
-          acc.total += 1;
-          if (r['leadQualityStatus'] === 'approved') { acc.approved += 1; }
-          groups.set(url, acc);
-        }
-        const result: LandingPageDiff.PageSnapshotType[] = [];
-        for (const [url, acc] of groups) {
-          result.push({
-            'approvedLeadRate': acc.total === 0 ? null : acc.approved / acc.total,
-            'landingPageUrl': url,
-            'sampleSize': acc.total
-          });
-        }
-        return result;
-      };
-
-      rows = LandingPageDiff.diff({
-        'after': buildSnapshots(activeSampleRuntimeState.records.slice(mid)),
-        'before': buildSnapshots(activeSampleRuntimeState.records.slice(0, mid))
-      });
-    }
+    const rows = runExperimentRows(analysis, params);
 
     ctx.postMessage({
       'analysis': analysis,
       'queryId': queryId,
+      'rows': rows,
+      'type': 'experiment:result'
+    } satisfies Protocol.ExperimentResultMsgType);
+  }
+}
+
+async function postAutoInsights(ctx: WorkerContextType): Promise<void> {
+  try {
+    const graphVersion = activeGraphRuntimeState.version;
+    const cached = autoInsightReplayCache;
+    if (cached !== null && cached.graphVersion === graphVersion) {
+      return;
+    }
+    const guard = captureGraphReplayGuard();
+    const graphStore = await captureQueryableGraphStore();
+    if (graphStore === null) {
+      return;
+    }
+    const presets = Insights.list();
+    const results = await Promise.all(presets.map(async (preset) => {
+      const result = await runInsightPreset(preset.id, undefined, graphStore);
+      return { 'preset': preset, 'result': result };
+    }));
+    if (!isGraphReplayGuardCurrent(guard)) {
+      return;
+    }
+    if (!results.some((item) => { return item.result.ready; })) {
+      return;
+    }
+    autoInsightReplayCache = { 'graphVersion': graphVersion };
+    for (const item of results) {
+      if (!item.result.ready) {
+        continue;
+      }
+      ctx.postMessage({
+        'auto': true,
+        'columns': item.result.columns,
+        'preset': item.preset.id,
+        'queryId': `auto-insight-${item.preset.id}-${graphVersion}`,
+        'ready': item.result.ready,
+        'rows': item.result.rows,
+        'type': 'insight:result'
+      } satisfies Protocol.InsightResultMsgType);
+    }
+  } catch {
+    return;
+  }
+}
+
+function postAutoExperiments(ctx: WorkerContextType): void {
+  const metricsVersion = activePocketRuntimeState.metricsVersion;
+  const sampleVersion = activeSampleRuntimeState.version;
+  const cached = autoExperimentReplayCache;
+  if (cached !== null && cached.metricsVersion === metricsVersion && cached.sampleVersion === sampleVersion) {
+    return;
+  }
+  autoExperimentReplayCache = { 'metricsVersion': metricsVersion, 'sampleVersion': sampleVersion };
+  const analyses: readonly Protocol.ExperimentAnalysisType[] = ['holdout', 'creative', 'landing'];
+  for (const analysis of analyses) {
+    const rows = runExperimentRows(analysis, undefined);
+    ctx.postMessage({
+      'analysis': analysis,
+      'auto': true,
+      'queryId': `auto-experiment-${analysis}-${metricsVersion}-${sampleVersion}`,
       'rows': rows,
       'type': 'experiment:result'
     } satisfies Protocol.ExperimentResultMsgType);
@@ -7263,6 +7378,10 @@ class Hydrate {
     }
     // Re-post the aggregate so the UI reflects persisted state immediately.
     postAggregateDelta(ctx);
+    postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
+    postAnomalies(ctx);
+    postAutoExperiments(ctx);
+    void postAutoInsights(ctx);
     scheduleMetricsDiagnostics(
       ctx,
       'hydrate',

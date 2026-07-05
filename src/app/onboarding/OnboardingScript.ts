@@ -40,7 +40,7 @@ const _steps: readonly OnboardingStepType[] = [
     'waitForReady': false
   },
 
-  // Step 1 — Load GOOD_SAMPLE demo data
+  // Step 1 — Add GOOD_SAMPLE demo data
   {
     'action': (): AppEventType[] => {
       const good = GenConfigEntity.GOOD_SAMPLE;
@@ -50,7 +50,7 @@ const _steps: readonly OnboardingStepType[] = [
       ];
     },
     'narration':
-      'Loading a demo dataset now: Google Ads + Everflow, 5,000 records, seed 1337. '
+      'Adding a demo dataset now: Google Ads + Everflow, 5,000 records, seed 1337. '
       + 'These two platforms combine an ad spend source (clicks, impressions, cost) with an affiliate postback network (leads, approvals, payouts). '
       + 'That join is the core truth-layer claim: where reported click volume does not match approved downstream value. '
       + 'It runs a lot better on high-end hardware, but this path uses your browser so we can keep this demo accessible and chip-costs low. '
@@ -71,12 +71,12 @@ const _steps: readonly OnboardingStepType[] = [
     'waitForReady': false
   },
 
-  // Step 3 — Drilldown controls and bottom readout
+  // Step 3 — Drilldown controls and current readout
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' }];},
+    'action': (): AppEventType[] => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
     'narration':
-      'The Drilldown section in the left rail controls how visual panels break a selected pocket down by dimension — device, daypart, source, publisher, offer. '
-      + 'Click any pocket on the map or in Pockets to select it, then read the grouped data in the Drilldown drawer. '
+      'The Drilldown sections in the left rail control how the app breaks a selected pocket down by dimension — scope filters, exact-value filters, and grouping order. '
+      + 'Click any pocket on the map or in Pockets to select it, then read the current drilldown in the left rail instead of a bottom drawer. '
       + 'A pocket that looks amber overall may contain a single device or daypart that is fully poisoned, hiding in the average.',
     'waitForReady': false
   },

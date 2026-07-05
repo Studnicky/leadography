@@ -1200,8 +1200,27 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     const fileName = state.pendingSourceConfirm.get(entry.uploadId)?.fileName ?? entry.uploadId;
     return { ...entry, 'name': fileName };
   });
-  const showIngestProgress = isIngesting || ingestProgressEntries.length > 0;
+  const [showIngestProgress, setShowIngestProgress] = useState(false);
   const isChatLocked = disabled;
+
+  useEffect((): (() => void) | void => {
+    const hasActiveProgress = isIngesting || loadProgress !== null || reifyProgress !== null || embedProgress !== null;
+    if (hasActiveProgress) {
+      setShowIngestProgress(true);
+      return;
+    }
+    const id = window.setTimeout(() => { setShowIngestProgress(false); }, 1400);
+    return () => { window.clearTimeout(id); };
+  }, [
+    embedProgress?.processed,
+    embedProgress?.total,
+    ingestProgressEntries.length,
+    isIngesting,
+    loadProgress?.processed,
+    loadProgress?.total,
+    reifyProgress?.processed,
+    reifyProgress?.total
+  ]);
 
   return (
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>

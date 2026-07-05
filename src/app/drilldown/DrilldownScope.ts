@@ -11,7 +11,6 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrillDown } from '../../drilldown/modules/DrillDown.js';
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
-import { isDateRange } from '../../drilldown/typeguards/index.js';
 import { CountryName } from '../vocab/CountryName.js';
 
 const TIER_ORDER: readonly Protocol.LeadTierType[] = ['poison', 'scale', 'uncertain', 'watchlist'];
@@ -55,26 +54,6 @@ function valuesLabel(label: string, values: readonly string[] | null): string | 
   if (values.length === 0) { return `${label} none`; }
   if (values.length <= 2) { return `${label} ${values.join(', ')}`; }
   return `${label} ${values.slice(0, 2).join(', ')} +${(values.length - 2).toString()}`;
-}
-
-function visitDateRange(node: Protocol.DrilldownGroupNodeType | null, bounds: { 'end': number | null; 'start': number | null }): void {
-  if (node === null) {
-    return;
-  }
-  const richValue = node.richValue;
-  if (richValue !== null && richValue !== undefined && isDateRange(richValue)) {
-    const startMs = new Date(richValue.after).getTime();
-    const endMs = new Date(richValue.before).getTime() - 1;
-    if (Number.isFinite(startMs)) {
-      bounds.start = bounds.start === null ? startMs : Math.min(bounds.start, startMs);
-    }
-    if (Number.isFinite(endMs)) {
-      bounds.end = bounds.end === null ? endMs : Math.max(bounds.end, endMs);
-    }
-  }
-  for (const child of node.grouped ?? []) {
-    visitDateRange(child, bounds);
-  }
 }
 
 function passesAllowList(value: string | null, allowList: ReadonlySet<string> | null): boolean {
@@ -235,10 +214,15 @@ export class DrilldownScope {
     };
   }
 
-  static dateWindow(tree: Protocol.DrilldownGroupNodeType | null): { 'end': number | null; 'start': number | null } {
-    const bounds = { 'end': null, 'start': null };
-    visitDateRange(tree, bounds);
-    return bounds;
+  static dateWindowFromConfig(config: DrillDownConfig.Type): { 'end': number | null; 'start': number | null } {
+    const rule = config.filter?.find((candidate) => { return candidate.type === 'date'; }) ?? null;
+    if (rule === null) {
+      return { 'end': null, 'start': null };
+    }
+    return {
+      'end': rule.max === undefined ? null : new Date(rule.max).getTime(),
+      'start': rule.min === undefined ? null : new Date(rule.min).getTime()
+    };
   }
 
   static filterState(scope: Protocol.DrilldownScopeType | null): SharedDataFilterCombinedType {

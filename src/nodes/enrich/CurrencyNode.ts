@@ -20,9 +20,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RowEnrichState } from './RowEnrichState.js';
@@ -41,7 +41,9 @@ type MoneyField = typeof MONEY_FIELDS[number];
 
 // ── Node ─────────────────────────────────────────────────────────────────────
 
-export class CurrencyNode extends ScalarNode<RowEnrichState, Output> {
+type RoutedItemType = ItemType<RowEnrichState>;
+
+export class CurrencyNode extends MonadicNode<RowEnrichState, Output> {
   public readonly name = 'currency-normalize';
   public readonly outputs = ['normalized', 'skipped'] as const;
 
@@ -56,65 +58,81 @@ export class CurrencyNode extends ScalarNode<RowEnrichState, Output> {
     super();
   }
 
-  protected override executeOne(
-    state: RowEnrichState,
+  static #route(normalizedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
+    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
+    if (normalizedItems.length > 0) {
+      entries.push(['normalized', DagonizerBatch.from(normalizedItems)]);
+    }
+    if (skippedItems.length > 0) {
+      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<RowEnrichState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    const { canonicalRecord } = state.row;
-    if (canonicalRecord === null) {
-      return Promise.resolve(NodeOutputBuilder.of('skipped'));
+  ): Promise<RoutedBatchType<Output, RowEnrichState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const enrichment = state.row.enrichment ?? {
-      'country': null,
-      'geohash': null,
-      'lat': null,
-      'lng': null,
-      'localHour': null,
-      'provenance': {},
-      'timezone': null,
-      'utcOffset': null,
-      'weekday': null
-    };
+    const normalizedItems: RoutedItemType[] = [];
+    const skippedItems: RoutedItemType[] = [];
 
-    let anyNormalized = false;
-
-    for (const field of MONEY_FIELDS as readonly MoneyField[]) {
-      const raw = canonicalRecord[field];
-      if (typeof raw !== 'string') {
-        // Already a number (decoded by adapter) or null — skip
+    for (const item of batch) {
+      const state = item.state;
+      const { canonicalRecord } = state.row;
+      if (canonicalRecord === null) {
+        skippedItems.push(item);
         continue;
       }
 
-      const parsed = this.time.parseNumber({ 'raw': raw });
-      if (parsed === null) {
-        continue;
-      }
-
-      // Update the canonical record with the normalised numeric value
-      canonicalRecord[field] = parsed;
-
-      enrichment.provenance[`amount.${field}`] = {
-        'agent': 'currency-normalize',
-        'provenanceType': 'derived'
+      const enrichment = state.row.enrichment ?? {
+        'country': null,
+        'geohash': null,
+        'lat': null,
+        'lng': null,
+        'localHour': null,
+        'provenance': {},
+        'timezone': null,
+        'utcOffset': null,
+        'weekday': null
       };
 
-      // Detect ISO-4217 currency code from the raw string symbol
-      const code = CurrencyCode.detect({ 'raw': raw });
-      if (code !== null) {
-        enrichment.provenance[`currencyCode.${field}`] = {
+      let anyNormalized = false;
+      for (const field of MONEY_FIELDS as readonly MoneyField[]) {
+        const raw = canonicalRecord[field];
+        if (typeof raw !== 'string') {
+          continue;
+        }
+        const parsed = this.time.parseNumber({ 'raw': raw });
+        if (parsed === null) {
+          continue;
+        }
+        canonicalRecord[field] = parsed;
+        enrichment.provenance[`amount.${field}`] = {
           'agent': 'currency-normalize',
           'provenanceType': 'derived'
         };
-        // Store the detected code under a currency field if not already set
-        canonicalRecord['currency'] ??= code;
+        const code = CurrencyCode.detect({ 'raw': raw });
+        if (code !== null) {
+          enrichment.provenance[`currencyCode.${field}`] = {
+            'agent': 'currency-normalize',
+            'provenanceType': 'derived'
+          };
+          canonicalRecord['currency'] ??= code;
+        }
+        anyNormalized = true;
       }
-
-      anyNormalized = true;
+      state.row.enrichment = enrichment;
+      if (anyNormalized) {
+        normalizedItems.push(item);
+      } else {
+        skippedItems.push(item);
+      }
     }
 
-    state.row.enrichment = enrichment;
-
-    return Promise.resolve(NodeOutputBuilder.of(anyNormalized ? 'normalized' : 'skipped'));
+    return CurrencyNode.#route(normalizedItems, skippedItems);
   }
 }

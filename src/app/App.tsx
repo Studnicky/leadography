@@ -1,24 +1,22 @@
-import { PanelLeftCloseIcon, PanelLeftOpenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
+import { PanelBottomCloseIcon, PanelBottomOpenIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 
-import { DrilldownScope } from './drilldown/DrilldownScope.js';
 import { MapBottomBar } from './map/MapBottomBar.js';
 import { BottomTabBar } from './panels/BottomTabBar.js';
 import { LeftPanel } from './panels/LeftPanel.js';
 import { MyrmPanel } from './panels/MyrmPanel.js';
 import { ToastHost } from './panels/ToastHost.js';
 import { MachineProvider } from './react/MachineProvider.js';
-import { shallowEqual } from './react/shallowEqual.js';
 import { Button } from './ui/button.js';
 import { useAppSelector } from './react/useAppSelector.js';
-import { useDispatch } from './react/useDispatch.js';
 import { MainStage } from './stage/MainStage.js';
 import { Onboarding } from './onboarding/Onboarding.js';
 
 const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
 const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
 const BOTTOM_DRAWER = { 'default': 320, 'maxRatio': 0.68, 'min': 220 } as const;
+const BOTTOM_GUTTER_HEIGHT = 40;
 const TABLET_BREAKPOINT_PX = 900;
 const TABLET_LEFT_RAIL_DEFAULT = 270;
 const TABLET_RIGHT_RAIL_DEFAULT = 270;
@@ -67,7 +65,9 @@ function AppShell(): React.JSX.Element {
   const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => { return initialBottomDrawerHeight(); });
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [bottomCollapsed, setBottomCollapsed] = useState(false);
   const [onboardingActive, setOnboardingActive] = useState<boolean>(() => { return !Onboarding.isComplete(); });
+  const bottomDrawerHeightRef = useRef(bottomDrawerHeight);
   const isGraphMode = mapMode === 'graph';
   const isUiLocked = onboardingActive || appVariant === 'ingesting';
 
@@ -76,6 +76,10 @@ function AppShell(): React.JSX.Element {
       setOnboardingActive(!Onboarding.isComplete());
     });
   }, []);
+
+  useEffect(() => {
+    bottomDrawerHeightRef.current = bottomDrawerHeight;
+  }, [bottomDrawerHeight]);
 
   useEffect(() => {
     function handleResize(): void {
@@ -99,6 +103,20 @@ function AppShell(): React.JSX.Element {
     handleResize();
     return () => { window.removeEventListener('resize', handleResize); };
   }, [leftCollapsed, leftRailWidth, rightCollapsed, rightRailWidth]);
+
+  function toggleBottomDrawer(): void {
+    if (isUiLocked) {
+      return;
+    }
+    setBottomCollapsed((collapsed) => {
+      if (collapsed) {
+        setBottomDrawerHeight(bottomDrawerHeightRef.current);
+        return false;
+      }
+      bottomDrawerHeightRef.current = bottomDrawerHeight;
+      return true;
+    });
+  }
 
   function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
     if (isUiLocked) {
@@ -135,8 +153,11 @@ function AppShell(): React.JSX.Element {
       return;
     }
     event.preventDefault();
+    if (bottomCollapsed) {
+      setBottomCollapsed(false);
+    }
     const startY = event.clientY;
-    const startHeight = bottomDrawerHeight;
+    const startHeight = bottomCollapsed ? bottomDrawerHeightRef.current : bottomDrawerHeight;
 
     function handleMouseMove(moveEvent: MouseEvent): void {
       const delta = moveEvent.clientY - startY;
@@ -155,97 +176,78 @@ function AppShell(): React.JSX.Element {
 
   return (
     <>
-      <DrilldownFilterSync />
       <ToastHost />
       <main
         className='layout-app-shell h-dvh overflow-hidden bg-[var(--background)]'
         style={{
           '--layout-rail-left-width': leftCollapsed ? '0px' : `${leftRailWidth}px`,
           '--layout-rail-right-width': rightCollapsed ? '0px' : `${rightRailWidth}px`,
-          '--layout-bottom-drawer-height': `${bottomDrawerHeight}px`
+          '--layout-bottom-drawer-height': bottomCollapsed ? '0px' : `${bottomDrawerHeight}px`
         } as React.CSSProperties}
       >
         <aside aria-label='Configuration' className='layout-rail layout-rail-left border-r flex flex-col'>
-          {!leftCollapsed && (
-            <>
-              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-left' aria-label='Collapse configuration rail' disabled={isUiLocked} onClick={() => { setLeftCollapsed(true); }}>
-                <PanelLeftCloseIcon />
-              </Button>
-              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('left', event); } }} />
-            </>
-          )}
           <LeftPanel disabled={isUiLocked} />
         </aside>
+        <div className='layout-rail-gutter layout-rail-gutter-left'>
+          <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('left', event); } }} />
+          <Button
+            type='button'
+            variant='outline'
+            size='iconCompact'
+            className='layout-rail-toggle-button'
+            aria-label={leftCollapsed ? 'Show configuration rail' : 'Collapse configuration rail'}
+            disabled={isUiLocked}
+            onClick={() => { setLeftCollapsed((collapsed) => { return !collapsed; }); }}
+          >
+            {leftCollapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+          </Button>
+        </div>
         <section className='layout-stage relative min-w-0 overflow-hidden'>
-          <MainStage isLocked={isUiLocked} />
-          {!isGraphMode && <MapBottomBar isLocked={isUiLocked} />}
-          {isUiLocked ? (
-            <div className='absolute inset-0 z-20 bg-[var(--background)]/75 text-xs sm:text-sm px-3 flex items-center justify-center text-center'>
-              <p className='type-section max-w-64'>
-                App interactions are locked while Myrm completes onboarding and ingestion is running.
-              </p>
-            </div>
-          ) : null}
+          <MainStage isLocked={false} />
+          {!isGraphMode && <MapBottomBar isLocked={false} />}
         </section>
+        <div className='layout-rail-gutter layout-rail-gutter-right'>
+          <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('right', event); } }} />
+          <Button
+            type='button'
+            variant='outline'
+            size='iconCompact'
+            className='layout-rail-toggle-button'
+            aria-label={rightCollapsed ? 'Show Myrm rail' : 'Collapse Myrm rail'}
+            disabled={isUiLocked}
+            onClick={() => { setRightCollapsed((collapsed) => { return !collapsed; }); }}
+          >
+            {rightCollapsed ? <PanelRightOpenIcon /> : <PanelRightCloseIcon />}
+          </Button>
+        </div>
         <aside aria-label='Myrm assistant' className='layout-rail layout-rail-right border-l flex flex-col'>
-          {!rightCollapsed && (
-            <>
-              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-right' aria-label='Collapse Myrm rail' disabled={isUiLocked} onClick={() => { setRightCollapsed(true); }}>
-                <PanelRightCloseIcon />
-              </Button>
-              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('right', event); } }} />
-            </>
-          )}
           <MyrmPanel disabled={isUiLocked} />
         </aside>
-        <footer className='layout-bottom-drawer min-w-0 border-t flex flex-col'>
-          <button type='button' className='layout-bottom-drawer-resize-handle' aria-label='Resize bottom drawer' disabled={isUiLocked} onMouseDown={startBottomDrawerDrag} />
+        <div className='layout-bottom-gutter'>
+          <button
+            type='button'
+            className='layout-bottom-drawer-resize-handle'
+            aria-label='Resize bottom drawer'
+            disabled={isUiLocked}
+            onMouseDown={startBottomDrawerDrag}
+          />
+          <Button
+            type='button'
+            variant='outline'
+            size='iconCompact'
+            className='layout-bottom-drawer-toggle-button'
+            aria-label={bottomCollapsed ? 'Show bottom drawer' : 'Collapse bottom drawer'}
+            disabled={isUiLocked}
+            onMouseDown={(event) => { event.stopPropagation(); }}
+            onClick={toggleBottomDrawer}
+          >
+            {bottomCollapsed ? <PanelBottomOpenIcon /> : <PanelBottomCloseIcon />}
+          </Button>
+        </div>
+        <footer className={`layout-bottom-drawer min-w-0 border-t flex flex-col${bottomCollapsed ? ' layout-bottom-drawer-collapsed' : ''}`}>
           <BottomTabBar disabled={isUiLocked} />
         </footer>
-        {leftCollapsed && (
-          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-left' aria-label='Show configuration rail' disabled={isUiLocked} onClick={() => { setLeftCollapsed(false); }}>
-            <PanelLeftOpenIcon />
-          </Button>
-        )}
-        {rightCollapsed && (
-          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-right' aria-label='Show Myrm rail' disabled={isUiLocked} onClick={() => { setRightCollapsed(false); }}>
-            <PanelRightOpenIcon />
-          </Button>
-        )}
       </main>
     </>
   );
-}
-
-function DrilldownFilterSync(): React.JSX.Element | null {
-  const { drilldownConfig, drilldownScope, groupBy, recordCount, stagePhase } = useAppSelector(
-    (s) => { return {
-      'drilldownConfig': s.drilldownConfig,
-      'drilldownScope': s.drilldownScope,
-      'groupBy': s.groupBy,
-      'recordCount': s.recordCount,
-      'stagePhase': s.stage.phase
-    }; },
-    shallowEqual
-  );
-  const dispatch = useDispatch();
-  const lastScopeSignature = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (recordCount === 0 || stagePhase === 'loading' || stagePhase === 'reifying' || stagePhase === 'embedding') { return; }
-    const scope = drilldownScope;
-    if (scope === null) { return; }
-    const queryConfig = DrilldownScope.configForGrouping(groupBy, drilldownConfig);
-    const signature = `${recordCount}:${DrilldownScope.signature(scope)}:${JSON.stringify(queryConfig)}`;
-    if (lastScopeSignature.current === signature) { return; }
-    lastScopeSignature.current = signature;
-    dispatch({
-      'drilldownConfig': queryConfig,
-      'queryId': `dd-filter-${Date.now()}`,
-      'scope': scope,
-      'type': 'RUN_DRILLDOWN'
-    });
-  }, [dispatch, drilldownConfig, drilldownScope, groupBy, recordCount, stagePhase]);
-
-  return null;
 }

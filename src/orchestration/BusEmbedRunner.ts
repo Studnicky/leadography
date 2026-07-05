@@ -37,6 +37,25 @@ import type { PipelineBusTopicMapType } from '../dags/services/PipelineBusTopicM
 
 import { EmbedStage } from './EmbedStage.js';
 
+type VectorStoreInitCacheType = WeakMap<DagServices.Interface, Promise<void>>;
+
+const vectorStoreInitCache: VectorStoreInitCacheType = new WeakMap();
+
+async function ensureVectorStoreReady(services: DagServices.Interface): Promise<void> {
+  const cached = vectorStoreInitCache.get(services);
+  if (cached !== undefined) {
+    await cached;
+    return;
+  }
+  const initPromise = (async () => {
+    const collection = services.config.vectorCollection;
+    await services.vecStore.connect();
+    await services.vecStore.createCollection(collection, services.embedder.dimensions);
+  })();
+  vectorStoreInitCache.set(services, initPromise);
+  await initPromise;
+}
+
 export namespace BusEmbedRunner {
 
   export type RunInputType = {
@@ -59,8 +78,7 @@ export namespace BusEmbedRunner {
     text: string
   ): Promise<EmbedStage.RunResultType> {
     const collection = services.config.vectorCollection;
-    await services.vecStore.connect();
-    await services.vecStore.createCollection(collection, services.embedder.dimensions);
+    await ensureVectorStoreReady(services);
     const numbers = await services.embedder.embed(text);
     await services.vecStore.upsert(collection, [{
       'id': iri,
