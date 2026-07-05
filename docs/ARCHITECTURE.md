@@ -54,7 +54,7 @@ flowchart LR
 The execution spine outside the DAG layer uses `@studnicky/*` substrate.
 Present: `@studnicky/errors` (typed errors) and `@studnicky/json` (codec and
 schema-validation primitives).
-To be adopted (REMEDIATION P1/P2): `@studnicky/timing` (high-resolution metrics);
+To be adopted in future phases: `@studnicky/timing` (high-resolution metrics);
 `@studnicky/context` (`AsyncLocalStorage`-backed trace-ID propagation);
 `@studnicky/concurrency` and `@studnicky/resilience` (semaphore, circuit breaker,
 token bucket) for bounded, protected execution; `@studnicky/types`;
@@ -79,8 +79,8 @@ exact topology.
   per-record results into bounded parent accumulators (`GeoSegmentMetrics`,
   source×daypart accumulators, a capped sample ring). This is what makes the map
   update live and keeps memory flat regardless of upload size.
-- **Flow nodes** (to be adopted from `@studnicky/dagonizer-patterns-flow` —
-  REMEDIATION P4): `PredicateGateNode` (scale-vs-poison routing),
+- **Flow nodes** (to be adopted from `@studnicky/dagonizer-patterns-flow`):
+  `PredicateGateNode` (scale-vs-poison routing),
   `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode` (aggregation).
 - **Checkpointing:** `MemoryCheckpointStore` provides session-scoped resume after
   abort. Browser reload durability is handled by worker snapshots with 24-hour expiry.

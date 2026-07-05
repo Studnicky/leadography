@@ -14,8 +14,8 @@
 > agent panel, the schema-mapping confirm surface (`SchemaMappingPanel` + `InducedAdapter`),
 > anomaly detection toast + `AnomalyPanel`, `ExperimentsPanel`, `NarrativeComposer`
 > (evidence-gated, fires on evidence load and via Myrm `explain-pocket`), and
-> `DataGapPanel` (data-gap warnings). Open tickets: [STATUS](./STATUS.md); execution
-> DAG: [PARALLEL-WORK](./PARALLEL-WORK.md).
+> `DataGapPanel` (data-gap warnings). Current run, deploy, and future-phase notes live
+> in the README.
 
 ## Binding runtime constraints (still govern all FE work)
 
@@ -72,7 +72,7 @@ and LLM schemas carry `description`/`examples`.
   Myrm-only query tools are scratchpad readers: guarded `compose-sparql`, structured
   `query-graph`, `trace-lineage`, and `describe-schema`; UI-equivalent commands route
   through the same FSM events and drilldown scope/config/grouping as the visual controls.
-  See [STATUS](./STATUS.md) T3.2.
+  Current verification notes live in the README.
 
 ### Source-type confirm & schema mapping
 
@@ -157,10 +157,9 @@ scatter, creative signal/lift bars, and landing before/after bars.
 
 ## Deferred
 
-Post-contest FE items are in [FUTURE](./FUTURE.md). Release-facing layout, styling,
-operator shell, chart, table, overlay, accessibility, responsive, and browser-acceptance
-work is active in [REMEDIATION](./REMEDIATION.md) and
-[UI-REMEDIATION-IMPLEMENTATION](./UI-REMEDIATION-IMPLEMENTATION.md).
+Future front-end phases are summarized in the README. The current app ships the
+responsive operator shell, shared panel templates, chart/table surfaces, map overlays,
+accessibility primitives, and browser-first static deployment target.
 
 ## UI framework & theming
 
@@ -169,10 +168,6 @@ The UI framework pass adopts the shadcn/Radix/Tailwind template language as the
 iridis** so every surface — chrome, charts, deck.gl map, graph, drilldown, and Myrm —
 recolors from one engine run.
 
-- [UI-FRAMEWORK](./UI-FRAMEWORK.md) — component-by-component restyle map, the
-  view-is-a-projection / dispatch-sink rules (consistent with [RT-3] "pure FSM, no
-  callbacks"), the additive `AppState`/`AppEvent`/`AppEffect` for theme/palette/tableViews,
-  and the iridis theming engine (§5).
 - [DRILLDOWN](./DRILLDOWN.md) — end-to-end data flow and how drilldown binds to TanStack
   tables, Recharts, and the map.
 - [MYRM-DESIGN](./MYRM-DESIGN.md) — Myrm's on-screen appearance + mood FSM.

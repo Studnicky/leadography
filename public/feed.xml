@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Leadography Updates</title>
+    <link>https://studnicky.github.io/leadography/</link>
+    <description>Leadography turns messy ad, postback, and CRM exports into a weather map that shows what your data only murmurs.</description>
+    <language>en-us</language>
+    <lastBuildDate>Sun, 05 Jul 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Leadography GitHub Pages demo</title>
+      <link>https://studnicky.github.io/leadography/</link>
+      <guid>https://studnicky.github.io/leadography/#demo</guid>
+      <description>CSV-first media-buying signals intelligence: canonical ingest, RDF graph joins, local-time geo pockets, deterministic scoring, drilldown projections, visual analytics, and Myrm.</description>
+      <pubDate>Sun, 05 Jul 2026 00:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

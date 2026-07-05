@@ -38,6 +38,13 @@
       "sizes": "1200x630",
       "form_factor": "wide",
       "label": "Leadography social preview"
+    },
+    {
+      "src": "/leadography/github-social-preview.png",
+      "type": "image/png",
+      "sizes": "1280x640",
+      "form_factor": "wide",
+      "label": "Leadography repository social preview"
     }
   ]
 }

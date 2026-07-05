@@ -41,7 +41,7 @@ flagged pocket.
 
 For implementation decisions, in order:
 
-1. `@studnicky/*` substrate for generic primitives (`@studnicky/errors` and `@studnicky/json` are present; others planned — see REMEDIATION P1/P2)
+1. `@studnicky/*` substrate for generic primitives (`@studnicky/errors` and `@studnicky/json` are present; additional substrate packages are future-phase work)
 2. **Dagonizer** for orchestration **and** the browser-safe geo decoder
 3. `@studnicky/json-tology` for canonical schemas, validation, and coercion
 4. **quadrascope** `Geohash.encode` / `H3.encode` (ported) internals for pocket bucketing
@@ -106,7 +106,7 @@ Copy as pattern:
 - `services/EventStreamSource.ts` — the resumable `AsyncIterable<Record>` producer,
   for streaming large CSVs rather than materializing them.
 
-To be adopted from `@studnicky/dagonizer-patterns-flow` (REMEDIATION P4; not yet a dependency):
+To be adopted from `@studnicky/dagonizer-patterns-flow` in a future phase:
 
 - `PredicateGateNode` — gate scale-vs-poison routing.
 - `ReduceNode`, `DedupeByKeyNode`, `GroupByFieldNode` — the aggregation step.

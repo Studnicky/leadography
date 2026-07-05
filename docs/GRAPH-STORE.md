@@ -168,7 +168,7 @@ the vector index holds embeddings for natural-language retrieval
   persisted by the IndexedDB snapshot layer. Headless/Node-scale option: `SqliteVecStore`
   (`wa-sqlite` + `sqlite-vec`, `vectorStore: 'sqlite'`); its browser wasm path is
   unverified and falls back to in-memory. Native `vec0` KNN (replacing the JS cosine
-  scan) is future — see [FUTURE](./FUTURE.md). *(HammerTime rejected brute-force at
+  scan) is a future phase summarized in the README. *(HammerTime rejected brute-force at
   code-graph scale and chose vec0; Leadography's bounded demo scale makes in-memory
   viable.)*
 - **[VEC-3] Hybrid retrieval.** Fuse dense cosine with a keyword arm (`minisearch`, the

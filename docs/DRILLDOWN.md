@@ -1,8 +1,7 @@
 # Leadography — Drilldown: Data Lifecycle & Integration
 
 > Part of the Leadography doc set ([PRD](./PRD.md) · [TRD](./TRD.md) ·
-> [ARCHITECTURE](./ARCHITECTURE.md) · [FRONTEND](./FRONTEND.md) ·
-> [UI-FRAMEWORK](./UI-FRAMEWORK.md)). This document traces the complete data lifecycle
+> [ARCHITECTURE](./ARCHITECTURE.md) · [FRONTEND](./FRONTEND.md)). This document traces the complete data lifecycle
 > from file upload through to the operator surfaces — map, drilldown execution, charts — and
 > specifies how the adopted kit (TanStack Table, Recharts, deck.gl) integrates with the
 > `AppMachine` FSM contract. Use it as the build contract for [S4]–[S5] and the

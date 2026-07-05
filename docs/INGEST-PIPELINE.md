@@ -10,7 +10,7 @@
 
 ## 0. Status
 
-Live build status for the whole project lives in [STATUS](./STATUS.md). For this pipeline:
+Current run, deploy, and future-phase notes live in the README. For this pipeline:
 
 - Tooling (§1) is **applied and verified**; the tree type-checks clean (`tsc` 0).
 - The foundation (§5 ontology, §6 schemas) and the mock generators (§3) are **built**.
@@ -578,7 +578,7 @@ Non-node artifacts:
 ## 11. Outstanding work
 
 All pipeline waves built and merged; 869 unit tests pass; the tree type-checks clean.
-See [STATUS](./STATUS.md) for the authoritative ticket register. Remaining:
+Remaining future work:
 
 - Real in-browser LLM classify client active: `LlmProvider.resolveConfig` passes the
   chosen provider across the worker boundary; `ModelDetectClassifyNode` wraps it in

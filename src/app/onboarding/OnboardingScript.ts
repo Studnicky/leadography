@@ -1,7 +1,7 @@
 /**
  * OnboardingScript — deterministic, ordered onboarding steps for the Myrm-driven tour.
  *
- * Derived from docs/ONBOARDING-STEPS.md. Each step carries:
+ * Derived from the README onboarding guide. Each step carries:
  *   narration   — Myrm's message for this step.
  *   action      — factory returning AppEvents to dispatch on step entry, or null.
  *   waitForReady — when true, MyrmPanel delays "Next" until stage.phase === 'ready'.

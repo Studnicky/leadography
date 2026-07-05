@@ -1,7 +1,7 @@
 # Leadography — Myrm: On-Screen Appearance & Mood FSM
 
-> Part of the Leadography doc set ([PRD](./PRD.md) · [FRONTEND](./FRONTEND.md) ·
-> [UI-FRAMEWORK](./UI-FRAMEWORK.md)). This document is the canonical visual spec for
+> Part of the Leadography doc set ([PRD](./PRD.md) · [FRONTEND](./FRONTEND.md)).
+> This document is the canonical visual spec for
 > **Myrm**, the in-app assistant that listens to the things your data only murmurs: its base shape, its mood finite-state machine,
 > the per-state animations (each inspired by a catalogued uiverse component), and how its
 > colors track the user-selected theme.
@@ -47,7 +47,7 @@ different palette roles per mood (normal → accent-warm; eureka → `tier-scale
 Every catalogued component ships hard-coded hex (newt `#FA95FB`/`#E220B8`; turkey
 `#ffbf48`/`#be4a1d`; etc.). In Myrm **all of these are replaced by CSS custom properties**
 so one theme switch recolors every state at once. Add a Myrm family to
-`leadographyRoleSchema` ([UI-FRAMEWORK](./UI-FRAMEWORK.md) §5.1), each a derived ladder:
+`leadographyRoleSchema`, each a derived ladder:
 
 | Variable / role | `derivedFrom` | Replaces (source hex) · Use |
 |---|---|---|
