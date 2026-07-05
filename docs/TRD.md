@@ -427,9 +427,11 @@ Substrate-backed execution throughout.
 `threeTier` graph (Oxigraph + Fuseki) with reification; native vec0 KNN
 (`SqliteVecStore` ships as a headless option; native KNN replaces JS cosine scan for
 production scale); direct platform and postback connectors (the `ripperoni` HTTP/DAG
-stack is the closest fit); OPFS multi-device sync and persistent multi-session accounts.
-The clean `GraphStoreAdapterInterface` and Dagonizer DAG seams make each of these
-additive, which is the "extensible architecture" the contest rewards.
+stack is the closest fit); server-side durable ingest queues, object storage, columnar
+history, materialized pocket cubes, precomputed geospatial tiles, OPFS multi-device
+sync, and persistent multi-session accounts. The clean `GraphStoreAdapterInterface`
+and Dagonizer DAG seams make each of these additive, which is the "extensible
+architecture" the contest rewards.
 
 ## Risks
 

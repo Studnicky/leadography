@@ -152,6 +152,10 @@ All reads are bounded and on-demand — never in a render loop.
 - Beyond that, or for multi-session/multi-user, switch to `threeTier` (Oxigraph warm +
   Fuseki cold) — a config swap behind the same adapter interface. This is the
   post-contest path, not the demo.
+- A server-backed deployment also moves raw exports to object storage, runs ingest DAGs
+  in durable queues, materializes pocket cubes, and precomputes geospatial tiles. That
+  is the performance path for intelligence-scale datasets where the browser should read
+  indexed deltas instead of doing all graph, vector, and aggregation work itself.
 
 ## 8a. Semantic / vector layer (embeddings)
 
@@ -167,8 +171,8 @@ the vector index holds embeddings for natural-language retrieval
   brute-force cosine kNN, dependency-free and fine at 10k–100k vectors; embeddings
   persisted by the IndexedDB snapshot layer. Headless/Node-scale option: `SqliteVecStore`
   (`wa-sqlite` + `sqlite-vec`, `vectorStore: 'sqlite'`); its browser wasm path is
-  unverified and falls back to in-memory. Native `vec0` KNN (replacing the JS cosine
-  scan) is a future phase summarized in the README. *(HammerTime rejected brute-force at
+  unverified and falls back to in-memory. Native `vec0` KNN, vector result caches, and
+  background embedding are future phases summarized in the README. *(HammerTime rejected brute-force at
   code-graph scale and chose vec0; Leadography's bounded demo scale makes in-memory
   viable.)*
 - **[VEC-3] Hybrid retrieval.** Fuse dense cosine with a keyword arm (`minisearch`, the

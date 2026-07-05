@@ -159,7 +159,10 @@ scatter, creative signal/lift bars, and landing before/after bars.
 
 Future front-end phases are summarized in the README. The current app ships the
 responsive operator shell, shared panel templates, chart/table surfaces, map overlays,
-accessibility primitives, and browser-first static deployment target.
+accessibility primitives, and browser-first static deployment target. The performance
+roadmap is split between browser work (worker flamegraphs, transferables, memoized
+layers, virtualized tables, cached projections) and server-backed work (streaming
+deltas, precomputed tiles, materialized pocket cubes, and query-result caches).
 
 ## UI framework & theming
 

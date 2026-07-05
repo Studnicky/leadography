@@ -248,6 +248,10 @@ search · MapLibre/deck.gl 2D map + deck.gl `_GlobeView` globe + panels · sampl
   option (`vectorStore: 'sqlite'`); the in-browser in-memory semantic index is the
   core (see [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md)
   §8b). Native `vec0` KNN replaces the JS cosine scan for production scale.
+- Server-backed ingestion and performance — connector credentials, durable DAG queues,
+  object storage, columnar history, materialized pocket cubes, precomputed map tiles,
+  streaming deltas, and query caches. The browser-first contest build proves the loop;
+  the server-backed form is the intelligence-scale version.
 - Direct platform & postback connectors — `ripperoni`'s HTTP/DAG stack is the
   closest fit, and connector pulls reuse the same scatter source contract as file
   uploads.
