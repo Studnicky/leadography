@@ -116,7 +116,7 @@ const GLOBE_MAX_DEVICE_PIXEL_RATIO = 1.5;
 // the globe, so this stays on deck.gl rather than adopting a second
 // rendering library just for that capability.
 
-export function LeadoMap(): React.JSX.Element {
+export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }): React.JSX.Element {
   const {
     'anomalies': anomalies, cameraTarget, dateWindow, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
     'pockets': pocketsMap, selectedPocketId, 'stagePhase': stagePhase,
@@ -147,6 +147,8 @@ export function LeadoMap(): React.JSX.Element {
   const dispatch = useDispatch();
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+  const isLockedRef = useRef(false);
+  isLockedRef.current = isLocked;
   const groupByRef = useRef(groupBy);
   groupByRef.current = groupBy;
   const drilldownConfigRef = useRef(drilldownConfig);
@@ -679,6 +681,7 @@ export function LeadoMap(): React.JSX.Element {
   );
 
   const handleMapClick = useCallback((info: PickingInfo) => {
+    if (isLockedRef.current) { return; }
     const picked = LeadoLayerFactory.pickedPocket(info);
     if (picked !== null) {
       // A LOD group marker (PocketGrouping.group's synthetic `grp:` id) has no
@@ -722,10 +725,10 @@ export function LeadoMap(): React.JSX.Element {
 
   const handleMapReady = useCallback(() => { dispatchRef.current({ 'type': 'MAP_READY' }); }, []);
 
-  const setViewStateFn = useCallback(
-    (updater: (prev: ViewStateType) => ViewStateType) => { setViewState(updater); },
-    []
-  );
+  const setViewStateFn = useCallback((updater: (prev: ViewStateType) => ViewStateType) => {
+    if (isLockedRef.current) { return; }
+    setViewState(updater);
+  }, []);
 
   const mapController = useMemo(
     () => {return new DeckMapController(
@@ -813,7 +816,7 @@ export function LeadoMap(): React.JSX.Element {
           layers={layers}
           onClick={handleMapClick}
           onLoad={handleMapReady}
-          onViewStateChange={(params) => { setViewState(params.viewState); }}
+          onViewStateChange={(params) => { if (isLockedRef.current) { return; } setViewState(params.viewState); }}
           useDevicePixels={globeDevicePixelRatio}
           viewState={globeViewState}
           views={globeView}
@@ -823,12 +826,12 @@ export function LeadoMap(): React.JSX.Element {
           layers={layers}
           onClick={handleMapClick}
           onLoad={handleMapReady}
-          onViewStateChange={(next) => { setViewState(next); }}
+          onViewStateChange={(next) => { if (isLockedRef.current) { return; } setViewState(next); }}
           palette={palette}
           viewState={viewState}
         />
       )}
-      <MapLegend />
+      <MapLegend disabled={isLocked} />
       <MapStatRail />
       {viewportRecordsInfo !== null && viewportRecordsInfo.returned < viewportRecordsInfo.total && (
         <MapOverlayControl position='left' topPx={RECORD_LOD_CHIP_TOP_PX}>

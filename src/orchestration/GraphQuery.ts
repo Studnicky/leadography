@@ -45,6 +45,7 @@
  */
 
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
+import type { Quad_Object } from '@rdfjs/types';
 
 import { DataFactory } from 'n3';
 
@@ -142,6 +143,8 @@ const CLASS_BY_RECORD_TYPE: ReadonlyMap<string, string> = new Map([
   ['spend_fact',    LeadographyIris.SpendClass]
 ]);
 
+const RECORD_TYPE_PRED = DataFactory.namedNode(LeadographyIris.recordTypePred);
+
 // ── Internal types ────────────────────────────────────────────────────────────
 
 /** A discovered edge (subject → neighbor) with its predicate IRI. */
@@ -168,6 +171,8 @@ const FULL_GRAPH_SENTINEL = 'urn:leadography:graph:full-load' as const;
 
 /** Concurrency batch size for `_handleFull`'s per-record neighbor-discovery and decode passes. */
 const FULL_LOAD_BATCH_SIZE = 200;
+/** Concurrency batch size for BFS frontier expansion in `handle()`. */
+const BFS_BATCH_SIZE = 128;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -335,30 +340,35 @@ export class GraphQuery {
     for (let hop = 0; hop < depth && frontier.length > 0 && visited.size < limit; hop++) {
       const nextFrontier: string[] = [];
 
-      for (const src of frontier) {
-        const discovered = await GraphQuery._findNeighbors(src, graphStore, edgeFilter);
+      for (let i = 0; i < frontier.length; i += BFS_BATCH_SIZE) {
+        const batch = frontier.slice(i, i + BFS_BATCH_SIZE);
+        const discoveredBySrc = await Promise.all(
+          batch.map((src) => GraphQuery._findNeighbors(src, graphStore, edgeFilter))
+        );
 
-        for (const edge of discovered) {
-          if (!edgeWithinRecordFilter(edge, recordFilter)) { continue; }
-          // Bound the graph by `limit`: only admit a new neighbor when there is
-          // budget. Edges to already-visited nodes are always recorded; edges to
-          // unvisited nodes are dropped once the budget is exhausted so we never
-          // reference a node absent from the result.
-          if (!visited.has(edge.dst)) {
-            if (visited.size >= limit) { continue; }
-            visited.add(edge.dst);
-            nextFrontier.push(edge.dst);
-          }
+        for (const discovered of discoveredBySrc) {
+          for (const edge of discovered) {
+            if (!edgeWithinRecordFilter(edge, recordFilter)) { continue; }
+            // Bound the graph by `limit`: only admit a new neighbor when there is
+            // budget. Edges to already-visited nodes are always recorded; edges to
+            // unvisited nodes are dropped once the budget is exhausted so we never
+            // reference a node absent from the result.
+            if (!visited.has(edge.dst)) {
+              if (visited.size >= limit) { continue; }
+              visited.add(edge.dst);
+              nextFrontier.push(edge.dst);
+            }
 
-          const edgeKey = `${edge.src}|${edge.dst}|${edge.predicate}`;
-          if (!edgeKeys.has(edgeKey)) {
-            edgeKeys.add(edgeKey);
-            edges.push({
-              'dst':            edge.dst,
-              'predicate':      edge.predicate,
-              'predicateLabel': PREDICATE_LABEL.get(edge.predicate) ?? iriSuffix(edge.predicate),
-              'src':            edge.src
-            });
+            const edgeKey = `${edge.src}|${edge.dst}|${edge.predicate}`;
+            if (!edgeKeys.has(edgeKey)) {
+              edgeKeys.add(edgeKey);
+              edges.push({
+                'dst':            edge.dst,
+                'predicate':      edge.predicate,
+                'predicateLabel': PREDICATE_LABEL.get(edge.predicate) ?? iriSuffix(edge.predicate),
+                'src':            edge.src
+              });
+            }
           }
         }
       }
@@ -370,10 +380,17 @@ export class GraphQuery {
     const nodesExplored = visited.size;
     const nodes: Protocol.GraphNodeType[] = [];
 
-    for (const iri of visited) {
-      const node = await GraphQuery._decodeNode(iri, graphStore);
-      if (typeFilter !== null && !typeFilter.has(node.class)) { continue; }
-      nodes.push(node);
+    const visitedArray = Array.from(visited);
+    for (let i = 0; i < visitedArray.length; i += BFS_BATCH_SIZE) {
+      const batch = visitedArray.slice(i, i + BFS_BATCH_SIZE);
+      const decodedBatch = await Promise.all(
+        batch.map((iri) => GraphQuery._decodeNode(iri, graphStore, typeFilter))
+      );
+      for (const node of decodedBatch) {
+        if (node !== null) {
+          nodes.push(node);
+        }
+      }
     }
 
     return {
@@ -413,9 +430,13 @@ export class GraphQuery {
     });
 
     const visited = new Set<string>();
+    const knownRecordTypes = new Map<string, string>();
     for (const t of recordTypeTriples.data ?? []) {
       if (t.subject.termType === 'NamedNode' && recordAllowed(t.subject.value, recordFilter)) {
         visited.add(t.subject.value);
+        if (t.object.termType === 'Literal') {
+          knownRecordTypes.set(t.subject.value, t.object.value);
+        }
       }
     }
 
@@ -459,11 +480,18 @@ export class GraphQuery {
     const toDecode = Array.from(visited);
     for (let i = 0; i < toDecode.length; i += FULL_LOAD_BATCH_SIZE) {
       const batch = toDecode.slice(i, i + FULL_LOAD_BATCH_SIZE);
-      const decoded = await Promise.all(batch.map((iri) => {const result = GraphQuery._decodeNode(iri, graphStore);
-        return result;}));
+      const decoded = await Promise.all(batch.map((iri) => {
+        return GraphQuery._decodeNode(
+          iri,
+          graphStore,
+          typeFilter,
+          knownRecordTypes.get(iri)
+        );
+      }));
       for (const node of decoded) {
-        if (typeFilter !== null && !typeFilter.has(node.class)) { continue; }
-        nodes.push(node);
+        if (node !== null) {
+          nodes.push(node);
+        }
       }
     }
 
@@ -514,13 +542,13 @@ export class GraphQuery {
 
     const all = await graphStore.getTriples({
       'graph':     dataNode,
+      'object':    DataFactory.literal(value),
       'predicate': DataFactory.namedNode(hub.predicate)
     });
 
     const results: DiscoveredEdgeType[] = [];
     for (const t of all.data ?? []) {
       if (t.subject.termType !== 'NamedNode') { continue; }
-      if (t.object.value !== value) { continue; }
       results.push({ 'dst': t.subject.value, 'predicate': hub.predicate, 'src': hubIri });
     }
     return results;
@@ -538,67 +566,60 @@ export class GraphQuery {
     const results: DiscoveredEdgeType[] = [];
     const srcNode = DataFactory.namedNode(src);
 
-    // ── Identity edges (owl:sameAs, symmetric) ────────────────────────────────
-    if (predicateAllowed(OWL_SAME_AS, edgeFilter)) {
-      const identityNode = DataFactory.namedNode(LeadographyIris.identityGraph);
+    // ── Identity & provenance edges ─────────────────────────────────────────
+    const dataNode = DataFactory.namedNode(LeadographyIris.dataGraph);
+    const identityNode = DataFactory.namedNode(LeadographyIris.identityGraph);
+    const provNode = DataFactory.namedNode(LeadographyIris.provenanceGraph);
+    const sameAsPred = DataFactory.namedNode(OWL_SAME_AS);
+    const derivedPred = DataFactory.namedNode(PROV_WAS_DERIVED_FROM);
 
-      const fwd = await graphStore.getTriples({
-        'graph':     identityNode,
-        'predicate': DataFactory.namedNode(OWL_SAME_AS),
-        'subject':   srcNode
-      });
-      for (const t of fwd.data ?? []) {
-        if (t.object.termType === 'NamedNode') {
-          results.push({ 'dst': t.object.value, 'predicate': OWL_SAME_AS, 'src': src });
-        }
-      }
+    const [identityFwd, identityBwd, provFwd, provBwd, srcTriplesResult] = await Promise.all([
+      predicateAllowed(OWL_SAME_AS, edgeFilter)
+        ? graphStore.getTriples({ 'graph': identityNode, 'predicate': sameAsPred, 'subject': srcNode })
+        : Promise.resolve({ 'data': [], 'success': true }),
+      predicateAllowed(OWL_SAME_AS, edgeFilter)
+        ? graphStore.getTriples({ 'graph': identityNode, 'object': srcNode, 'predicate': sameAsPred })
+        : Promise.resolve({ 'data': [], 'success': true }),
+      predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)
+        ? graphStore.getTriples({ 'graph': provNode, 'predicate': derivedPred, 'subject': srcNode })
+        : Promise.resolve({ 'data': [], 'success': true }),
+      predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)
+        ? graphStore.getTriples({ 'graph': provNode, 'object': srcNode, 'predicate': derivedPred })
+        : Promise.resolve({ 'data': [], 'success': true }),
+      graphStore.getTriples({ 'graph': dataNode, 'subject': srcNode })
+    ]);
 
-      const bwd = await graphStore.getTriples({
-        'graph':     identityNode,
-        'object':    srcNode,
-        'predicate': DataFactory.namedNode(OWL_SAME_AS)
-      });
-      for (const t of bwd.data ?? []) {
-        if (t.subject.termType === 'NamedNode') {
-          results.push({ 'dst': t.subject.value, 'predicate': OWL_SAME_AS, 'src': src });
-        }
+    for (const t of identityFwd.data ?? []) {
+      if (t.object.termType === 'NamedNode') {
+        results.push({ 'dst': t.object.value, 'predicate': OWL_SAME_AS, 'src': src });
       }
     }
-
-    // ── Provenance edges (prov:wasDerivedFrom, both directions) ───────────────
-    if (predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)) {
-      const provNode = DataFactory.namedNode(LeadographyIris.provenanceGraph);
-
-      const fwd = await graphStore.getTriples({
-        'graph':     provNode,
-        'predicate': DataFactory.namedNode(PROV_WAS_DERIVED_FROM),
-        'subject':   srcNode
-      });
-      for (const t of fwd.data ?? []) {
-        if (t.object.termType === 'NamedNode') {
-          results.push({ 'dst': t.object.value, 'predicate': PROV_WAS_DERIVED_FROM, 'src': src });
-        }
+    for (const t of identityBwd.data ?? []) {
+      if (t.subject.termType === 'NamedNode') {
+        results.push({ 'dst': t.subject.value, 'predicate': OWL_SAME_AS, 'src': src });
       }
-
-      const bwd = await graphStore.getTriples({
-        'graph':     provNode,
-        'object':    srcNode,
-        'predicate': DataFactory.namedNode(PROV_WAS_DERIVED_FROM)
-      });
-      for (const t of bwd.data ?? []) {
-        if (t.subject.termType === 'NamedNode') {
-          results.push({ 'dst': t.subject.value, 'predicate': PROV_WAS_DERIVED_FROM, 'src': src });
-        }
+    }
+    for (const t of provFwd.data ?? []) {
+      if (t.object.termType === 'NamedNode') {
+        results.push({ 'dst': t.object.value, 'predicate': PROV_WAS_DERIVED_FROM, 'src': src });
+      }
+    }
+    for (const t of provBwd.data ?? []) {
+      if (t.subject.termType === 'NamedNode') {
+        results.push({ 'dst': t.subject.value, 'predicate': PROV_WAS_DERIVED_FROM, 'src': src });
       }
     }
 
     // ── Join-key edges from the data graph ────────────────────────────────────
     // Fetch src's data-graph triples once; route each join-key predicate to its
     // topology: dimension keys → record→hub; identity keys → record↔record.
-    const dataNode   = DataFactory.namedNode(LeadographyIris.dataGraph);
-    const srcTriples = await graphStore.getTriples({ 'graph': dataNode, 'subject': srcNode });
+    const srcTriples = srcTriplesResult.data ?? [];
 
-    for (const triple of srcTriples.data ?? []) {
+    const identitySearches = new Map<string, {
+      'predicate': string;
+      'object': Quad_Object;
+    }>();
+    for (const triple of srcTriples) {
       const predIri = triple.predicate.value;
 
       const hubSpec = DIMENSION_HUB_BY_PREDICATE.get(predIri);
@@ -611,15 +632,33 @@ export class GraphQuery {
 
       if (IDENTITY_KEY_PREDICATES.has(predIri)) {
         if (!predicateAllowed(predIri, edgeFilter)) { continue; }
-        const shared = await graphStore.getTriples({
+        const key = `${predIri}|${triple.object.value}`;
+        if (!identitySearches.has(key)) {
+          identitySearches.set(key, {
+            'object': triple.object,
+            'predicate': predIri
+          });
+        }
+      }
+    }
+
+    if (identitySearches.size > 0) {
+      const sharedResults = await Promise.all(Array.from(identitySearches.values()).map((item) => {
+        const predicateNode = DataFactory.namedNode(item.predicate);
+        return graphStore.getTriples({
           'graph':     dataNode,
-          'object':    triple.object,
-          'predicate': triple.predicate
+          'object':    item.object,
+          'predicate': predicateNode
+        }).then((shared) => {
+          return { 'shared': shared, 'predicate': item.predicate };
         });
+      }));
+
+      for (const { shared, predicate } of sharedResults) {
         for (const s of shared.data ?? []) {
           if (s.subject.termType !== 'NamedNode') { continue; }
           if (s.subject.value === src) { continue; }
-          results.push({ 'dst': s.subject.value, 'predicate': predIri, 'src': src });
+          results.push({ 'dst': s.subject.value, 'predicate': predicate, 'src': src });
         }
       }
     }
@@ -636,10 +675,15 @@ export class GraphQuery {
    */
   private static async _decodeNode(
     iri: string,
-    graphStore: GraphStoreAdapterInterface
-  ): Promise<Protocol.GraphNodeType> {
+    graphStore: GraphStoreAdapterInterface,
+    nodeTypeFilter: ReadonlySet<string> | null,
+    knownRecordType?: string
+  ): Promise<Protocol.GraphNodeType | null> {
     const hub = matchHub(iri);
     if (hub !== null) {
+      if (nodeTypeFilter !== null && !nodeTypeFilter.has(hub.classIri)) {
+        return null;
+      }
       const value = iri.slice(hub.iriPrefix.length);
       if (hub.recordType !== undefined) {
         return { 'class': hub.classIri, 'iri': iri, 'label': value, 'recordType': hub.recordType };
@@ -650,31 +694,38 @@ export class GraphQuery {
     const dataNode    = DataFactory.namedNode(LeadographyIris.dataGraph);
     const subjectNode = DataFactory.namedNode(iri);
 
+    const recordType = knownRecordType ?? await GraphQuery.#resolveRecordType(graphStore, subjectNode);
+    if (recordType === null) {
+      return nodeTypeFilter === null ? { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) } : null;
+    }
+
+    const resolvedClass = CLASS_BY_RECORD_TYPE.get(recordType);
+    if (nodeTypeFilter !== null) {
+      if (resolvedClass === undefined) {
+        if (!nodeTypeFilter.has('unknown')) {
+          return null;
+        }
+      } else if (!nodeTypeFilter.has(resolvedClass)) {
+        return null;
+      }
+    }
+
     const result = await graphStore.getTriples({ 'graph': dataNode, 'subject': subjectNode });
     if (!result.success || result.data === null || result.data.length === 0) {
-      return { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) };
+      return nodeTypeFilter === null ? { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) } : null;
     }
 
     const quads = result.data as unknown as QuadInterface[];
 
     // Fast-path: find recordType triple to avoid iterating all schemas.
-    const recordTypePredIri = LeadographyIris.recordTypePred;
-    let recordType: string | undefined;
-    for (const triple of result.data) {
-      if (triple.predicate.value === recordTypePredIri) {
-        recordType = triple.object.value;
-        break;
-      }
-    }
-
-    if (recordType !== undefined) {
+    if (resolvedClass !== undefined) {
       const schema = EntitySchemaByType.map.get(recordType);
       if (schema !== undefined) {
         const instances = LeadographyRegistry.fromQuads(schema, quads) as unknown as Record<string, unknown>[];
         if (instances.length > 0) {
           const decoded = instances[0]!;
           return {
-            'class':      CLASS_BY_RECORD_TYPE.get(recordType) ?? 'unknown',
+            'class':      resolvedClass,
             'iri':        iri,
             'label':      Label.build(recordType, decoded, iri),
             'properties': Properties.build(decoded),
@@ -689,8 +740,15 @@ export class GraphQuery {
       const instances = LeadographyRegistry.fromQuads(schema, quads) as unknown as Record<string, unknown>[];
       if (instances.length > 0) {
         const decoded = instances[0]!;
+        const fallbackClass = CLASS_BY_RECORD_TYPE.get(rt);
+        if (nodeTypeFilter !== null && fallbackClass === undefined) {
+          return null;
+        }
+        if (nodeTypeFilter !== null && fallbackClass !== undefined && !nodeTypeFilter.has(fallbackClass)) {
+          return null;
+        }
         return {
-          'class':      CLASS_BY_RECORD_TYPE.get(rt) ?? 'unknown',
+          'class':      fallbackClass ?? 'unknown',
           'iri':        iri,
           'label':      Label.build(rt, decoded, iri),
           'properties': Properties.build(decoded),
@@ -699,7 +757,25 @@ export class GraphQuery {
       }
     }
 
-    return { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) };
+    return nodeTypeFilter === null ? { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) } : null;
+  }
+
+  static async #resolveRecordType(
+    graphStore: GraphStoreAdapterInterface,
+    subjectNode: ReturnType<typeof DataFactory.namedNode>
+  ): Promise<string | null> {
+    const result = await graphStore.getTriples({
+      'graph': DataFactory.namedNode(LeadographyIris.dataGraph),
+      'subject': subjectNode,
+      'predicate': RECORD_TYPE_PRED
+    });
+
+    if (!result.success || result.data === null || result.data.length === 0) {
+      return null;
+    }
+
+    const first = result.data[0];
+    return first?.object.termType === 'Literal' ? first.object.value : null;
   }
 
 }

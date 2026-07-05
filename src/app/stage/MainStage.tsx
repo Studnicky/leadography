@@ -42,7 +42,7 @@ const CAMERA_ACTIONS: Record<CameraControlActionType, (ctrl: ViewControllerInter
   'zoom-out': (ctrl) => { ctrl.zoomBy(ZOOM_OUT); }
 };
 
-function StageContent(): React.JSX.Element {
+function StageContent({ isLocked }: { 'isLocked': boolean }): React.JSX.Element {
   const { cameraCommand, mapMode } = useAppSelector(
     (s) => {return { 'cameraCommand': s.cameraCommand, 'mapMode': s.mapMode };},
     shallowEqual
@@ -95,21 +95,21 @@ function StageContent(): React.JSX.Element {
 
   return (
     <div style={CONTAINER_STYLE}>
-      <StageErrorBoundary onRetry={() => { setRetryNonce((n) => { return n + 1; }); }}>
+        <StageErrorBoundary onRetry={() => { setRetryNonce((n) => { return n + 1; }); }}>
         <Suspense fallback={<div style={STAGE_FALLBACK_STYLE}>Loading…</div>}>
-          {isGraph ? <GraphExplorer /> : <LeadoMap />}
+          {isGraph ? <GraphExplorer isLocked={isLocked} /> : <LeadoMap isLocked={isLocked} />}
         </Suspense>
       </StageErrorBoundary>
-      <StageModeControl />
-      <Dpad />
+      {isLocked ? null : <StageModeControl />}
+      {isLocked ? null : <Dpad />}
     </div>
   );
 }
 
-export function MainStage(): React.JSX.Element {
+export function MainStage({ isLocked = false }: { 'isLocked'?: boolean }): React.JSX.Element {
   return (
     <StageControllerProvider>
-      <StageContent />
+      <StageContent isLocked={isLocked} />
     </StageControllerProvider>
   );
 }

@@ -28,6 +28,7 @@ import { MemoryVFS } from 'wa-sqlite/src/examples/MemoryVFS.js';
 import type { EmbeddedItemType } from './types/EmbeddedItemType.js';
 import type { MetadataFilterType } from './types/MetadataFilterType.js';
 import type { ScoredItemType } from './types/ScoredItemType.js';
+import type { VecStoreSnapshotType } from './types/VecStoreSnapshotType.js';
 import type { VectorStoreInterface } from './types/VectorStoreInterface.js';
 
 import { SemanticError } from './errors/SemanticError.js';
@@ -371,6 +372,35 @@ export class SqliteVecStore implements VectorStoreInterface {
       output.set(id, scored.slice(0, topK));
     }
     return output;
+  }
+
+  async serialize(): Promise<VecStoreSnapshotType> {
+    const collections = await this.#exec(
+      'SELECT name, dimensions FROM _collections ORDER BY name',
+      []
+    );
+    const snapshotCollections: Record<string, VecStoreSnapshotType['collections'][string]> = {};
+    for (const row of collections.rows) {
+      const name = row[0];
+      const dimensions = row[1];
+      if (typeof name !== 'string' || typeof dimensions !== 'number') {
+        continue;
+      }
+      const items = await this.#fetchAll(name);
+      snapshotCollections[name] = {
+        'dimensions': dimensions,
+        'items': items.map((item) => {
+          const snap = {
+            'id': item.id,
+            'vector': Array.from(item.vector),
+            ...(item.text !== undefined ? { 'text': item.text } : {}),
+            ...(item.metadata !== undefined ? { 'metadata': item.metadata } : {})
+          };
+          return snap;
+        })
+      };
+    }
+    return { 'collections': snapshotCollections };
   }
 
   // ── Private helpers ─────────────────────────────────────────────────────────

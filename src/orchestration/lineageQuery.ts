@@ -128,13 +128,24 @@ export class LineageQuery {
   ): Promise<Protocol.LineageEntryType[]> {
     const entries: Protocol.LineageEntryType[] = [];
 
-    // ── Identity cluster ────────────────────────────────────────────────────
+    // Identity and provenance lineage are independent, so run both SPARQL paths
+    // concurrently to reduce end-to-end "view lineage" latency.
     const identityQuery = LineageQuery.buildIdentityQuery(entityIri);
-    let identityResult: Awaited<ReturnType<typeof graphStore.sparqlSelect>> | null = null;
-    try {
-      identityResult = await graphStore.sparqlSelect(identityQuery);
-    } catch { /* default null */ }
+    const provenanceQuery = LineageQuery.buildProvenanceQuery(entityIri);
+    const [identityResult, provenanceResult] = await Promise.all([
+      (async () => {
+        try {
+          return await graphStore.sparqlSelect(identityQuery);
+        } catch { /* default null */ return null; }
+      })(),
+      (async () => {
+        try {
+          return await graphStore.sparqlSelect(provenanceQuery);
+        } catch { /* default null */ return null; }
+      })()
+    ]);
 
+    // ── Identity cluster ────────────────────────────────────────────────────
     if (identityResult !== null && identityResult.success && identityResult.data !== null) {
       const seen = new Set<string>();
       for (const binding of identityResult.data) {
@@ -148,12 +159,6 @@ export class LineageQuery {
     }
 
     // ── Provenance lineage ───────────────────────────────────────────────────
-    const provenanceQuery = LineageQuery.buildProvenanceQuery(entityIri);
-    let provenanceResult: Awaited<ReturnType<typeof graphStore.sparqlSelect>> | null = null;
-    try {
-      provenanceResult = await graphStore.sparqlSelect(provenanceQuery);
-    } catch { /* default null */ }
-
     if (provenanceResult !== null && provenanceResult.success && provenanceResult.data !== null) {
       const seen = new Set<string>();
       for (const binding of provenanceResult.data) {

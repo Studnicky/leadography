@@ -663,7 +663,11 @@ function _ExcludePropertiesControl({
   );
 }
 
-export function DrilldownControlsPanel(): React.JSX.Element {
+type DrilldownControlsPanelProps = {
+  readonly 'disabled'?: boolean;
+};
+
+export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPanelProps): React.JSX.Element {
   const dispatch = useDispatch();
   const { drilldownConfig, drilldownDiscovery, drilldownScope, drilldownStatus, groupBy, pockets, recordCount, selectedPocketId } = useAppSelector(
     (s) => { return {
@@ -712,6 +716,7 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   };
 
   function runDrilldown(nextConfig: DrillDownConfig.Type, nextGroupBy = selectedGrouping): void {
+    if (disabled) { return; }
     if (scope === null) {
       return;
     }
@@ -724,6 +729,7 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   }
 
   React.useEffect(() => {
+    if (disabled) { return; }
     if (recordCount <= 0) {
       autoRunSignatureRef.current = null;
       return;
@@ -746,6 +752,7 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   }, [dispatch, discovery, drilldownConfig, drilldownStatus.status, recordCount, scope, selectedGrouping]);
 
   function useRecommendedGrouping(): void {
+    if (disabled) { return; }
     if (recommendedGrouping.length === 0) {
       return;
     }
@@ -753,10 +760,12 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   }
 
   function resetDrilldown(): void {
+    if (disabled) { return; }
     dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' });
   }
 
   function handleToggle(property: string, enabled: boolean): void {
+    if (disabled) { return; }
     const nextGroupBy = enabled
       ? [...selectedGrouping, property]
       : selectedGrouping.filter((name) => { return name !== property; });
@@ -764,6 +773,7 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   }
 
   function handleMove(property: string, direction: -1 | 1): void {
+    if (disabled) { return; }
     const index = selectedGrouping.indexOf(property);
     if (index < 0) {
       return;
@@ -773,10 +783,12 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   }
 
   function handleTypeChange(nextConfig: DrillDownConfig.Type): void {
+    if (disabled) { return; }
     runDrilldown(nextConfig);
   }
 
   function handleScopeCommit(dimension: SharedDataFilterDimensionType, proposed: SharedDataFilterCombinedType): void {
+    if (disabled) { return; }
     const resolved = DrilldownScope.resolveFilterState(pocketRows, pocketFieldMap, proposed, dimension);
     dispatch({
       'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig),
@@ -920,13 +932,14 @@ export function DrilldownControlsPanel(): React.JSX.Element {
   );
 
   return (
-    <div className='min-w-0 max-w-full overflow-hidden space-y-3'>
+    <div className={disabled ? 'min-w-0 max-w-full overflow-hidden space-y-3 pointer-events-none opacity-60' : 'min-w-0 max-w-full overflow-hidden space-y-3'}>
       <div className='flex items-center justify-end'>
         <Button
           type='button'
           variant='outline'
           size='sm'
           className='h-8 gap-1.5'
+          disabled={disabled}
           onClick={resetDrilldown}
         >
           <RefreshCwIcon className='h-3.5 w-3.5' />

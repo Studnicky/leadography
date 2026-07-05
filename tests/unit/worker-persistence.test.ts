@@ -25,6 +25,36 @@ test('persist writes worker snapshot metadata with a 24 hour expiry', async () =
   });
 });
 
+test('persist writes the optional state version into snapshot metadata when provided', async () => {
+  const store = new InMemoryPersistenceStore();
+  await WorkerPersistence.persist(store, {}, 'graph', EMPTY_VEC_SNAPSHOT, '{}', {
+    'nowMs': 1_000,
+    'stateVersion': 42
+  });
+
+  const rawMetadata = await store.load(WorkerPersistence.KEYS.META);
+  assert.notEqual(rawMetadata, null);
+  assert.deepEqual(JSON.parse(rawMetadata ?? '{}'), {
+    'expiresAt': 1_000 + DAY_MS,
+    'savedAt': 1_000,
+    'stateVersion': 42
+  });
+});
+
+test('persistSnapshot stores a pre-serialized vec snapshot without re-shaping it', async () => {
+  const store = new InMemoryPersistenceStore();
+  const vecJson = '{"collections":{"demo":{"items":[{"id":"1"}]}}}';
+
+  await WorkerPersistence.persistSnapshot(store, {
+    'graphNQuads': 'graph',
+    'keywordJson': '{}',
+    'metricsJson': '{}',
+    'vecJson': vecJson
+  }, { 'nowMs': 1_000 });
+
+  assert.equal(await store.load(WorkerPersistence.KEYS.VEC), vecJson);
+});
+
 test('hydrate returns unexpired worker snapshots before the 24 hour boundary', async () => {
   const store = new InMemoryPersistenceStore();
   await WorkerPersistence.persist(store, {}, 'graph', EMPTY_VEC_SNAPSHOT, '{}', { 'nowMs': 1_000 });

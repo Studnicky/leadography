@@ -46,6 +46,16 @@ import { Log } from './Log.js';
 import { Services } from './Services.js';
 import { StageConfig } from './StageConfig.js';
 
+const MAX_CONCURRENT_SOURCE_INGEST = (() => {
+  const defaultConcurrency = 2;
+  const maxConcurrency = 6;
+  if (typeof navigator === 'undefined' || !('hardwareConcurrency' in navigator)) {
+    return defaultConcurrency;
+  }
+  const cpus = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : defaultConcurrency;
+  return Math.min(maxConcurrency, Math.max(1, Math.floor(cpus / 2)));
+})();
+
 // ── Return type (unexported — callers use ReturnType<typeof runIngest>) ───────
 
 type RunIngestResultType = {
@@ -164,16 +174,24 @@ export async function runIngest(
     'campaignSpend': {}
   };
 
-  for (const source of options.sources) {
+  const executeOpts: ExecuteOptionsType | undefined =
+    options.signal !== undefined ? { 'signal': options.signal } : undefined;
+
+  const sourceCount = options.sources.length;
+  const perSourceResults: Awaited<ReturnType<typeof runSourceIngest>>[] = new Array(sourceCount);
+
+  const runSourceIngest = async (source: SourcePayload.Type, sourceIndex: number): Promise<{
+    'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
+    'geoSegments': GeoSegmentMetrics.FoldAccumulatorType;
+    'rejects': RejectCapture.Type[];
+    'sampleRecords': GeoSegmentMetrics.SampleRecordsType;
+  }> => {
     options.logger?.debug(Log.entry({
       'component': 'run-ingest',
-      'context': { 'source': source.fileId },
-      'message': `ingest source ${source.fileId ?? '?'}`,
+      'context': { 'source': source.fileId, 'sourceIndex': sourceIndex },
+      'message': `ingest source ${source.fileId ?? '?'} start`,
       'operation': 'source'
     }));
-
-    const executeOpts: ExecuteOptionsType | undefined =
-      options.signal !== undefined ? { 'signal': options.signal } : undefined;
 
     let result: ExecutionResultType<IngestUploadState>;
 
@@ -213,23 +231,44 @@ export async function runIngest(
       result = await engine.execute('ingest-upload', uploadState, executeOpts);
     }
 
-    const state = result.state;
+    return {
+      'campaignAccumulators': result.state.campaignAccumulators,
+      'geoSegments': result.state.geoSegments,
+      'rejects': result.state.rejects,
+      'sampleRecords': result.state.sampleRecords
+    };
+  };
 
+  let nextSourceIndex = 0;
+  const workers = Array.from({ 'length': Math.min(MAX_CONCURRENT_SOURCE_INGEST, Math.max(1, sourceCount)) }, async () => {
+    while (nextSourceIndex < sourceCount) {
+      const sourceIndex = nextSourceIndex;
+      nextSourceIndex += 1;
+      const source = options.sources[sourceIndex];
+      if (source === undefined) {
+        continue;
+      }
+      perSourceResults[sourceIndex] = await runSourceIngest(source, sourceIndex);
+    }
+  });
+
+  await Promise.all(workers);
+
+  for (const sourceResult of perSourceResults) {
     // Collect parse-level rejects from this file.
-    for (const reject of state.rejects) {
+    for (const reject of sourceResult.rejects) {
       allRejects.push(reject);
     }
 
     // Merge the per-file sample ring into the cross-file ring (capped).
-    for (const rec of state.sampleRecords) {
-      allSampleRecords.push(rec);
-      if (allSampleRecords.length > config.recordClamp) {
-        allSampleRecords.shift();
-      }
+    allSampleRecords.push(...sourceResult.sampleRecords);
+    const overflow = allSampleRecords.length - config.recordClamp;
+    if (overflow > 0) {
+      allSampleRecords.splice(0, overflow);
     }
 
     // Merge the per-file geo-segment fold accumulator into the global one.
-    const fileMetrics = state.geoSegments;
+    const fileMetrics = sourceResult.geoSegments;
     for (const key of Object.keys(fileMetrics)) {
       const bucket = fileMetrics[key];
       if (bucket === undefined) {
@@ -258,7 +297,7 @@ export async function runIngest(
     // campaign spend (ad platform files) and click distribution (affiliate
     // platform files) arrive in separate files; the cross-file join is
     // deferred to the post-merge attribution pass below.
-    SpendAttribution.mergeAccumulators(globalCampaignAcc, state.campaignAccumulators);
+    SpendAttribution.mergeAccumulators(globalCampaignAcc, sourceResult.campaignAccumulators);
   }
 
   // ── Post-merge spend attribution ─────────────────────────────────────────────
@@ -266,8 +305,9 @@ export async function runIngest(
   // campaign accumulators. Campaign spend (from Google/Meta spend_fact files)
   // and click distribution (from Everflow/Redtrack click_fact files) are now
   // in the same globalCampaignAcc map, enabling the cross-platform join.
+  const campaignTotalClicks = SpendAttribution.buildCampaignTotalClicks(globalCampaignAcc);
   for (const [bucketKey, bucket] of Object.entries(metrics)) {
-    const attributedSpend = SpendAttribution.attribute(globalCampaignAcc, bucketKey);
+    const attributedSpend = SpendAttribution.attributeWithTotals(globalCampaignAcc, campaignTotalClicks, bucketKey);
     bucket.attributedSpend = attributedSpend > 0 ? attributedSpend : null;
     if (attributedSpend > 0) {
       // Re-derive through the shared BucketScore path so the score baked into

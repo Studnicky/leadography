@@ -1,6 +1,6 @@
 # Project Compaction: src
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-05T01:18:40.566Z | SHA: 6456225 | Source: src
+> Generated: 2026-07-05T11:28:48.911Z | SHA: a2baecf | Source: src
 ---
 
 ## Stats

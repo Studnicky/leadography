@@ -40,6 +40,6 @@
     // outside our control without improving our own type safety.
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
   "exclude": ["src/app"]
 }

@@ -8,7 +8,7 @@ import { useDispatch } from '../react/useDispatch.js';
  */
 import { Button } from '../ui/button.js';
 
-export function TripsToggle(): React.JSX.Element {
+export function TripsToggle({ disabled: locked = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const { trips, tripsPending, tripsVisible } = useAppSelector(
     (s) => {return { 'trips': s.trips, 'tripsPending': s.tripsPending, 'tripsVisible': s.tripsVisible };},
     shallowEqual
@@ -16,6 +16,7 @@ export function TripsToggle(): React.JSX.Element {
   const dispatch = useDispatch();
 
   const handleToggle = (): void => {
+    if (locked) { return; }
     if (!tripsVisible) {
       dispatch({ 'queryId': `trips-${Date.now()}`, 'type': 'REQUEST_TRIPS' });
     } else {
@@ -40,6 +41,7 @@ export function TripsToggle(): React.JSX.Element {
       className={`w-full min-w-0 ${tripsVisible ? 'border-[var(--primary)]' : ''}`}
     >
       <Button
+        disabled={locked}
         className={`h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap ${tripsVisible ? 'text-[var(--primary)]' : 'text-[var(--foreground)]'}`}
         onClick={handleToggle}
         type='button'

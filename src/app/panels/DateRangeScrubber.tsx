@@ -62,7 +62,8 @@ class DateRange {
   }
 }
 
-export function DateRangeScrubber(): React.JSX.Element {
+export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+  const appLockedFinal = appLocked === true;
   const { drilldownConfig, drilldownDiscovery, drilldownStatus } = useAppSelector(
     (s) => { return {
       'drilldownConfig': s.drilldownConfig,
@@ -78,7 +79,7 @@ export function DateRangeScrubber(): React.JSX.Element {
   const activeProperty = DateRange.defaultProperty(dateProperties, drilldownConfig);
   const sliderValue = activeProperty === null ? null : DateRange.currentValue(drilldownConfig, activeProperty);
   const [localValue, setLocalValue] = React.useState<[number, number] | null>(sliderValue);
-  const disabled = activeProperty === null || sliderValue === null || drilldownStatus.status === 'loading';
+  const disabled = appLockedFinal || activeProperty === null || sliderValue === null || drilldownStatus.status === 'loading';
 
   React.useEffect(() => {
     setLocalValue((current) => {

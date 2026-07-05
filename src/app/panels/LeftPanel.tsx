@@ -8,7 +8,6 @@
  * @module
  */
 
-import * as React from 'react';
 import { useState } from 'react';
 
 import { useDispatch } from '../react/useDispatch.js';
@@ -23,7 +22,11 @@ import { UploadPanel } from './UploadPanel.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function LeftPanel(): React.JSX.Element {
+type LeftPanelPropsType = {
+  readonly 'disabled'?: boolean;
+};
+
+export function LeftPanel({ disabled = false }: LeftPanelPropsType): React.JSX.Element {
   const dispatch = useDispatch();
   const [pendingClear, setPendingClear] = useState(false);
   // Vendor selection lifted here (F-S-12) so SourceConfirmPanel and
@@ -43,8 +46,9 @@ export function LeftPanel(): React.JSX.Element {
           headingLevel='h2'
           helpContext='Upload your CSV, JSON, or NDJSON lead files here. Leadography auto-detects the source platform and schema. Confirm the detected source, then resolve any column mapping proposals before ingestion starts.'
         >
-          <UploadPanel />
+          <UploadPanel disabled={disabled} />
           <SourceConfirmPanel
+            disabled={disabled}
             selections={vendorSelections}
             onSelectionChange={(uploadId, model) => {
               setVendorSelections(prev => {
@@ -54,7 +58,7 @@ export function LeftPanel(): React.JSX.Element {
               });
             }}
           />
-          <SchemaMappingPanel vendorSelections={vendorSelections} />
+          <SchemaMappingPanel disabled={disabled} vendorSelections={vendorSelections} />
         </AccordionSection>
 
         {/* Demo Data */}
@@ -64,7 +68,7 @@ export function LeftPanel(): React.JSX.Element {
           headingLevel='h2'
           helpContext='Generate synthetic lead traffic data from real advertising platform schemas — the fastest way to see the app populated without bringing your own files. A one-click sample loads a curated dataset; the advanced knobs below (platforms, row count, gzip, target countries, geo clustering, approval rates, payout/revenue ranges, blank-fill rate) are optional. All settings are FSM-bound and can be set by Myrm.'
         >
-          <DemoDataPanel />
+          <DemoDataPanel disabled={disabled} />
         </AccordionSection>
 
         {/* Drilldown */}
@@ -74,7 +78,7 @@ export function LeftPanel(): React.JSX.Element {
           headingLevel='h2'
           helpContext='Tune the active drilldown scope from the left rail. Type controls shape how discovered values are bucketed, the field list switches which properties participate in grouping, and the arrows keep the grouping order in sync with the rest of the interface.'
         >
-          <DrilldownControlsPanel />
+          <DrilldownControlsPanel disabled={disabled} />
         </AccordionSection>
 
       </ScrollArea>
@@ -85,12 +89,12 @@ export function LeftPanel(): React.JSX.Element {
           <div className='space-y-1.5'>
             <p className='type-label'>Remove all ingested records?</p>
             <div className='flex gap-2'>
-              <Button type='button' variant='destructive' size='sm' className='flex-1' onClick={() => { setPendingClear(false); dispatch({ 'type': 'CLEAR' }); }}>Confirm clear</Button>
-              <Button type='button' variant='outline' size='sm' className='flex-1' onClick={() => { setPendingClear(false); }}>Cancel</Button>
+              <Button type='button' variant='destructive' size='sm' className='flex-1' disabled={disabled} onClick={() => { setPendingClear(false); dispatch({ 'type': 'CLEAR' }); }}>Confirm clear</Button>
+              <Button type='button' variant='outline' size='sm' className='flex-1' disabled={disabled} onClick={() => { setPendingClear(false); }}>Cancel</Button>
             </div>
           </div>
         ) : (
-          <Button type='button' variant='destructive' size='sm' className='w-full' onClick={() => { setPendingClear(true); }}>Clear data</Button>
+          <Button type='button' variant='destructive' size='sm' className='w-full' disabled={disabled} onClick={() => { setPendingClear(true); }}>Clear data</Button>
         )}
       </div>
     </div>

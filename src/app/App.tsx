@@ -14,6 +14,7 @@ import { Button } from './ui/button.js';
 import { useAppSelector } from './react/useAppSelector.js';
 import { useDispatch } from './react/useDispatch.js';
 import { MainStage } from './stage/MainStage.js';
+import { Onboarding } from './onboarding/Onboarding.js';
 
 const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
 const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
@@ -60,12 +61,21 @@ export function App(): React.JSX.Element {
 function AppShell(): React.JSX.Element {
   const mapMode = useAppSelector((s) => { const result = s.mapMode;
     return result; });
+  const appVariant = useAppSelector((s) => { return s.variant; });
   const [leftRailWidth, setLeftRailWidth] = useState<number>(() => { return initialRailWidth('left'); });
   const [rightRailWidth, setRightRailWidth] = useState<number>(() => { return initialRailWidth('right'); });
   const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => { return initialBottomDrawerHeight(); });
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [onboardingActive, setOnboardingActive] = useState<boolean>(() => { return !Onboarding.isComplete(); });
   const isGraphMode = mapMode === 'graph';
+  const isUiLocked = onboardingActive || appVariant === 'ingesting';
+
+  useEffect(() => {
+    return Onboarding.subscribe(() => {
+      setOnboardingActive(!Onboarding.isComplete());
+    });
+  }, []);
 
   useEffect(() => {
     function handleResize(): void {
@@ -91,6 +101,9 @@ function AppShell(): React.JSX.Element {
   }, [leftCollapsed, leftRailWidth, rightCollapsed, rightRailWidth]);
 
   function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
+    if (isUiLocked) {
+      return;
+    }
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = rail === 'left' ? leftRailWidth : rightRailWidth;
@@ -118,6 +131,9 @@ function AppShell(): React.JSX.Element {
   }
 
   function startBottomDrawerDrag(event: React.MouseEvent<HTMLButtonElement>): void {
+    if (isUiLocked) {
+      return;
+    }
     event.preventDefault();
     const startY = event.clientY;
     const startHeight = bottomDrawerHeight;
@@ -152,40 +168,47 @@ function AppShell(): React.JSX.Element {
         <aside aria-label='Configuration' className='layout-rail layout-rail-left border-r flex flex-col'>
           {!leftCollapsed && (
             <>
-              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-left' aria-label='Collapse configuration rail' onClick={() => { setLeftCollapsed(true); }}>
+              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-left' aria-label='Collapse configuration rail' disabled={isUiLocked} onClick={() => { setLeftCollapsed(true); }}>
                 <PanelLeftCloseIcon />
               </Button>
-              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' onMouseDown={(event) => { startRailDrag('left', event); }} />
+              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('left', event); } }} />
             </>
           )}
-          <LeftPanel />
+          <LeftPanel disabled={isUiLocked} />
         </aside>
         <section className='layout-stage relative min-w-0 overflow-hidden'>
-          <MainStage />
-          {!isGraphMode && <MapBottomBar />}
+          <MainStage isLocked={isUiLocked} />
+          {!isGraphMode && <MapBottomBar isLocked={isUiLocked} />}
+          {isUiLocked ? (
+            <div className='absolute inset-0 z-20 bg-[var(--background)]/75 text-xs sm:text-sm px-3 flex items-center justify-center text-center'>
+              <p className='type-section max-w-64'>
+                App interactions are locked while Myrm completes onboarding and ingestion is running.
+              </p>
+            </div>
+          ) : null}
         </section>
         <aside aria-label='Myrm assistant' className='layout-rail layout-rail-right border-l flex flex-col'>
           {!rightCollapsed && (
             <>
-              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-right' aria-label='Collapse Myrm rail' onClick={() => { setRightCollapsed(true); }}>
+              <Button type='button' variant='ghost' size='iconCompact' className='layout-rail-collapse-button layout-rail-collapse-button-right' aria-label='Collapse Myrm rail' disabled={isUiLocked} onClick={() => { setRightCollapsed(true); }}>
                 <PanelRightCloseIcon />
               </Button>
-              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' onMouseDown={(event) => { startRailDrag('right', event); }} />
+              <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('right', event); } }} />
             </>
           )}
-          <MyrmPanel />
+          <MyrmPanel disabled={isUiLocked} />
         </aside>
         <footer className='layout-bottom-drawer min-w-0 border-t flex flex-col'>
-          <button type='button' className='layout-bottom-drawer-resize-handle' aria-label='Resize bottom drawer' onMouseDown={startBottomDrawerDrag} />
-          <BottomTabBar />
+          <button type='button' className='layout-bottom-drawer-resize-handle' aria-label='Resize bottom drawer' disabled={isUiLocked} onMouseDown={startBottomDrawerDrag} />
+          <BottomTabBar disabled={isUiLocked} />
         </footer>
         {leftCollapsed && (
-          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-left' aria-label='Show configuration rail' onClick={() => { setLeftCollapsed(false); }}>
+          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-left' aria-label='Show configuration rail' disabled={isUiLocked} onClick={() => { setLeftCollapsed(false); }}>
             <PanelLeftOpenIcon />
           </Button>
         )}
         {rightCollapsed && (
-          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-right' aria-label='Show Myrm rail' onClick={() => { setRightCollapsed(false); }}>
+          <Button type='button' variant='outline' size='iconCompact' className='layout-rail-reveal layout-rail-reveal-right' aria-label='Show Myrm rail' disabled={isUiLocked} onClick={() => { setRightCollapsed(false); }}>
             <PanelRightOpenIcon />
           </Button>
         )}

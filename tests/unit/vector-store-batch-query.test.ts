@@ -42,6 +42,28 @@ const BACKENDS: readonly (readonly [string, () => VectorStoreInterface])[] = [
   ['SqliteVecStore', () => { return new SqliteVecStore(`test-batch-query-${Date.now()}-${Math.random()}`); }]
 ];
 
+describe('SqliteVecStore — serialize', () => {
+
+  it('round-trips into a detached InMemoryVecStore with the same query results', async () => {
+    const sqliteStore = new SqliteVecStore(`test-snapshot-${Date.now()}-${Math.random()}`);
+    await seed(sqliteStore);
+
+    const snapshot = await sqliteStore.serialize();
+    const detached = InMemoryVecStore.restore(snapshot);
+
+    const sqliteResults = await sqliteStore.queryByIds(COLLECTION, ['a', 'b', 'c'], 3);
+    const detachedResults = await detached.queryByIds(COLLECTION, ['a', 'b', 'c'], 3);
+
+    assert.equal(detachedResults.size, sqliteResults.size);
+    for (const id of ['a', 'b', 'c']) {
+      const expected = sqliteResults.get(id)?.map((r) => { return { 'id': r.id, 'score': r.score }; });
+      const actual = detachedResults.get(id)?.map((r) => { return { 'id': r.id, 'score': r.score }; });
+      assert.deepEqual(actual, expected, `detached snapshot result for "${id}" must match sqlite store`);
+    }
+  });
+
+});
+
 for (const [label, make] of BACKENDS) {
   describe(`${label} — queryByIds`, () => {
 

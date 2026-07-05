@@ -119,7 +119,8 @@ function tierSwatchCss(rgba: readonly [number, number, number, number], enabled:
 }
 
 /** One Pocket Tiers legend row — same Label+Switch convention as `EncodingSwitchRow`/the Config tab's provider rows, not a bespoke Button-toggle. */
-function TierRow({ enabled, palette, tier }: {
+function TierRow({ disabled = false, enabled, palette, tier }: {
+  readonly 'disabled'?: boolean;
   readonly 'enabled': boolean;
   readonly 'palette': Record<string, [number, number, number, number]> | null;
   readonly 'tier': Protocol.LeadTierType;
@@ -140,15 +141,19 @@ function TierRow({ enabled, palette, tier }: {
       </Label>
       <Switch
         checked={enabled}
+        disabled={disabled}
         id={id}
-        onCheckedChange={(checked) => { dispatch({ 'enabled': checked, 'queryId': `dd-tier-${tier}-${Date.now()}`, 'tier': tier, 'type': 'SET_TIER_FILTER' }); }}
+        onCheckedChange={(checked) => {
+          if (disabled) { return; }
+          dispatch({ 'enabled': checked, 'queryId': `dd-tier-${tier}-${Date.now()}`, 'tier': tier, 'type': 'SET_TIER_FILTER' });
+        }}
       />
     </div>
   );
 }
 
 /** Pocket Tiers tab content — controls the drilldown tier dimension. */
-function TierScopeSection(): React.JSX.Element {
+function TierScopeSection({ disabled = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const { drilldownScope, palette } = useAppSelector(
     (s) => {return { 'drilldownScope': s.drilldownScope, 'palette': s.palette };},
     shallowEqual
@@ -160,7 +165,7 @@ function TierScopeSection(): React.JSX.Element {
     return result; }).length;
   return (
     <div className='flex flex-col gap-1'>
-      {tiers.map((t) => { return <TierRow enabled={tierSelection[t.tier]} key={t.tier} palette={paletteRgba} tier={t.tier} />; })}
+      {tiers.map((t) => { return <TierRow disabled={disabled} enabled={tierSelection[t.tier]} key={t.tier} palette={paletteRgba} tier={t.tier} />; })}
       {enabledCount < tiers.length && (
         <p className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>
           {`Showing ${enabledCount} of ${tiers.length} tiers`}
@@ -226,7 +231,7 @@ function EncodingSwitchRow({ checked, disabled = false, id, label, meaning, onCh
 }
 
 /** Encodings tab content — real Switch toggles for every independently-renderable overlay layer (F-M-legend-2), plus the descriptive-only rows for per-datum properties of the always-present nodes layer. */
-function EncodingsSection(): React.JSX.Element {
+function EncodingsSection({ disabled = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const { geohashLod, layerVisibility, trips, tripsPending, tripsVisible } = useAppSelector(
     (s) => {return { 'geohashLod': s.geohashLod, 'layerVisibility': s.layerVisibility, 'trips': s.trips, 'tripsPending': s.tripsPending, 'tripsVisible': s.tripsVisible };},
     shallowEqual
@@ -237,6 +242,7 @@ function EncodingsSection(): React.JSX.Element {
   // trips visibility, read/dispatched identically from both surfaces, so the
   // legend row and the map's trips pill can never disagree.
   function handleTripsToggle(checked: boolean): void {
+    if (disabled) { return; }
     if (checked) {
       dispatch({ 'queryId': `trips-${Date.now()}`, 'type': 'REQUEST_TRIPS' });
     } else {
@@ -252,6 +258,7 @@ function EncodingsSection(): React.JSX.Element {
     <div className='flex flex-col gap-2.5'>
       <div className='flex flex-col gap-1'>
         <EncodingSwitchRow
+          disabled={disabled}
           checked={layerVisibility.arcs}
           id='legend-encoding-arcs'
           label='Arc'
@@ -260,8 +267,8 @@ function EncodingsSection(): React.JSX.Element {
           symbol={ARC_SYMBOL}
         />
         <EncodingSwitchRow
+          disabled={disabled || tripsPending}
           checked={tripsVisible}
-          disabled={tripsPending}
           id='legend-encoding-trips'
           label='Trips (animated)'
           meaning={tripsMeaning}
@@ -269,6 +276,7 @@ function EncodingsSection(): React.JSX.Element {
           swatch={TRIPS_SWATCH}
         />
         <EncodingSwitchRow
+          disabled={disabled}
           checked={layerVisibility.heatmap}
           id='legend-encoding-heatmap'
           label='Heatmap'
@@ -277,6 +285,7 @@ function EncodingsSection(): React.JSX.Element {
           symbol={HEATMAP_SYMBOL}
         />
         <EncodingSwitchRow
+          disabled={disabled}
           checked={layerVisibility.drilldownScope}
           id='legend-encoding-drilldown-scope'
           label='Drilldown overlay'
@@ -285,6 +294,7 @@ function EncodingsSection(): React.JSX.Element {
           swatch={DRILLDOWN_SWATCH}
         />
         <EncodingSwitchRow
+          disabled={disabled}
           checked={geohashLod.coarse}
           id='legend-encoding-geohash-coarse'
           label='Coarse cells'
@@ -293,6 +303,7 @@ function EncodingsSection(): React.JSX.Element {
           swatch={GEOHASH_COARSE_SWATCH}
         />
         <EncodingSwitchRow
+          disabled={disabled}
           checked={geohashLod.fine}
           id='legend-encoding-geohash-fine'
           label='Fine cells'
@@ -308,7 +319,7 @@ function EncodingsSection(): React.JSX.Element {
 }
 
 /** Collapsible, tabbed legend overlay for the deck.gl map canvas (2D and 3D modes). */
-export function MapLegend(): React.JSX.Element {
+export function MapLegend({ disabled = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const [open, setOpen] = useState<boolean>(() => { return _legendOpenStore.get() ?? true; });
   const [activeTab, setActiveTab] = useState<LegendTabType>(() => { return _legendTabStore.get() ?? 'tiers'; });
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -416,10 +427,10 @@ export function MapLegend(): React.JSX.Element {
               <TabsTrigger className='text-[10px] px-2 h-full flex-1' value='encodings'>Encodings</TabsTrigger>
             </TabsList>
             <TabsContent className='m-0 p-2.5' value='tiers'>
-              <TierScopeSection />
+            <TierScopeSection disabled={disabled} />
             </TabsContent>
             <TabsContent className='m-0 p-2.5' value='encodings'>
-              <EncodingsSection />
+            <EncodingsSection disabled={disabled} />
             </TabsContent>
           </Tabs>
         </CollapsibleContent>

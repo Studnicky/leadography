@@ -105,6 +105,12 @@ class EmbRecord {
 
 export namespace EmbedStage {
 
+  export type PlannedBatchType = {
+    readonly 'batchEnd': number;
+    readonly 'items': readonly EmbeddedItemType[];
+    readonly 'keywordDocs': readonly { 'id': string; 'text': string }[];
+  };
+
   export type RunInputType = {
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
@@ -119,19 +125,20 @@ export namespace EmbedStage {
     'vectorCount': number;
   };
 
-  export async function run(input: RunInputType): Promise<RunResultType> {
-    const { batchSize, logger, onProgress, records, services, 'timing': timingOpt } = input;
-    const timing = timingOpt ?? NoOpTiming.create();
+  export async function ensureCollection(services: DagServices.Interface): Promise<boolean> {
     const collection = services.config.vectorCollection;
-
-    timing.event(TimingEvent.create().component('embed-stage').operation('connect').status(TIMING_STATUS.START).build());
     try {
       await services.vecStore.connect();
       await services.vecStore.createCollection(collection, services.embedder.dimensions);
+      return true;
     } catch {
-      return { 'keywordDocs': [], 'vectorCount': 0 };
+      return false;
     }
-    timing.event(TimingEvent.create().component('embed-stage').operation('connect').status(TIMING_STATUS.COMPLETE).build());
+  }
+
+  export async function* planBatches(input: RunInputType): AsyncGenerator<PlannedBatchType, RunResultType, void> {
+    const { batchSize, logger, onProgress, records, services, 'timing': timingOpt } = input;
+    const timing = timingOpt ?? NoOpTiming.create();
 
     const hashCache = new Map<string, string>();
     const allKeywordDocs: { 'id': string; 'text': string }[] = [];
@@ -185,7 +192,13 @@ export namespace EmbedStage {
       }
 
       if (batchTexts.length === 0) {
+        timing.event(TimingEvent.create().component('embed-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
         onProgress({ 'processed': batchEnd, 'total': total });
+        yield {
+          'batchEnd': batchEnd,
+          'items': [],
+          'keywordDocs': []
+        };
         batchStart = batchEnd;
         continue;
       }
@@ -210,18 +223,19 @@ export namespace EmbedStage {
         });
       }
 
-      timing.event(TimingEvent.create().component('embed-stage').operation('upsert').status(TIMING_STATUS.START).build());
-      await services.vecStore.upsert(collection, batchItems);
-      timing.event(TimingEvent.create().component('embed-stage').operation('upsert').status(TIMING_STATUS.COMPLETE).build());
+      const keywordDocs = batchItems.map((item) => {
+        return { 'id': item.id, 'text': item.text ?? '' };
+      });
+      allKeywordDocs.push(...keywordDocs);
+      vectorCount += batchItems.length;
       timing.event(TimingEvent.create().component('embed-stage').operation('batch').status(TIMING_STATUS.COMPLETE).build());
 
-      for (const item of batchItems) {
-        allKeywordDocs.push({ 'id': item.id, 'text': item.text ?? '' });
-      }
-
-      vectorCount += batchItems.length;
-
       onProgress({ 'processed': batchEnd, 'total': total });
+      yield {
+        'batchEnd': batchEnd,
+        'items': batchItems,
+        'keywordDocs': keywordDocs
+      };
       batchStart = batchEnd;
     }
 
@@ -231,6 +245,24 @@ export namespace EmbedStage {
       'message': `embed done vectors=${vectorCount}`,
       'operation': 'complete'
     }));
+    return { 'keywordDocs': allKeywordDocs, 'vectorCount': vectorCount };
+  }
+
+  export async function run(input: RunInputType): Promise<RunResultType> {
+    const collection = input.services.config.vectorCollection;
+
+    if (!await ensureCollection(input.services)) {
+      return { 'keywordDocs': [], 'vectorCount': 0 };
+    }
+    const allKeywordDocs: { 'id': string; 'text': string }[] = [];
+    let vectorCount = 0;
+    for await (const batch of planBatches(input)) {
+      if (batch.items.length > 0) {
+        await input.services.vecStore.upsert(collection, batch.items);
+      }
+      allKeywordDocs.push(...batch.keywordDocs);
+      vectorCount += batch.items.length;
+    }
     return { 'keywordDocs': allKeywordDocs, 'vectorCount': vectorCount };
   }
 
