@@ -166,7 +166,9 @@ type PhaseType = 'idle' | 'loading' | 'reifying' | 'embedding' | 'ready' | 'erro
 function _phaseNarration(from: PhaseType, to: PhaseType, embedTotal?: number): string | null {
   if (to === 'error') { return 'Ingest hit an error — check the Rejects tab or console for details.'; }
   if (to === 'idle' && from !== 'idle') { return 'All data cleared.'; }
-  if (from === 'idle' && to === 'loading') { return 'Receiving data…'; }
+  if (from === 'idle' && to === 'loading') {
+    return 'Receiving data… This runs a lot better on high-end hardware, but we are using your browser right now because the chips that make this snappy are expensive.';
+  }
   if (from === 'loading' && to === 'reifying') { return 'Parsing complete. Building the knowledge graph…'; }
   if (from === 'reifying' && to === 'embedding') {
     const suffix = embedTotal !== undefined && embedTotal > 0 ? ` (${embedTotal.toLocaleString()} ${Pluralize.word(embedTotal, 'vector')})` : '';
@@ -284,7 +286,8 @@ function _activeSummary(activeId: ProviderIdType | 'none' | null, sortedBackends
 
 const THEME_UI_SCHEMA = 'leadography';
 
-function _ThemeTab({ dispatch, theme }: {
+function _ThemeTab({ dispatch, disabled, theme }: {
+  'disabled': boolean;
   'dispatch': (event: AppEventType) => void;
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': readonly string[] };
 }): React.JSX.Element {
@@ -300,6 +303,7 @@ function _ThemeTab({ dispatch, theme }: {
         <Label className='type-section flex-1'>Theme</Label>
         <SunIcon className='size-3.5 text-[var(--sidebar-foreground)] opacity-70' />
         <Switch
+          disabled={disabled}
           aria-label='Toggle dark mode'
           checked={theme.mode === 'dark'}
           onCheckedChange={(checked) => { commit(checked ? 'dark' : 'light', theme.seeds); }}
@@ -308,6 +312,7 @@ function _ThemeTab({ dispatch, theme }: {
       </div>
       <div className='px-3 pb-3 pt-1'>
         <ColorSeedPicker
+          disabled={disabled}
           onChange={(seeds) => { commit(theme.mode, seeds); }}
           seeds={theme.seeds}
         />
@@ -318,7 +323,7 @@ function _ThemeTab({ dispatch, theme }: {
 
 // ── _ConfigTab ────────────────────────────────────────────────────────────────
 
-function _ConfigTab(): React.JSX.Element {
+function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
   const { llmBackendCommand } = useAppSelector(
     (s) => {return { 'llmBackendCommand': s.llmBackendCommand };},
     shallowEqual
@@ -455,6 +460,7 @@ function _ConfigTab(): React.JSX.Element {
             type='button'
             variant='ghost'
             size='icon'
+            disabled={disabled || loading}
             onClick={recheck}
             aria-label='Re-check backends'
             title='Re-check backends'
@@ -470,8 +476,8 @@ function _ConfigTab(): React.JSX.Element {
           <Switch
             id='myrm-no-llm-toggle'
             aria-label='Disable the LLM backend'
+            disabled={disabled || BackendMatrix.hasNoRunnableModel(backends)}
             checked={activeId === 'none'}
-            disabled={BackendMatrix.hasNoRunnableModel(backends)}
             onCheckedChange={handleNoLlmToggle}
           />
         </div>
@@ -482,6 +488,7 @@ function _ConfigTab(): React.JSX.Element {
           </Label>
           <Switch
             id='myrm-memory-toggle'
+            disabled={disabled}
             aria-label='Enable durable MYRM memory'
             checked={memoryEnabled}
             onCheckedChange={handleMemoryEnabledChange}
@@ -501,7 +508,7 @@ function _ConfigTab(): React.JSX.Element {
             max={MyrmMemory.MAX_MAX_ENTRIES}
             step={1}
             value={String(memoryWindow)}
-            disabled={!memoryEnabled}
+            disabled={disabled || !memoryEnabled}
             onChange={(e) => { handleMemoryWindowChange(e.target.value); }}
             className='h-6 px-0'
           />
@@ -509,7 +516,7 @@ function _ConfigTab(): React.JSX.Element {
         <span className='type-hint'>Stored locally as a rolling FIFO queue.</span>
       </div>
 
-      <div className={loading ? 'flex flex-col opacity-50 pointer-events-none' : 'flex flex-col'}>
+      <div className={(loading || disabled) ? 'flex flex-col opacity-50 pointer-events-none' : 'flex flex-col'}>
         {sortedBackends.map((b) => {return (
           <Collapsible key={b.id} defaultOpen={b.id === effectiveActiveId} className='border-b border-[var(--border-subtle)]'>
             <div className='w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-raised)]'>
@@ -520,7 +527,7 @@ function _ConfigTab(): React.JSX.Element {
               <Switch
                 aria-label={`Use ${b.displayName} as the active backend`}
                 checked={b.id === effectiveActiveId}
-                disabled={!b.runnable}
+                disabled={disabled || !b.runnable}
                 onCheckedChange={(checked) => { handleBackendToggle(b.id, checked); }}
               />
             </div>
@@ -530,6 +537,7 @@ function _ConfigTab(): React.JSX.Element {
                   <label className='flex flex-col gap-0.5'>
                     <span className='type-section'>API key</span>
                     <Input
+                      disabled={disabled}
                       type='password'
                       value={keys[b.id] ?? ''}
                       onChange={(e) => { handleKeyChange(b.id, e.target.value); }}
@@ -542,6 +550,7 @@ function _ConfigTab(): React.JSX.Element {
                   <label className='flex flex-col gap-0.5'>
                     <span className='type-section'>Model</span>
                     <Select
+                      disabled={disabled}
                       value={PreferredModels.get(b.id) !== '' ? PreferredModels.get(b.id) : (b.resolvedModel ?? '')}
                       onValueChange={(value) => { handleModelSelect(b.id, value); }}
                     >
@@ -560,6 +569,7 @@ function _ConfigTab(): React.JSX.Element {
                   <label className='flex flex-col gap-0.5'>
                     <span className='type-section'>Model</span>
                     <Input
+                      disabled={disabled}
                       type='text'
                       value={ollamaModel}
                       onChange={(e) => { handleOllamaModelChange(e.target.value); }}
@@ -582,7 +592,7 @@ function _ConfigTab(): React.JSX.Element {
 
 // ── MyrmPanel ─────────────────────────────────────────────────────────────────
 
-export function MyrmPanel(): React.JSX.Element {
+export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React.JSX.Element {
   const state = useAppSelector(
     (s) => {return {
       'anomalies': s.anomalies,
@@ -1057,6 +1067,7 @@ export function MyrmPanel(): React.JSX.Element {
   );
 
   async function _handleSubmit(trimmed: string): Promise<void> {
+    if (disabled) { return; }
     const userTurn: MyrmTurnType = { 'role': 'user', 'text': trimmed, 'ts': Date.now() };
     dispatch({ 'turn': userTurn, 'type': 'MYRM_SAVE_TURN' });
     const userEntry: ChatEntryType = { 'transcript': [], 'turn': userTurn };
@@ -1170,6 +1181,7 @@ export function MyrmPanel(): React.JSX.Element {
   }
 
   function handleClearChat(): void {
+    if (disabled) { return; }
     setEntries([]);
     // When onboarding is active, keep greetedRef suppressed so the normal
     // greeting does not fire on top of the onboarding flow.
@@ -1189,16 +1201,17 @@ export function MyrmPanel(): React.JSX.Element {
     return { ...entry, 'name': fileName };
   });
   const showIngestProgress = isIngesting || ingestProgressEntries.length > 0;
+  const isChatLocked = disabled;
 
   return (
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
       <h2 className='sr-only'>Ask Myrm</h2>
       <Tabs defaultValue='chat' className='flex flex-col flex-1 overflow-hidden gap-0'>
         <TabsList className='grid h-8 w-full min-w-0 shrink-0 grid-cols-4 gap-0 overflow-hidden rounded-none border-b border-[var(--sidebar-border)] bg-[var(--sidebar-background)] px-1'>
-          <TabsTrigger value='chat' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Chat</TabsTrigger>
-          <TabsTrigger value='reasoning' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Reasoning</TabsTrigger>
-          <TabsTrigger value='config' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Config</TabsTrigger>
-          <TabsTrigger value='theme' className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Theme</TabsTrigger>
+          <TabsTrigger value='chat' disabled={isChatLocked} className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Chat</TabsTrigger>
+          <TabsTrigger value='reasoning' disabled={isChatLocked} className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Reasoning</TabsTrigger>
+          <TabsTrigger value='config' disabled={isChatLocked} className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Config</TabsTrigger>
+          <TabsTrigger value='theme' disabled={isChatLocked} className='type-section h-full min-w-0 overflow-hidden text-ellipsis px-1 data-[state=active]:!text-[var(--primary)]'>Theme</TabsTrigger>
         </TabsList>
 
         <TabsContent value='chat' className='flex flex-col flex-1 overflow-hidden m-0'>
@@ -1318,11 +1331,12 @@ export function MyrmPanel(): React.JSX.Element {
             className='border-b border-[var(--border)] p-2 flex gap-1.5 shrink-0'
             onSubmit={(e) => {
               e.preventDefault();
-              if (input.trim() === '' || pending) { return; }
+              if (isChatLocked || input.trim() === '' || pending) { return; }
               void _handleSubmit(input.trim());
             }}
           >
             <Input
+              disabled={isChatLocked}
               type='text'
               value={input}
               placeholder='Ask Myrm about your traffic…'
@@ -1331,7 +1345,7 @@ export function MyrmPanel(): React.JSX.Element {
               onFocus={() => { setIsListening(true); }}
               onBlur={() => { setIsListening(false); }}
             />
-            <Button type='submit' size='sm' className='h-9' disabled={input.trim() === '' || pending}>Send</Button>
+            <Button type='submit' size='sm' className='h-9' disabled={isChatLocked || input.trim() === '' || pending}>Send</Button>
           </form>
 
           {isDegraded && (
@@ -1352,6 +1366,7 @@ export function MyrmPanel(): React.JSX.Element {
 
           <div className='flex justify-end px-3 pt-1 shrink-0'>
             <Button
+              disabled={isChatLocked}
               type='button'
               variant='link'
               onClick={handleClearChat}
@@ -1429,11 +1444,11 @@ export function MyrmPanel(): React.JSX.Element {
         </TabsContent>
 
         <TabsContent value='config' className='flex-1 overflow-y-auto m-0'>
-          <_ConfigTab />
+          <_ConfigTab disabled={isChatLocked} />
         </TabsContent>
 
         <TabsContent value='theme' className='flex-1 overflow-y-auto m-0'>
-          <_ThemeTab dispatch={dispatch} theme={state.theme} />
+          <_ThemeTab disabled={isChatLocked} dispatch={dispatch} theme={state.theme} />
         </TabsContent>
       </Tabs>
     </section>

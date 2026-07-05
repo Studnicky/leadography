@@ -1,6 +1,5 @@
 /**
- * bus-embed-runner-e2e.test.ts — F-X-32: BusEmbedRunner reconciliation +
- * orchestrator swap.
+ * bus-embed-runner-e2e.test.ts — F-X-32: BusEmbedRunner reconciliation.
  *
  * `PipelineBusTopicMapType`'s `entity:settled` topic documents two producer
  * shapes — 'batch' (raw records, the browser/worker.ts path) and 'item' (a
@@ -8,9 +7,7 @@
  * full-DAG mode). Before this fix, BusEmbedRunner's subscriber only handled
  * 'batch' and silently ignored 'item', so it would have no-op'd for any
  * caller publishing the other shape. This suite proves both shapes now
- * resolve to a real embed + vector-store upsert through the same subscriber,
- * and that `worker.ts`'s real ingest flow (now routed through BusEmbedRunner
- * instead of calling EmbedStage directly) still produces real embeddings.
+ * resolve to a real embed + vector-store upsert through the same subscriber.
  *
  * Run: npx tsx --test tests/unit/bus-embed-runner-e2e.test.ts
  */

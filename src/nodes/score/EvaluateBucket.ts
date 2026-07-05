@@ -117,16 +117,9 @@ export namespace EvaluateBucket {
     // is the fraud signal, not just one at the final entry. (Kalman cold-start
     // gives a small spikeScore thanks to the large initial covariance, so the
     // early states do not produce false positives.)
-    let spikeScore: number | null = null;
-    if (clickSeries.length > 0) {
-      const states = Kalman.overSeries(clickSeries);
-      let maxAbs = 0;
-      states.forEach((st) => {
-        const a = Math.abs(st.spikeScore);
-        if (a > maxAbs) { maxAbs = a; }
-      });
-      spikeScore = maxAbs;
-    }
+    const spikeScore = clickSeries.length > 0
+      ? Kalman.maxAbsSpikeOverSeries(clickSeries)
+      : null;
     const absSpike = spikeScore ?? 0;
     const spikeBoost: number =
       absSpike > sourceEval.driftSigma
@@ -185,11 +178,25 @@ export namespace EvaluateBucket {
     // (High-CV bursts are caught separately by the contamination/Kalman signal.)
 
     let cadenceSignal: number | null = null;
-    const nonZeroClicks = clickSeries.filter(v => {return v > 0;});
-    if (nonZeroClicks.length >= MIN_CV_OBSERVATIONS) {
-      const mean = nonZeroClicks.reduce((s, v) => {return s + v;}, 0) / nonZeroClicks.length;
+    let nonZeroClickCount = 0;
+    let nonZeroClickSum = 0;
+    for (const click of clickSeries) {
+      if (click > 0) {
+        nonZeroClickCount += 1;
+        nonZeroClickSum += click;
+      }
+    }
+    if (nonZeroClickCount >= MIN_CV_OBSERVATIONS) {
+      const mean = nonZeroClickSum / nonZeroClickCount;
       if (mean > 0) {
-        const variance = nonZeroClicks.reduce((s, v) => {return s + (v - mean) ** 2;}, 0) / nonZeroClicks.length;
+        let squaredDiffSum = 0;
+        for (const click of clickSeries) {
+          if (click > 0) {
+            const diff = click - mean;
+            squaredDiffSum += diff * diff;
+          }
+        }
+        const variance = squaredDiffSum / nonZeroClickCount;
         const std = Math.sqrt(variance);
         const cv = std / mean;
         cadenceSignal = Math.min(1, cv / (2 * sourceEval.cvThreshold));
@@ -229,20 +236,17 @@ export namespace EvaluateBucket {
 
     // ── Signal values aggregate ────────────────────────────────────────────────
 
-    const signalValues: TrafficQuality.SignalValuesType = {
-      'cadence': cadenceSignal,
-      'contamination': contaminationSignal,
-      'delayedValue': delayedValueSignal,
-      'monetization': monetizationSignal,
-      'platformTruth': platformTruthSignal,
-      'suppression': suppressionSignal,
-      'validity': validitySignal
-    };
-
     // ── Composite ──────────────────────────────────────────────────────────────
 
-    const hasAnySignal = Object.values(signalValues).some(v => {return v !== null;});
-    const nonNullSignalCount = Object.values(signalValues).filter(v => {return v !== null;}).length;
+    let nonNullSignalCount = 0;
+    if (cadenceSignal !== null) { nonNullSignalCount += 1; }
+    if (contaminationSignal !== null) { nonNullSignalCount += 1; }
+    if (delayedValueSignal !== null) { nonNullSignalCount += 1; }
+    if (monetizationSignal !== null) { nonNullSignalCount += 1; }
+    if (platformTruthSignal !== null) { nonNullSignalCount += 1; }
+    if (suppressionSignal !== null) { nonNullSignalCount += 1; }
+    if (validitySignal !== null) { nonNullSignalCount += 1; }
+    const hasAnySignal = nonNullSignalCount > 0;
 
     // Cold-start bypass: thin buckets that lack sufficient signal evidence must
     // not be authoritatively classified as 'poison'. A bucket is cold-start when
@@ -258,9 +262,27 @@ export namespace EvaluateBucket {
     let signalsBreakdown: GeoSegmentMetrics.SignalsBreakdownType | null = null;
 
     if (isColdStart && hasAnySignal) {
+      const signalValues: TrafficQuality.SignalValuesType = {
+        'cadence': cadenceSignal,
+        'contamination': contaminationSignal,
+        'delayedValue': delayedValueSignal,
+        'monetization': monetizationSignal,
+        'platformTruth': platformTruthSignal,
+        'suppression': suppressionSignal,
+        'validity': validitySignal
+      };
       tier = 'uncertain';
-      signalsBreakdown = { ...signalValues };
+      signalsBreakdown = signalValues;
     } else if (hasAnySignal) {
+      const signalValues: TrafficQuality.SignalValuesType = {
+        'cadence': cadenceSignal,
+        'contamination': contaminationSignal,
+        'delayedValue': delayedValueSignal,
+        'monetization': monetizationSignal,
+        'platformTruth': platformTruthSignal,
+        'suppression': suppressionSignal,
+        'validity': validitySignal
+      };
       const result = TrafficQuality.composite({
         'signals': signalValues,
         'signalsConfig': signalsConfig,
@@ -268,7 +290,7 @@ export namespace EvaluateBucket {
       });
       tier = result.tier;
       trafficQuality = result.score;
-      signalsBreakdown = { ...signalValues };
+      signalsBreakdown = signalValues;
     }
 
     // ── Derived scalar metrics ─────────────────────────────────────────────────

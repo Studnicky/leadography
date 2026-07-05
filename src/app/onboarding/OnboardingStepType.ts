@@ -1,5 +1,5 @@
 /**
- * OnboardingStepType — one ordered step in the Myrm-driven onboarding tour.
+ * OnboardingStepType — one ordered step in the platform onboarding tour.
  *
  * @module
  */
@@ -12,7 +12,7 @@ export type OnboardingStepType = {
    * null when the step only narrates without triggering a UI change.
    */
   'action': (() => AppEventType[]) | null;
-  /** Myrm's narration message for this step. */
+  /** Guided-tour coaching text for this step. */
   'narration': string;
   /**
    * When true, the "Next" control is disabled until state.stage.phase === 'ready'.

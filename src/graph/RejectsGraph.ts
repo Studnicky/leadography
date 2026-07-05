@@ -32,7 +32,7 @@ export namespace RejectsGraph {
    * is intrinsic to the triple. The array index supplies a positional ordinal that
    * disambiguates rejects sharing identical identifying fields.
    */
-  function buildTriples(rejects: readonly RejectCapture.Type[]): RdfTripleType[] {
+  export function toTriples(rejects: readonly RejectCapture.Type[]): RdfTripleType[] {
     const triples: RdfTripleType[] = [];
 
     for (let i = 0; i < rejects.length; i++) {
@@ -125,7 +125,7 @@ export namespace RejectsGraph {
     if (rejects.length === 0) {
       return;
     }
-    const triples = buildTriples(rejects);
+    const triples = toTriples(rejects);
     await graphStore.addTriples(triples);
   }
 

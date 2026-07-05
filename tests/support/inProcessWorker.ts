@@ -13,8 +13,9 @@
  * Upload message shape (from Protocol.UploadMsgType):
  *   { type: 'upload', uploadId: string, file: File }
  *
- * Readiness signal: `embed:complete` — the worker's final message after a full
- * ingest cycle (load → reify → embed). Resolves when embed:complete is received.
+ * Readiness signal: `embed:complete` — emitted once reify/embed/coref have
+ * completed for an upload. Deferred cross-upload reattribution may still post
+ * trailing aggregate/data-gap/anomaly updates after this signal.
  *
  * Browser-only dependency report:
  *   ServiceContainer.prepareEmbed() with forBrowser:true imports TransformersEmbedder
@@ -128,9 +129,9 @@ export async function buildInProcessTransport(): Promise<WorkerTransportInterfac
 /**
  * Generate a seeded bundle and push each file through the worker's upload path.
  *
- * Awaits `embed:complete` after each upload (the worker's terminal signal for
- * a full load→reify→embed cycle). Handles low-confidence detections by auto-
- * confirming the detected model so ingest always proceeds.
+ * Awaits `embed:complete` after each upload (the worker's reify/embed/coref
+ * completion signal). Handles low-confidence detections by auto-confirming the
+ * detected model so ingest always proceeds.
  *
  * Uses a two-platform subset (everflow + meta) to keep the smoke test fast while
  * still exercising the real worker handlers. The workers' in-memory state

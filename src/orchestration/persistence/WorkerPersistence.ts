@@ -27,11 +27,20 @@ type HydrationResultType = {
 
 type PersistOptionsType = {
   readonly 'nowMs'?: number;
+  readonly 'stateVersion'?: number;
+};
+
+type PersistedWorkerSnapshotType = {
+  readonly 'graphNQuads': string;
+  readonly 'keywordJson': string;
+  readonly 'metricsJson': string;
+  readonly 'vecJson': string;
 };
 
 type SnapshotMetadataType = {
   readonly 'expiresAt': number;
   readonly 'savedAt': number;
+  readonly 'stateVersion'?: number;
 };
 
 export class WorkerPersistence {
@@ -53,17 +62,32 @@ export class WorkerPersistence {
     keywordJson: string,
     options?: PersistOptionsType
   ): Promise<void> {
+    const snapshot: PersistedWorkerSnapshotType = {
+      'graphNQuads': graphNQuads,
+      'keywordJson': keywordJson,
+      'metricsJson': JSON.stringify(metrics),
+      'vecJson': JSON.stringify(vecSnapshot)
+    };
+    await WorkerPersistence.persistSnapshot(store, snapshot, options);
+  }
+
+  static async persistSnapshot(
+    store: PersistenceStoreInterface,
+    snapshot: PersistedWorkerSnapshotType,
+    options?: PersistOptionsType
+  ): Promise<void> {
     const savedAt = options?.nowMs ?? Date.now();
     const metadata: SnapshotMetadataType = {
       'expiresAt': savedAt + WorkerPersistence.DEFAULT_SNAPSHOT_TTL_MS,
-      'savedAt': savedAt
+      'savedAt': savedAt,
+      ...(options?.stateVersion !== undefined ? { 'stateVersion': options.stateVersion } : {})
     };
     await Promise.all([
-      store.save(WorkerPersistence.KEYS.FOLD, JSON.stringify(metrics)),
-      store.save(WorkerPersistence.KEYS.GRAPH, graphNQuads),
+      store.save(WorkerPersistence.KEYS.FOLD, snapshot.metricsJson),
+      store.save(WorkerPersistence.KEYS.GRAPH, snapshot.graphNQuads),
       store.save(WorkerPersistence.KEYS.META, JSON.stringify(metadata)),
-      store.save(WorkerPersistence.KEYS.VEC, JSON.stringify(vecSnapshot)),
-      store.save(WorkerPersistence.KEYS.KEYWORD, keywordJson)
+      store.save(WorkerPersistence.KEYS.VEC, snapshot.vecJson),
+      store.save(WorkerPersistence.KEYS.KEYWORD, snapshot.keywordJson)
     ]);
   }
 

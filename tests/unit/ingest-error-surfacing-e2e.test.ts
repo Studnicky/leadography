@@ -76,7 +76,7 @@ test('a CorefStage failure mid-batch surfaces a real ingest:error instead of han
 
     assert.equal(outcome.kind, 'ingest-error', 'the pipeline must degrade to a visible error, not silently reach embed:complete');
     if (outcome.kind === 'ingest-error') {
-      assert.equal(outcome.msg.stage, 'coref');
+      assert.equal(outcome.msg.stage, 'embed');
       assert.equal(outcome.msg.uploadId, uploadId);
       assert.match(outcome.msg.message, /injected coref failure/);
     }

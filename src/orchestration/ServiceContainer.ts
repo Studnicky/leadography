@@ -475,6 +475,14 @@ export class ServiceContainer {
     return this.#vecStoreImpl;
   }
 
+  /**
+   * Returns the underlying vector store runtime when the embed phase has been
+   * prepared, or `null` before `prepareEmbed()` completes.
+   */
+  vecStoreRuntimeInstance(): VectorStoreInterface | null {
+    return this.#vecStore;
+  }
+
   // ── Services accessor ─────────────────────────────────────────────────────
 
   /**

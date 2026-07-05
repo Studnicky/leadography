@@ -112,4 +112,31 @@ describe('SpendAttribution.attribute', () => {
     );
   });
 
+  it('reuses precomputed campaign totals without changing attribution output', () => {
+    const acc = mkAccumulators(
+      { 'alpha': 120, 'beta': 45 },
+      {
+        'cellA': { 'alpha': 3, 'beta': 1 },
+        'cellB': { 'alpha': 1 },
+        'cellC': { 'beta': 2 }
+      }
+    );
+
+    const totals = SpendAttribution.buildCampaignTotalClicks(acc);
+
+    assert.deepEqual(totals, { 'alpha': 4, 'beta': 3 });
+    assert.equal(
+      SpendAttribution.attributeWithTotals(acc, totals, 'cellA'),
+      SpendAttribution.attribute(acc, 'cellA')
+    );
+    assert.equal(
+      SpendAttribution.attributeWithTotals(acc, totals, 'cellB'),
+      SpendAttribution.attribute(acc, 'cellB')
+    );
+    assert.equal(
+      SpendAttribution.attributeWithTotals(acc, totals, 'cellC'),
+      SpendAttribution.attribute(acc, 'cellC')
+    );
+  });
+
 });

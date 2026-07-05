@@ -47,7 +47,7 @@ const LOADING_OVERLAY_STYLE: React.CSSProperties = {
 const FOCUS_DURATION_MS = 300;
 const FOCUS_ZOOM = 4;
 
-export function GraphExplorer(): React.JSX.Element {
+export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: boolean }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const { drilldownConfig, drilldownScope, graphFocusRequest, groupBy, palette, 'pockets': pocketsMap, 'stagePhase': stagePhase } = useAppSelector(
     (s) => {return {
@@ -91,6 +91,8 @@ export function GraphExplorer(): React.JSX.Element {
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
+  const isLockedRef = useRef(false);
+  isLockedRef.current = isLocked;
 
   const [version, setVersion] = useState(0);
   const modelRef = useRef<GraphModel>(GraphModel.fromPockets([]));
@@ -275,8 +277,9 @@ export function GraphExplorer(): React.JSX.Element {
   useEffect(() => {
     const graph = cosmosState?.graph;
     if (graph === undefined) {return;}
-    graph.setConfigPartial({
+      graph.setConfigPartial({
       'onPointClick': (index) => {
+        if (isLockedRef.current) { return; }
         const node = metaRef.current[index];
         if (node === undefined) {return;}
 
@@ -297,6 +300,7 @@ export function GraphExplorer(): React.JSX.Element {
           ? (pocketsMapRef.current.get(node.pocketId)?.sampleIris[0] ?? node.pocketId)
           : node.iri;
 
+        if (isLockedRef.current) { return; }
         if (seed === '' || expandedIris.current.has(seed)) {return;}
         expandedIris.current.add(seed);
 

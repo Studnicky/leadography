@@ -24,11 +24,12 @@ import { VendorVocabulary } from './VendorVocabulary.js';
 
 type DetectionRowProps = {
   'detection': SourceDetectionType;
+  'disabled': boolean;
   'onSelectionChange': (uploadId: string, model: string) => void;
   'selectedModel': string;
 };
 
-function DetectionRow({ detection, onSelectionChange, selectedModel }: DetectionRowProps): React.JSX.Element {
+function DetectionRow({ detection, disabled, onSelectionChange, selectedModel }: DetectionRowProps): React.JSX.Element {
   const dispatch = useDispatch();
 
   const label = `${detection.fileName} — ${VendorVocabulary.label(selectedModel)} (${detection.recordType}) · ${(detection.confidence * 100).toFixed(0)}%`;
@@ -38,7 +39,7 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
       <div className="bg-[var(--surface-raised)] rounded p-2 space-y-2">
         <p className="text-[11px] text-[var(--foreground)] leading-snug">{label}</p>
         <div className="flex min-w-0 flex-col gap-2">
-          <Select value={selectedModel} onValueChange={(v) => { onSelectionChange(detection.uploadId, v); }}>
+          <Select value={selectedModel} onValueChange={(v) => { onSelectionChange(detection.uploadId, v); }} disabled={disabled}>
             <SelectTrigger size="sm" className="w-full text-[11px]">
               <SelectValue />
             </SelectTrigger>
@@ -52,7 +53,9 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
             type='button'
             size="sm"
             className='w-full'
+            disabled={disabled}
             onClick={() => {
+              if (disabled) { return; }
               dispatch({ 'model': selectedModel, 'type': 'CONFIRM_SOURCE', 'uploadId': detection.uploadId });
             }}
           >
@@ -67,11 +70,12 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
 type SourceConfirmPanelProps = {
+  'disabled': boolean;
   'onSelectionChange': (uploadId: string, model: string) => void;
   'selections': Readonly<Record<string, string>>;
 };
 
-export function SourceConfirmPanel({ onSelectionChange, selections }: SourceConfirmPanelProps): React.JSX.Element | null {
+export function SourceConfirmPanel({ disabled, onSelectionChange, selections }: SourceConfirmPanelProps): React.JSX.Element | null {
   const pendingSourceConfirm = useAppSelector((s) => { const result = s.pendingSourceConfirm; return result; });
   const pendingDetections = Array.from(pendingSourceConfirm.values()).filter(d => { return !d.autoProceeded; });
 
@@ -92,6 +96,7 @@ export function SourceConfirmPanel({ onSelectionChange, selections }: SourceConf
             <DetectionRow
               key={detection.uploadId}
               detection={detection}
+              disabled={disabled}
               selectedModel={selectedModel}
               onSelectionChange={onSelectionChange}
             />

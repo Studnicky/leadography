@@ -3,7 +3,7 @@
  *
  * Worker → UI: progress | aggregate:delta | reject:row | query:result |
  *              semantic:result | insight:result | insight:catalog | cleared |
- *              reify:progress | reify:complete | embed:progress | embed:complete
+ *              reify:progress | reify:complete | embed:progress | pipeline:ready | embed:complete
  * UI → Worker: upload | remap | query | retune | semantic:query |
  *              insight:query | insight:list | clear | set-cap
  *
@@ -21,7 +21,9 @@
  *
  * Wave 3 additions:
  *   - ReifyProgressMsgType / ReifyCompleteMsgType: reify stage progress + completion.
- *   - EmbedProgressMsgType / EmbedCompleteMsgType: embed stage progress + completion.
+   *   - EmbedProgressMsgType / EmbedCompleteMsgType: embed stage progress + completion.
+   *   - PipelineReadyMsgType: graph/vector query surfaces are usable even if
+   *     deferred cross-upload reattribution is still posting trailing deltas.
  *
  * Wave 4 additions:
  *   - PreparePhaseMsgType: per-phase DI construction start/done events.
@@ -389,6 +391,17 @@ export namespace Protocol {
 
   export type EmbedCompleteMsgType = {
     'type': 'embed:complete';
+    'vectorCount': number;
+  };
+
+  /**
+   * Emitted once reify/embed/coref have committed their shared graph/vector
+   * state and query surfaces are ready for use. Deferred pocket
+   * reattribution may still post later `aggregate:delta` / `data:gap` /
+   * `anomalies:detected` updates before or after `embed:complete`.
+   */
+  export type PipelineReadyMsgType = {
+    'type': 'pipeline:ready';
     'vectorCount': number;
   };
 
@@ -872,6 +885,7 @@ export namespace Protocol {
     | LoadProgressMsgType
     | MyrmContextMsgType
     | MyrmIntentResultMsgType
+    | PipelineReadyMsgType
     | PreparePhaseMsgType
     | QueryErrorMsgType
     | QueryGraphResultMsgType

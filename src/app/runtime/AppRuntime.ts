@@ -115,6 +115,9 @@ class WorkerMsgToEvent {
     if (msg.type === 'embed:progress') {
       return { 'processed': msg.processed, 'total': msg.total, 'type': 'EMBED_PROGRESS' };
     }
+    if (msg.type === 'pipeline:ready') {
+      return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
+    }
     if (msg.type === 'embed:complete') {
       return { 'type': 'EMBED_COMPLETE', 'vectorCount': msg.vectorCount };
     }
@@ -322,6 +325,9 @@ export class AppRuntime {
         const llmConfig = await LlmProvider.resolveConfig();
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
+        if (llmConfig !== null) {
+          this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
+        }
         // F-PERF-12: generation is independent per platform — run all exports
         // concurrently instead of one-at-a-time. The worker sends below stay
         // sequential and in plan order: overlapping 'upload' messages would
@@ -357,9 +363,6 @@ export class AppRuntime {
           if (item === undefined || exp === undefined) { continue; }
           const uploadId = `demo-${Date.now()}-${item.platform}`;
           const file = new File([exp.bytes.buffer as ArrayBuffer], exp.filename, { 'type': exp.mimeType });
-          if (llmConfig !== null) {
-            this._worker.send({ 'config': llmConfig, 'type': 'set-llm-config' });
-          }
           this._worker.send({ 'file': file, 'type': 'upload', 'uploadId': uploadId });
         }
       },
@@ -388,7 +391,7 @@ export class AppRuntime {
         const { StreamDownload } = await import('../io/StreamDownload.js');
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
-        for (const item of plan) {
+        const tasks = plan.map((item) => {
           const stream = Generators.stream({
             'options': {
               'anchorJitterDeg': gc.anchorJitterDeg,
@@ -412,8 +415,9 @@ export class AppRuntime {
             }
           });
           const { filename } = Generators.fileInfo({ 'format': item.format, 'gzip': gc.gzip, 'platform': item.platform });
-          await StreamDownload.save({ 'filename': filename, 'stream': stream });
-        }
+          return StreamDownload.save({ 'filename': filename, 'stream': stream });
+        });
+        await Promise.all(tasks);
       }
     };
   }

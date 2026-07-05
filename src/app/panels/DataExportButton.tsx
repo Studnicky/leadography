@@ -19,6 +19,7 @@ import { DropdownMenuItem } from '../ui/DropdownMenuItem.js';
 import { DropdownMenuTrigger } from '../ui/DropdownMenuTrigger.js';
 
 type DataExportButtonPropsType = {
+  readonly 'disabled'?: boolean;
   readonly 'columns'?: readonly string[] | undefined;
   readonly 'filenameBase': string;
   readonly 'rows': readonly Record<string, unknown>[];
@@ -41,19 +42,22 @@ const SERIALIZE: Record<FileFormat.Type, (rows: readonly Record<string, unknown>
     return result; }
 };
 
-export function DataExportButton({ columns, filenameBase, rows }: DataExportButtonPropsType): React.JSX.Element {
+export function DataExportButton({ columns, disabled = false, filenameBase, rows }: DataExportButtonPropsType): React.JSX.Element {
   function handleExport(format: FileFormat.Type): void {
+    if (disabled) {
+      return;
+    }
     const content = SERIALIZE[format](rows, columns);
     void DataExport.download(`${filenameBase}.${format}`, content);
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type='button' variant='outline' size='compact' disabled={rows.length === 0} className='gap-1.5' aria-label={`Export ${String(rows.length)} displayed rows`}>
-          <DownloadIcon />
-          Export
-        </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type='button' variant='outline' size='compact' disabled={disabled || rows.length === 0} className='gap-1.5' aria-label={`Export ${String(rows.length)} displayed rows`}>
+            <DownloadIcon />
+            Export
+          </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>
         {FORMATS.map((format) => {

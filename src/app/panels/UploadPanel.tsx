@@ -10,30 +10,37 @@ import { useDispatch } from '../react/useDispatch.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function UploadPanel(): React.JSX.Element {
+type UploadPanelPropsType = {
+  readonly 'disabled'?: boolean;
+};
+
+export function UploadPanel({ disabled = false }: UploadPanelPropsType): React.JSX.Element {
   const dispatch = useDispatch();
 
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = (file: File): void => {
+    if (disabled) {
+      return;
+    }
     dispatch({ 'file': file, 'type': 'UPLOAD_FILES', 'uploadId': `upload-${Date.now()}` });
   };
 
   return (
     <section aria-label='Upload' className="border-b border-[var(--border-subtle)] px-3 py-2.5">
       <div
-        role='button'
-        tabIndex={0}
         className={[
-          'border-2 border-dashed rounded-md cursor-pointer p-3 text-center transition-colors',
+          'border-2 border-dashed rounded-md p-3 text-center transition-colors',
+          disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
           isDragging
             ? 'border-[var(--primary)] bg-[var(--surface-raised)]'
             : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]'
         ].join(' ')}
-        onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
-        onDragLeave={() => { setIsDragging(false); }}
-        onDrop={e => {
+        onDragOver={(e) => { if (disabled) { return; } e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => { if (disabled) { return; } setIsDragging(false); }}
+        onDrop={(e) => {
+          if (disabled) { return; }
           e.preventDefault();
           setIsDragging(false);
           const file = e.dataTransfer.files[0];
@@ -41,12 +48,15 @@ export function UploadPanel(): React.JSX.Element {
             handleFile(file);
           }
         }}
-        onClick={() => { inputRef.current?.click(); }}
-        onKeyDown={e => {
+        onKeyDown={(e) => {
+          if (disabled) { return; }
           if (e.key === 'Enter' || e.key === ' ') {
             inputRef.current?.click();
           }
         }}
+        onClick={() => { if (disabled) { return; } inputRef.current?.click(); }}
+        role='button'
+        tabIndex={disabled ? -1 : 0}
       >
         <input
           ref={inputRef}
@@ -54,7 +64,9 @@ export function UploadPanel(): React.JSX.Element {
           aria-label='Select export file'
           accept='.csv,.json,.ndjson,.jsonl,.gz'
           className="hidden"
+          disabled={disabled}
           onChange={e => {
+            if (disabled) { return; }
             const file = e.target.files?.[0];
             if (file !== undefined) {
               handleFile(file);
@@ -65,7 +77,9 @@ export function UploadPanel(): React.JSX.Element {
           }}
         />
         <p className="text-[12px] text-[var(--foreground)] mb-0.5">
-          {isDragging ? 'Drop file' : 'Drop a vendor export or click to browse'}
+          {disabled
+            ? 'Uploading disabled while onboarding/ingestion is active'
+            : isDragging ? 'Drop file' : 'Drop a vendor export or click to browse'}
         </p>
         <p className="type-label">CSV · JSON · NDJSON · .gz — repeated uploads accumulate</p>
       </div>

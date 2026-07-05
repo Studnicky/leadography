@@ -43,12 +43,19 @@ const TAB_TRIGGER_CLASS = 'type-section min-w-0 overflow-hidden text-ellipsis wh
 
 const TAB_CONTENT_CLASS = 'h-full m-0';
 
-export function BottomTabBar(): React.JSX.Element {
+type BottomTabBarPropsType = {
+  readonly 'disabled'?: boolean;
+};
+
+export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React.JSX.Element {
   const tabsValue = useAppSelector((s) => { const result = s.ui.bottomTab; return result; });
   const exportSpec = useAppSelector((s) => { const result = BottomDrawerExportRows.fromState(s); return result; });
   const dispatch = useDispatch();
 
   const handleReadoutChange = (value: string): void => {
+    if (disabled) {
+      return;
+    }
     if (ReadoutTab.isValue(value)) {
       dispatch({ 'tab': value, 'type': 'SET_BOTTOM_TAB' });
     }
@@ -70,7 +77,8 @@ export function BottomTabBar(): React.JSX.Element {
             variant={tabsValue === 'drilldown' ? 'secondary' : 'outline'}
             size='compact'
             className='gap-1.5'
-            onClick={() => { dispatch({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' }); }}
+            disabled={disabled}
+            onClick={() => { if (disabled) { return; } dispatch({ 'tab': 'drilldown', 'type': 'SET_BOTTOM_TAB' }); }}
           >
             <Rows3Icon className='size-3.5' />
             Drilldown
@@ -80,12 +88,13 @@ export function BottomTabBar(): React.JSX.Element {
             variant='outline'
             size='compact'
             className='gap-1.5'
+            disabled={disabled}
             onClick={() => { dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' }); }}
           >
             <RefreshCwIcon className='size-3.5' />
             Reset
           </Button>
-          <DataExportButton rows={exportSpec.rows} columns={exportSpec.columns} filenameBase={exportSpec.filenameBase} />
+          <DataExportButton disabled={disabled} rows={exportSpec.rows} columns={exportSpec.columns} filenameBase={exportSpec.filenameBase} />
         </div>
       </nav>
       <div className='flex-1 overflow-y-auto p-0'>
