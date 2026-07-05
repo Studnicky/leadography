@@ -90,8 +90,8 @@ export function DateRangeScrubber(): React.JSX.Element {
 
   if (activeProperty === null || sliderValue === null || localValue === null) {
     return (
-      <MapOverlayControl embedded>
-        <span className='type-value min-w-[180px] text-[var(--foreground-muted)]'>No discovered date range.</span>
+      <MapOverlayControl embedded className='w-full min-w-0'>
+        <span className='type-value min-w-0 truncate text-[var(--foreground-muted)]'>No discovered date range.</span>
       </MapOverlayControl>
     );
   }
@@ -121,11 +121,11 @@ export function DateRangeScrubber(): React.JSX.Element {
   }
 
   return (
-    <MapOverlayControl embedded className='w-[min(460px,calc(100vw-2rem))] min-w-[300px]'>
+    <MapOverlayControl embedded className='w-full max-w-[min(620px,calc(100vw-7rem))] min-w-0'>
       <span className='type-label'>Date range</span>
-      <span className='type-value min-w-[72px]'>{DateWindowLabel.format(currentValue[0])}</span>
+      <span className='type-value min-w-[76px] shrink-0'>{DateWindowLabel.format(currentValue[0])}</span>
       <DualSlider
-        className='min-w-[96px] flex-1'
+        className='min-w-[80px] flex-1'
         disabled={disabled}
         max={DateRange.boundsMs(currentProperty)?.end ?? currentValue[1]}
         min={DateRange.boundsMs(currentProperty)?.start ?? currentValue[0]}
@@ -135,7 +135,7 @@ export function DateRangeScrubber(): React.JSX.Element {
         onValueChange={(next) => { setLocalValue([next[0] ?? currentValue[0], next[1] ?? currentValue[1]]); }}
         onValueCommit={commitRange}
       />
-      <span className='type-value min-w-[72px]'>{DateWindowLabel.format(currentValue[1])}</span>
+      <span className='type-value min-w-[76px] shrink-0'>{DateWindowLabel.format(currentValue[1])}</span>
       <Button
         type='button'
         variant='ghost'

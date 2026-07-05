@@ -37,9 +37,9 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
     <li className="list-none">
       <div className="bg-[var(--surface-raised)] rounded p-2 space-y-2">
         <p className="text-[11px] text-[var(--foreground)] leading-snug">{label}</p>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-col gap-2">
           <Select value={selectedModel} onValueChange={(v) => { onSelectionChange(detection.uploadId, v); }}>
-            <SelectTrigger size="sm" className="flex-1 text-[11px]">
+            <SelectTrigger size="sm" className="w-full text-[11px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -51,6 +51,7 @@ function DetectionRow({ detection, onSelectionChange, selectedModel }: Detection
           <Button
             type='button'
             size="sm"
+            className='w-full'
             onClick={() => {
               dispatch({ 'model': selectedModel, 'type': 'CONFIRM_SOURCE', 'uploadId': detection.uploadId });
             }}

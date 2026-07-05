@@ -1,14 +1,14 @@
 import { ChevronDownIcon } from 'lucide-react';
 import * as React from 'react';
 
-import { cn } from '../lib/cn.js';
-import { Button } from './button.js';
-import { DropdownMenu } from './DropdownMenu.js';
-import { DropdownMenuContent } from './DropdownMenuContent.js';
-import { DropdownMenuItem } from './DropdownMenuItem.js';
-import { DropdownMenuTrigger } from './DropdownMenuTrigger.js';
-import { Label } from './label.js';
-import { Switch } from './switch.js';
+import { cn } from '../lib/cn';
+import { Button } from './button';
+import { DropdownMenu } from './DropdownMenu';
+import { DropdownMenuContent } from './DropdownMenuContent';
+import { DropdownMenuItem } from './DropdownMenuItem';
+import { DropdownMenuTrigger } from './DropdownMenuTrigger';
+import { Label } from './label';
+import { Switch } from './switch';
 
 type MultiSelectOption = {
   /** Present but currently invalid given the other active facet filters — the
@@ -19,7 +19,10 @@ type MultiSelectOption = {
   readonly 'value': string;
 };
 
+type MultiSelectDensity = 'compact' | 'default' | 'rail' | 'table';
+
 type MultiSelectProps = {
+  readonly 'density'?: MultiSelectDensity;
   readonly 'disabled'?: boolean;
   readonly 'onChange': (values: string[]) => void;
   readonly 'options': readonly MultiSelectOption[];
@@ -28,6 +31,20 @@ type MultiSelectProps = {
 };
 
 const SUMMARY_THRESHOLD = 3;
+
+const triggerSize: Record<MultiSelectDensity, React.ComponentProps<typeof Button>['size']> = {
+  'compact': 'compact',
+  'default': 'sm',
+  'rail': 'compact',
+  'table': 'compact'
+};
+
+const triggerClassName: Record<MultiSelectDensity, string> = {
+  'compact': 'min-h-7',
+  'default': '',
+  'rail': 'min-h-6',
+  'table': 'min-h-7'
+};
 
 function _selectedLabels(options: readonly MultiSelectOption[], values: readonly string[]): string {
   const labels = options
@@ -43,6 +60,7 @@ function _triggerSummary(labels: string, count: number): string {
 }
 
 export function MultiSelect({
+  density = 'default',
   disabled = false,
   onChange,
   options,
@@ -65,19 +83,19 @@ export function MultiSelect({
       <DropdownMenuTrigger asChild disabled={disabled}>
         <Button
           data-slot='multi-select-trigger'
-          size='sm'
+          size={triggerSize[density]}
           type='button'
           variant='outline'
           className={cn(
-            'w-full cursor-pointer justify-between gap-2 border-input bg-input/30 px-2 font-normal hover:bg-input/50'
+            'w-full cursor-pointer justify-between gap-2 border-input bg-input/30 px-2 font-normal hover:bg-input/50',
+            triggerClassName[density]
           )}
         >
           <span
             className={cn(
               'min-w-0 truncate type-label',
-              values.length > 0 && '!text-foreground'
+              values.length > 0 && 'text-foreground'
             )}
-            title={values.length === 0 ? undefined : triggerSummary}
           >
             {values.length === 0 ? placeholder : triggerSummary}
           </span>
@@ -88,7 +106,6 @@ export function MultiSelect({
         <div
           data-slot='multi-select-summary'
           className="min-h-7 border-b px-2 py-1.5 flex items-center min-w-0 break-words type-label"
-          title={values.length > 0 ? selectedLabels : undefined}
         >
           {values.length > 0 ? selectedLabels : 'None selected'}
         </div>
@@ -108,7 +125,7 @@ export function MultiSelect({
                 <Label className="flex-1 min-w-0 cursor-pointer truncate type-label font-normal" htmlFor={id}>
                   {opt.label}
                 </Label>
-                <Switch checked={checked} id={id} tabIndex={-1} />
+                <Switch checked={checked} density={density === 'default' ? 'default' : 'compact'} id={id} tabIndex={-1} />
               </DropdownMenuItem>
             );
           })}

@@ -6,11 +6,15 @@
  *
  * @module
  */
-import type React from 'react';
+import React from 'react';
+
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from 'lucide-react';
 
 import type { SortSpecType } from '../lib/SortSpecType.js';
 
 import { DataSort } from '../lib/DataSort.js';
+import { cn } from '../lib/cn.js';
+import { Button } from '../ui/button.js';
 
 type SortableHeaderPropsType = {
   readonly 'align'?: 'left' | 'right';
@@ -31,25 +35,22 @@ function ariaSortOf(direction: 'asc' | 'desc' | null): 'ascending' | 'descending
   return direction === 'asc' ? 'ascending' : 'descending';
 }
 
-function indicatorOf(direction: 'asc' | 'desc' | null): '↑' | '↓' | null {
-  if (direction === null) { return null; }
-  return direction === 'asc' ? '↑' : '↓';
-}
-
 export function SortableHeader({ align = 'left', className = '', currentSort, label, onSortChange, sortKey }: SortableHeaderPropsType): React.JSX.Element {
   const direction = directionOf(currentSort, sortKey);
-  const indicator = indicatorOf(direction);
+  const Icon = direction === 'asc' ? ArrowUpIcon : direction === 'desc' ? ArrowDownIcon : ChevronsUpDownIcon;
 
   return (
     <th aria-sort={ariaSortOf(direction)} className={className}>
-      <button
+      <Button
         type='button'
+        variant='ghost'
+        size='compact'
         onClick={() => { onSortChange(DataSort.nextSort(currentSort, sortKey)); }}
-        className={`inline-flex items-center gap-1 w-full hover:!text-[var(--foreground)] transition-colors ${align === 'right' ? 'flex-row-reverse justify-end' : 'justify-start'}`}
+        className={cn('inline-flex w-full items-center gap-1 px-1 text-[11px] font-semibold uppercase text-[var(--foreground-muted)] hover:!text-[var(--foreground)] transition-colors', align === 'right' ? 'flex-row-reverse justify-end' : 'justify-start')}
       >
         <span>{label}</span>
-        {indicator !== null && <span aria-hidden='true'>{indicator}</span>}
-      </button>
+        <Icon aria-hidden='true' className={cn('size-3', direction === null ? 'opacity-45' : 'opacity-100')} />
+      </Button>
     </th>
   );
 }

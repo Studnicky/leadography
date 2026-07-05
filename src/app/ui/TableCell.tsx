@@ -1,13 +1,24 @@
 import * as React from 'react';
 
 import { cn } from '../lib/cn';
+import { ControlDensity } from './ControlDensity';
 
-function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
+type TableCellDensity = keyof typeof ControlDensity.table.cell;
+
+function TableCell({
+  className,
+  density = 'default',
+  ...props
+}: React.ComponentProps<'td'> & {
+  readonly 'density'?: TableCellDensity
+}) {
   return (
     <td
       data-slot='table-cell'
+      data-density={density}
       className={cn(
-        'p-2 align-middle whitespace-nowrap *:[[role=checkbox]]:translate-y-0.5',
+        'align-middle whitespace-nowrap *:[[role=checkbox]]:translate-y-0.5',
+        ControlDensity.table.cell[density],
         className
       )}
       {...props}

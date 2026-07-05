@@ -49,6 +49,45 @@ Each node reports:
 - Browser widths checked when the node touches layout.
 - Remaining blockers, if any, with the owning downstream node.
 
+## Current Implementation State
+
+Completed substrate and surface work in this worktree:
+
+- `KIT-1`, `TOKENS-1`, `STATE-1`, `DATA-1`, and `VOCAB-1` have working code and focused
+  tests for primitives, theme/layout tokens, UI-state ownership, table-view/data
+  templates, and vocabulary templates.
+- `SHELL-1` has the app shell on the shared layout classes, responsive rail reflow at
+  900px and 640px, and sidebar-theme ownership on both rails.
+- `PANEL-1` has `BottomPanelLayout` rendering one combined header/action band instead
+  of separate header and export/filter strips, with responsive utility/table/chart
+  stacking.
+- `SURFACE-INSIGHTS` has the Insights export action inside the Ask control frame instead
+  of a standalone action bar.
+- `SURFACE-DRILLDOWN` has normalized filter/group rows in the left rail and shared
+  data templates for the drilldown result context strip, value cells, and badges.
+- `SURFACE-LEFT` has rail-width-safe source confirmation controls and a shared
+  horizontal scroll shell around schema-mapping tables.
+- `SURFACE-ANALYTICS-A` uses taxonomy badge rendering for pocket tiers, anomaly
+  severities, and summary-count badges.
+- `SURFACE-MYRM` has right-rail theme colors applied through the shell, a sidebar-themed
+  tab strip, horizontally resilient tab triggers, and theme controls on sidebar tokens.
+
+Current verification for this worktree:
+
+- `npm run typecheck:app` passes.
+- `npm run typecheck` passes.
+- Focused UI substrate tests pass: 23/23.
+- `npm test` passes: 1208/1208 across 137 suites.
+- `git diff --check` passes.
+- `npm run build` passes with the active CUR-3 warnings still present: generated CSS
+  `color: var(...) !important`, browser-externalized `node:fs`/`node:url` from
+  `SqliteVecStore`, luma/deck circular chunking, mixed static/dynamic
+  `StreamDownload`, and large chunk warnings.
+
+Browser visual acceptance remains a `QA-1` item. Chromium automation is blocked in this
+environment by macOS sandbox permissions and unavailable shell-local Playwright module
+resolution; live browser proof still belongs in the final QA pass.
+
 ## Whole-Sweep Gates
 
 Run at each wave boundary:
@@ -249,6 +288,8 @@ Instructions:
 - Add live shell state only for UI that is rendered by the shell. Do not preserve stale
   `ui.sidebarOpen` or `ui.commandOpen` claims unless the corresponding UI exists.
 - Align table/result view-state ownership with the analytical view-state adapter.
+- Define the substrate side of analytical view-state ownership; `DATA-1` owns the
+  table/list adapter and surface adoption side of `FRAME-44`.
 - Add visible reset/clear/remount expectations for template families that persist state.
 
 Acceptance:

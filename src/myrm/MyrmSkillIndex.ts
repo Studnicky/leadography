@@ -12,28 +12,28 @@ import { MyrmCapabilities } from './MyrmCapabilities.js';
 
 export namespace MyrmSkillIndex {
   export type DocumentType = {
-    'aliases': string[];
-    'capabilityName': string;
-    'text': string;
-    'type': MyrmCapabilities.CapabilityKindType;
+    readonly 'aliases': readonly string[];
+    readonly 'capabilityName': string;
+    readonly 'text': string;
+    readonly 'type': MyrmCapabilities.CapabilityKindType;
   };
 
   export type DocumentVectorType = {
-    'capabilityName': string;
-    'vector': number[];
+    readonly 'capabilityName': string;
+    readonly 'vector': readonly number[];
   };
 
   export type HitType = {
-    'capabilityName': string;
-    'cosineScore': number;
-    'lexicalScore': number;
-    'score': number;
+    readonly 'capabilityName': string;
+    readonly 'cosineScore': number;
+    readonly 'lexicalScore': number;
+    readonly 'score': number;
   };
 
   export type ClassificationType = {
-    'capabilityNames': string[];
-    'hits': HitType[];
-    'method': 'lexical' | 'vector';
+    readonly 'capabilityNames': readonly string[];
+    readonly 'hits': readonly HitType[];
+    readonly 'method': 'lexical' | 'vector';
   };
 
   export type ContextType = {

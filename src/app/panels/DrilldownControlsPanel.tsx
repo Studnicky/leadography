@@ -9,7 +9,7 @@
  * @module
  */
 
-import { RefreshCwIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, RefreshCwIcon } from 'lucide-react';
 import * as React from 'react';
 
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
@@ -27,6 +27,7 @@ import { useDispatch } from '../react/useDispatch.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { DualSlider } from '../ui/DualSlider.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Label } from '../ui/label.js';
 import { MultiSelect } from '../ui/MultiSelect.js';
 import { Select } from '../ui/Select.js';
@@ -356,46 +357,54 @@ function _PropertyRow({
   const moveDownDisabled = enabled === false || index === null || index >= selectedCount - 1;
   const coverage = `${Math.round(property.coverage * 100)}% coverage`;
   const cardinality = `${property.cardinality.toLocaleString()} values`;
+  const orderLabel = enabled && index !== null ? `Group ${String(index + 1)}` : 'Not grouped';
+  const typeAction = property.type === 'date'
+    ? 'Date buckets'
+    : property.type === 'number'
+      ? 'Numeric buckets'
+      : property.type === 'string'
+        ? 'Value or prefix buckets'
+        : 'Exact grouping';
 
   return (
-    <div className='flex items-start gap-2 rounded border border-[var(--border-subtle)] px-2 py-1.5'>
-      <Switch checked={enabled} onCheckedChange={(checked) => { onToggle(property.name, checked === true); }} />
-      <div className='min-w-0 flex-1 space-y-0.5'>
-        <div className='flex items-center gap-2 min-w-0'>
-          <span className='type-label truncate'>{Humanize.label(property.name)}</span>
-          <Badge variant='outline' className='type-value shrink-0'>{Humanize.label(property.type)}</Badge>
+    <div className='grid gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-2'>
+      <div className='grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2'>
+        <div className='min-w-0'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <span className='type-label min-w-0 truncate'>{Humanize.label(property.name)}</span>
+            <Badge variant='outline' className='type-value shrink-0'>{Humanize.label(property.type)}</Badge>
+          </div>
+          <p className='type-hint truncate'>{orderLabel}</p>
         </div>
-        <div className='flex flex-wrap gap-2 type-hint'>
-          <span>{coverage}</span>
-          <span>{cardinality}</span>
-          {config.propertyPriority?.includes(property.name) === true && <span>grouped</span>}
+        <div className='flex shrink-0 items-center gap-1' aria-label={`Sort order for ${Humanize.label(property.name)}`}>
+          <Button
+            type='button'
+            variant='ghost'
+            size='iconCompact'
+            disabled={moveUpDisabled}
+            onClick={() => { onMove(property.name, -1); }}
+            aria-label={`Move ${Humanize.label(property.name)} up`}
+          >
+            <ArrowUpIcon aria-hidden='true' />
+          </Button>
+          <Button
+            type='button'
+            variant='ghost'
+            size='iconCompact'
+            disabled={moveDownDisabled}
+            onClick={() => { onMove(property.name, 1); }}
+            aria-label={`Move ${Humanize.label(property.name)} down`}
+          >
+            <ArrowDownIcon aria-hidden='true' />
+          </Button>
         </div>
+        <Switch checked={enabled} onCheckedChange={(checked) => { onToggle(property.name, checked === true); }} aria-label={`Group by ${Humanize.label(property.name)}`} />
       </div>
-      <div className='flex shrink-0 items-center gap-1'>
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          className='h-6 w-6 p-0 text-[10px]'
-          disabled={moveUpDisabled}
-          onClick={() => { onMove(property.name, -1); }}
-          aria-label={`Move ${Humanize.label(property.name)} up`}
-          title={`Move ${Humanize.label(property.name)} up`}
-        >
-          ↑
-        </Button>
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          className='h-6 w-6 p-0 text-[10px]'
-          disabled={moveDownDisabled}
-          onClick={() => { onMove(property.name, 1); }}
-          aria-label={`Move ${Humanize.label(property.name)} down`}
-          title={`Move ${Humanize.label(property.name)} down`}
-        >
-          ↓
-        </Button>
+      <div className='grid grid-cols-2 gap-1 text-[11px] text-[var(--foreground-muted)]'>
+        <span className='truncate'>{coverage}</span>
+        <span className='truncate text-right'>{cardinality}</span>
+        <span className='col-span-2 truncate'>{typeAction}</span>
+        {config.propertyPriority?.includes(property.name) === true && <span className='col-span-2 truncate text-[var(--primary)]'>Recommended grouping</span>}
       </div>
     </div>
   );
@@ -819,27 +828,28 @@ export function DrilldownControlsPanel(): React.JSX.Element {
           <h3 className='type-section'>Available fields</h3>
           <span className='type-hint'>{discovery === null ? 'Waiting for data' : `${availableProperties.length.toLocaleString()} fields`}</span>
         </div>
-        <div className='flex flex-wrap gap-1.5'>
-          <Badge variant='outline' className='type-value'>{availableProperties.length.toLocaleString()} fields</Badge>
-          {recommendedGrouping.length > 0 && <Badge variant='outline' className='type-value'>{recommendedGrouping.length.toLocaleString()} recommended groups</Badge>}
-          {selectedGrouping.length > 0 && <Badge variant='outline' className='type-value'>{selectedGrouping.length.toLocaleString()} active groups</Badge>}
+        <div className='flex min-w-0 max-w-full flex-wrap gap-1.5 overflow-hidden'>
+          <Badge variant='outline' className='type-value max-w-full truncate'>{availableProperties.length.toLocaleString()} fields</Badge>
+          {recommendedGrouping.length > 0 && <Badge variant='outline' className='type-value max-w-full truncate'>{recommendedGrouping.length.toLocaleString()} recommended groups</Badge>}
+          {selectedGrouping.length > 0 && <Badge variant='outline' className='type-value max-w-full truncate'>{selectedGrouping.length.toLocaleString()} active groups</Badge>}
         </div>
         {recommendedGrouping.length > 0 && (
-          <div className='flex items-center gap-2 min-w-0'>
+          <div className='grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2'>
             <span className='type-hint shrink-0'>Recommended</span>
             <span className='type-value min-w-0 truncate'>{recommendedGrouping.map((name) => { const result = Humanize.label(name);
               return result; }).join(' > ')}</span>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='ml-auto h-8 px-2 shrink-0'
-              onClick={useRecommendedGrouping}
-              aria-label='Use recommended grouping'
-              title='Use recommended grouping'
-            >
-              Use
-            </Button>
+            <HelpTooltip content='Use recommended grouping'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='h-8 px-2 shrink-0'
+                onClick={useRecommendedGrouping}
+                aria-label='Use recommended grouping'
+              >
+                Use
+              </Button>
+            </HelpTooltip>
           </div>
         )}
       </section>

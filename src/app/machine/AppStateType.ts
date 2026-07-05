@@ -77,6 +77,24 @@ type ExperimentResultType = {
   'rows': Protocol.ExperimentRowType[];
 };
 
+export type UiStateOwnershipKindType =
+  | 'assistant-memory'
+  | 'dismissible-result'
+  | 'ephemeral-disclosure'
+  | 'fsm-navigation'
+  | 'reload-stable-preference'
+  | 'remount-stable-view-cache'
+  | 'transient-local-input';
+
+export type AppUiStateType = {
+  /**
+   * FSM navigation: this is the rendered bottom drawer route. Sidebar, command
+   * palette, hover, form draft, and legend-open presentation state remain local
+   * until the shell renders a reducer-backed control for them.
+   */
+  'bottomTab': BottomTabType;
+};
+
 /** One retained experiment run (F-PERF-11) — newest-first in AppStateType.experimentHistory, capped at EXPERIMENT_HISTORY_CAP. */
 export type ExperimentHistoryEntryType = {
   'analysis': Protocol.ExperimentAnalysisType;
@@ -235,6 +253,11 @@ export type AppStateType = {
 
   'stage': StageContextType;
 
+  /**
+   * Remount-stable analytical view cache keyed by panel/table id. Sorting,
+   * pagination, filters, and row selection survive panel remounts during the
+   * current app state and reset on `CLEARED` with the rest of loaded data.
+   */
   'tableViews': Record<string, TableViewStateType>;
   'theme': { 'mode': 'dark' | 'light'; 'schema': string; 'seeds': string[] };
 
@@ -250,9 +273,7 @@ export type AppStateType = {
   'tripsPending': boolean;
 
   'tripsVisible': boolean;
-  'ui': {
-    'bottomTab': BottomTabType;
-  };
+  'ui': AppUiStateType;
 
   'variant': AppVariantType;
 };

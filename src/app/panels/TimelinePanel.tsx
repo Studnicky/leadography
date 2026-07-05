@@ -37,7 +37,7 @@ export function TimelinePanel(): React.JSX.Element {
 
   if (timelineStatus.status === 'loading') {
     return (
-      <MapOverlayControl embedded>
+      <MapOverlayControl embedded className='w-full min-w-0'>
         <Spinner className='h-full items-center justify-center' label="Loading timeline…" />
       </MapOverlayControl>
     );
@@ -45,15 +45,15 @@ export function TimelinePanel(): React.JSX.Element {
 
   if (timelineStatus.status === 'error') {
     return (
-      <MapOverlayControl embedded>
-        <p className='type-label !text-[var(--severity-critical)]'>Timeline failed: {timelineStatus.message}</p>
+      <MapOverlayControl embedded className='w-full min-w-0'>
+        <p className='type-label min-w-0 truncate !text-[var(--severity-critical)]'>Timeline failed: {timelineStatus.message}</p>
       </MapOverlayControl>
     );
   }
 
   if (timeline === null) {
     return (
-      <MapOverlayControl embedded>
+      <MapOverlayControl embedded className='w-full min-w-0'>
         <Button
           className='h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap text-[var(--foreground)]'
           onClick={() => {
@@ -88,7 +88,7 @@ export function TimelinePanel(): React.JSX.Element {
           playCursorMs={playCursorMs}
         />
       </div>
-      <MapOverlayControl embedded>
+      <MapOverlayControl embedded className='w-full min-w-0'>
         <Button
           aria-label={transportLabel}
           onClick={() => { dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}

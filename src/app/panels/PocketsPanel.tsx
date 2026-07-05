@@ -22,7 +22,7 @@ import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
-import { Badge } from '../ui/badge.js';
+import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
 import { Spinner } from '../ui/Spinner.js';
 import { SummaryBadgeList } from '../vocab/SummaryBadgeList.js';
@@ -162,9 +162,7 @@ function PocketRow({ drilldownConfig, groupBy, isSelected, pocket }: PocketRowPr
       <span className="type-value">{PocketLabel.format(pocket)}</span>
       <span className="type-hint text-[var(--foreground-muted)]">{pocket.pocketId}</span>
       <div className="flex items-center justify-between">
-        <Badge className={tierBadgeClass(pocket.tier)}>
-          <TermHint term={pocket.tier}>{tierEntry.label}</TermHint>
-        </Badge>
+        <TaxonomyBadge className={tierBadgeClass(pocket.tier)} label={<TermHint term={pocket.tier}>{tierEntry.label}</TermHint>} selected={isSelected} />
         <div className="flex flex-col items-end gap-0">
           <span className="type-value text-right">{pocket.count.toLocaleString()} {Pluralize.word(pocket.count, 'lead')}</span>
           <span className="type-value text-right">score {(pocket.score * 100).toFixed(0)}%</span>

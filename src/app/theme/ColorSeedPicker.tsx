@@ -45,6 +45,10 @@ type PixelPointType = {
   readonly 'y': number;
 };
 
+type ColorSeedPickerStyleType = React.CSSProperties & {
+  readonly '--seed-picker-grid-size': string;
+};
+
 function _axialToPixel(q: number, r: number): PixelPointType {
   const x = _UNIT_PX * 1.5 * q;
   const y = _UNIT_PX * Math.sqrt(3) * (r + q / 2);
@@ -91,17 +95,15 @@ function _ColorDot({ hex, onToggle, position, selected, shaking }: ColorDotProps
       aria-pressed={selected}
       className={cn(
         _DOT_BUTTON_CLASS,
-        'shrink-0 cursor-pointer rounded-full shadow-xs outline-none transition-transform duration-150',
-        'focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)]',
-        selected ? 'ring-2 ring-ring ring-offset-2 ring-offset-[var(--surface)]' : 'hover:scale-105',
+        'color-seed-picker__dot shrink-0 cursor-pointer rounded-full shadow-xs outline-none transition-transform motion-overlay',
+        'focus-visible:ring-[3px] focus-visible:ring-[var(--sidebar-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--sidebar-background)]',
+        selected ? 'ring-2 ring-[var(--sidebar-ring)] ring-offset-2 ring-offset-[var(--sidebar-background)]' : 'hover:scale-105',
         position !== undefined && 'absolute -translate-x-1/2 -translate-y-1/2',
         shaking && 'seed-dot-shake'
       )}
       onClick={() => { onToggle(hex); }}
       style={{
         'backgroundColor': hex,
-        'height': _DOT_DIAMETER_PX,
-        'width': _DOT_DIAMETER_PX,
         ...positionStyle
       }}
       type='button'
@@ -131,25 +133,25 @@ export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): Reac
   }
 
   const customSeeds = seeds.filter((seed) => { return !ColorSeed.isCandidate(seed); });
+  const pickerStyle: ColorSeedPickerStyleType = { '--seed-picker-grid-size': `${_GRID_SIZE_PX}px` };
 
   return (
-    <div className='flex flex-col items-center gap-2'>
-      <div
-        className='relative mx-auto'
-        style={{ 'height': `${_GRID_SIZE_PX}px`, 'width': `${_GRID_SIZE_PX}px` }}
-      >
-        {ColorSeed.CANDIDATE_GRID.map((slot) => {
-          return (
-            <_ColorDot
-              hex={slot.hex}
-              key={slot.hex}
-              onToggle={handleToggle}
-              position={_axialToPixel(slot.q, slot.r)}
-              selected={ColorSeed.isSelected(seeds, slot.hex)}
-              shaking={shakeHex === slot.hex}
-            />
-          );
-        })}
+    <div className='color-seed-picker flex w-full flex-col items-center gap-2' style={pickerStyle}>
+      <div className='color-seed-picker__grid mx-auto'>
+        <div className='color-seed-picker__grid-inner'>
+          {ColorSeed.CANDIDATE_GRID.map((slot) => {
+            return (
+              <_ColorDot
+                hex={slot.hex}
+                key={slot.hex}
+                onToggle={handleToggle}
+                position={_axialToPixel(slot.q, slot.r)}
+                selected={ColorSeed.isSelected(seeds, slot.hex)}
+                shaking={shakeHex === slot.hex}
+              />
+            );
+          })}
+        </div>
       </div>
       {customSeeds.length > 0 && (
         <div className='flex flex-wrap justify-center gap-2'>
@@ -166,7 +168,7 @@ export function ColorSeedPicker({ onChange, seeds }: ColorSeedPickerProps): Reac
           })}
         </div>
       )}
-      <p className='type-label'>{seeds.length} of {ColorSeed.MAX_SEEDS} selected</p>
+      <p className='type-label text-[var(--sidebar-foreground)]'>{seeds.length} of {ColorSeed.MAX_SEEDS} selected</p>
     </div>
   );
 }

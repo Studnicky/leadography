@@ -4,16 +4,15 @@ import * as React from 'react';
 const DropdownMenuTrigger = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
->(function DropdownMenuTrigger({
-  ...props
-}, ref) {
+>(function DropdownMenuTrigger({ ...props }, ref) {
   return (
     <DropdownMenuPrimitive.Trigger
-      data-slot='dropdown-menu-trigger'
       ref={ref}
+      data-slot='dropdown-menu-trigger'
       {...props}
     />
   );
 });
+DropdownMenuTrigger.displayName = 'DropdownMenuTrigger';
 
 export { DropdownMenuTrigger };

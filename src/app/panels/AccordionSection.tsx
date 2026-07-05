@@ -38,13 +38,11 @@ export function AccordionSection({ children, defaultOpen = false, headingLevel =
   };
   const HeadingTag = headingLevel;
   return (
-    <Collapsible open={open} onOpenChange={handleOpenChange} className='border-b border-[var(--border-subtle)]'>
-      <div className='w-full flex items-center hover:bg-[var(--surface-raised)]'>
-        <CollapsibleTrigger className='type-section flex-1 flex items-center justify-between px-3 py-2 hover:!text-[var(--foreground)] text-left'>
-          {/* !text-[inherit] carries the trigger's hover color down through
-           * the heading's own .type-section rule (an unlayered utility, so
-           * it otherwise wins over the parent's layered hover: color). */}
-          <HeadingTag className='type-section !text-[inherit]'>{label}</HeadingTag>
+    <Collapsible open={open} onOpenChange={handleOpenChange} className='min-w-0 border-b border-[var(--border-subtle)]'>
+      <div className='w-full min-w-0 flex items-center hover:bg-[var(--surface-raised)]'>
+        <CollapsibleTrigger className='type-section min-w-0 flex-1 flex items-center justify-between px-3 py-2 hover:!text-[var(--foreground)] text-left'>
+          {/* !text-[inherit] keeps the nested heading aligned with the trigger color. */}
+          <HeadingTag className='type-section min-w-0 truncate !text-[inherit]'>{label}</HeadingTag>
           <span className='text-[var(--foreground-faint)]'>{open ? '−' : '+'}</span>
         </CollapsibleTrigger>
         {helpContext !== undefined && (

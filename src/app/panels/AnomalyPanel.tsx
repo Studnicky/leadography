@@ -26,7 +26,7 @@ import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
-import { Badge } from '../ui/badge.js';
+import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
@@ -138,7 +138,7 @@ function AnomalyRow({ anomaly, dispatch, drilldownConfig, groupBy, pocket }: Ano
     <li className='py-1.5 text-[12px]'>
       <div className='flex items-center justify-between gap-2'>
         <div className='flex items-center gap-2'>
-          <Badge variant='outline' className={SEVERITY_BADGE_CLASS[anomaly.severity]}>{anomaly.severity}</Badge>
+          <TaxonomyBadge className={SEVERITY_BADGE_CLASS[anomaly.severity]} label={anomaly.severity} />
           <Button
             type='button'
             variant='link'

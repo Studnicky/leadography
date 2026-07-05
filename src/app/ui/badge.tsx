@@ -5,7 +5,7 @@ import * as React from 'react';
 import { cn } from '../lib/cn';
 
 const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-md border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden',
+  'inline-flex min-w-0 max-w-full items-center justify-center rounded-md border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden',
   {
     'defaultVariants': {
       'variant': 'default'
@@ -25,8 +25,18 @@ const badgeVariants = cva(
   }
 );
 
+function shrinkableTextChildren(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (typeof child === 'string' || typeof child === 'number') {
+      return <span className='min-w-0 truncate'>{child}</span>;
+    }
+    return child;
+  });
+}
+
 function Badge({
   asChild = false,
+  children,
   className,
   variant,
   ...props
@@ -39,7 +49,9 @@ function Badge({
       data-slot='badge'
       className={cn(badgeVariants({ 'variant': variant }), className)}
       {...props}
-    />
+    >
+      {asChild ? children : shrinkableTextChildren(children)}
+    </Comp>
   );
 }
 

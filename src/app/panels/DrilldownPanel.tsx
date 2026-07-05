@@ -4,91 +4,28 @@
  * @module
  */
 
-import { RefreshCwIcon } from 'lucide-react';
 import React, { useState } from 'react';
 
-import type { GroupNodeValueType } from '../../drilldown/types/index.js';
 import type { SortSpecType } from '../lib/SortSpecType.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import {
-  isAlphabeticRange,
-  isCidrRange,
-  isDateRange,
-  isOutlierMarker,
-  isRange,
-  isSemverRange,
-  isSequentialRange
-} from '../../drilldown/typeguards/index.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { DataSort } from '../lib/DataSort.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
-import { Badge } from '../ui/badge.js';
+import { DataValueCell } from '../templates/data/DataValueCell.js';
+import { ResultContextStrip } from '../templates/data/ResultContextStrip.js';
+import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
-import { DataExportButton } from './DataExportButton.js';
+import { DrilldownExportRows } from './DrilldownExportRows.js';
 import { DrilldownMetrics } from './DrilldownMetrics.js';
 import { ExperimentDeepLink } from './ExperimentDeepLink.js';
 import { SortableHeader } from './SortableHeader.js';
-
-class GroupLabel {
-  static format(richValue: GroupNodeValueType | null | undefined): null | string {
-    if (richValue === null || richValue === undefined) {
-      return null;
-    }
-    if (typeof richValue === 'string') {
-      return richValue;
-    }
-    if (isOutlierMarker(richValue)) {
-      return '(other)';
-    }
-    if (isDateRange(richValue)) {
-      return `${richValue.after} … ${richValue.before}`;
-    }
-    if (isCidrRange(richValue)) {
-      return richValue.cidr;
-    }
-    if (isSemverRange(richValue)) {
-      return richValue.semver;
-    }
-    if (isSequentialRange(richValue)) {
-      const paddedMin = String(richValue.min).padStart(richValue.padding, '0');
-      const paddedMax = String(richValue.max).padStart(richValue.padding, '0');
-      return `${richValue.prefix}${paddedMin} – ${richValue.prefix}${paddedMax}`;
-    }
-    if (isRange(richValue)) {
-      return `${richValue.min} – ${richValue.max}`;
-    }
-    if (isAlphabeticRange(richValue)) {
-      return `${richValue.start} – ${richValue.end}`;
-    }
-    return JSON.stringify(richValue);
-  }
-}
-
-class ExportRow {
-  /** Flattens one current-depth group node into an export row — mirrors the
-   * columns rendered in the tree table (Group/Records/Share/CPL/Spend/Appr%/
-   * Margin), not the node's own recursive `grouped` children. */
-  static to(node: Protocol.DrilldownGroupNodeType, rootCount: number): Record<string, unknown> {
-    const richLabel = GroupLabel.format(node.richValue);
-    const label = richLabel ?? node.value ?? node.property ?? '(other)';
-    return {
-      'approvedRate': DrilldownMetrics.approvedRate(node.counters),
-      'cpl': DrilldownMetrics.cpl(node.counters),
-      'group': label,
-      'margin': DrilldownMetrics.margin(node.counters),
-      'records': node.recordCount,
-      'share': rootCount > 0 ? node.recordCount / rootCount : null,
-      'spend': node.counters.spend
-    };
-  }
-}
 
 /** Sort-key reader for one sibling group — reuses `ExportRow.to`'s exact
  * Group/Records/Share/CPL/Spend/Appr%/Margin fields so the sort key set
@@ -96,7 +33,7 @@ class ExportRow {
  * denominator metrics) sort as the lowest value rather than propagating NaN
  * through the comparator. */
 function _sortValueOf(node: Protocol.DrilldownGroupNodeType, key: string, rootCount: number): number | string {
-  const val = ExportRow.to(node, rootCount)[key];
+  const val = DrilldownExportRows.forNode(node, rootCount)[key];
   if (typeof val === 'string') { return val; }
   return typeof val === 'number' && Number.isFinite(val) ? val : -Infinity;
 }
@@ -208,8 +145,7 @@ function GroupNode({ currentSort, depth, node, rootCount }: GroupNodePropsType):
   const [expanded, setExpanded] = useState(depth === 0);
   const sortedGrouped = _sortedChildren(node.grouped, currentSort, rootCount);
   const hasChildren = sortedGrouped.length > 0;
-  const richLabel = GroupLabel.format(node.richValue);
-  const label = richLabel ?? node.value ?? node.property ?? '(root)';
+  const label = DrilldownExportRows.labelOf(node);
   const propertyLabel = node.property !== null && node.property !== undefined
     ? Humanize.label(node.property)
     : '';
@@ -266,34 +202,22 @@ function GroupNode({ currentSort, depth, node, rootCount }: GroupNodePropsType):
           </span>
         </td>
         <td className='py-1 text-right'>
-          <Badge variant='outline' className='type-value'>
-            {node.recordCount.toLocaleString()}
-          </Badge>
+          <TaxonomyBadge className='type-value' label={node.recordCount.toLocaleString()} />
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='type-value'>
-            {sharePercent ?? <span>&mdash;</span>}
-          </span>
+          <DataValueCell align='right' className='type-value' value={sharePercent} />
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='type-value'>
-            {cpl !== null ? DrilldownMetrics.formatCurrency(cpl) : <span>&mdash;</span>}
-          </span>
+          <DataValueCell align='right' className='type-value' format='currency' value={cpl} />
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='type-value'>
-            {node.counters.spend > 0 ? DrilldownMetrics.formatCurrency(node.counters.spend) : <span>&mdash;</span>}
-          </span>
+          <DataValueCell align='right' className='type-value' format='currency' value={node.counters.spend > 0 ? node.counters.spend : null} />
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='type-value'>
-            {approvedRate !== null ? DrilldownMetrics.formatRate(approvedRate) : <span>&mdash;</span>}
-          </span>
+          <DataValueCell align='right' className='type-value' format='percent' value={approvedRate} />
         </td>
         <td className='py-1 text-right pl-2'>
-          <span className='type-value'>
-            {margin !== null ? DrilldownMetrics.formatRate(margin) : <span>&mdash;</span>}
-          </span>
+          <DataValueCell align='right' className='type-value' format='percent' value={margin} />
         </td>
       </tr>
       {expanded && sortedGrouped.map((child, i) => {return (
@@ -358,8 +282,6 @@ export function DrilldownPanel(): React.JSX.Element {
   // and this drilldown tree. They only diverge under retention-cap eviction.
   const totalCount = drilldownCounters?.totalCount ?? 0;
   const isPartiallyRetained = DrilldownMetrics.isPartiallyRetained(drilldownRetainedCount, totalCount);
-  const exportRows = drilldownTree?.grouped?.map((child) => { const result = ExportRow.to(child, rootCount);
-    return result; }) ?? [];
   const activePocketId = drilldownScope.kind === 'pocket' ? drilldownScope.pocketId : null;
   const scopeLabel = drilldownScope.kind === 'pocket'
     ? (() => {
@@ -367,46 +289,33 @@ export function DrilldownPanel(): React.JSX.Element {
       return pocket !== undefined ? PocketLabel.format(pocket) : drilldownScope.pocketId;
     })()
     : DrilldownScope.label(drilldownScope);
+  const actions = activePocketId === null ? undefined : (
+    <div className='flex flex-wrap gap-2'>
+      <Button
+        type='button'
+        variant='outline'
+        size='sm'
+        onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', drilldownConfig, groupBy, activePocketId); }}
+      >
+        Run holdout test
+      </Button>
+      <Button
+        type='button'
+        variant='outline'
+        size='sm'
+        onClick={() => { ExperimentDeepLink.open(dispatch, 'landing', drilldownConfig, groupBy, activePocketId); }}
+      >
+        Compare landing pages
+      </Button>
+    </div>
+  );
   const header = (
-    <div className='flex flex-wrap items-center gap-2 justify-between'>
+    <ResultContextStrip actions={actions}>
       <div className='min-w-0'>
         <h3 className='type-section'>Drilldown</h3>
         <p className='type-hint truncate'>Scope: {scopeLabel}</p>
       </div>
-      <div className='flex flex-wrap gap-2'>
-        <Button
-          type="button"
-          variant='outline'
-          size='sm'
-          className='gap-1.5'
-          onClick={() => { dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' }); }}
-        >
-          <RefreshCwIcon className='h-3.5 w-3.5' />
-          Reset drilldown
-        </Button>
-        {activePocketId !== null && (
-          <>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', drilldownConfig, groupBy, activePocketId); }}
-            >
-              Run holdout test
-            </Button>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              onClick={() => { ExperimentDeepLink.open(dispatch, 'landing', drilldownConfig, groupBy, activePocketId); }}
-            >
-              Compare landing pages
-            </Button>
-          </>
-        )}
-        <DataExportButton rows={exportRows} filenameBase='drilldown' />
-      </div>
-    </div>
+    </ResultContextStrip>
   );
   const utility = (
     <div className='flex flex-col gap-3'>

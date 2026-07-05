@@ -5,7 +5,8 @@ const TooltipTrigger = React.forwardRef<
   React.ElementRef<typeof TooltipPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Trigger>
 >(function TooltipTrigger({ ...props }, ref) {
-  return <TooltipPrimitive.Trigger data-slot='tooltip-trigger' ref={ref} {...props} />;
+  return <TooltipPrimitive.Trigger ref={ref} data-slot='tooltip-trigger' {...props} />;
 });
+TooltipTrigger.displayName = 'TooltipTrigger';
 
 export { TooltipTrigger };

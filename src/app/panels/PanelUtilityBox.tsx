@@ -4,7 +4,7 @@
  *
  * @module
  */
-import type React from 'react';
+import React from 'react';
 
 type PanelUtilityBoxPropsType = {
   readonly 'action'?: React.ReactNode;

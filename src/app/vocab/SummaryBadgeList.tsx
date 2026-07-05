@@ -5,12 +5,12 @@
  *
  * @module
  */
-import type React from 'react';
+import React from 'react';
 
 import type { SummaryBadgeItemType } from './SummaryBadgeItemType.js';
 
 import { PanelUtilityBox } from '../panels/PanelUtilityBox.js';
-import { Badge } from '../ui/badge.js';
+import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
 
 type SummaryBadgeListPropsType = {
@@ -36,7 +36,7 @@ export function SummaryBadgeList({ activeKey, items, onSelect, title }: SummaryB
           const row = (
             <>
               <span className='type-label'>{item.label}</span>
-              <Badge variant='outline' className={item.badgeClassName}>{item.count}</Badge>
+              <TaxonomyBadge className={item.badgeClassName} label={item.count} selected={isActive} />
             </>
           );
           return (

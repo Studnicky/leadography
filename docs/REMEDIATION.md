@@ -35,10 +35,11 @@
 No. The N3 graph holds canonical record quads plus provenance; the fold accumulator,
 vector index, keyword index, configuration, LLM settings, onboarding state, and Myrm
 context are separate runtime stores. Browser persistence uses IndexedDB-backed worker
-snapshots with in-memory fallback where IndexedDB is unavailable. Ingest checkpoints are
-session-scoped. All browser-stored app state expires after 24 hours: localStorage values
-are stored in expiry envelopes, and worker snapshots store expiry metadata. Clear-data
-owns the wipe path for persisted fold, graph, vector, keyword, and UI session state.
+snapshots/checkpoints with in-memory fallback where IndexedDB is unavailable. Ingest
+checkpoints are session-scoped. All browser-stored app state expires after 24 hours:
+localStorage values are stored in expiry envelopes, and worker snapshots store expiry
+metadata. Clear-data owns the wipe path for persisted fold, graph, vector, keyword,
+checkpoint, and UI session state.
 Release confidence still requires the browser acceptance smoke in CUR-4.
 
 ---

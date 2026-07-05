@@ -7,9 +7,7 @@
  * @module
  */
 
-import type React from 'react';
-
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldMapType.js';
@@ -411,18 +409,10 @@ export function AskPanel(): React.JSX.Element {
 
   return (
     <BottomPanelLayout
-      header={<h3 className="type-section">Insights</h3>}
-      filterBar={
-        state.insightResult !== null && state.insightResult.ready && insightRows.length > 0 ? (
-          <div className="flex items-center justify-end gap-3">
-            <DataExportButton rows={displayInsightRows} columns={state.insightResult.columns} filenameBase={insightFilenameBase} />
-          </div>
-        ) : undefined
-      }
       utility={
         <div className="flex flex-col gap-3">
           <form
-            className="flex flex-col gap-1.5"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5"
             onSubmit={e => {
               e.preventDefault();
               if (queryText.trim() !== '') {
@@ -436,7 +426,12 @@ export function AskPanel(): React.JSX.Element {
               placeholder="Ask a question about your leads…"
               onChange={e => { const result = setQueryText(e.target.value); return result; }}
             />
-            <Button type="submit" size="sm" disabled={queryText.trim() === ''}>Ask</Button>
+            <Button type="submit" size="compact" disabled={queryText.trim() === ''}>Ask</Button>
+            {state.insightResult !== null && state.insightResult.ready && insightRows.length > 0 && (
+              <div className="col-span-2 flex justify-end">
+                <DataExportButton rows={displayInsightRows} columns={state.insightResult.columns} filenameBase={insightFilenameBase} />
+              </div>
+            )}
           </form>
           {state.askStatus.status === 'loading' && <Spinner />}
           {state.askStatus.status === 'error' && (

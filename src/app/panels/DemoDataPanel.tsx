@@ -52,9 +52,7 @@ function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Ele
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="mt-3">
       <CollapsibleTrigger className="w-full flex items-center justify-between type-section hover:!text-[var(--foreground)] py-1">
-        {/* !text-[inherit] carries the trigger's hover color down through
-         * the heading's own .type-section rule (an unlayered utility, so
-         * it otherwise wins over the parent's layered hover: color). */}
+        {/* !text-[inherit] keeps the nested heading aligned with the trigger color. */}
         <h3 className="type-section !text-[inherit]">Advanced</h3>
         <span className="text-[var(--foreground-faint)]">{open ? '−' : '+'}</span>
       </CollapsibleTrigger>

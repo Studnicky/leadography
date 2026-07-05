@@ -7,6 +7,7 @@
  * @module
  */
 import { DownloadIcon } from 'lucide-react';
+import React from 'react';
 
 import type { FileFormat } from '../../generators/types/FileFormat.js';
 
@@ -18,7 +19,7 @@ import { DropdownMenuItem } from '../ui/DropdownMenuItem.js';
 import { DropdownMenuTrigger } from '../ui/DropdownMenuTrigger.js';
 
 type DataExportButtonPropsType = {
-  readonly 'columns'?: readonly string[];
+  readonly 'columns'?: readonly string[] | undefined;
   readonly 'filenameBase': string;
   readonly 'rows': readonly Record<string, unknown>[];
 };
@@ -49,7 +50,7 @@ export function DataExportButton({ columns, filenameBase, rows }: DataExportButt
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type='button' variant='outline' size='sm' disabled={rows.length === 0} className='gap-1.5'>
+        <Button type='button' variant='outline' size='compact' disabled={rows.length === 0} className='gap-1.5' aria-label={`Export ${String(rows.length)} displayed rows`}>
           <DownloadIcon />
           Export
         </Button>
