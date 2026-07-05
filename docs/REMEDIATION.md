@@ -219,17 +219,25 @@ focus-triggered, or expandable through named help templates, not hidden on nativ
 **Evidence:** `Table` wraps tables in horizontal overflow, but `TableHead` and
 `TableCell` default to `whitespace-nowrap`. `SortableHeader` renders a raw `<th>` with
 text arrow glyphs, while `ExperimentsPanel`, `DrilldownPanel`, and
-`SchemaMappingPanel` use raw table markup instead of the shared table primitive. The
-result is a mix of nowrap overflow, ad hoc wrapping, and divergent sort indicators.
+`SchemaMappingPanel` use raw table markup instead of the shared table primitive.
+`RejectPanel` is the only analytical panel using `@tanstack/react-table` through the
+FSM-backed `tableView()` bridge; experiment and drilldown tables keep local sort state,
+and schema mapping uses a fixed three-column raw table in the left rail. The result is a
+mix of nowrap overflow, ad hoc wrapping, divergent sort indicators, and table state that
+is persistent for one analytical surface but local or unavailable for adjacent ones.
 
 **Remediation:** Extend the shared table toolkit with density/wrapping variants,
-sortable header primitives, compact sort icons, and column metadata for numeric,
-identifier, and long-text fields. Route raw analytical tables through that contract or
-document the explicit exception.
+sortable header primitives, compact sort icons, column metadata for numeric,
+identifier, and long-text fields, and a TanStack/table-view adapter for sorting,
+filtering, pagination, and row selection where the surface is an analytical data grid.
+Route raw analytical tables through that contract or document the explicit exception
+with a responsive row/list fallback.
 
 **Acceptance criteria:** Analytical tables share sort affordances, horizontal overflow,
-wrapping/truncation behavior, keyboard semantics, and compact responsive variants across
-Insights, Experiments, Drilldown, Rejects, and Schema Mapping.
+wrapping/truncation behavior, keyboard semantics, view-state ownership, and compact
+responsive variants across Insights, Experiments, Drilldown, Rejects, and Schema
+Mapping. Surfaces that cannot use TanStack still use the same table/list density,
+column, action, and responsive-row contract.
 
 #### KIT-3 — Icon-only and symbolic actions do not share the lucide/action-button pattern
 
@@ -2677,6 +2685,46 @@ taxonomy values keep the same order, color semantics, selected/disabled treatmen
 copy, compact/expanded variant behavior, and serialization expectations unless the
 contract names a distinct purpose such as display order versus severity precedence.
 
+#### FRAME-62 — Map and graph canvas layers lack one layer/readout contract
+
+**Severity:** S1 canvas parity, accessibility, and analytical consistency.
+
+**Evidence:** The map and graph canvases share conceptual layer families, but layer
+inventory, readouts, data equivalents, and click-to-detail behavior remain local to
+each renderer. `LeadoMap` assembles country hit areas, basemap layers, country
+selection highlights, pocket highlights, drilldown-scope overlays, animated trips,
+timeline centroids, record-level LOD points, density nodes, geohash LOD cells, and
+pulse rings into one local deck.gl layer array. `MapLegend` exposes switches for arcs,
+trips, heatmap, drilldown overlay, coarse cells, and fine cells, while some rendered
+layers are represented only by descriptive rows or not at all. The record-level cap
+readout is a separate `MapOverlayControl` chip rendered beside the legend and stat
+rail, and map clicks locally route pocket picks to selection/drilldown while country
+picks mutate the shared country filter. `GraphLegend` shares a similar collapsible
+overlay shell and tier vocabulary, but graph tiers are read-only there, graph type rows
+are separate from map encoding rows, and `GraphInspector` owns its own bottom-left
+detail panel for clicked nodes and incident edges. `PocketLayerSelection` gives map
+and graph a shared drilldown-scoped pocket set, but the UI contract does not also own
+which layers expose toggles, which layers expose only readouts, which layers need a
+keyboard/list equivalent, how capped or hidden canvas data is disclosed, or how a
+picked canvas object maps to an equivalent detail inspector, table row, breadcrumb, or
+drilldown action.
+
+**Remediation:** Add a canvas layer/readout contract for map and graph renderers. The
+contract should define layer inventory metadata, draw order, legend row variant
+(`toggle`, `readout`, `descriptive`, or `disabled`), swatch/icon source, count/cap
+disclosure, data-equivalent table/list access, keyboard selection fallback, detail
+inspector placement, click/pick action mapping, shared drilldown-scope behavior, and
+responsive overlay stacking. Map and graph can keep renderer-specific layer factories,
+but each visible analytical layer should register through the same contract so legend
+rows, overlay chips, inspector details, and non-pointer equivalents stay synchronized.
+
+**Acceptance criteria:** Map and graph canvases expose one audited layer inventory with
+consistent legend/readout framing, capped-data disclosure, keyboard/data-equivalent
+access, detail-inspector behavior, and responsive overlay placement. Any visible map or
+graph layer without a toggle has an explicit readout or descriptive contract entry, and
+every pointer-only canvas action has an equivalent accessible path through a list,
+table, inspector, or command surface.
+
 ### App shell remediation
 
 #### SHELL-1 — App shell has no responsive layout mode
@@ -3154,7 +3202,7 @@ Map every current UI surface to a reusable template family: app shell, rail sect
 sidebar theme role, bottom panel, overlay, popover/anchored-panel, third-party canvas-control adapter, state/message/live-region, progress/task status, stage recovery frame, field-frame/form control, parameter control, property control,
 commit/apply semantics,
 action bar, destructive confirmation/safety, surface/elevation, base row anatomy, utility-rail row, picker-option row, selectable item, result window, retained-cap/window disclosure, chart, CTA,
-inline row/cell action, range/value-control row, chart data-equivalent, chart-series adapter, temporal-control, sensitive-credential field, first-run/no-data activation, guidance/task card, guided-tour stepper, file-transfer frame, import pending-work item, file-output action, chat frame,
+inline row/cell action, range/value-control row, chart data-equivalent, chart-series adapter, canvas layer/readout, temporal-control, sensitive-credential field, first-run/no-data activation, guidance/task card, guided-tour stepper, file-transfer frame, import pending-work item, file-output action, chat frame,
 table/list, analytical view-state, result run-history/dismiss state, result-context strip, active-scope chip/breadcrumb, provider/config row, quantitative signal frame, metric/fact row, display-value/value-cell formatter, contextual-help hierarchy, badge/swatch, tab strip/state
 contract, bottom-panel slot contract, template contract hardening, UI-state ownership contract, semantic section CSS contract, semantic region/heading contract,
 vocabulary/term-label contract, domain taxonomy/order contract, click-detail progressive disclosure, technical-detail disclosure, technical-detail copy/reveal action, action availability/reason disclosure,
@@ -3187,8 +3235,8 @@ and mobile widths.
 Normalize the shared UI kit around ref-forwarding primitives, tooltips/help,
 icon-action buttons, alerts/dialogs/cards/loading/live-region primitives, popover/anchored-panel primitives, progress/task-status primitives, recovery-action primitives, third-party canvas-control adapter primitives, field-frame/form-control wrappers, parameter-control primitives,
 command/search surfaces, base row-anatomy primitives, utility-rail row primitives, picker-option row primitives, contextual-help primitives, table primitives, analytical view-state adapters, result run-history/dismiss adapters, active-scope chip primitives, result-window/retained-cap primitives, quantitative signal primitives, range/value-control primitives, chart primitives, chart data-equivalent primitives, chart-series adapter primitives, temporal-control primitives, sensitive-credential primitives, technical-detail disclosure primitives, technical-detail copy/reveal primitives, action availability/reason primitives, destructive confirmation/safety primitives, commit/apply primitives, slider/select/switch
-controls, inline row/cell action primitives, radio/segmented choices, exclusive choice/mode selector primitives, provider/config row primitives, first-run/no-data activation primitives, assistant identity/status primitives,
-file/drop-zone activation, file-transfer primitives, guided-tour stepper primitives, result-context strip primitives, sidebar theme roles, surface/elevation variants, layout
+controls, TanStack/table-view adapters, inline row/cell action primitives, radio/segmented choices, exclusive choice/mode selector primitives, provider/config row primitives, first-run/no-data activation primitives, assistant identity/status primitives,
+file/drop-zone activation, file-transfer primitives, guided-tour stepper primitives, canvas layer/readout primitives, result-context strip primitives, sidebar theme roles, surface/elevation variants, layout
 measurement hooks, display-value/value-cell formatters, semantic region/heading primitives,
 vocabulary/term-label primitives, domain taxonomy/order primitives, UI-state ownership primitives,
 semantic section CSS primitives, section-divider/rhythm primitives, trust/provenance disclosure primitives,
@@ -3207,8 +3255,8 @@ documented exceptions.
 Implement the cross-surface templates: panel header/action, result section, panel state/live-region, popover/anchored-panel frame, progress/task-status frame, stage recovery frame,
 bottom-panel slot shell, workflow item, rail theme shell, surface/elevation shell, field-frame row, parameter-control row, range/value-control row, legend/overlay
 shell, third-party canvas-control adapter, metric summary, quantitative signal frame, tab strip, disclosure, base row anatomy, picker-option row, analytical row, analytical view-state contract, action cluster, destructive confirmation/safety contract, chart
-shell, chart data-equivalent contract, chart-series adapter contract, temporal-control contract, sensitive-credential contract, provider/config row contract, technical-detail disclosure contract, technical-detail copy/reveal action contract, action availability/reason contract, first-run/no-data activation contract, result run-history/dismiss contract, map/stage toolbar, status badge/swatch, message/guidance, command launcher,
-facet/filter summary, inline row/cell action contract, utility-rail content contract, detail inspector, display-value/value-cell formatter, contextual-help hierarchy, result-window footer, retained-cap/window disclosure,
+shell, chart data-equivalent contract, chart-series adapter contract, canvas layer/readout contract, temporal-control contract, sensitive-credential contract, provider/config row contract, technical-detail disclosure contract, technical-detail copy/reveal action contract, action availability/reason contract, first-run/no-data activation contract, result run-history/dismiss contract, map/stage toolbar, status badge/swatch, message/guidance, command launcher,
+facet/filter summary, TanStack/table-view adapter contract, inline row/cell action contract, utility-rail content contract, detail inspector, display-value/value-cell formatter, contextual-help hierarchy, result-window footer, retained-cap/window disclosure,
 selectable item, persistent action bar, interactive chart, guidance/task card, guided-tour stepper, import
 pending-work item, file-output action, file-transfer frame, chat frame, and tab state contract, layout
 measurement contract, result-context strip contract, active-scope chip/breadcrumb contract, semantic section CSS contract, semantic region/heading contract, vocabulary/term-label contract,
@@ -3227,7 +3275,7 @@ the full UI.
 #### UI-P4 — Surface adoption
 
 Apply the templates across the left rail, right rail/Myrm, bottom drawer panels,
-map/stage overlays, graph overlays, popover/anchored panels, renderer-owned canvas controls, stage recovery states, progress/task-status surfaces, toasts, dialogs, legends, charts, chart-series adapters, taxonomy-driven filters/badges/table cells, credential/config fields, parameter controls, drilldown
+map/stage overlays, graph overlays, map/graph canvas layer readouts, popover/anchored panels, renderer-owned canvas controls, stage recovery states, progress/task-status surfaces, toasts, dialogs, legends, charts, chart-series adapters, taxonomy-driven filters/badges/table cells, credential/config fields, parameter controls, drilldown
 tooling, base row anatomy, utility-rail rows, picker/option rows, quantitative signal displays, contextual help surfaces, technical-detail copy/reveal surfaces, exclusive mode/source/backend choices, disabled/pending action availability, destructive confirmation/safety, first-run/no-data activation, guided-tour stepper, data import flow, experiments, insights, rejects, anomalies, data gaps,
 file-transfer surfaces, inline row/cell actions, range/value-control rows, result run-history/dismiss states, result-context strips, active-scope chips/breadcrumbs, result-window/retained-cap controls, provider/config rows, commit/apply controls, hardened template-contract consumers, pockets, timeline, and tuning.
 
@@ -3238,7 +3286,7 @@ template unless the exception is documented in this file with a current-state ra
 
 Run browser acceptance across the main workflows and responsive widths: ingest/upload,
 source confirmation, schema mapping, demo generation, 2D map, 3D map, graph, legends,
-bottom tabs, side rails, popover/anchored panels, renderer-owned attribution/controls, first-run/no-data activation, stage lazy-load/retry recovery, drilldown controls, exports, charts, Myrm chat/config/theme,
+bottom tabs, side rails, popover/anchored panels, map/graph canvas layer readouts, renderer-owned attribution/controls, first-run/no-data activation, stage lazy-load/retry recovery, drilldown controls, exports, charts, Myrm chat/config/theme,
 timeline, toasts, and theme changes.
 
 **Acceptance criteria:** Browser evidence verifies layout, interactivity, keyboard/focus
