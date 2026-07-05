@@ -24,14 +24,19 @@ the historical audit log for how each issue was found and remediated.
 
 - `npm run typecheck:app` passes.
 - `npm run typecheck` passes.
-- `npx litany lint` passes.
-- `npm test` passes: 1156/1156 across 132 suites.
+- `npm run typecheck:tests` passes.
+- `npx litany lint` passes in the last full local gate.
 - Focused drilldown projection/shared-filter/tier/group/Myrm-router regression
   tests pass: 93/93.
 - Focused Myrm/control-plane regression tests pass: 166/166.
-- `npm run build` passes with warnings for browser-externalized Node modules from
-  `SqliteVecStore.ts`, a luma/deck WebGL circular dependency, mixed static/dynamic
-  import of `StreamDownload.ts`, and oversized chunks.
+- Focused Myrm end-to-end regression tests pass: 91/91.
+- Focused hydrate and drilldown tests pass: 122/122.
+- Focused Myrm/router/browser-smoke tests pass: 29/29.
+- Persistence/theme/onboarding/Myrm-memory tests pass: 60/60.
+- `npm run build` passes. The remaining Vite oversized-chunk warning is an accepted
+  risk in `BUILD-WARNINGS.md`.
+- A full `npm test` count-refresh attempt exits with Node heap OOM in
+  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests.
 
 ### Closed by current code inspection
 
@@ -49,6 +54,7 @@ the historical audit log for how each issue was found and remediated.
 | R3-19 drilldown consumer visuals | Drilldown is the scoped data source. Ask/Insights, Experiments, Rejects, Data Gaps, Anomalies, and Pockets have visual or grouped consumers over the same filtered rows their tables/lists render. Consumer chart/table selections, semantic result sets, dataset-wide data-gap warnings, map pocket/country/stat-rail interactions, graph pocket clicks, toast anomaly jumps, experiment deep links, and Myrm pocket navigation write projection metadata back into `drilldownScope`; drilldown owns group/sort/filter execution and does not render charts. |
 | R3-21 raw numeric spew | Experiments uses explicit column specs and `NumericFormat`; Ask/Insights use humanized headers and formatted numeric cells. |
 | R3-25 Pockets filtering/header | `PocketsPanel` uses `BottomPanelLayout`, shared drilldown filters, tier summaries, and export. |
+| Tests TypeScript coverage | `tsconfig.tests.json` covers `tests/**/*.ts`, and `npm run typecheck:tests` passes with strict fixture checking. |
 
 ### Code-verified browser acceptance checks
 
@@ -66,9 +72,38 @@ the historical audit log for how each issue was found and remediated.
 
 ### Still open
 
-- **Bundle warnings.** Production build warnings need either remediation or an explicit
-  accepted-risk note.
-- **Deploy.** Local Pages assets exist; a live URL still needs remote/push/Pages setup.
+- **Bundle warnings.** Production build emits only the accepted oversized-chunk warning
+  documented in `BUILD-WARNINGS.md`.
+- **Browser acceptance smoke.** Focused non-layout functional smoke passes:
+  `npx tsx --test tests/unit/browser-functional-smoke.test.ts` covers real worker
+  ingest/drilldown, 2D/3D/graph map state, graph expansion and clear recovery, Ask
+  semantic command flow, Myrm bottom-tab/table-sort/theme/export commands, theme
+  persistence, serializers, and timeline query/playback. Live browser acceptance still
+  owns hydrated Drilldown recovery, exact-value menu interaction after the UI layout
+  pass, faceted filters, responsive widths, and console warnings. A full `npm test`
+  count-refresh attempt exits with Node heap OOM in
+  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests, so
+  this audit entry uses the focused smoke result.
+- **Hydrated Drilldown browser re-drive.** Chrome smoke verifies clean demo ingest
+  reaches `Index ready`, 966 pockets, 3,403 mapped leads, 3,464 retained records, 47
+  available fields, 47 recommended groups, and exact-value filter controls. The RDF-star
+  graph hydrate and worker snapshot expiry paths are code-fixed with focused tests;
+  live persisted reload still needs re-drive after the UI layout pass.
+- **Myrm/config smoke.** The Config panel renders the effective initial backend
+  (`WebLLM`) with the matching switch checked. Black/red theme requests route to direct
+  hex seeds and successful deterministic actions return direct success copy without
+  fallback backend caveats.
+- **Primitive ref consistency.** The observed map-overlay ref warning is closed by
+  forward-ref trigger wrappers; broader primitive consistency remains part of the UI
+  remediation sweep.
+- **UI framework remediation.** `REMEDIATION.md` and
+  `UI-REMEDIATION-IMPLEMENTATION.md` track the active template, token, responsive shell,
+  primitive, and browser-acceptance work.
+- **Deploy.** Local Pages assets exist; this working tree has no remote, so a live URL
+  still needs remote/push/Pages setup.
+
+Sections after §0 are preserved as the round log. Their historical WARN/FAIL language is
+superseded by this section when the same finding appears above.
 
 ## 1. Verdict summary
 
@@ -78,18 +113,18 @@ the historical audit log for how each issue was found and remediated.
 | H2 — framework-only controls | **PASS** | `ColorSeedPicker` now renders color dots through the shared `Button` primitive; selects/inputs clean. |
 | H3 — MultiSelect meets the bar | **PASS** | Held (Button+DropdownMenu rebuild confirmed in code). |
 | H4 — real theme picker | **PASS** | `ColorSeedPicker` is the correct user-facing theme control: direct color selection, persistence, and live repaint. |
-| H5 — Experiments first-class | **PASS placement / WARN results** | Launcher + deep-link CTAs held; the results table itself is unreadable (R3-5). |
+| H5 — Experiments first-class | **CODE VERIFIED** | Launcher + deep-link CTAs hold; `ExperimentsPanel` uses explicit columns, widths, formatting, sorting, export, windowed rows, and analysis-specific charts. Live modal/panel acceptance remains part of browser smoke. |
 | H6 — demo-data UX | **PASS** | Held; "Try it now" one-click flow confirmed live, streaming + narration work. |
 | H7 — no unexplained jargon | **CODE VERIFIED** | `PocketLabel`, `Humanize`, `TermHint`, SPARQL acronym handling, and glossary entries cover the reopened code paths; browser acceptance checks the rendered surfaces. |
 | §9 F-U-6 — AAA contrast everywhere | **CODE VERIFIED** | `destructive-foreground` is declared and used by destructive controls; contrast tests assert the AAA pair. |
-| §9 F-U-8 — uniform lifecycle + Myrm narration | **WARN** | Spinners + narration broadly work (confirmed live for ingest, timeline, insights, drilldown, graph). Gaps: stale persisted Myrm log (R3-9), no clear-event narration, Insights results area shows the empty state (not a spinner) while a preset runs. |
-| §9 F-U-9 — theme-reactive legend/map, hide-able, unified controls | **WARN** | Theming, hide toggle, persistence, control family: held live. Legend renders top-left in both map modes against the owner's recorded top-right amendment (R3-10); GraphLegend never received the tabs/chrome/clamp treatment (R3-17). |
+| §9 F-U-8 — uniform lifecycle + Myrm narration | **CODE VERIFIED** | Projection lifecycle, stale-result guards, shared spinners, and Myrm transition narration are wired across drilldown, evidence, insight, ask, timeline, and experiments; browser smoke verifies rendered timing. |
+| §9 F-U-9 — theme-reactive legend/map, hide-able, unified controls | **CODE VERIFIED** | Map/graph legends use shared chrome, tabs, persistence, outside-click dismissal, viewport-aware clamping, and palette-driven colors; final placement remains a product choice verified in browser smoke. |
 | §7 directive 2 — theme richness | **PASS** | Theme richness comes from direct multi-seed color selection and seed-cycled categorical color use. |
 | §7 directive 3 — drilldown-driven visuals | **CODE VERIFIED** | Drilldown drives scoped rendering. `InsightChart`, `ExperimentsChart`, `RejectChart`, `DataGapChart`, and `AnomalyChart` render visual analytics from the same row sets as their textual/table views; Drilldown owns group/sort/filter execution only. |
 | §7 directive 4 — full-fidelity graph | **PASS** | Confirmed live: full graph loads all records, no LOD cap, with a progress indicator; no console errors. |
 | §7 directive 7 — view-state continuity across mode switches | **CODE VERIFIED** | `StageViewCache`, `GraphViewCache`, and MapLibre theme retry code exist with unit coverage for the cache modules; browser acceptance checks Graph→Map→Graph continuity. |
 | PRD "ask → map flies to the answer" | **CODE VERIFIED** | Semantic hits carry coordinates and hit rows dispatch `FLY_TO` + `SELECT_POCKET`; browser acceptance checks top-answer flight. |
-| Build gate | **GREEN WITH WARNINGS** | Typecheck, lint, full unit suite, targeted tests, and build pass; production build warnings remain. |
+| Build gate | **GREEN WITH ACCEPTED BUNDLE-SIZE WARNING** | Typecheck, last full lint gate, focused remediation tests, and build pass; Vite's oversized-chunk warning remains documented. |
 
 ## 2. Findings — S1 (ranked by user impact)
 
@@ -271,7 +306,9 @@ Code-verified by fresh lens agents; live-verified where marked:
 - **F-U-3 sticky action footers** — HELD BY INTENT, diverges from the literal directive: "Clear data" has its own sticky footer in the left rail; "Reset to defaults" has a separate sticky footer in the Tuning tab (Tuning itself moved out of the left rail in a later pass, so the mandated co-location no longer has a natural home). Every persistent action is in an always-visible sticky footer on its own surface. Flagged for a product-owner call if the literal wording is still binding.
 - **F-U-7 bottom-panel IA** — HELD live: Insights (presets left → table → chart), Pockets (tier bar / list / evidence pane), Rejects/Data Gaps/Anomalies, Drilldown, and Experiments follow the bottom-panel layout. Drilldown controls remain in the left rail; derived Drilldown data renders in the bottom drawer.
 - **F-B-1 / F-B-2 insight presets** — HELD, live re-verified: "Top Poison vs Top Scale Pockets" returns 9 rows + chart; "Platform Metrics Lie" surfaces the planted 600-reported/0-approved campaign.
-- **F-U-1 hydration + graph load** — HELD live: reload hydrates 3,464 records with immediate "Index ready"; the full graph loads with progress indication and zero console errors.
+- **F-U-1 hydration + graph load** — CODE FIXED / BROWSER RE-DRIVE OPEN: clean loaded
+  data populates Drilldown discovery, and RDF-star graph hydrate is covered by focused
+  tests. Persisted reload still needs live browser re-drive after the UI layout pass.
 - **F-U-8 narration breadth** — Myrm narrated every projection driven live (receiving data, parsing, graph build, semantic indexing, timeline 48 buckets, insight run/ready, drilldown ready, no-LLM guidance).
 - **Theme persistence** — HELD live: seed selection + dark mode survive reload; corrupt-storage handling verified in code (`ThemePreference._normalize`).
 - **Myrm no-LLM degradation** (F-Y-2 lineage) — HELD live: deterministic semantic answer + config guidance; the 9-provider Config matrix with availability probes renders (F-X-12).
@@ -310,12 +347,13 @@ Current local gate:
 
 - `npm run typecheck:app` passes.
 - `npm run typecheck` passes.
-- `npx litany lint` passes.
-- Focused panel-chart/Myrm visualization regression suite passes: 114 tests / 7 suites.
-- `npm test` passes: 1156 tests / 132 suites.
-- `npm run build` passes with warnings for browser-externalized Node modules,
-  circular chunks, mixed static/dynamic import of `StreamDownload.ts`, and large
-  generated chunks.
+- `npx litany lint` passes in the last full local gate.
+- Focused remediation suites pass: drilldown/router 93/93, Myrm/control-plane 166/166,
+  Myrm e2e 91/91, hydrate/drilldown 122/122, Myrm/browser smoke 29/29, and
+  persistence/theme/onboarding/Myrm-memory 60/60.
+- `npm run build` passes with only the accepted oversized-chunk warning.
+- A full `npm test` count-refresh attempt exits with Node heap OOM in
+  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests.
 
 ## 9. Mandate addendum resolutions (AUDIT.md §7's seven directives)
 

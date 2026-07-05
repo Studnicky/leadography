@@ -1,20 +1,21 @@
-# Leadography — Onboarding Step-Log (source for the Myrm-driven onboarding)
+# Leadography — Onboarding Step-Log
 
-> Captured by driving the app from a cold, empty state to a usable, populated
-> state — the exact path a first-time user must walk. **Generating and ingesting
-> demo data is part of onboarding**, and Myrm must drive every step here. Each
-> step records: the concrete action, the friction/ambiguity observed, and what
-> Myrm should say/do to drive it. This is the script Myrm executes, gated on a
-> persistent (localStorage) "onboarding complete" flag.
+> Historical cold-run notes plus the current Myrm onboarding contract. The observation
+> log records the path from an empty app to a populated, usable state. The current app
+> implements the guided onboarding path through `Onboarding`, `OnboardingScript`,
+> `generate-demo`, `set-bottom-tab`, localStorage-backed memory, and FSM-dispatched UI
+> commands. Real file upload and clear-data remain intentionally non-driveable.
 >
 > Companion to [AUDIT.md](./AUDIT.md) and [AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md).
-> Requirement refs: **R5** (Myrm drives everything), **R6** (persistent onboarding
-> memory). Both currently FAIL — see findings.
+> Requirement refs: **R5** (Myrm drives non-destructive onboarding actions), **R6**
+> (persistent onboarding memory).
 
 ## The arc: empty → usable
 
 A first-time, non-industry user must complete these steps before the product
-does anything. Today the user must discover them unaided; Myrm only greets once.
+does anything. The guided path recommends demo data, runs the safe generation command,
+opens the relevant bottom tabs, and stores returning-user state in durable local
+storage.
 
 ### Step 0 — Landing (empty state)
 
@@ -112,19 +113,21 @@ does anything. Today the user must discover them unaided; Myrm only greets once.
   return, greet differently ("welcome back — your last dataset isn't retained;
   regenerate or upload to continue") and **not** repeat the tour.
 
-## What Myrm needs to actually drive this (R5 gaps)
+## Current Myrm drive status
 
-To run this onboarding end to end, Myrm needs capabilities it does not have:
+To run onboarding end to end, Myrm uses these current capabilities:
 
 1. **Trigger demo generation** — choose platforms (Google Ads + Everflow),
-   accept defaults, and run Gen & Ingest. (No capability today; demo-gen is
-   UI-only and the non-destructive guard forbids upload-like actions — needs a
-   sanctioned onboarding-only generation command.)
-2. **Open a specific bottom tab** — `set-bottom-tab` (today Myrm says "open the
-   Data Gaps tab" but cannot open it).
-3. **Highlight/point at a control** — to direct attention during the tour.
-4. **Persist onboarding state** — read/write the localStorage completion flag and
-   branch its script on first-run vs returning.
+   accept defaults, and run Gen & Ingest through the sanctioned non-destructive
+   `generate-demo` command.
+2. **Open a specific bottom tab** — `set-bottom-tab` opens the tab the script or user
+   question requires.
+3. **Highlight/point at a control** — current guidance is scripted narration plus direct
+   panel navigation; a formal visual pointer system is part of the UI remediation
+   acceptance work.
+4. **Persist onboarding state** — localStorage-backed onboarding memory branches
+   first-run and returning-user behavior.
 
-Until these exist, Myrm can *narrate* onboarding but cannot *drive* it — which is
-the explicit requirement.
+Browser acceptance still needs a fresh cold-run smoke that verifies this script against
+the rendered app, including empty state, generated sample, map readiness, bottom tabs,
+Myrm narration, reload memory, and responsive widths.

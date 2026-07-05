@@ -45,7 +45,7 @@ export function SortableHeader({ align = 'left', className = '', currentSort, la
       <button
         type='button'
         onClick={() => { onSortChange(DataSort.nextSort(currentSort, sortKey)); }}
-        className={`inline-flex items-center gap-1 w-full hover:text-[var(--foreground)]! transition-colors ${align === 'right' ? 'flex-row-reverse justify-end' : 'justify-start'}`}
+        className={`inline-flex items-center gap-1 w-full hover:!text-[var(--foreground)] transition-colors ${align === 'right' ? 'flex-row-reverse justify-end' : 'justify-start'}`}
       >
         <span>{label}</span>
         {indicator !== null && <span aria-hidden='true'>{indicator}</span>}

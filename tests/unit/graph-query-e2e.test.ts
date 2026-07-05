@@ -24,6 +24,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { DataFactory } from 'n3';
 
@@ -110,7 +111,7 @@ const reifiedFixture: Promise<ReifiedFixtureType> = (async () => {
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType':   exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes':  exp.bytes.byteLength,
-    'source':     new Blob([exp.bytes]),
+    'source':     new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 

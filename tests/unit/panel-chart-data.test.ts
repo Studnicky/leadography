@@ -167,7 +167,7 @@ test('DataGapChartData.signalCountsFrom: empty input produces an empty series', 
 // ── RejectChartData ───────────────────────────────────────────────────────────
 
 function rejected(reason: string): Protocol.RejectedRowType {
-  return { 'raw': {}, 'reason': reason, 'stage': 'reify', 'uploadId': 'upload-1' };
+  return { 'raw': {}, 'reason': reason, 'rowIndex': 0, 'uploadId': 'upload-1' };
 }
 
 test('RejectChartData.reasonCountsFrom: groups reject rows by normalized reason category and sorts by count descending', () => {

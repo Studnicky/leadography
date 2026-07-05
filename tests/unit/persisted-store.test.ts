@@ -65,6 +65,11 @@ test('set persists value; get returns it', () => {
   const store = new PersistedStore<number>('test-num');
   store.set(42);
   assert.equal(store.get(), 42);
+  const raw = mockStorage.getItem('test-num');
+  assert.equal(typeof raw, 'string');
+  const parsed = JSON.parse(raw ?? '{}') as { 'expiresAt'?: number; 'value'?: number };
+  assert.equal(parsed.value, 42);
+  assert.equal(typeof parsed.expiresAt, 'number');
 });
 
 test('set with object round-trips correctly', () => {
@@ -78,6 +83,34 @@ test('clear removes the key; get returns null after', () => {
   store.set('hello');
   store.clear();
   assert.equal(store.get(), null);
+});
+
+test('expired values are removed and return null', () => {
+  const store = new PersistedStore<string>('test-expired');
+  mockStorage.setItem('test-expired', JSON.stringify({ 'expiresAt': Date.now() - 1, 'value': 'old' }));
+  assert.equal(store.get(), null);
+  assert.equal(mockStorage.getItem('test-expired'), null);
+});
+
+test('invalid expiry values are removed and return null', () => {
+  const store = new PersistedStore<string>('test-invalid-expiry');
+  mockStorage.setItem('test-invalid-expiry', JSON.stringify({ 'expiresAt': Number.NaN, 'value': 'old' }));
+  assert.equal(store.get(), null);
+  assert.equal(mockStorage.getItem('test-invalid-expiry'), null);
+});
+
+test('malformed values are removed and return null', () => {
+  const store = new PersistedStore<string>('test-malformed');
+  mockStorage.setItem('test-malformed', '{bad-json');
+  assert.equal(store.get(), null);
+  assert.equal(mockStorage.getItem('test-malformed'), null);
+});
+
+test('unenveloped legacy values are removed and return null', () => {
+  const store = new PersistedStore<string>('test-legacy');
+  mockStorage.setItem('test-legacy', JSON.stringify('old-raw-value'));
+  assert.equal(store.get(), null);
+  assert.equal(mockStorage.getItem('test-legacy'), null);
 });
 
 test('subscribe listener fires on set with correct event', () => {

@@ -1,6 +1,6 @@
 # Dependency Graph: leadography
 > Import relationships, reverse dependencies, and cycle analysis
-> Generated: 2026-07-04T11:19:24.057Z | SHA: 46459ce | Source: src
+> Generated: 2026-07-05T01:19:00.493Z | SHA: 6456225 | Source: src
 ---
 
 ## Cycles
@@ -90,7 +90,7 @@
 
 ## src/alerts/Anomaly.ts
 - **imports:** src/schemas/FromSchema.ts
-- **imported-by:** src/alerts/AnomalyDetector.ts, src/app/machine/AppEvent.ts, src/app/machine/AppStateType.ts, src/app/myrm/AnomalyList.ts, src/app/myrm/MyrmAgent.ts, src/app/myrm/MyrmState.ts, src/app/panels/AnomalyPanel.tsx, src/app/worker/protocol.ts
+- **imported-by:** src/alerts/AnomalyDetector.ts, src/app/machine/AppEvent.ts, src/app/machine/AppStateType.ts, src/app/myrm/AnomalyList.ts, src/app/myrm/MyrmAgent.ts, src/app/myrm/MyrmState.ts, src/app/panels/AnomalyChart.tsx, src/app/panels/AnomalyChartData.ts, src/app/panels/AnomalyPanel.tsx, src/app/worker/protocol.ts
 - **external:** ajv
 
 ## src/alerts/AnomalyDetector.ts
@@ -129,8 +129,13 @@
 - **external:** (none)
 
 ## src/app/drilldown/DrilldownScope.ts
-- **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/schema/DrillDownConfig.ts, src/drilldown/typeguards/index.ts
-- **imported-by:** src/app/App.tsx, src/app/graph/GraphExplorer.tsx, src/app/machine/AppMachine.ts, src/app/map/LeadoMap.tsx, src/app/map/MapLegend.tsx, src/app/myrm/MyrmCapabilityExecutor.ts, src/app/myrm/ProjectionNarration.ts, src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/DataGapPanel.tsx, src/app/panels/DataViewToolbar.tsx, src/app/panels/DrilldownControlsPanel.tsx, src/app/panels/DrilldownPanel.tsx, src/app/panels/ExperimentsPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx, src/myrm/MyrmActions.ts
+- **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/modules/DrillDown.ts, src/drilldown/schema/DrillDownConfig.ts, src/drilldown/typeguards/index.ts
+- **imported-by:** src/app/App.tsx, src/app/drilldown/ProjectionDrilldown.ts, src/app/graph/GraphExplorer.tsx, src/app/machine/AppMachine.ts, src/app/map/LeadoMap.tsx, src/app/map/MapLegend.tsx, src/app/map/MapStatRail.tsx, src/app/map/PocketLayerSelection.ts, src/app/myrm/MyrmCapabilityExecutor.ts, src/app/myrm/PocketNav.ts, src/app/myrm/ProjectionNarration.ts, src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/DataGapPanel.tsx, src/app/panels/DrilldownControlsPanel.tsx, src/app/panels/DrilldownPanel.tsx, src/app/panels/ExperimentDeepLink.ts, src/app/panels/ExperimentsPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx, src/app/panels/ToastHost.tsx, src/myrm/MyrmActions.ts
+- **external:** (none)
+
+## src/app/drilldown/ProjectionDrilldown.ts
+- **imports:** src/app/drilldown/DrilldownScope.ts, src/app/machine/AppEvent.ts, src/app/worker/protocol.ts, src/drilldown/schema/DrillDownConfig.ts
+- **imported-by:** src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/DataGapPanel.tsx, src/app/panels/ExperimentsPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx
 - **external:** (none)
 
 ## src/app/graph/CosmosController.ts
@@ -138,10 +143,4 @@
 - **imported-by:** src/app/graph/GraphExplorer.tsx
 - **external:** @cosmos.gl/graph
 
-## src/app/graph/GraphBuffers.ts
-- **imports:** src/app/graph/GraphModel.ts, src/app/theme/CategoricalColor.ts, src/app/vocab/OntologyPalette.ts, src/app/vocab/TierVocab.ts, src/interfaces/ModelPointMetaType.ts, src/ontology/LeadographyIris.ts
-- **imported-by:** src/app/graph/useCosmosGraph.ts
-- **external:** (none)
-
-## src/app/graph/GraphExplorer.tsx
-… [truncated: showing ~1906 of 56863 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1993 of 58172 estimated tokens; raise --max-tokens to see more]

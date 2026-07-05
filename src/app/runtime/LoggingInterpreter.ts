@@ -10,6 +10,45 @@ import { EffectInterpreter, EffectInterpreterBuilder } from '@studnicky/fsm';
 
 import { Log } from '../../orchestration/Log.js';
 
+const EFFECT_ERROR_KEY = 'fsm-effect-errors';
+const BROWSER_STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
+
+type EffectErrorEntryType = {
+  readonly 'error': string;
+  readonly 'expiresAt': number;
+  readonly 'stack'?: string;
+  readonly 'ts': number;
+  readonly 'variant': string;
+};
+
+function readEffectErrors(nowMs: number): EffectErrorEntryType[] {
+  const prev = globalThis.sessionStorage.getItem(EFFECT_ERROR_KEY);
+  if (prev === null) { return []; }
+  const parsed = JSON.parse(prev) as unknown;
+  if (!Array.isArray(parsed)) {
+    globalThis.sessionStorage.removeItem(EFFECT_ERROR_KEY);
+    return [];
+  }
+  const retained = parsed.filter((entry): entry is EffectErrorEntryType => {
+    return typeof entry === 'object'
+      && entry !== null
+      && 'error' in entry
+      && typeof entry.error === 'string'
+      && 'expiresAt' in entry
+      && typeof entry.expiresAt === 'number'
+      && Number.isFinite(entry.expiresAt)
+      && entry.expiresAt > nowMs
+      && 'ts' in entry
+      && typeof entry.ts === 'number'
+      && 'variant' in entry
+      && typeof entry.variant === 'string';
+  });
+  if (retained.length !== parsed.length) {
+    globalThis.sessionStorage.setItem(EFFECT_ERROR_KEY, JSON.stringify(retained));
+  }
+  return retained;
+}
+
 export class LoggingInterpreter<
   TState extends { readonly 'variant': string },
   TEvent extends { readonly 'type': string },
@@ -80,14 +119,23 @@ export class LoggingInterpreter<
       'message': `effect handler threw on ${variant}: ${error.message}`,
       'operation': 'fsm-effect-error'
     }));
-    // Persist to sessionStorage so the crash is visible even on page reload.
+    // Keep crash breadcrumbs briefly visible across reloads without long-lived storage.
     try {
-      const prev = globalThis.sessionStorage.getItem('fsm-effect-errors') ?? '[]';
-      const parsed: unknown = JSON.parse(prev);
-      const arr: unknown[] = Array.isArray(parsed) ? parsed : [];
-      arr.push({ 'error': error.message, 'stack': error.stack?.slice(0, 500), 'ts': Date.now(), 'variant': variant });
-      globalThis.sessionStorage.setItem('fsm-effect-errors', JSON.stringify(arr.slice(-10)));
-    } catch { /* storage not available */ }
+      const nowMs = Date.now();
+      const arr = readEffectErrors(nowMs);
+      arr.push({
+        'error': error.message,
+        'expiresAt': nowMs + BROWSER_STORAGE_TTL_MS,
+        ...(error.stack === undefined ? {} : { 'stack': error.stack.slice(0, 500) }),
+        'ts': nowMs,
+        'variant': variant
+      });
+      globalThis.sessionStorage.setItem(EFFECT_ERROR_KEY, JSON.stringify(arr.slice(-10)));
+    } catch {
+      try {
+        globalThis.sessionStorage.removeItem(EFFECT_ERROR_KEY);
+      } catch { /* storage not available */ }
+    }
   }
 
   protected override onEnterState(state: TState): void {

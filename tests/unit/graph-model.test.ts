@@ -11,7 +11,7 @@ import { TierVocab } from '../../src/app/vocab/TierVocab.js';
 
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Protocol.GeoSegmentMetricsType {
   return {
-    pocketId: 'pocket-1', tier: 'scale', count: 100,
+    pocketId: 'pocket-1', tier: 'scale', count: 100, country: 'US',
     lat: 40.71, lng: -74.0, geoType: 'provided',
     h3Cell: 'dr5regegr', daypart: null, device: null,
     offer: null, page: null, source: null, score: 0.8, sampleIris: [],

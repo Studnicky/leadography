@@ -18,11 +18,12 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { DataFactory } from 'n3';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
-import type { GraphStoreAdapterInterface, QueryOptionsType } from '../../src/graph/types/GraphStoreAdapterInterface.js';
+import type { GraphStoreAdapterInterface } from '../../src/graph/types/GraphStoreAdapterInterface.js';
 import type { ModificationResultType, OperationResultType, QueryResultType } from '../../src/graph/types/OperationResultType.js';
 import type { QuadPatternType, RdfTripleType } from '../../src/graph/types/RdfTripleType.js';
 import type { SparqlBindingType } from '../../src/graph/types/SparqlBindingType.js';
@@ -188,7 +189,7 @@ describe('GraphQuery.handle — FULL_GRAPH_SENTINEL full-fidelity load (F-M-4)',
       'formatHint': exp.format as SourcePayload.FormatHintType,
       'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
       'sizeBytes': exp.bytes.byteLength,
-      'source': new Blob([exp.bytes]),
+      'source': new Blob([bytesBlobPart(exp.bytes)]),
       'uploadedAt': Date.now()
     };});
 

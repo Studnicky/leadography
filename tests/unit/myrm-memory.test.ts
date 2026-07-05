@@ -87,7 +87,7 @@ describe('MyrmMemory', () => {
     ];
     const remembered = MyrmMemory.rememberRun(MyrmMemory.empty(2), {
       'events': [
-        { 'queryId': 'q1', 'type': 'RUN_DRILLDOWN' },
+        { 'drilldownConfig': DrillDownConfig.DEFAULT, 'queryId': 'q1', 'scope': DrilldownScope.all(), 'type': 'RUN_DRILLDOWN' },
         { 'mode': 'graph', 'type': 'SET_MAP_MODE' },
         { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }
       ],

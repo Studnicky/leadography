@@ -80,6 +80,25 @@ class SemanticHits {
   }
 }
 
+function successfulConfigActionAnswer(events: readonly AppEventType[]): string | null {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i];
+    if (event === undefined) { continue; }
+    if (event.type === 'SET_THEME') {
+      return `I applied a ${event.mode} palette using ${event.seeds.join(', ')}.`;
+    }
+    if (event.type === 'SET_LLM_BACKEND') {
+      return event.backend === 'none'
+        ? 'I disabled the LLM backend.'
+        : `I switched Myrm to the ${event.backend} backend.`;
+    }
+    if (event.type === 'RECHECK_LLM_BACKENDS') {
+      return 'I started a backend recheck.';
+    }
+  }
+  return null;
+}
+
 /**
  * Fallback answer used when the ReAct loop ends without a usable final step —
  * always true when no LLM backend is configured, since there is no model to
@@ -93,16 +112,20 @@ class SemanticHits {
  * already-computed pocket/anomaly data. Only a genuinely open-ended question
  * falls through to the semantic search below.
  *
- * The trailing sentence reflects why the loop fell back: `llm` is checked
- * against `NoopLlmClient` (the client used when no backend is configured) to
- * distinguish "no backend was ever invoked" from "a real backend was invoked
- * but its output was never usable" — the loop already made up to `maxSteps`
- * real calls to a configured backend in the latter case, so telling the user
- * to configure one would be false.
+ * Open-ended semantic-search fallback appends a trailing sentence that reflects
+ * why the loop fell back: `llm` is checked against `NoopLlmClient` (the client
+ * used when no backend is configured) to distinguish "no backend was ever
+ * invoked" from "a real backend was invoked but its output was never usable" —
+ * the loop already made up to `maxSteps` real calls to a configured backend in
+ * the latter case, so telling the user to configure one would be false.
  */
 async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClient: WorkerQueryClient): Promise<string> {
   if (state.pockets.length === 0) {
     return 'No data loaded yet.';
+  }
+  const configActionAnswer = successfulConfigActionAnswer(state.emittedEvents);
+  if (configActionAnswer !== null) {
+    return configActionAnswer;
   }
   const reason = llm instanceof NoopLlmClient
     ? 'Configure an LLM backend in the Config tab to chat about your data.'
@@ -110,7 +133,7 @@ async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClie
 
   const routed = await MyrmIntentRouter.route(state, queryClient);
   if (routed !== null) {
-    return `${routed} ${reason}`;
+    return routed;
   }
 
   let hits: readonly Protocol.SemanticHitType[];

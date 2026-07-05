@@ -15,6 +15,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
@@ -66,7 +67,7 @@ test('good-sample: surfaces all three planted findings through the real generati
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 

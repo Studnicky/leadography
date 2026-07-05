@@ -41,6 +41,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
@@ -109,7 +110,7 @@ async function buildFixture(sc: ScenarioType): Promise<ScenarioFixtureType> {
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 
@@ -132,11 +133,6 @@ const fixtures: ScenarioFixtureType[] = [];
 for (const sc of SCENARIOS) {
   fixtures.push(await buildFixture(sc));
 }
-
-// Map label → fixture for O(1) lookup when building sub-scenario tables.
-const fixtureByLabel = new Map<string, ScenarioFixtureType>(
-  fixtures.map((f) => [f.label, f])
-);
 
 // ── Module-private helpers ────────────────────────────────────────────────────
 

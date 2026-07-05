@@ -31,13 +31,15 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it, test } from 'node:test';
+import { describe, it } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 
 import type { DrillDownConfigType, GroupNodeType, GroupNodeValueType } from '../../src/drilldown/types/index.js';
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
+import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { InstantiationError } from '@studnicky/json-tology';
 
@@ -156,17 +158,21 @@ async function runScenario(input: {
   readonly platforms?: readonly PlatformId.Type[];
   readonly seed: number;
 }) {
-  const bundle = await Generators.generateBundle({
+  const generatorInput: {
+    readonly options: { readonly count: number; readonly seed: number };
+    readonly platforms?: readonly PlatformId.Type[];
+  } = {
     'options': { 'count': input.count, 'seed': input.seed },
-    'platforms': input.platforms
-  });
+    ...(input.platforms !== undefined ? { 'platforms': input.platforms } : {})
+  };
+  const bundle = await Generators.generateBundle(generatorInput);
   const sources: SourcePayload.Type[] = bundle.map((exp) => ({
     'fileId': `${exp.platform}-${input.label}`,
     'fileName': exp.filename,
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
   const services = Services.build();

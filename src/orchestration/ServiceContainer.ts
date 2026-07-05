@@ -302,8 +302,8 @@ export class ServiceContainer {
    * Dynamically import, construct, and connect the embedder and vector store.
    * The vector store backend is selected from `config.performance.vectorStore`:
    *   - 'memory' (default): InMemoryVecStore — embeddings in RAM.
-   *   - 'sqlite': SqliteVecStore — persisted via wa-sqlite (IndexedDB in browser,
-   *     MemoryVFS headless). Falls back to InMemoryVecStore on connect failure.
+   *   - 'sqlite': SqliteVecStore — wa-sqlite with session-scoped MemoryVFS.
+   *     Falls back to InMemoryVecStore on connect failure.
    * In browser mode (`forBrowser: true`), loads TransformersEmbedder (ONNX WASM).
    * In headless mode, uses StubEmbedder (zero vectors, no I/O).
    * Calls connect() on both services before returning. Idempotent.

@@ -134,15 +134,15 @@ All reads are bounded and on-demand — never in a render loop.
 
 - **[PERSIST-1] Browser snapshot store.** `PersistenceStore` persists the fold,
   graph N-Quads snapshot, vector index, and keyword index in IndexedDB, with an
-  in-memory fallback for headless or unavailable IndexedDB environments.
+  in-memory fallback for headless or unavailable IndexedDB environments. Snapshots
+  expire after 24 hours.
 - **[PERSIST-2] Hydrate on boot.** The worker hydrates persisted pockets, graph,
   vectors, and keyword state on startup so a reload can restore the current session
   without a re-upload.
-- **[PERSIST-3] Checkpoint resume.** `IndexedDbCheckpointStore` backs DAG
-  checkpoint/resume in the browser, with `MemoryCheckpointStore` for headless runs.
+- **[PERSIST-3] Checkpoint resume.** `MemoryCheckpointStore` backs session-scoped DAG
+  checkpoint/resume.
 - **[PERSIST-4] Clear wipes persisted state.** The app's clear path wipes fold,
-  graph, vector, keyword, and checkpoint state so stale data does not survive a user
-  reset.
+  graph, vector, and keyword state so stale data does not survive a user reset.
 
 ## 8. Scale ceiling
 

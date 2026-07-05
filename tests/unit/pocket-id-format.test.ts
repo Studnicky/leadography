@@ -184,7 +184,7 @@ describe('SegmentFoldGather.reduce — accumulator key matches pocketIdFor (F-X-
     const items: ItemType<GatherRecordType>[] = [{ 'id': '0', 'state': record }];
 
     const strategy = new SegmentFoldGather(NOOP_SCORING, 25_000);
-    const state = {};
+    const state = new NodeStateBase();
     strategy.initial(GATHER_CONFIG, state, ACCESSOR);
     strategy.reduce(GATHER_CONFIG, Batch.from(items), state, ACCESSOR);
 

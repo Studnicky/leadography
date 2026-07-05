@@ -116,7 +116,7 @@ export namespace ConfigEntity {
             'type': 'integer'
           },
           'vectorStore': {
-            'description': "Vector store backend. 'memory' (default, the supported browser path): an in-memory cosine index — embeddings survive reload via the IndexedDB snapshot persistence layer (matches Dagonizer's browser pattern of in-memory vectors + IndexedDB/OPFS persistence). 'sqlite': a wa-sqlite/sqlite-vec store for headless/Node-scale persistence (uses MemoryVFS headless); its browser wasm path is unverified, so the browser falls back to 'memory' on any failure. Changing backends requires re-embedding on first run.",
+            'description': "Vector store backend. 'memory' (default, the supported browser path): an in-memory cosine index whose reload durability comes from the worker snapshot layer with a 24-hour expiry. 'sqlite': a wa-sqlite/sqlite-vec store using session-scoped MemoryVFS; changing backends requires re-embedding on first run.",
             'enum': ['memory', 'sqlite'],
             'type': 'string'
           }

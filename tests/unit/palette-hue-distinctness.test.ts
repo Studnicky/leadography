@@ -23,7 +23,10 @@ function maxPairwiseHueSpread(hues: number[]): number {
   let max = 0;
   for (let i = 0; i < hues.length; i += 1) {
     for (let j = i + 1; j < hues.length; j += 1) {
-      max = Math.max(max, hueDistance(hues[i], hues[j]));
+      const a = hues[i];
+      const b = hues[j];
+      assert.ok(a !== undefined && b !== undefined);
+      max = Math.max(max, hueDistance(a, b));
     }
   }
   return max;

@@ -20,8 +20,10 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
+import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { Options } from '../../src/generators/internal/Options.js';
@@ -33,20 +35,20 @@ import { Services } from '../../src/orchestration/Services.js';
 
 // ── Platform subsets derived from real Generators.listPlatforms() ─────────────
 
-const ALL_PLATFORMS = Generators.listPlatforms().map((p) => p.id);
+const ALL_PLATFORMS: readonly PlatformId.Type[] = Generators.listPlatforms().map((p) => p.id);
 
 /** spend_fact only — Google, Meta, Taboola, Tiktok */
-const AD_PLATFORMS = Generators.listPlatforms()
+const AD_PLATFORMS: readonly PlatformId.Type[] = Generators.listPlatforms()
   .filter((p) => p.recordTypes.includes('spend_fact'))
   .map((p) => p.id);
 
 /** postback_fact (and click_fact) but NOT spend_fact — Cake, Everflow, Redtrack, Tune */
-const POSTBACK_PLATFORMS = Generators.listPlatforms()
+const POSTBACK_PLATFORMS: readonly PlatformId.Type[] = Generators.listPlatforms()
   .filter((p) => p.recordTypes.includes('postback_fact') && !p.recordTypes.includes('spend_fact'))
   .map((p) => p.id);
 
 /** quality_fact / lead_fact only — HighLevel, HubSpot, Klaviyo, Mailchimp */
-const CRM_ESP_PLATFORMS = Generators.listPlatforms()
+const CRM_ESP_PLATFORMS: readonly PlatformId.Type[] = Generators.listPlatforms()
   .filter(
     (p) =>
       !p.recordTypes.includes('spend_fact') &&
@@ -56,31 +58,31 @@ const CRM_ESP_PLATFORMS = Generators.listPlatforms()
   .map((p) => p.id);
 
 /** Meta + Redtrack + Tune — spend + postback cross-type enables lying-campaigns gate */
-const MIXED_PLATFORMS = Generators.listPlatforms()
+const MIXED_PLATFORMS: readonly PlatformId.Type[] = Generators.listPlatforms()
   .filter((p) => p.id === 'meta' || p.id === 'redtrack' || p.id === 'tune')
   .map((p) => p.id);
 
 // ── Platform membership sets for per-invariant gating ────────────────────────
 
-const POSTBACK_PLATFORM_IDS = new Set(
+const POSTBACK_PLATFORM_IDS: ReadonlySet<PlatformId.Type> = new Set(
   Generators.listPlatforms()
     .filter((p) => p.recordTypes.includes('postback_fact'))
     .map((p) => p.id)
 );
 
-const QUALITY_PLATFORM_IDS = new Set(
+const QUALITY_PLATFORM_IDS: ReadonlySet<PlatformId.Type> = new Set(
   Generators.listPlatforms()
     .filter((p) => p.recordTypes.includes('quality_fact'))
     .map((p) => p.id)
 );
 
-const LEAD_PLATFORM_IDS = new Set(
+const LEAD_PLATFORM_IDS: ReadonlySet<PlatformId.Type> = new Set(
   Generators.listPlatforms()
     .filter((p) => p.recordTypes.includes('lead_fact'))
     .map((p) => p.id)
 );
 
-const SPEND_PLATFORM_IDS = new Set(
+const SPEND_PLATFORM_IDS: ReadonlySet<PlatformId.Type> = new Set(
   Generators.listPlatforms()
     .filter((p) => p.recordTypes.includes('spend_fact'))
     .map((p) => p.id)
@@ -91,7 +93,7 @@ const SPEND_PLATFORM_IDS = new Set(
 type ScenarioEntry = {
   'count': number;
   'label': string;
-  'platforms': string[];
+  'platforms': readonly PlatformId.Type[];
   'seed': number;
 };
 
@@ -240,7 +242,7 @@ async function buildGraphStore(sc: ScenarioEntry): Promise<{
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 
@@ -338,7 +340,7 @@ for (const sc of SCENARIOS) {
       // All numeric binding values must be >= 0 (counts, sums are non-negative).
       for (const row of result.rows) {
         for (const col of result.columns) {
-          const val = row[col];
+          const val: InsightRow[string] = row[col];
           if (typeof val === 'number') {
             assert.ok(
               val >= 0,

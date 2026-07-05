@@ -84,6 +84,7 @@ function countryScope(country: string): Protocol.DrilldownScopeType {
     'device': null,
     'geo': null,
     'kind': 'filters',
+    'projection': null,
     'source': null,
     'tier': null
   };

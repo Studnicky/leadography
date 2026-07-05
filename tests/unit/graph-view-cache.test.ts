@@ -37,13 +37,13 @@ test('save() then restore() round-trips the expanded IRI set as an array', () =>
 });
 
 test('save() records the selected node by IRI only, not the full node object', () => {
-  GraphViewCache.save(new Set(), false, { 'iri': 'urn:test:pocket:1', 'kind': 'pocket', 'label': 'x', 'pocketId': 'p1', 'tier': 'scale' }, null);
+  GraphViewCache.save(new Set(), false, { 'iri': 'urn:test:pocket:1', 'label': 'x', 'nodeType': 'pocket', 'pocketId': 'p1', 'tier': 'scale' }, null);
   const restored = GraphViewCache.restore();
   assert.equal(restored.selectedIri, 'urn:test:pocket:1');
 });
 
 test('save() with a null selection clears the cached selection key', () => {
-  GraphViewCache.save(new Set(), false, { 'class': 'urn:test:Class', 'iri': 'urn:test:entity:1', 'kind': 'entity', 'label': 'x' }, null);
+  GraphViewCache.save(new Set(), false, { 'class': 'urn:test:Class', 'iri': 'urn:test:entity:1', 'label': 'x', 'nodeType': 'entity' }, null);
   GraphViewCache.save(new Set(), false, null, null);
   assert.equal(GraphViewCache.restore().selectedIri, null);
 });
@@ -57,7 +57,7 @@ test('a second save() overwrites the first — last write wins', () => {
 });
 
 test('invalidate() drops everything cached', () => {
-  GraphViewCache.save(new Set(['urn:test:a']), true, { 'iri': 'urn:test:pocket:1', 'kind': 'pocket', 'label': 'x', 'pocketId': 'p1', 'tier': 'scale' }, { 'k': 2, 'x': 10, 'y': 20 });
+  GraphViewCache.save(new Set(['urn:test:a']), true, { 'iri': 'urn:test:pocket:1', 'label': 'x', 'nodeType': 'pocket', 'pocketId': 'p1', 'tier': 'scale' }, { 'k': 2, 'x': 10, 'y': 20 });
   GraphViewCache.invalidate();
   const restored = GraphViewCache.restore();
   assert.deepEqual(restored.expandedIris, []);

@@ -82,10 +82,9 @@ exact topology.
 - **Flow nodes** (to be adopted from `@studnicky/dagonizer-patterns-flow` —
   REMEDIATION P4): `PredicateGateNode` (scale-vs-poison routing),
   `ReduceNode` / `DedupeByKeyNode` / `GroupByFieldNode` (aggregation).
-- **Checkpointing** (to be added: `@studnicky/dagonizer-store-indexeddb` —
-  REMEDIATION P7): `IndexedDbCheckpointStore` as the browser-durable default, with
-  resume after abort; `MemoryCheckpointStore` for the demo. `EventStreamSource`'s
-  resumable producer covers large streamed CSVs.
+- **Checkpointing:** `MemoryCheckpointStore` provides session-scoped resume after
+  abort. Browser reload durability is handled by worker snapshots with 24-hour expiry.
+  `EventStreamSource`'s resumable producer covers large streamed CSVs.
 
 ## 4. Schema, validation & coercion — json-tology
 

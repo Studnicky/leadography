@@ -1,9 +1,9 @@
 /**
- * Persistent VectorStore backed by wa-sqlite.
+ * Session-scoped VectorStore backed by wa-sqlite.
  *
- * Browser: opens the SQLite database with IDBBatchAtomicVFS, persisting
- * vector embeddings to IndexedDB so they survive page reloads without
- * re-embedding.
+ * Browser: opens the SQLite database with MemoryVFS so the optional SQLite
+ * backend never leaves long-lived browser storage. Durable browser vector restore
+ * is owned by WorkerPersistence's 24-hour snapshot path.
  *
  * Node.js / headless (no `globalThis.indexedDB`): falls back to MemoryVFS
  * so unit tests run without a browser environment.
@@ -44,6 +44,14 @@ type RowDataType = {
 type ExecResult = {
   readonly 'columns': string[];
   readonly 'rows': unknown[][];
+};
+
+type NodeFsModuleType = {
+  readonly 'readFileSync': (path: string) => Uint8Array;
+};
+
+type NodeUrlModuleType = {
+  readonly 'fileURLToPath': (url: string) => string;
 };
 
 // ── Module-private helpers ────────────────────────────────────────────────────
@@ -89,6 +97,20 @@ function passesFilter(
   return true;
 }
 
+function isNodeFsModule(value: unknown): value is NodeFsModuleType {
+  return typeof value === 'object'
+    && value !== null
+    && 'readFileSync' in value
+    && typeof value.readFileSync === 'function';
+}
+
+function isNodeUrlModule(value: unknown): value is NodeUrlModuleType {
+  return typeof value === 'object'
+    && value !== null
+    && 'fileURLToPath' in value
+    && typeof value.fileURLToPath === 'function';
+}
+
 // ── Schema (created once on connect) ─────────────────────────────────────────
 
 const DDL_COLLECTIONS = `
@@ -116,14 +138,11 @@ const DDL_INDEX = `
 // ── SqliteVecStore ────────────────────────────────────────────────────────────
 
 export class SqliteVecStore implements VectorStoreInterface {
-  readonly #dbName: string;
   #sqlite3: SQLiteAPI | null = null;
   #db: number | null = null;
   #connected = false;
 
-  constructor(dbName = 'leadography-vec') {
-    this.#dbName = dbName;
-  }
+  constructor(_dbName = 'leadography-vec') {}
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
 
@@ -143,26 +162,14 @@ export class SqliteVecStore implements VectorStoreInterface {
     const wasmModule: unknown = await factoryMod.default(factoryOpts);
     const sqlite3 = SQLite.Factory(wasmModule);
 
-    // Pick VFS based on environment.
-    // Use `in` to probe indexedDB without importing DOM types.
-    const isHeadless = !('indexedDB' in globalThis);
-    let vfsName: string;
-
-    if (isHeadless) {
-      // Node.js / headless: in-memory, session-scoped only.
-      // Cast through unknown: wa-sqlite's VFS.Base xRead declaration uses
-      // pData: {size, value} but SQLiteVFS expects pData: Uint8Array —
-      // a type-declaration inconsistency in wa-sqlite. Runtime types match.
-      const vfs = new MemoryVFS();
-      sqlite3.vfs_register(vfs as unknown as SQLiteVFS, false);
-      vfsName = vfs.name;
-    } else {
-      // Browser: IndexedDB-backed persistence across page reloads.
-      const { IDBBatchAtomicVFS } = await import('wa-sqlite/src/examples/IDBBatchAtomicVFS.js');
-      const vfs = new IDBBatchAtomicVFS(this.#dbName, { 'durability': 'relaxed' });
-      sqlite3.vfs_register(vfs, false);
-      vfsName = vfs.name;
-    }
+    // Session-scoped VFS only. Browser durability is handled by the worker snapshot
+    // layer so vector persistence can share the app-wide 24-hour expiry policy.
+    // Cast through unknown: wa-sqlite's VFS.Base xRead declaration uses
+    // pData: {size, value} but SQLiteVFS expects pData: Uint8Array —
+    // a type-declaration inconsistency in wa-sqlite. Runtime types match.
+    const vfs = new MemoryVFS();
+    sqlite3.vfs_register(vfs as unknown as SQLiteVFS, false);
+    const vfsName = vfs.name;
 
     this.#db = await sqlite3.open_v2(
       'main',
@@ -424,10 +431,15 @@ export class SqliteVecStore implements VectorStoreInterface {
   static async #buildFactoryOpts(): Promise<Record<string, unknown>> {
     if ('indexedDB' in globalThis) {return {};}
 
-    const { readFileSync } = await import('node:fs');
-    const { fileURLToPath } = await import('node:url');
+    const nodeFsSpecifier = 'node:fs';
+    const nodeUrlSpecifier = 'node:url';
+    const fsModule: unknown = await import(/* @vite-ignore */ nodeFsSpecifier);
+    const urlModule: unknown = await import(/* @vite-ignore */ nodeUrlSpecifier);
+    if (!isNodeFsModule(fsModule) || !isNodeUrlModule(urlModule)) {
+      throw SemanticError.create('SqliteVecStore: Node WASM loader modules are unavailable.');
+    }
     const wasmHref = import.meta.resolve('wa-sqlite/dist/wa-sqlite-async.wasm');
-    const wasmBinary = readFileSync(fileURLToPath(wasmHref));
+    const wasmBinary = fsModule.readFileSync(urlModule.fileURLToPath(wasmHref));
     return { 'wasmBinary': wasmBinary };
   }
 }

@@ -94,15 +94,15 @@ function isSeverity(value: string): value is Anomaly.Type['severity'] {
 }
 
 const SEVERITY_TEXT_CLASS: Record<Anomaly.Type['severity'], string> = {
-  'critical': 'text-[var(--severity-critical)]!',
-  'high': 'text-[var(--severity-high)]!',
-  'medium': 'text-[var(--severity-medium)]!'
+  'critical': '!text-[var(--severity-critical)]',
+  'high': '!text-[var(--severity-high)]',
+  'medium': '!text-[var(--severity-medium)]'
 };
 
 const SEVERITY_BADGE_CLASS: Record<Anomaly.Type['severity'], string> = {
-  'critical': 'type-value text-[var(--severity-critical)]! border-[var(--severity-critical)]/30',
-  'high': 'type-value text-[var(--severity-high)]! border-[var(--severity-high)]/30',
-  'medium': 'type-value text-[var(--severity-medium)]! border-[var(--severity-medium)]/30'
+  'critical': 'type-value !text-[var(--severity-critical)] border-[var(--severity-critical)]/30',
+  'high': 'type-value !text-[var(--severity-high)] border-[var(--severity-high)]/30',
+  'medium': 'type-value !text-[var(--severity-medium)] border-[var(--severity-medium)]/30'
 };
 
 type AnomalyRowProps = {
@@ -143,7 +143,7 @@ function AnomalyRow({ anomaly, dispatch, drilldownConfig, groupBy, pocket }: Ano
             type='button'
             variant='link'
             onClick={handleSelectPocket}
-            className='h-auto p-0 type-value font-semibold hover:text-[var(--primary)]!'
+            className='h-auto p-0 type-value font-semibold hover:!text-[var(--primary)]'
             title={`${anomaly.pocketId} — select pocket and fly to on map`}
           >
             {pocket !== undefined ? PocketLabel.format(pocket) : anomaly.pocketId}
@@ -153,7 +153,7 @@ function AnomalyRow({ anomaly, dispatch, drilldownConfig, groupBy, pocket }: Ano
           type='button'
           variant='link'
           onClick={handleExplain}
-          className='h-auto p-0 type-label hover:text-[var(--primary)]! hover:no-underline shrink-0'
+          className='h-auto p-0 type-label hover:!text-[var(--primary)] hover:no-underline shrink-0'
           title='Ask Myrm to explain this anomaly'
         >
           Explain

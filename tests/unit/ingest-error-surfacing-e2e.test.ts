@@ -16,6 +16,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
@@ -42,7 +43,7 @@ test('a CorefStage failure mid-batch surfaces a real ingest:error instead of han
     assert.ok(exp !== undefined, 'bundle must produce at least one file');
 
     const uploadId = 'coref-failure-injection';
-    const file = new File([exp.bytes], exp.filename, { 'type': exp.mimeType });
+    const file = new File([bytesBlobPart(exp.bytes)], exp.filename, { 'type': exp.mimeType });
 
     const outcome = await new Promise<{ 'kind': 'embed-complete' } | { 'kind': 'ingest-error'; 'msg': Protocol.IngestErrorMsgType }>((resolve, reject) => {
       const timer = setTimeout(() => {

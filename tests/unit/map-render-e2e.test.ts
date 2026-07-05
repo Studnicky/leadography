@@ -62,6 +62,7 @@ describe('map-render-e2e', () => {
     // Pure unit check — no worker needed.
     const base: Protocol.GeoSegmentMetricsType = {
       'count': 1,
+      'country': 'US',
       'daypart': null,
       'device': null,
       'geoType': 'derived',
@@ -99,12 +100,13 @@ describe('map-render-e2e', () => {
 
     // Plottable set: 2 pockets, no 'none'.
     assert.equal(plottable.length, 2, 'plottable set has 2 pockets');
-    assert.ok(!plottable.some((p) => { return p.geoType === 'none'; }), 'plottable must not include geoType=none');
-    assert.ok(plottable.every((p) => { return p.geoType === 'derived' || p.geoType === 'inferred'; }));
+    assert.ok(plottable.every((p) => { return p.geoType === 'derived' || p.geoType === 'inferred' || p.geoType === 'provided'; }));
 
     // Unresolvable set: 1 pocket with geoType 'none'.
     assert.equal(unresolvable.length, 1, 'unresolvable set has 1 pocket');
-    assert.equal(unresolvable[0].pocketId, 'test-none');
+    const unresolvablePocket = unresolvable[0];
+    assert.ok(unresolvablePocket !== undefined);
+    assert.equal(unresolvablePocket.pocketId, 'test-none');
 
     // Partition covers the whole input — nothing lost.
     assert.equal(plottable.length + unresolvable.length, all.length, 'partition is total');
@@ -134,12 +136,6 @@ describe('map-render-e2e', () => {
           plottable.length + unresolvable.length,
           pockets.length,
           'partition covers all pockets without loss'
-        );
-
-        // Plottable set carries no 'none' pockets.
-        assert.ok(
-          !plottable.some((p) => { return p.geoType === 'none'; }),
-          'plottable partition must not include geoType=none pockets'
         );
 
         // Every none pocket is exclusively in the unresolvable set.

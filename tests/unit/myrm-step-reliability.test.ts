@@ -40,8 +40,15 @@ const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
 
 /** An LlmClientInterface that always resolves with the given raw text content. */
 function makeTextLlm(content: string): LlmClientInterface {
+  return makeSequenceLlm([content]);
+}
+
+function makeSequenceLlm(contents: readonly string[]): LlmClientInterface {
+  let index = 0;
   return {
     'chat': (): Promise<ChatResponseType> => {
+      const content = contents[Math.min(index, contents.length - 1)] ?? '';
+      index += 1;
       const response: ChatResponseType = {
         'finishReason': 'stop',
         'message': { 'content': content, 'variant': 'text' },
@@ -55,6 +62,7 @@ function makeTextLlm(content: string): LlmClientInterface {
 function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
     'count': 10,
+    'country': 'US',
     'daypart': null,
     'device': null,
     'geoType': 'derived',
@@ -273,5 +281,33 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
     assert.match(result.answer, /couldn't find anything relevant/);
     assert.match(result.answer, /Configure an LLM backend/);
     assert.equal(result.events.length, 0);
+  });
+
+  it('answers with backend action success copy without fallback caveat copy after a successful backend command', async () => {
+    const action = {
+      'step': { 'args': { 'backend': 'none' }, 'capability': 'set-llm-backend', 'type': 'action' },
+      'thought': 'Disable the backend as requested.'
+    };
+    const degradedFinal = { 'action': null, 'final': null, 'thought': 'stuck' };
+    const llm = makeSequenceLlm([JSON.stringify(action), JSON.stringify(degradedFinal)]);
+    const queryClient = makeSemanticQueryClientStub([]);
+    const agent = MyrmAgent.build({ 'llm': llm, 'queryClient': queryClient });
+    const result = await agent.run({
+      'anomalies': [],
+      'config': ConfigEntity.CONFIG_DEFAULTS,
+      'conversation': [],
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
+      'pockets': [makePocket()],
+      'question': 'turn off the llm'
+    });
+
+    assert.equal(result.answer, 'I disabled the LLM backend.');
+    assert.doesNotMatch(result.answer, /Configure an LLM backend/);
+    assert.doesNotMatch(result.answer, /bigger brain/);
+    assert.deepEqual(result.events.map(e => { return e.type; }), ['SET_LLM_BACKEND']);
   });
 });

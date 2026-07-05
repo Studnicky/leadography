@@ -24,7 +24,6 @@ import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js';
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
-import { StreamDownload } from '../io/StreamDownload.js';
 import { AppMachine } from '../machine/AppMachine.js';
 import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
@@ -385,6 +384,7 @@ export class AppRuntime {
         this._worker.send(effect.message);
       },
       'streamDownload': async (effect) => {
+        const { StreamDownload } = await import('../io/StreamDownload.js');
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });
         for (const item of plan) {

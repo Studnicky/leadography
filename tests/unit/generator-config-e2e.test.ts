@@ -23,8 +23,10 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
+import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
@@ -38,19 +40,28 @@ import { runIngest } from '../../src/orchestration/runIngest.js';
 async function bundleIngest(opts: {
   readonly blankFillRate?: number;
   readonly count: number;
-  readonly platforms?: readonly import('../../src/generators/types/PlatformId.js').PlatformId.Type[];
+  readonly platforms?: readonly PlatformId.Type[];
   readonly seed: number;
   readonly targetCountry?: string;
 }): Promise<ReturnType<typeof runIngest> extends Promise<infer R> ? R : never> {
-  const bundle = await Generators.generateBundle({
+  const generatorInput: {
+    readonly options: {
+      readonly blankFillRate?: number;
+      readonly count: number;
+      readonly seed: number;
+      readonly targetCountry?: string;
+    };
+    readonly platforms?: readonly PlatformId.Type[];
+  } = {
     'options': {
-      'blankFillRate': opts.blankFillRate,
       'count': opts.count,
       'seed': opts.seed,
-      'targetCountry': opts.targetCountry
+      ...(opts.blankFillRate !== undefined ? { 'blankFillRate': opts.blankFillRate } : {}),
+      ...(opts.targetCountry !== undefined ? { 'targetCountry': opts.targetCountry } : {})
     },
-    'platforms': opts.platforms
-  });
+    ...(opts.platforms !== undefined ? { 'platforms': opts.platforms } : {})
+  };
+  const bundle = await Generators.generateBundle(generatorInput);
 
   const sources: SourcePayload.Type[] = bundle.map((exp) => ({
     'fileId': `${exp.platform}-cfg-e2e-${opts.seed}`,
@@ -58,7 +69,7 @@ async function bundleIngest(opts: {
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 

@@ -247,7 +247,7 @@ function RejectEntry({ row }: RejectEntryPropsType): React.JSX.Element {
         <p className='text-[12px] font-medium text-[var(--foreground)]'>
           Row #{row.rowIndex}
         </p>
-        <p className='type-value text-[var(--foreground-faint)]! shrink-0'>{row.uploadId}</p>
+        <p className='type-value !text-[var(--foreground-faint)] shrink-0'>{row.uploadId}</p>
       </div>
       <p className='type-label mb-1'>{row.reason}</p>
       {fields.length > 0 && (

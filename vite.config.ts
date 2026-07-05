@@ -3,10 +3,21 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const LUMA_WEBGL_MODULE = '/node_modules/@luma.gl/webgl/'
+
 export default defineConfig({
   base: './',
   build: {
     outDir: 'dist',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes(LUMA_WEBGL_MODULE)) {
+            return 'luma-webgl'
+          }
+        },
+      },
+    },
     target: 'es2020',
   },
   // Comunica (and other node-targeted deps pulled into the worker) reference the

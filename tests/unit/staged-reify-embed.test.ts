@@ -21,6 +21,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { DagServices } from '../../src/dags/services/DagServices.js';
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
@@ -121,7 +122,7 @@ describe('staged reify+embed — parameterized scenario×batchSize loop', () => 
           'formatHint': exp.format as SourcePayload.FormatHintType,
           'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
           'sizeBytes': exp.bytes.byteLength,
-          'source': new Blob([exp.bytes]),
+          'source': new Blob([bytesBlobPart(exp.bytes)]),
           'uploadedAt': Date.now()
         }));
 

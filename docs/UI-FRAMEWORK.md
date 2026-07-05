@@ -6,7 +6,7 @@
 > driving every surface — chrome, map, charts, drilldown, Myrm — from one
 > user-selectable seed palette.
 >
-> **Build standard:** the UI is fully built on the kit's framework (React 19 + Vite +
+> **Build standard:** the UI is fully built on the kit's framework (React + Vite +
 > Tailwind v4 + shadcn/ui primitives, the `shadcn-admin` kit as the template base). The
 > presentational layer is the *view of an existing reducer* — every component is a pure
 > projection of `AppState`, every interaction is one `dispatch(event)`. The FSM dispatch
@@ -14,22 +14,21 @@
 > semantics, it only swaps and extends the view layer. Color is a derived artifact of
 > state: one iridis engine run produces the palette every surface reads.
 
-> **Current state (Wave 3 starting).** Waves 1 and 2 are complete. Tailwind v4,
-> `@tailwindcss/vite`, all Radix UI primitives, cva, clsx, tailwind-merge, lucide-react,
-> cmdk, `@tanstack/react-table`, recharts, react-hook-form, and zod are installed.
-> `src/app/ui/` holds 19 vendored shadcn primitives (one-public-symbol reconciled).
-> `src/app/lib/utils.ts` provides `cn`. `src/app/react/controlled.ts` provides the
-> TanStack Table adapter. `AppState` carries `theme`, `palette`, `ui.{sidebarOpen,
-> commandOpen, bottomTab}`, and `tableViews`; `AppEvent` carries `SET_THEME`,
-> `PALETTE_DERIVED`, `SET_SIDEBAR`, `SET_COMMAND_OPEN`, `SET_BOTTOM_TAB`, and
-> `TABLE_VIEW_CHANGED`; `AppMachine` has reducers for all of them. `AppRuntime` fires the
-> initial `SET_THEME` on startup; `derivePalette`/`applyCssVars` effects are handled.
-> `LeadoLayerFactory` reads every color from `palette.rgba` by token name (fallbacks for
-> the null-palette window); `LeadoMap` DOM surfaces use CSS custom properties. The role
-> schema includes all map and heat-ramp tokens plus `map-drilldown-scope` and `map-trips`.
-> All 21 panels in `src/app/panels/` remain bare semantic HTML — the restyle to shadcn
-> primitives is Wave 3. `DrilldownPanel` is a bespoke recursive execution tree, owned
-> by the left-rail Drilldown surface (§4.4).
+> **Current document status.** This file is under DOC-2 reconciliation in
+> [REMEDIATION](./REMEDIATION.md). The current live app already uses Tailwind v4,
+> Radix/shadcn-style wrappers, lucide-react, `cmdk`, TanStack Table, Recharts,
+> react-hook-form, and zod. `src/app/ui/` contains the live primitive inventory;
+> `src/app/lib/cn.ts` provides `cn`; `src/app/react/tableView.ts` provides the table
+> adapter. Shared app templates include `BottomPanelLayout`, `PanelHeader`,
+> `PanelUtilityBox`, `SummaryBadgeList`, `MapOverlayControl`, shared chart components,
+> and the drilldown-driven drawer/rail surfaces. The live state contract is
+> `src/app/machine/AppStateType.ts`, `AppEvent.ts`, `AppMachine.ts`,
+> `BottomTabType.ts`, `MapLayerVisibilityType.ts`, `GeohashLodVisibilityType.ts`, and
+> `TableViewStateType.ts`. This document must not be used as authority for stale
+> fields such as `ui.sidebarOpen`/`ui.commandOpen` or events such as `SET_SIDEBAR` /
+> `SET_COMMAND_OPEN`. The theme contract is direct seed/color selection through
+> `ColorSeedPicker` and iridis-derived roles; preset scheme labels are not part of the
+> current product contract.
 
 ## 1. Stance
 
@@ -76,41 +75,32 @@ worker with `useQueryClient()`. The framework swap touches **only** the JSX a pa
 returns. The hooks, the reducer map, the effect interpreter, and the worker protocol are
 untouched.
 
-### 2.1 Additive extensions (only additions, no breaking changes)
+### 2.1 State/event guidance
 
-Adopting the framework and theming requires new state and events — all **additive**, in
-the same shape as the existing union:
+The table below is framework guidance and needs DOC-2 reconciliation against the live
+types before implementation. Current code owns the contract in `src/app/machine/*`; the
+active event set includes direct color seed/theme selection, bottom-tab navigation,
+drilldown reset/run, timeline seek, layer visibility, geohash LOD, table-view changes,
+and Myrm explanation actions.
 
-**`AppState` additions**
+Current implementation policy:
 
-| Field | Type | Purpose |
-|---|---|---|
-| `theme` | `{ mode: 'dark' \| 'light'; schema: 'leadography'; seeds: string[] }` | The user's palette selection. `schema` is canonicalized; direct hex seeds drive variation. |
-| `palette` | `PaletteArtifact \| null` | Derived palette (see §5.3): `{ cssVars, map, rgba }`. `null` until first derivation. |
-| `ui.sidebarOpen` | `boolean` | Left-rail open state (replaces `SidebarProvider` internal state). |
-| `ui.commandOpen` | `boolean` | ⌘K palette open state (replaces `SearchProvider`). |
-| `ui.bottomTab` | `'pockets' \| 'insights' \| 'rejects' \| 'data-gaps' \| 'anomalies' \| 'experiments' \| 'tuning'` | Active bottom tab. Drilldown is left-rail only. |
-| `tableViews` | `Record<string, TableViewState>` | Per-table sorting/filters/pagination/selection/expansion, keyed by table id (drilldown, rejects, anomalies, …). Makes tables controlled (§4.4). |
+- Theme state is direct seed/color state plus an iridis-derived palette artifact. Product
+  UI uses `ColorSeedPicker`; preset scheme labels are not part of the contract.
+- Bottom drawer navigation uses the live bottom-tab state and event types in
+  `BottomTabType.ts` and `AppEvent.ts`.
+- Table state is controlled through `TableViewStateType.ts`,
+  `src/app/react/tableView.ts`, and `TABLE_VIEW_CHANGED`.
+- Drilldown is the single filter/group/sort control plane. Reset, run, shared filter,
+  date-window, tier, country, map, graph, chart, table, and Myrm interactions drive the
+  drilldown FSM instead of local surface filters.
+- Timeline playback uses FSM events such as `SEEK`; map/globe projection toggles use
+  `SET_LAYER_VISIBILITY` and `SET_GEOHASH_LOD`.
+- Myrm-visible explainability uses `MYRM_EXPLAIN` and the reasoning panel rather than a
+  separate command-palette state contract.
 
-**`AppEvent` additions** (discriminated on `type`, exact-optional typing as the rest)
-
-| Event | Payload | Reducer behavior |
-|---|---|---|
-| `SET_THEME` | `{ mode; seeds?; seed? }` | Store canonical `leadography` theme seeds; emit `derivePalette` effect. |
-| `PALETTE_DERIVED` | `{ palette: PaletteArtifact }` | Store `palette`; emit `applyCssVars` effect. |
-| `SET_SIDEBAR` | `{ open }` | `ui.sidebarOpen = open`. |
-| `SET_COMMAND_OPEN` | `{ open }` | `ui.commandOpen = open`. |
-| `SET_BOTTOM_TAB` | `{ tab }` | `ui.bottomTab = tab`. |
-| `TABLE_VIEW_CHANGED` | `{ id; patch: Partial<TableViewState> }` | Merge `patch` into `tableViews[id]`. One event serves every table (§4.4). |
-
-**`AppEffect` additions**
-
-| Effect | Handler (in `AppRuntime` interpreter) |
-|---|---|
-| `derivePalette` | Run the iridis engine singleton (§5); on completion `dispatch(PALETTE_DERIVED)`. Async I/O lives here, never in a reducer. |
-| `applyCssVars` | Write `palette.cssVars` to `document.documentElement` via a `<style>` element. The one DOM write, descriptor-driven. |
-
-Reducers stay pure: `SET_THEME` returns `{ state: { ...state, theme }, effects: [{ variant: 'derivePalette', … }] }`. The engine call and the DOM write are effects, consistent with how `sendWorker`/`composeNarrative` already work.
+Reducers stay pure and effects stay descriptor-driven, consistent with existing
+`sendWorker`, palette, persistence, and narration effects.
 
 ## 3. Anti-callback-hell & anti-mess rules
 
@@ -130,7 +120,7 @@ sprawl or handler tangles. They are enforced in review.
   *updater* (value or `prev => next`). A single helper resolves it against current state
   and dispatches one event — reused by every table, written once:
   ```ts
-  // src/app/react/controlled.ts
+  // src/app/react/tableView.ts
   export const tableView = (id: string, slice: TableViewState, dispatch: Dispatch) => ({
     state: slice,
     onSortingChange:       (u: Updater<SortingState>)      => dispatch({ type: 'TABLE_VIEW_CHANGED', id, patch: { sorting:       resolve(u, slice.sorting) } }),
@@ -160,23 +150,22 @@ sprawl or handler tangles. They are enforced in review.
 ## 4. Component-by-component map
 
 Each panel keeps its file under `src/app/panels/` (or `map/`), keeps its `useAppState` /
-`useDispatch` / `useQueryClient` wiring, and swaps its JSX to shadcn primitives. "Reads"
-= `AppState` fields consumed; "Emits" = `AppEvent`s dispatched; "RPC" = `queryClient`
-calls. Kit sources are under `_kit-shadcn-admin/src`.
+`useDispatch` / `useQueryClient` wiring, and renders through shared primitives and
+templates. "Reads" means live `AppState` fields consumed; "Emits" means live
+`AppEvent`s dispatched; "RPC" means `queryClient` calls. The component map is reconciled
+incrementally through DOC-2; live source wins when this table lags.
 
 ### 4.1 App shell
 
-| Surface | Kit primitives used | Reads | Emits |
+| Surface | Shared primitives/templates | Reads | Emits |
 |---|---|---|---|
-| **App shell / 3-column + bottom** | `ui/sidebar` (controlled), `layout/header`, `ui/tabs`, a styled right `aside` | `ui.sidebarOpen`, `ui.bottomTab`, `variant` | `SET_SIDEBAR`, `SET_BOTTOM_TAB` |
-| **Header** | `layout/header`, theme picker (§4.5), ⌘K trigger | `theme`, `stage` | `SET_COMMAND_OPEN` |
-| **Command palette (⌘K)** | `ui/command` (cmdk), `command-menu` shape | `ui.commandOpen`, command list (data) | `SET_COMMAND_OPEN`, any `AppEvent` from the command list ([UI-8]) |
+| **App shell / rails / bottom drawer** | Responsive shell, scroll shell, tabs, rail section, bottom-panel templates | stage, bottom tab, map mode, palette, projection state | bottom-tab, drilldown, stage, map/graph, theme, and table events from live `AppEvent.ts` |
+| **Theme controls** | `ColorSeedPicker`, Button, Tooltip, popover/select primitives where used | direct seed/color state, palette artifact | theme/color seed events through the FSM |
+| **Command/search surfaces** | `cmdk`/command primitives only where backed by live state | command data from app state or worker queries | dispatchable app events; no separate hidden command-open contract |
 
-The kit is a single-sidebar dashboard; leadography is three columns + bottom tabs. We use
-the kit's **primitives** (`Sidebar`, `Header`, `Tabs`, `ScrollArea`) but compose the
-existing layout from `App.tsx`. The left rail is the kit `Sidebar` driven controlled from
-`ui.sidebarOpen`; the right rail is a plain styled `aside` (not a second kit sidebar); the
-bottom is `Tabs` bound to `ui.bottomTab`.
+The shell is a three-column work surface plus bottom drawer. Shared primitives are used
+where they fit, but app shell state remains in the live FSM types and not in an imported
+dashboard provider.
 
 ### 4.2 Left rail (ingest)
 
@@ -386,33 +375,28 @@ Add: `tailwindcss` + `@tailwindcss/vite`, `@radix-ui/*` (per the kit's `package.
 `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`, `cmdk`,
 `@tanstack/react-table`, `recharts`, `react-hook-form`, `@hookform/resolvers`, `zod`;
 and `@studnicky/iridis`, `@studnicky/iridis-stylesheet`, `@studnicky/iridis-contrast`.
-`@tanstack/react-router` and `zustand` from the kit are **not** adopted (the FSM is the
-router-less SPA's state; navigation is `ui.*` state). React 18.3 → 19 is a minor bump;
-verify deck.gl 9.2's React peer range before merging.
+`@tanstack/react-router` and `zustand` from the kit are **not** adopted. The FSM is the
+router-less SPA state, and navigation remains explicit app state/events.
 
 ## 7. Build order (sprout-and-swap)
 
-Per the house sprout-then-swap discipline — build beside the old, swap the orchestrator
-last, tree green at every step.
+Per the implementation plan, shared substrate lands before surface adoption:
 
-- **Wave 1 — substrate. ✓ Complete.**
-  Tailwind v4 + shadcn primitives in `src/app/ui/` (one-public-symbol reconciled).
-  `src/app/lib/utils.ts` (`cn`). `src/app/react/controlled.ts` (TanStack table adapter).
-  `AppState`/`AppEvent`/`AppEffect`/`AppMachine` extended with `theme`, `palette`,
-  `ui.*`, `tableViews`, and all new events + reducers. `AppRuntime` fires initial
-  `SET_THEME`; `derivePalette`/`applyCssVars` effects handled. Both typechecks and
-  `vite build` green throughout.
-- **Wave 2 — shared core. ✓ Complete.**
-  `LeadoLayerFactory` reads all colors from `palette.rgba` by token name; fallbacks
-  cover the null-palette startup window. `LeadoMap` DOM styles use CSS custom
-  properties. Role schema extended with `map-drilldown-scope` and `map-trips`.
-- **Wave 3 — swap panels (parallel by disjoint files).** Rebuild each panel's JSX on
-  shadcn primitives, panel by panel; each keeps its hooks. Tables adopt the controlled
-  adapter. Myrm adopts the chat layout. Add `ThemePanel` and the ⌘K command list.
-- **Wave 4 — swap the shell.** Replace `App.tsx`'s layout with the kit shell primitives
-  (controlled sidebar, header, tabs). Remove the kit's `ThemeProvider`/`SearchProvider`/
-  `layout-provider`/`font-provider` — their state is now `AppState`. Remove inline
-  `React.CSSProperties` styles.
+- **Wave 0 — inventory.** Build the UI remediation matrix and assign every active
+  finding to one implementation owner.
+- **Wave 1 — primitives/tokens.** Harden `src/app/ui/**`, responsive geometry,
+  palette roles, motion, stacking, and portal/theme inheritance.
+- **Wave 2 — state/data/vocabulary.** Align table-view ownership, drilldown data
+  projections, taxonomy labels, and dispatch adapters.
+- **Wave 3 — shell/forms/panels.** Normalize the responsive shell, rails, bottom drawer,
+  panel templates, and property/field/range controls.
+- **Wave 4 — surface adoption.** Apply shared templates across left rail, insights,
+  analytics panels, drilldown, map, graph, Myrm, imports, exports, and timeline.
+- **Wave 5 — reconciliation.** Run integration cleanup, documentation reconciliation,
+  and browser acceptance.
+
+The older adoption waves are historical; current work follows
+[UI-REMEDIATION-IMPLEMENTATION](./UI-REMEDIATION-IMPLEMENTATION.md).
 
 Definition of done per wave: owned files only, both typechecks + `vite build` green, lint
 clean, behavioral tests for new reducers/effects, no callback that is not a dispatch sink.
@@ -426,7 +410,7 @@ shadcn source violates two λ rules; reconcile, do not exempt:
   move shared `cva` declarations to a single `ui/variants.ts`; keep one public component
   per file.
 - **No wrapper helpers around module methods.** `cn()` is the sanctioned exception (it is
-  the framework's idiom, used pervasively); keep it as the single utility in `lib/utils`.
+  the framework's idiom, used pervasively); keep it as the single utility in `lib/cn.ts`.
   Do not add further wrappers around Radix/TanStack methods — use them directly.
 
 Tailwind/`cva` variant maps are declarative configuration, not control-flow callbacks, and

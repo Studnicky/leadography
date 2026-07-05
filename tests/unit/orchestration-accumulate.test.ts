@@ -30,6 +30,7 @@
 
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
@@ -75,7 +76,7 @@ function sourcesFromBundle(
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 }

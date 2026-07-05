@@ -32,12 +32,16 @@ It reflects the live tree and the checks I have already run.
   sandboxPolicy`.
 - `npm run typecheck` passes.
 - `npm run typecheck:app` passes.
-- `npx litany lint` passes.
+- `npx litany lint` passes in the last full local gate.
 - Focused drilldown projection/shared-filter/tier/group/Myrm-router regression
   tests pass: 93/93.
 - Focused Myrm/control-plane regression tests pass: 166/166.
-- `npm test` passes: 1156/1156 across 132 suites.
-- `npm run build` passes with the documented Vite bundle warnings.
+- Focused Myrm end-to-end regression tests pass: 91/91.
+- Focused hydrate/drilldown tests pass: 122/122.
+- Focused Myrm/browser-smoke tests pass: 29/29.
+- Persistence/theme/onboarding/Myrm-memory tests pass: 60/60.
+- `npm run build` passes with the accepted oversized-chunk warning documented in
+  `BUILD-WARNINGS.md`.
 
 ## Current behavior
 
@@ -65,12 +69,21 @@ It reflects the live tree and the checks I have already run.
 
 ## Open issues
 
-- The live browser still shows a React ref warning in the map overlay control path.
-- The worker still logs an N3 load error on the current data set.
-- The current UI still has broad, unrelated WIP changes in the tree; this handoff only covers the drilldown-centered state.
+- The map-overlay React ref warning is closed in a fresh browser load; the shared
+  trigger wrappers use `React.forwardRef`.
+- Clean demo ingest reaches `Index ready`, 966 pockets, 3,403 mapped leads, 3,464
+  retained records, 47 available fields, 47 recommended groups, and exact-value filter
+  controls in the left-rail Drilldown panel.
+- Persisted graph hydrate parses RDF-star writer output and worker snapshots expire
+  after 24 hours. Live browser reload still needs re-drive to confirm the left-rail
+  Drilldown panel repopulates from the restored graph.
+- The Config panel renders the effective initial LLM backend (`WebLLM`) with its switch
+  checked. Myrm applies a black/red theme request through direct color seeds and returns
+  direct success copy for successful deterministic actions.
+- `npm run typecheck:tests` covers the test tree and passes.
 
 ## Next steps
 
-1. Remove the remaining runtime warning in the map overlay control path.
-2. Trace the worker N3 load error against the current sample data.
-3. Re-run the browser check after the next edit set and confirm the page still loads cleanly.
+1. Re-drive persisted reload and exact-value filter interaction after the UI layout worktree lands.
+2. Continue browser acceptance across graph, timeline, theme, Myrm commands, and responsive widths.
+3. Configure the release remote/Pages deploy path before the final push.

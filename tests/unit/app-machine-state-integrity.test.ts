@@ -39,6 +39,7 @@ import { shallowEqual } from '../../src/app/react/shallowEqual.js';
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Protocol.GeoSegmentMetricsType {
   return {
     'count': 10,
+    'country': 'US',
     'daypart': null,
     'device': null,
     'geoType': 'derived',
@@ -189,7 +190,7 @@ test('DRILLDOWN_RESULT syncs the drilldownConfig to the discovered grouping whil
   }).state;
 
   const payload = makeDrilldownPayload({
-    'counters': { 'totalCount': 3, 'retainedCount': 3, 'rootCount': 1 },
+    'counters': { 'approvedCount': 0, 'clickCount': 0, 'leadCount': 0, 'postbackCount': 0, 'rejectedCount': 0, 'revenue': 0, 'spend': 0, 'totalCount': 3 },
     'recordCount': 3,
     'scope': DrilldownScope.all()
   });
@@ -618,7 +619,7 @@ test('askStatus: ASK_SEMANTIC → loading, SEMANTIC_RESULT → ready, QUERY_ERRO
   state = machine.reduce(state, { 'queryId': 'ask-q1', 'queryText': 'top platforms', 'topK': undefined, 'type': 'ASK_SEMANTIC' }).state;
   assert.deepEqual(state.askStatus, { 'queryId': 'ask-q1', 'status': 'loading' });
 
-  state = machine.reduce(state, { 'hits': [{ 'embeddingText': undefined, 'id': 'rec-1', 'score': 0.9 }], 'queryId': 'ask-q1', 'type': 'SEMANTIC_RESULT' }).state;
+  state = machine.reduce(state, { 'hits': [{ 'embeddingText': undefined, 'id': 'rec-1', 'lat': undefined, 'lng': undefined, 'pocketId': undefined, 'score': 0.9 }], 'queryId': 'ask-q1', 'type': 'SEMANTIC_RESULT' }).state;
   assert.deepEqual(state.askStatus, { 'status': 'ready' });
   assert.equal(state.askHits.length, 1);
 

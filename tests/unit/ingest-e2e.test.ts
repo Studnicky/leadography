@@ -18,6 +18,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import MiniSearch from 'minisearch';
 
@@ -96,7 +97,7 @@ async function runScenarioIngest(options: {
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 
@@ -261,7 +262,7 @@ for (const sc of SCENARIOS) {
       'formatHint': exp.format as SourcePayload.FormatHintType,
       'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
       'sizeBytes': exp.bytes.byteLength,
-      'source': new Blob([exp.bytes]),
+      'source': new Blob([bytesBlobPart(exp.bytes)]),
       'uploadedAt': Date.now()
     }));
 
@@ -574,7 +575,7 @@ test('evidence pocket coords — CountryCentroid resolves non-zero WGS-84 for US
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 

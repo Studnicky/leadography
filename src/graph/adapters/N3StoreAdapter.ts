@@ -18,12 +18,12 @@
  * @module
  */
 
-import type { Quad, Quad_Graph } from '@rdfjs/types';
+import type { Quad_Graph } from '@rdfjs/types';
 
 import { QueryEngine } from '@comunica/query-sparql-rdfjs';
 import { BaseError } from '@studnicky/errors';
 import { LogFault, Logger } from '@studnicky/logger';
-import { DataFactory, Parser, Store } from 'n3';
+import { DataFactory, Parser, type Quad, Store } from 'n3';
 
 import type {
   GraphStoreAdapterInterface,
@@ -38,11 +38,106 @@ import { GraphError } from '../errors/GraphError.js';
 const engine = new QueryEngine();
 
 const EMPTY_TRIPLES: readonly RdfTripleType[] = [];
+const RDF_STAR_QUAD_TOKEN = '<<(';
+const RDF_STAR_SUBJECT_ERROR = 'Disallowed triple term as subject';
+const TERM_PARSE_SUBJECT = '<urn:leadography:graph:term-parser:subject>';
+const TERM_PARSE_PREDICATE = '<urn:leadography:graph:term-parser:predicate>';
 
 /** Composite key joining a predicate and object value for the predicate+object index. */
 function predicateObjectKey(predicateValue: string, objectValue: string): string {
   const result = `${predicateValue} ${objectValue}`;
   return result;
+}
+
+function graphTermFrom(term: Quad['object'], lineNumber: number): Quad_Graph {
+  if (term.termType === 'NamedNode' || term.termType === 'BlankNode') {
+    return term;
+  }
+  throw GraphError.create(`N3StoreAdapter RDF-star graph restore failed: invalid graph term ${term.termType} on line ${lineNumber}`);
+}
+
+class Term {
+  static parse(termText: string, lineNumber: number): Quad['object'] {
+    const parsed = new Parser({ 'format': 'N3' }).parse(`${TERM_PARSE_SUBJECT} ${TERM_PARSE_PREDICATE} ${termText} .`);
+    const [quad] = parsed;
+    if (quad === undefined || parsed.length !== 1) {
+      throw GraphError.create(`N3StoreAdapter RDF-star graph restore failed: invalid term on line ${lineNumber}`);
+    }
+    return quad.object;
+  }
+}
+
+class N3Triple {
+  static parse(statement: string): Quad[] {
+    const result = new Parser({ 'format': 'N3' }).parse(statement);
+    return result;
+  }
+}
+
+function stripTrailingDot(line: string, lineNumber: number): string {
+  if (!line.endsWith('.')) {
+    throw GraphError.create(`N3StoreAdapter RDF-star graph restore failed: expected statement terminator on line ${lineNumber}`);
+  }
+  return line.slice(0, -1).trimEnd();
+}
+
+class RdfStarWriterLine {
+  static parse(line: string, lineNumber: number): Quad {
+    try {
+      const defaultGraphQuads = N3Triple.parse(line);
+      const [quad] = defaultGraphQuads;
+      if (quad !== undefined && defaultGraphQuads.length === 1) {
+        return quad;
+      }
+    }
+    catch {
+      // Named-graph RDF-star lines are recovered below by parsing the graph term separately.
+    }
+
+    const body = stripTrailingDot(line, lineNumber);
+    const graphStart = body.lastIndexOf(' ');
+    if (graphStart === -1) {
+      throw GraphError.create(`N3StoreAdapter RDF-star graph restore failed: missing graph term on line ${lineNumber}`);
+    }
+
+    const tripleText = body.slice(0, graphStart);
+    const graphText = body.slice(graphStart + 1);
+    const parsed = N3Triple.parse(`${tripleText} .`);
+    const [quad] = parsed;
+    if (quad === undefined || parsed.length !== 1) {
+      throw GraphError.create(`N3StoreAdapter RDF-star graph restore failed: invalid triple on line ${lineNumber}`);
+    }
+
+    return DataFactory.quad(quad.subject, quad.predicate, quad.object, graphTermFrom(Term.parse(graphText, lineNumber), lineNumber));
+  }
+}
+
+class WriterNQuadsWithRdfStar {
+  static parse(payload: string): Quad[] {
+    const nQuadsLines: string[] = [];
+    const rdfStarQuads: Quad[] = [];
+    const lines = payload.split(/\r?\n/);
+
+    for (const [index, rawLine] of lines.entries()) {
+      const line = rawLine.trim();
+      if (line.length === 0) {
+        continue;
+      }
+      if (line.includes(RDF_STAR_QUAD_TOKEN)) {
+        rdfStarQuads.push(RdfStarWriterLine.parse(line, index + 1));
+      }
+      else {
+        nQuadsLines.push(line);
+      }
+    }
+
+    if (nQuadsLines.length === 0) {
+      return rdfStarQuads;
+    }
+
+    const nQuads = new Parser({ 'format': 'N-Quads' }).parse(`${nQuadsLines.join('\n')}\n`);
+    return [...nQuads, ...rdfStarQuads];
+  }
 }
 
 /** Builds the `RdfTripleType` shape stored in `TripleIndex` and returned by `getTriples`. */
@@ -296,6 +391,38 @@ export class N3StoreAdapter implements GraphStoreAdapterInterface {
       return { 'data': null, 'error': null, 'operationCount': quads.length, 'success': true };
     }
     catch (err: unknown) {
+      if (
+        BaseError.toMessage(err).includes(RDF_STAR_SUBJECT_ERROR)
+        && payload.includes(RDF_STAR_QUAD_TOKEN)
+      ) {
+        try {
+          const quads = WriterNQuadsWithRdfStar.parse(payload);
+          this.store.addQuads(quads);
+          for (const quad of quads) {
+            this.index.add(quad.graph.value, IndexedTriple.to(quad.subject, quad.predicate, quad.object, quad.graph));
+          }
+          return { 'data': null, 'error': null, 'operationCount': quads.length, 'success': true };
+        }
+        catch (fallbackErr: unknown) {
+          const normalizedFallbackError = fallbackErr instanceof GraphError
+            ? fallbackErr
+            : GraphError.create(
+              `N3StoreAdapter loadNQuads RDF-star recovery failed: ${BaseError.toMessage(fallbackErr)}`,
+              fallbackErr instanceof Error ? { 'cause': fallbackErr } : undefined
+            );
+          this.log.error(
+            LogFault.create()
+              .component('N3StoreAdapter')
+              .operation('loadNQuads')
+              .status('failed')
+              .name(normalizedFallbackError.name)
+              .message('N3StoreAdapter loadNQuads RDF-star recovery exception')
+              .context({ 'error': normalizedFallbackError.message })
+              .build()
+          );
+          return { 'data': null, 'error': normalizedFallbackError, 'operationCount': 0, 'success': false };
+        }
+      }
       const normalizedError = err instanceof GraphError
         ? err
         : GraphError.create(

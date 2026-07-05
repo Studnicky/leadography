@@ -4,6 +4,7 @@
  * @module
  */
 
+import type { AppEventType } from '../app/machine/AppEvent.js';
 import type { MyrmMemoryEventType, MyrmMemoryReasoningType, MyrmMemoryType } from './MyrmMemoryType.js';
 import type { MyrmTranscriptEntryType } from './MyrmTranscriptEntry.js';
 import type { MyrmTurnType } from './MyrmTurn.js';
@@ -13,10 +14,6 @@ const MIN_MAX_ENTRIES = 1;
 const MAX_MAX_ENTRIES = 20;
 const MAX_TEXT_LENGTH = 500;
 const EVENT_FIELD_LIMIT = 6;
-
-type TypedEventType = {
-  readonly 'type': string;
-};
 
 function _isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -82,7 +79,7 @@ function _formatScalar(key: string, value: unknown): string | null {
   return null;
 }
 
-function _eventSummary(event: TypedEventType): string {
+function _eventSummary(event: AppEventType): string {
   const parts: string[] = [];
   if (_isRecord(event)) {
     for (const [key, value] of Object.entries(event)) {
@@ -216,7 +213,7 @@ export class MyrmMemory {
   }
 
   static rememberRun(memory: MyrmMemoryType, input: {
-    readonly 'events': readonly TypedEventType[];
+    readonly 'events': readonly AppEventType[];
     readonly 'transcript': readonly MyrmTranscriptEntryType[];
     readonly 'turns': readonly MyrmTurnType[];
   }): MyrmMemoryType {

@@ -128,8 +128,12 @@ describe('F-U-6: AAA (7:1) contrast is the enforced floor for every text-bearing
       'runtime': { 'framing': 'light' }
     });
 
-    const darkBg = darkState.roles.background.oklch.l;
-    const lightBg = lightState.roles.background.oklch.l;
+    const darkBackground = darkState.roles['background'];
+    const lightBackground = lightState.roles['background'];
+    assert.ok(darkBackground !== undefined);
+    assert.ok(lightBackground !== undefined);
+    const darkBg = darkBackground.oklch.l;
+    const lightBg = lightBackground.oklch.l;
     assert.ok(
       Math.abs(darkBg - lightBg) > 0.3,
       `expected dark (${darkBg.toFixed(3)}) and light (${lightBg.toFixed(3)}) background lightness to differ substantially, not resolve near-identically`
@@ -159,7 +163,10 @@ describe('F-U-6: AAA (7:1) contrast is the enforced floor for every text-bearing
 
     for (let i = 0; i < hues.length; i += 1) {
       for (let j = i + 1; j < hues.length; j += 1) {
-        const distance = hueDistance(hues[i], hues[j]);
+        const a = hues[i];
+        const b = hues[j];
+        assert.ok(a !== undefined && b !== undefined);
+        const distance = hueDistance(a, b);
         assert.ok(
           distance >= 30,
           `expected tier anchors "${anchors[i]}" and "${anchors[j]}" to stay hue-distinguishable, got ${distance.toFixed(1)}deg apart`

@@ -64,10 +64,12 @@ function makeQueryClientStub(): WorkerQueryClient {
       const result: Protocol.QueryResultMsgType = {
         'payload': {
           'counters': DRILLDOWN_COUNTERS,
+          'discovery': { 'availableProperties': [], 'recommendedGrouping': [], 'selectedGrouping': [], 'totalRecords': 0 },
           'groupRoot': null,
           'pocketId': 'geo:us:tx:dallas',
           'retainedCount': 0,
-          'sampleIris': []
+          'sampleIris': [],
+          'scope': DrilldownScope.country('US')
         },
         'queryId': 'q-drilldown',
         'type': 'query:result'
@@ -77,7 +79,7 @@ function makeQueryClientStub(): WorkerQueryClient {
     'semantic': (): Promise<Protocol.SemanticResultMsgType> => {
       const result: Protocol.SemanticResultMsgType = {
         'hits': [
-          { 'embeddingText': 'roofing leads with high approval rate', 'id': 'urn:leadography:record:click:abc123', 'score': 0.91 }
+          { 'embeddingText': 'roofing leads with high approval rate', 'id': 'urn:leadography:record:click:abc123', 'lat': undefined, 'lng': undefined, 'pocketId': undefined, 'score': 0.91 }
         ],
         'queryId': 'q-semantic',
         'type': 'semantic:result'

@@ -43,7 +43,7 @@ import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTrans
 
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
-import { buildInProcessTransport, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
+import { buildInProcessTransport, ingestBundleWithPockets } from '../support/inProcessWorker.js';
 
 // ── FSM round-trip helpers (same pattern as behavioral-e2e.test.ts's
 //    runDrilldownThroughFsm, parameterized on transport instead of a
@@ -94,44 +94,6 @@ async function runDrilldownThroughFsm(
   }).state;
 
   return { 'state': finalState };
-}
-
-/** Dispatches RUN_DRILLDOWN and returns the pending state + the queryId, without awaiting the worker response — for the double-dispatch race test. */
-function dispatchDrilldown(
-  machine: AppMachine,
-  state: AppStateType,
-  transport: WorkerTransportInterface,
-  pocketId: string
-): { 'queryId': string; 'state': AppStateType } {
-  const queryId = `dd-race-${String(Date.now())}-${String(Math.random())}`;
-  const { effects, state: pendingState } = machine.reduce(state, {
-    'drilldownConfig': DrillDownConfig.DEFAULT,
-    'queryId': queryId,
-    'scope': { 'kind': 'pocket', 'pocketId': pocketId },
-    'type': 'RUN_DRILLDOWN'
-  });
-  const workerEffect = effects.find(
-    (e): e is Extract<typeof e, { 'variant': 'sendWorker' }> => { return e.variant === 'sendWorker'; }
-  );
-  if (workerEffect === undefined) { throw new Error('RUN_DRILLDOWN did not emit a sendWorker effect'); }
-  transport.send(workerEffect.message);
-  return { 'queryId': queryId, 'state': pendingState };
-}
-
-function waitForQueryResult(transport: WorkerTransportInterface, queryId: string): Promise<Protocol.QueryResultMsgType> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`waitForQueryResult: timed out after 30 s for queryId=${queryId}`));
-    }, 30_000);
-    const unsubscribe = transport.onMessage((msg) => {
-      if (msg.type === 'query:result' && msg.queryId === queryId) {
-        clearTimeout(timer);
-        unsubscribe();
-        resolve(msg);
-      }
-    });
-  });
 }
 
 async function runInsightThroughFsm(

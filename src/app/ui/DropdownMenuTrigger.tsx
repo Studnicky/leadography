@@ -1,15 +1,19 @@
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import * as React from 'react';
 
-function DropdownMenuTrigger({
+const DropdownMenuTrigger = React.forwardRef<
+  React.ElementRef<typeof DropdownMenuPrimitive.Trigger>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
+>(function DropdownMenuTrigger({
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot='dropdown-menu-trigger'
+      ref={ref}
       {...props}
     />
   );
-}
+});
 
 export { DropdownMenuTrigger };

@@ -17,6 +17,7 @@ import type { Protocol } from '../../src/app/worker/protocol.js';
 function pocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
     'count': 1,
+    'country': 'US',
     'daypart': null,
     'device': null,
     'geoType': 'provided',

@@ -120,7 +120,7 @@ function runFold(contributions: readonly ScoreContribution.Type[], seriesCap?: n
   const strategy = seriesCap === undefined
     ? new SegmentFoldGather(NOOP_SCORING, 25_000)
     : new SegmentFoldGather(NOOP_SCORING, 25_000, seriesCap);
-  const state = {};
+  const state = new NodeStateBase();
   strategy.initial(GATHER_CONFIG, state, ACCESSOR);
   strategy.reduce(GATHER_CONFIG, mkBatch(contributions), state, ACCESSOR);
 

@@ -155,18 +155,19 @@ from state. Myrm `run-experiment` command capability triggers the panel. The pan
 renders analysis-specific charts: holdout confidence vs. expected-information-gain
 scatter, creative signal/lift bars, and landing before/after bars.
 
-## Deferred (not now)
+## Deferred
 
-Layout, CSS, visual design, the operator-shell rail arrangement, and the time-of-day
-visual polish — all after contents and settings are proven. Post-contest FE items are in
-[FUTURE](./FUTURE.md).
+Post-contest FE items are in [FUTURE](./FUTURE.md). Release-facing layout, styling,
+operator shell, chart, table, overlay, accessibility, responsive, and browser-acceptance
+work is active in [REMEDIATION](./REMEDIATION.md) and
+[UI-REMEDIATION-IMPLEMENTATION](./UI-REMEDIATION-IMPLEMENTATION.md).
 
-## UI framework & theming (exploration: `explore/frontend-tools`)
+## UI framework & theming
 
-The deferred styling/visual layer is being taken up on the `explore/frontend-tools`
-branch. Plan: adopt the `shadcn-admin` kit (React 19 + Tailwind v4 + shadcn/ui) as the
-**view layer over the existing FSM**, and drive a **user-selectable palette via iridis**
-so every surface — chrome, charts, deck.gl map, Myrm — recolors from one engine run.
+The UI framework pass adopts the shadcn/Radix/Tailwind template language as the
+**view layer over the existing FSM**, and drives a **direct seed/color picker via
+iridis** so every surface — chrome, charts, deck.gl map, graph, drilldown, and Myrm —
+recolors from one engine run.
 
 - [UI-FRAMEWORK](./UI-FRAMEWORK.md) — component-by-component restyle map, the
   view-is-a-projection / dispatch-sink rules (consistent with [RT-3] "pure FSM, no
@@ -176,6 +177,7 @@ so every surface — chrome, charts, deck.gl map, Myrm — recolors from one eng
   tables, Recharts, and the map.
 - [MYRM-DESIGN](./MYRM-DESIGN.md) — Myrm's on-screen appearance + mood FSM.
 
-The panels already exist and are FSM-wired (bare semantic HTML), so the work is
-**restyling + wiring theming**, not rebuilding. Colour becomes state: the palette is an
-iridis run dispatched as an FSM effect — a presentation layer, never a re-ingest ([RT-7]).
+The panels already exist and are FSM-wired. The active work is shared-template adoption,
+responsive hardening, accessibility, browser acceptance, and documentation
+reconciliation, not a rebuild. Color is state: the palette is an iridis run dispatched as
+an FSM effect — a presentation layer, never a re-ingest ([RT-7]).

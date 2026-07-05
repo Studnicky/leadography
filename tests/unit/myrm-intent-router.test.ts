@@ -242,15 +242,17 @@ describe('MyrmIntentRouter — deterministic business-question routing (no LLM)'
     }
   });
 
-  it('theme-language routes to SET_THEME before semantic pocket search', async () => {
-    const { answer, events } = await ask('I want a black and red theme like the eye of sauron in mordor', makeQueryClientStub());
+  it('direct theme color words route to SET_THEME without fallback backend caveat copy', async () => {
+    const { answer, events } = await ask('I want a black and red theme', makeQueryClientStub());
     assert.match(answer, /applied a dark palette/);
+    assert.doesNotMatch(answer, /Configure an LLM backend/);
+    assert.doesNotMatch(answer, /bigger brain/);
     assert.deepEqual(events.map(e => { return e.type; }), ['SET_THEME']);
     const themeEvent = events[0];
     assert.equal(themeEvent?.type, 'SET_THEME');
     if (themeEvent?.type === 'SET_THEME') {
       assert.equal(themeEvent.mode, 'dark');
-      assert.deepEqual(themeEvent.seeds, ['#000000', '#DB5C5C', '#E0B04A']);
+      assert.deepEqual(themeEvent.seeds, ['#000000', '#DB5C5C']);
     }
   });
 

@@ -12,7 +12,6 @@
 
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 
-import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { MyrmState } from './MyrmState.js';
 
@@ -31,11 +30,27 @@ import { MyrmPrompts } from './MyrmPrompts.js';
 
 type LookupFnType = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 
+type ExecutorQueryClientType = {
+  'composeSparql': (args: Omit<Protocol.ComposeSparqlQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.ComposeSparqlResultMsgType>;
+  'explainBadData': (args: Omit<Protocol.ExplainBadDataQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.ExplainBadDataResultMsgType>;
+  'graph': (args: Omit<Protocol.GraphQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.GraphResultMsgType>;
+  'insight': (args: Omit<Protocol.InsightQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.InsightResultMsgType>;
+  'insightList': () => Promise<Protocol.InsightCatalogMsgType>;
+  'lineage': (args: Omit<Protocol.LineageQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.LineageResultMsgType>;
+  'query': (
+    args:
+      | Omit<Protocol.DrilldownQueryMsgType, 'queryId' | 'type'>
+      | Omit<Protocol.EvidenceQueryMsgType, 'queryId' | 'type'>
+  ) => Promise<Protocol.QueryResultMsgType>;
+  'queryGraph': (args: Omit<Protocol.QueryGraphQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.QueryGraphResultMsgType>;
+  'semantic': (args: Omit<Protocol.SemanticQueryMsgType, 'queryId' | 'type'>) => Promise<Protocol.SemanticResultMsgType>;
+};
+
 type ExecutorDepsType = {
   'llm': LlmClientInterface;
   'lookup': LookupFnType;
   'makeQueryId': () => string;
-  'queryClient': WorkerQueryClient;
+  'queryClient': ExecutorQueryClientType;
 };
 
 type HandlerFnType = (

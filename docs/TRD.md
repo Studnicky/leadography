@@ -111,9 +111,10 @@ To be adopted from `@studnicky/dagonizer-patterns-flow` (REMEDIATION P4; not yet
 - `PredicateGateNode` — gate scale-vs-poison routing.
 - `ReduceNode`, `DedupeByKeyNode`, `GroupByFieldNode` — the aggregation step.
 
-Checkpointing: `IndexedDbCheckpointStore` (browser, `@studnicky/dagonizer-store-indexeddb`)
-and `MemoryCheckpointStore` (headless) are wired via `Dagonizer.resume` — an aborted
-ingest captures a checkpoint at the interrupted cursor and resumes from it on the next run.
+Checkpointing: `MemoryCheckpointStore` is wired via `Dagonizer.resume` — an aborted
+ingest captures a session-scoped checkpoint at the interrupted cursor and resumes from
+it during the current session. Reload durability is owned by worker snapshots with a
+24-hour expiry.
 `SqliteStore` is Node-only — not used in the browser build.
 
 Skip for MVP: the LLM adapter/embedder packages except one explanation adapter

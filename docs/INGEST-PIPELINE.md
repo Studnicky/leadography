@@ -22,9 +22,9 @@ Live build status for the whole project lives in [STATUS](./STATUS.md). For this
 - ZIP decompression (`fflate`, single/multi-entry) is **delivered** in
   `DecompressOrSkipNode` — single-entry picks that entry; multi-entry picks the first
   CSV/JSON/NDJSON file found; unknown inner type rejects clearly.
-- DAG checkpoint-resume is **wired** — `IndexedDbCheckpointStore` (browser) and
-  `MemoryCheckpointStore` (headless) back `Dagonizer.resume`; an aborted ingest
-  captures a checkpoint and resumes from the interrupted cursor on the next run.
+- DAG checkpoint-resume is **wired** — `MemoryCheckpointStore` backs
+  `Dagonizer.resume`; an aborted ingest captures a session-scoped checkpoint and
+  resumes from the interrupted cursor during the current session.
 
 ---
 
@@ -556,7 +556,7 @@ Non-node artifacts:
 - **[REQ-DAG-1]** Rejected rows at any stage become inspectable artifacts (Cartographer
   `CaptureErrorNode` pattern), surfaced in the UI for remap — never silently dropped.
 - **[REQ-DAG-2]** Browser-safe throughout: no `node:fs`; parsing streams from the
-  uploaded `File`/`Blob`. Checkpointing via `IndexedDbCheckpointStore`.
+  uploaded `File`/`Blob`. Checkpointing is session-scoped via `MemoryCheckpointStore`.
 - **[REQ-DAG-3]** Detection nodes (`identify-format`, `detect-model`) are deterministic
   dispatch over signature tables (§5) on the main path; an LLM fallback fires only when
   deterministic confidence is below threshold (§8a), tagged `inferred`.

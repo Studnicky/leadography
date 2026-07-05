@@ -24,6 +24,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTransport.js';
@@ -68,7 +69,7 @@ function sourcesFromBundle(prefix: string): SourcePayload.Type[] {
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   }));
 }
@@ -113,7 +114,7 @@ async function multiUploadHistogram(
   try {
     for (const exp of bundle) {
       const uploadId = `multi-${exp.platform}`;
-      const file = new File([exp.bytes], exp.filename, { 'type': exp.mimeType });
+      const file = new File([bytesBlobPart(exp.bytes)], exp.filename, { 'type': exp.mimeType });
 
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {

@@ -8,6 +8,14 @@
 > Findings are appended to [AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md) as the audit
 > runs — this file is the charter; that file is the log.
 
+## Current status
+
+This file is the historical audit charter. The active release board is
+[STATUS.md](./STATUS.md), the current evidence summary is
+[AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md) §0, and release/UI remediation lives in
+[REMEDIATION.md](./REMEDIATION.md). Verdict rows below describe the audit scope and are
+superseded by those current-state sections when they name the same finding.
+
 ## 0. Mandate (verbatim scope from the user)
 
 Audit **all UI components** for:
@@ -21,7 +29,7 @@ Audit **all UI components** for:
    not raw/ad-hoc HTML or one-off inline styling.
 3. **The missing color theme picker.** The `iridis` theme engine exists in this
    codebase — find out why users can't actually pick a theme/palette with it,
-   and fix that gap. (A prior pass added a dark/light + palette-seed control;
+   and fix that gap. (A prior pass added a dark/light + direct color seed control;
    verify it's real, complete, and discoverable, not just a stub.)
 4. **Information architecture — where things are oriented, what groupings they
    are in.**
@@ -151,7 +159,7 @@ Authoritative detail lives in [AUDIT-FINDINGS.md](./AUDIT-FINDINGS.md) §1.
 | H2 | Framework-only controls | **PASS** | Selects/inputs clean; `ColorSeedPicker` color dots use the shared `Button` primitive. |
 | H3 | MultiSelect meets the bar | **PASS** | Button+DropdownMenu rebuild confirmed; no reflow path exists. |
 | H4 | Real theme picker | **PASS** | `ColorSeedPicker` gives direct color selection, persists, and repaints the app. |
-| H5 | Experiments is first-class | **PASS placement / WARN results** | Launcher + deep-link CTAs hold; the results table is unreadable (R3-5). |
+| H5 | Experiments is first-class | **CODE VERIFIED** | Launcher + deep-link CTAs hold; explicit columns, formatting, sorting, export, windowed rows, and charts are in code; browser smoke verifies rendered layout. |
 | H6 | Demo/mock generation UX redesigned | **PASS** | One-click sample flow, streaming counts, narration — live-confirmed. |
 | H7 | No unexplained jargon | **CODE VERIFIED** | `PocketLabel`, `Humanize`, `TermHint`, SPARQL acronym handling, and glossary entries cover the reopened paths; current live UI verification remains part of the acceptance drive. |
 

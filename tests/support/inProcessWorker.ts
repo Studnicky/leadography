@@ -32,6 +32,7 @@ import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTrans
 
 import { WorkerQueryClient } from '../../src/app/runtime/WorkerQueryClient.js';
 import { Generators } from '../../src/generators/index.js';
+import { bytesBlobPart } from './bytesBlobPart.js';
 
 // ── Module-level pump state ───────────────────────────────────────────────────
 // Installed exactly once per process — the worker's addEventListener call runs
@@ -148,7 +149,7 @@ export async function ingestBundle(
 
   for (const exp of bundle) {
     const uploadId = `smoke-${exp.platform}-${opts.seed}`;
-    const file = new File([exp.bytes], exp.filename, { 'type': exp.mimeType });
+    const file = new File([bytesBlobPart(exp.bytes)], exp.filename, { 'type': exp.mimeType });
 
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {

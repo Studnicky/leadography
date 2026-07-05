@@ -4,6 +4,14 @@
 > Data Graph** — driven by one shared D-pad. Adopts the Dagonizer "Archivist" memory-graph
 > idea, rebuilt on the latest cosmos (`@cosmos.gl/graph` 3.1) and our React/FSM/Tailwind stack.
 
+## Current status
+
+This is a historical implementation plan. The live app has the map/globe/graph stage,
+Cosmos graph explorer, shared mode controls, graph palette integration, and state/cache
+coverage described in [STATUS.md](./STATUS.md). Remaining graph-stage work is tracked in
+[REMEDIATION.md](./REMEDIATION.md): production bundle warnings, browser acceptance,
+runtime warning checks, and the UI-template remediation pass.
+
 ## 1. Goal
 
 The main panel (`App.tsx` col 2) today renders `LeadoMap` only, with a 2D/3D toggle button

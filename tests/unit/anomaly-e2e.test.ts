@@ -49,6 +49,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
@@ -396,7 +397,7 @@ for (const scenario of SCENARIOS) {
           'formatHint': exp.format as SourcePayload.FormatHintType,
           'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
           'sizeBytes': exp.bytes.byteLength,
-          'source': new Blob([exp.bytes]),
+          'source': new Blob([bytesBlobPart(exp.bytes)]),
           'uploadedAt': Date.now()
         };
       });

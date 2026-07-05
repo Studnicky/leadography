@@ -10,6 +10,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
@@ -33,7 +34,7 @@ async function ingestWithBaselineMax(baselineMax: number): Promise<GeoSegmentMet
     'formatHint': null,
     'mimeType': exp.mimeType,
     'sizeBytes': exp.bytes.length,
-    'source': new Blob([exp.bytes], { 'type': exp.mimeType }),
+    'source': new Blob([bytesBlobPart(exp.bytes)], { 'type': exp.mimeType }),
     'uploadedAt': Date.now()
   };
 

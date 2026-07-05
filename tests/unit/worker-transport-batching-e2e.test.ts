@@ -30,6 +30,7 @@ import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTrans
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { buildInProcessTransport, sendClear } from '../support/inProcessWorker.js';
 import { Generators } from '../../src/generators/index.js';
@@ -57,7 +58,7 @@ function toSource(exp: Awaited<ReturnType<typeof Generators.generateBundle>>[num
     'formatHint': exp.format as SourcePayload.FormatHintType,
     'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
     'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([exp.bytes]),
+    'source': new Blob([bytesBlobPart(exp.bytes)]),
     'uploadedAt': Date.now()
   };
 }
@@ -82,7 +83,7 @@ async function uploadTwoFilesAndCaptureDeltas(
     for (const exp of files) {
       uploadIndex += 1;
       const uploadId = `${uploadIdPrefix}-${String(uploadIndex)}`;
-      const file = new File([exp.bytes], exp.filename, { 'type': exp.mimeType });
+      const file = new File([bytesBlobPart(exp.bytes)], exp.filename, { 'type': exp.mimeType });
 
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {

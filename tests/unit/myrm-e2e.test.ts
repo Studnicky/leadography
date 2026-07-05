@@ -1421,8 +1421,10 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       assert.equal(e0.genConfig.gzip, false);
       assert.equal(e0.genConfig.blankFillRate, 0.12);
       assert.deepEqual(e0.genConfig.targetCountries, []);
-      assert.equal(e0.genConfig.selections.length, 2);
-      const platforms = e0.genConfig.selections.map(s => { return s.platform; });
+      const selections = e0.genConfig.selections;
+      assert.ok(selections !== undefined);
+      assert.equal(selections.length, 2);
+      const platforms = selections.map(s => { return s.platform; });
       assert.ok(platforms.includes('everflow'));
       assert.ok(platforms.includes('google'));
       if (e1 === undefined || e1.type !== 'GENERATE_INGEST') {
@@ -1442,8 +1444,10 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
         assert.fail('events[0] must be GEN_CONFIG_CHANGE');
       }
       assert.equal(e0.genConfig.count, 2000);
-      assert.equal(e0.genConfig.selections.length, 2);
-      const platforms = e0.genConfig.selections.map(s => { return s.platform; });
+      const selections = e0.genConfig.selections;
+      assert.ok(selections !== undefined);
+      assert.equal(selections.length, 2);
+      const platforms = selections.map(s => { return s.platform; });
       assert.ok(platforms.includes('meta'));
       assert.ok(platforms.includes('tiktok'));
       const e1 = events[1];

@@ -92,7 +92,6 @@ function themeSeeds(question: string): string[] {
   for (const [word, seed] of COLOR_WORD_SEEDS) {
     if (question.includes(word)) { seeds.push(seed); }
   }
-  if (includesAny(question, ['mordor', 'sauron'])) { seeds.push('#000000', '#DB5C5C', '#E0B04A'); }
   const inferredSeeds = uniqueSeeds(seeds);
   return inferredSeeds.length > 0 ? inferredSeeds : [...ColorSeed.DEFAULT_SEEDS];
 }

@@ -203,7 +203,7 @@ function SemanticHitRow({ dispatch, drilldownConfig, groupBy, hit }: SemanticHit
           <Button
             type="button"
             variant="link"
-            className="h-auto p-0 type-label font-semibold hover:text-[var(--primary)]!"
+            className="h-auto p-0 type-label font-semibold hover:!text-[var(--primary)]"
             title="Select pocket and fly to on map"
             onClick={() => {
               dispatch({ 'pocketId': target.pocketId, 'queryId': `ask-${String(Date.now())}`, 'type': 'SELECT_POCKET' });
@@ -440,7 +440,7 @@ export function AskPanel(): React.JSX.Element {
           </form>
           {state.askStatus.status === 'loading' && <Spinner />}
           {state.askStatus.status === 'error' && (
-            <p className="type-label text-[var(--severity-critical)]!">Search failed: {state.askStatus.message}</p>
+            <p className="type-label !text-[var(--severity-critical)]">Search failed: {state.askStatus.message}</p>
           )}
 
           {state.insightCatalog.length > 0 && (
@@ -494,7 +494,7 @@ export function AskPanel(): React.JSX.Element {
           )}
 
           {state.insightStatus.status === 'error' && (
-            <p className="type-label text-[var(--severity-critical)]!">Insight failed: {state.insightStatus.message}</p>
+            <p className="type-label !text-[var(--severity-critical)]">Insight failed: {state.insightStatus.message}</p>
           )}
 
           {state.insightStatus.status !== 'loading' && state.insightResult !== null && (

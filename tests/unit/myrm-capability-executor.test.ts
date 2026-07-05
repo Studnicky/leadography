@@ -17,6 +17,7 @@ import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
     'count': 10,
+    'country': 'US',
     'daypart': null,
     'device': null,
     'geoType': 'derived',
@@ -215,33 +216,35 @@ describe('MyrmCapabilityExecutor drilldown', () => {
       'granularity': { 'date': 'week' as const }
     };
     const state = makeState([], { 'drilldownConfig': drilldownConfig, 'groupBy': ['source'] });
-    let captured: QueryCallType | null = null;
-    const deps = makeDeps({ 'onQuery': (args) => { captured = args; } });
+    const captured: QueryCallType[] = [];
+    const deps = makeDeps({ 'onQuery': (args) => { captured.push(args); } });
 
     await executor.execute('drilldown', { 'country': 'us' }, state, deps);
 
-    assert.ok(captured !== null);
-    assert.equal(captured.queryVariant, 'drilldown');
-    if (captured.queryVariant === 'drilldown') {
-      assert.deepStrictEqual(captured.scope, DrilldownScope.country('US'));
-      assert.deepStrictEqual(captured.drilldownConfig, DrilldownScope.configForGrouping(['source'], drilldownConfig));
+    const call = captured[0];
+    assert.ok(call !== undefined);
+    assert.equal(call.queryVariant, 'drilldown');
+    if (call.queryVariant === 'drilldown') {
+      assert.deepStrictEqual(call.scope, DrilldownScope.country('US'));
+      assert.deepStrictEqual(call.drilldownConfig, DrilldownScope.configForGrouping(['source'], drilldownConfig));
     }
   });
 
   it('uses an explicit authored drilldown config as the query config', async () => {
     const executor = new MyrmCapabilityExecutor();
     const state = makeState([], { 'groupBy': ['source'] });
-    let captured: QueryCallType | null = null;
-    const deps = makeDeps({ 'onQuery': (args) => { captured = args; } });
+    const captured: QueryCallType[] = [];
+    const deps = makeDeps({ 'onQuery': (args) => { captured.push(args); } });
     const config = { 'maxDepth': 2, 'propertyPriority': ['device', 'daypart'] };
 
     await executor.execute('drilldown', { 'config': config, 'pocketId': 'geo:us:tx:dallas' }, state, deps);
 
-    assert.ok(captured !== null);
-    assert.equal(captured.queryVariant, 'drilldown');
-    if (captured.queryVariant === 'drilldown') {
-      assert.deepStrictEqual(captured.scope, { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' });
-      assert.deepStrictEqual(captured.drilldownConfig, config);
+    const call = captured[0];
+    assert.ok(call !== undefined);
+    assert.equal(call.queryVariant, 'drilldown');
+    if (call.queryVariant === 'drilldown') {
+      assert.deepStrictEqual(call.scope, { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' });
+      assert.deepStrictEqual(call.drilldownConfig, config);
     }
   });
 });

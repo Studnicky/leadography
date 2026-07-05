@@ -431,7 +431,7 @@ function _AnalysisSection({ analysis, drilldownConfig, drilldownScope, groupBy, 
                               <Button
                                 type='button'
                                 variant='link'
-                                className='h-auto p-0 type-value hover:text-[var(--primary)]!'
+                                className='h-auto p-0 type-value hover:!text-[var(--primary)]'
                                 onClick={() => {
                                   dispatch({ 'pocketId': val, 'queryId': `exp-pocket-${Date.now()}`, 'type': 'SELECT_POCKET' });
                                   ProjectionDrilldown.runPocket({
@@ -460,7 +460,7 @@ function _AnalysisSection({ analysis, drilldownConfig, drilldownScope, groupBy, 
                               <Button
                                 type='button'
                                 variant='link'
-                                className='h-auto p-0 type-value text-left hover:text-[var(--primary)]!'
+                                className='h-auto p-0 type-value text-left hover:!text-[var(--primary)]'
                                 onClick={() => { runProjection(col.key, projectionValue); }}
                               >
                                 {display}
@@ -486,7 +486,7 @@ function _AnalysisSection({ analysis, drilldownConfig, drilldownScope, groupBy, 
                 size='sm'
                 onClick={() => { setVisibleCount((current) => { const result = ExperimentsWindow.nextCount(current, sortedRows.length);
                   return result; }); }}
-                className='h-auto type-label px-2 py-0.5 rounded border border-[var(--border)] hover:text-[var(--foreground)]! transition-colors'
+                className='h-auto type-label px-2 py-0.5 rounded border border-[var(--border)] hover:!text-[var(--foreground)] transition-colors'
               >
                 Show more
               </Button>
@@ -642,7 +642,7 @@ export function ExperimentsPanel(): React.JSX.Element {
                 size='sm'
                 disabled={experimentPending !== null}
                 onClick={() => { runExperiment(analysis); }}
-                className='h-auto w-full type-label px-2 py-1 rounded border border-[var(--border)] hover:text-[var(--foreground)]! disabled:opacity-40 transition-colors'
+                className='h-auto w-full type-label px-2 py-1 rounded border border-[var(--border)] hover:!text-[var(--foreground)] disabled:opacity-40 transition-colors'
               >
                 Run {ExperimentAnalysisVocab.label(analysis)}
               </Button>
@@ -652,7 +652,7 @@ export function ExperimentsPanel(): React.JSX.Element {
             <Spinner />
           )}
           {experimentStatus.status === 'error' && (
-            <span className='type-label text-[var(--severity-critical)]!'>Experiment failed: {experimentStatus.message}</span>
+            <span className='type-label !text-[var(--severity-critical)]'>Experiment failed: {experimentStatus.message}</span>
           )}
           {hasAnyResult && (
             <Button
@@ -660,7 +660,7 @@ export function ExperimentsPanel(): React.JSX.Element {
               variant='outline'
               size='sm'
               onClick={() => { setDismissed(true); }}
-              className='h-auto w-full type-label px-2 py-1 rounded border border-[var(--border)] hover:text-[var(--foreground)]! transition-colors'
+              className='h-auto w-full type-label px-2 py-1 rounded border border-[var(--border)] hover:!text-[var(--foreground)] transition-colors'
             >
               Clear results
             </Button>

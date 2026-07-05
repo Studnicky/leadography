@@ -53,6 +53,13 @@ const { ColorSeed } = await import('../../src/app/theme/ColorSeed.js');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+function setStoredTheme(value: unknown): void {
+  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({
+    'expiresAt': Date.now() + 86_400_000,
+    'value': value
+  }));
+}
+
 beforeEach(() => { mockStorage.clear(); });
 
 // ── Round-trip tests ─────────────────────────────────────────────────────────
@@ -112,21 +119,21 @@ test('StorageKeys.THEME is registered with the expected value', () => {
 // ── Migration tests ───────────────────────────────────────────────────────────
 
 test('load carries a legacy single-seed shape through unchanged (already at the 1-seed minimum)', () => {
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'schema': 'leadography', 'seed': '#123456' }));
+  setStoredTheme({ 'mode': 'dark', 'schema': 'leadography', 'seed': '#123456' });
   const loaded = ThemePreference.load();
   assert.ok(loaded !== null);
   assert.deepEqual(loaded.seeds, ['#123456']);
 });
 
 test('load leaves a short seeds array (below the old 4-seed minimum, above the current 1-seed minimum) untouched', () => {
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'light', 'schema': 'leadography', 'seeds': ['#123456', '#654321'] }));
+  setStoredTheme({ 'mode': 'light', 'schema': 'leadography', 'seeds': ['#123456', '#654321'] });
   const loaded = ThemePreference.load();
   assert.ok(loaded !== null);
   assert.deepEqual(loaded.seeds, ['#123456', '#654321']);
 });
 
 test('load tops up an empty stored seeds array to a single default seed', () => {
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'schema': 'leadography', 'seeds': [] }));
+  setStoredTheme({ 'mode': 'dark', 'schema': 'leadography', 'seeds': [] });
   const loaded = ThemePreference.load();
   assert.ok(loaded !== null);
   assert.equal(loaded.seeds.length, ColorSeed.MIN_SEEDS);
@@ -135,24 +142,24 @@ test('load tops up an empty stored seeds array to a single default seed', () => 
 
 test('load leaves a seeds array already at or above the minimum untouched', () => {
   const seeds = ['#111111', '#222222', '#333333', '#444444', '#555555'];
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'schema': 'leadography', 'seeds': seeds }));
+  setStoredTheme({ 'mode': 'dark', 'schema': 'leadography', 'seeds': seeds });
   const loaded = ThemePreference.load();
   assert.deepEqual(loaded?.seeds, seeds);
 });
 
 test('load returns null for a stored value missing a valid mode', () => {
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'schema': 'leadography', 'seeds': ['#111111'] }));
+  setStoredTheme({ 'schema': 'leadography', 'seeds': ['#111111'] });
   assert.equal(ThemePreference.load(), null);
 });
 
 test('load falls back to leadography schema when schema is missing', () => {
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'dark', 'seeds': ['#111111', '#222222', '#333333', '#444444'] }));
+  setStoredTheme({ 'mode': 'dark', 'seeds': ['#111111', '#222222', '#333333', '#444444'] });
   const loaded = ThemePreference.load();
   assert.equal(loaded?.schema, 'leadography');
 });
 
 test('load canonicalizes stored schema ids to leadography', () => {
-  mockStorage.setItem(StorageKeys.THEME, JSON.stringify({ 'mode': 'light', 'schema': 'archived-theme-id', 'seeds': ['#111111'] }));
+  setStoredTheme({ 'mode': 'light', 'schema': 'archived-theme-id', 'seeds': ['#111111'] });
   const loaded = ThemePreference.load();
   assert.equal(loaded?.schema, 'leadography');
   assert.deepEqual(loaded?.seeds, ['#111111']);

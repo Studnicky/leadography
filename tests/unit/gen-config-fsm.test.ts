@@ -10,8 +10,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { AppEffectType } from '../../src/app/machine/AppEffect.js';
-
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { GenConfigEntity } from '../../src/schemas/config/GenConfigEntity.js';
 
@@ -19,17 +17,6 @@ import { GenConfigEntity } from '../../src/schemas/config/GenConfigEntity.js';
 
 function makeSelections(): GenConfigEntity.Type['selections'] {
   return [{ 'format': 'csv' as const, 'platform': 'meta' as const, 'weightPct': 100 }];
-}
-
-function stepFromState(
-  machine: AppMachine,
-  baseEvent: Parameters<AppMachine['reduce']>[1],
-  nextEvent: Parameters<AppMachine['reduce']>[1]
-): { effects: AppEffectType[] } {
-  const initial = machine.getInitialState();
-  const after = machine.reduce(initial, baseEvent);
-  const result = machine.reduce(after.state, nextEvent);
-  return { effects: result.effects };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
