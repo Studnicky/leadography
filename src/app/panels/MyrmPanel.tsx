@@ -46,6 +46,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
+import type { Protocol } from '../worker/protocol.js';
 import { ColorSeedPicker } from '../theme/ColorSeedPicker.js';
 import { Button } from '../ui/button.js';
 import { Collapsible } from '../ui/Collapsible.js';
@@ -173,6 +174,42 @@ function _phaseNarration(from: PhaseType, to: PhaseType, embedTotal?: number): s
   }
   if (from === 'embedding' && to === 'ready') { return 'Index ready. Ask me anything about your traffic data.'; }
   return null;
+}
+
+type IngestProgressEntry = Protocol.IngestProgressType & { 'name': string };
+
+const INGEST_PHASE_HELP: Record<PhaseType, string> = {
+  'idle': 'Ready.',
+  'loading': 'Load/parse rows and detect source schema.',
+  'reifying': 'Build and persist graph edges from accepted rows.',
+  'embedding': 'Generate vector embeddings for semantic features.',
+  'ready': 'Ingestion complete. Use the panels to explore results.',
+  'error': 'Ingest failed. Resolve any source or schema issue.'
+};
+
+function _toPercent(processed: number, total: number | undefined): number {
+  if (!Number.isFinite(total) || total <= 0) { return 0; }
+  const ratio = Math.max(0, Math.min(1, processed / total));
+  return Math.round(ratio * 100);
+}
+
+function _ProgressBar({ label, pct, value, total, hint }: {
+  'hint': string;
+  'label': string;
+  'pct': number;
+  'total': number;
+  'value': number;
+}): React.JSX.Element {
+  return (
+    <div className='rounded border border-[var(--border-subtle)] px-3 py-2'>
+      <p className='type-section'>{label}</p>
+      <p className='type-hint'>{`${value.toLocaleString()} / ${total.toLocaleString()} — ${hint}`}</p>
+      <div className='mt-1 h-1.5 w-full rounded bg-[var(--border-subtle)] overflow-hidden'>
+        <div className='h-full bg-[var(--primary)] transition-[width] duration-200 ease-out' style={{ 'width': `${pct}%` }} />
+      </div>
+      <p className='type-hint mt-1'>{pct}% complete</p>
+    </div>
+  );
 }
 
 
@@ -1143,6 +1180,15 @@ export function MyrmPanel(): React.JSX.Element {
   }
 
   const lastAssistantEntry = [...entries].reverse().find((e) => {return e.turn.role === 'assistant';});
+  const isIngesting = state.stage.phase !== 'idle' && state.stage.phase !== 'ready';
+  const loadProgress = state.stage.loadProgress;
+  const reifyProgress = state.stage.reifyProgress;
+  const embedProgress = state.stage.embedProgress;
+  const ingestProgressEntries: IngestProgressEntry[] = Array.from(state.ingestProgress.values()).map((entry) => {
+    const fileName = state.pendingSourceConfirm.get(entry.uploadId)?.fileName ?? entry.uploadId;
+    return { ...entry, 'name': fileName };
+  });
+  const showIngestProgress = isIngesting || ingestProgressEntries.length > 0;
 
   return (
     <section aria-label='Ask Myrm' className='flex flex-col h-full overflow-hidden'>
@@ -1161,6 +1207,57 @@ export function MyrmPanel(): React.JSX.Element {
             <MyrmSprite mood={mood} size={mood === 'degraded' ? 62 : 90} />
           </div>
 
+          {/* 1b. Ingest progress: stage by stage, plus per-upload status and throughput. */}
+          {showIngestProgress ? (
+            <div className='mx-3 mb-2 rounded border border-[var(--border)] bg-[var(--surface)] flex flex-col gap-2 p-2 shrink-0'>
+              <p className='type-section'>Data ingest pipeline</p>
+              <p className='type-hint'>{INGEST_PHASE_HELP[state.stage.phase]}</p>
+              {loadProgress !== null ? (
+                <_ProgressBar
+                  hint='Rows loaded into the stage buffer.'
+                  label='Load'
+                  pct={_toPercent(loadProgress.processed, loadProgress.total)}
+                  total={loadProgress.total ?? loadProgress.processed}
+                  value={loadProgress.processed}
+                />
+              ) : null}
+              {reifyProgress !== null ? (
+                <_ProgressBar
+                  hint='Graph entities projected from sample rows.'
+                  label='Reify'
+                  pct={_toPercent(reifyProgress.processed, reifyProgress.total)}
+                  total={reifyProgress.total ?? reifyProgress.processed}
+                  value={reifyProgress.processed}
+                />
+              ) : null}
+              {embedProgress !== null ? (
+                <_ProgressBar
+                  hint='Embeddings generated for semantic search.'
+                  label='Embedding'
+                  pct={_toPercent(embedProgress.processed, embedProgress.total)}
+                  total={embedProgress.total ?? embedProgress.processed}
+                  value={embedProgress.processed}
+                />
+              ) : null}
+              {ingestProgressEntries.length > 0 ? (
+                <div className='rounded border border-[var(--border-subtle)] px-3 py-2'>
+                  <p className='type-section'>Upload-level status</p>
+                  <ul className='mt-1 space-y-1'>
+                    {ingestProgressEntries.map((p) => {
+                      return (
+                        <li key={p.uploadId} className='type-hint'>
+                          <span className='type-label'>{p.name}</span>{': '}
+                          {p.acceptedCount.toLocaleString()} accepted, {p.rejectCount.toLocaleString()} rejected
+                          {' '}— {Math.max(0, p.throughputRps).toFixed(1)} rows/s (processed {p.rowsProcessed.toLocaleString()})
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Active-tasks HUD — a dedicated, structurally separate status area (not chat turns) that lists every currently-running app task at once: ingest, plus any panel-driven query in flight. Multiple can run simultaneously, so this renders as a list, not a single replaceable line. Hidden entirely when nothing is active. */}
           {activeTasks.length > 0 && (
             <div aria-label='Active tasks' className='mx-3 mb-2 px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1'>
@@ -1170,11 +1267,11 @@ export function MyrmPanel(): React.JSX.Element {
             </div>
           )}
 
-          {/* Onboarding step controls — visible only during the guided tour */}
+          {/* Onboarding step controls — visible only during the platform tour */}
           {onboardingActive && (
             <div className='mx-3 mb-2 px-3 py-2 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1.5'>
               <p className='type-section'>
-                {'Guided tour — step '}{onboardingStep + 1}{' of '}{OnboardingScript.steps.length}
+                {'Platform tour — step '}{onboardingStep + 1}{' of '}{OnboardingScript.steps.length}
               </p>
               {onboardingWaiting && (
                 <p className='type-label animate-pulse'>
