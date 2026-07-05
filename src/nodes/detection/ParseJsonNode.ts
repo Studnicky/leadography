@@ -19,16 +19,18 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { IngestUploadState } from './IngestUploadState.js';
 
 type ParseJsonOutputType = 'reject' | 'success';
 
-export class ParseJsonNode extends ScalarNode<IngestUploadState, ParseJsonOutputType> {
+type RoutedItemType = ItemType<IngestUploadState>;
+
+export class ParseJsonNode extends MonadicNode<IngestUploadState, ParseJsonOutputType> {
   public readonly name = 'detection:parse-json';
   public readonly outputs = ['reject', 'success'] as const;
 
@@ -39,40 +41,66 @@ export class ParseJsonNode extends ScalarNode<IngestUploadState, ParseJsonOutput
     };
   }
 
-  protected override async executeOne(
-    state: IngestUploadState,
+  static #route(successItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<ParseJsonOutputType, IngestUploadState> {
+    const entries: Array<readonly [ParseJsonOutputType, Batch<IngestUploadState>]> = [];
+    if (successItems.length > 0) {
+      entries.push(['success', DagonizerBatch.from(successItems)]);
+    }
+    if (rejectItems.length > 0) {
+      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<IngestUploadState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<ParseJsonOutputType>> {
-    const blob = state.resolvedBlob;
-    if (blob === null) {
-      state.rejects.push(ParseJsonNode.buildReject(state, 'No resolved blob for JSON parse', null));
-      return NodeOutputBuilder.of('reject');
+  ): Promise<RoutedBatchType<ParseJsonOutputType, IngestUploadState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const text = await blob.text();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text) as unknown;
-    } catch (err: unknown) {
-      const reason = err instanceof Error ? err.message : 'JSON parse error';
-      state.rejects.push(ParseJsonNode.buildReject(state, reason, null));
-      return NodeOutputBuilder.of('reject');
-    }
+    const successItems: RoutedItemType[] = [];
+    const rejectItems: RoutedItemType[] = [];
 
-    const records = ParseJsonNode.extractRecords(parsed);
-    if (records === null) {
-      state.rejects.push(ParseJsonNode.buildReject(state, 'JSON structure yielded no record array', null));
-      return NodeOutputBuilder.of('reject');
-    }
-
-    const recordsLen = records.length;
-    for (let i = 0; i < recordsLen; i += 1) {
-      const record = records[i];
-      if (record !== undefined) {
-        state.parsedRows.push(ParseJsonNode.toStringRow(record));
+    for (const item of batch) {
+      const state = item.state;
+      const blob = state.resolvedBlob;
+      if (blob === null) {
+        state.rejects.push(ParseJsonNode.buildReject(state, 'No resolved blob for JSON parse', null));
+        rejectItems.push(item);
+        continue;
       }
+
+      const text = await blob.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text) as unknown;
+      } catch (err: unknown) {
+        const reason = err instanceof Error ? err.message : 'JSON parse error';
+        state.rejects.push(ParseJsonNode.buildReject(state, reason, null));
+        rejectItems.push(item);
+        continue;
+      }
+
+      const records = ParseJsonNode.extractRecords(parsed);
+      if (records === null) {
+        state.rejects.push(ParseJsonNode.buildReject(state, 'JSON structure yielded no record array', null));
+        rejectItems.push(item);
+        continue;
+      }
+
+      const recordsLen = records.length;
+      for (let i = 0; i < recordsLen; i += 1) {
+        const record = records[i];
+        if (record !== undefined) {
+          state.parsedRows.push(ParseJsonNode.toStringRow(record));
+        }
+      }
+      successItems.push(item);
     }
-    return NodeOutputBuilder.of('success');
+
+    return ParseJsonNode.#route(successItems, rejectItems);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

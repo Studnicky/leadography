@@ -14,15 +14,17 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
 type Output = 'done';
 
-export class SeedRowNode extends ScalarNode<NormalizeFlowState, Output> {
+type RoutedItemType = ItemType<NormalizeFlowState>;
+
+export class SeedRowNode extends MonadicNode<NormalizeFlowState, Output> {
 
   override readonly name = 'seed-row';
   override readonly outputs: readonly Output[] = ['done'];
@@ -32,18 +34,32 @@ export class SeedRowNode extends ScalarNode<NormalizeFlowState, Output> {
     return schema;
   }
 
-  protected override async executeOne(
-    state: NormalizeFlowState,
+  static #route(doneItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
+    return doneItems.length > 0
+      ? RoutedBatchBuilder.of('done', DagonizerBatch.from(doneItems))
+      : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
-    const item = state.getMetadata('currentItem');
-    const index = state.getMetadata('itemIndex');
-    state.rawRow = (item !== null && typeof item === 'object')
-      ? item as Record<string, string | undefined>
-      : {};
-    state.rowIndex = typeof index === 'number' ? index : 0;
-    return NodeOutputBuilder.of('done');
+  ): Promise<RoutedBatchType<Output, NormalizeFlowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
+    }
+
+    const doneItems: RoutedItemType[] = [];
+    for (const item of batch) {
+      const state = item.state;
+      const currentItem = state.getMetadata('currentItem');
+      const index = state.getMetadata('itemIndex');
+      state.rawRow = (currentItem !== null && typeof currentItem === 'object')
+        ? currentItem as Record<string, string | undefined>
+        : {};
+      state.rowIndex = typeof index === 'number' ? index : 0;
+      doneItems.push(item);
+    }
+    return SeedRowNode.#route(doneItems);
   }
 
 }

@@ -74,6 +74,10 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
       return result; },
     [drilldownConfig, groupBy]
   );
+  const activeDateWindow = useMemo(
+    () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
+    [drilldownConfig]
+  );
   const graphFilterSignature = useMemo(
     () => { const result = `${DrilldownScope.signature(graphDrilldownScope)}:${JSON.stringify(graphDrilldownConfig)}`;
       return result; },
@@ -87,10 +91,25 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   graphDrilldownScopeRef.current = graphDrilldownScope;
   const groupByRef = useRef(groupBy);
   groupByRef.current = groupBy;
-  const stageController = useStageController();
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
+  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
+  useEffect(() => {
+    if (activeDateWindow.start === null || activeDateWindow.end === null) {
+      setWindowedDensities(null);
+      return undefined;
+    }
+    const start = activeDateWindow.start;
+    const end = activeDateWindow.end;
+    const timer = setTimeout(() => {
+      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
+        .then((result) => { setWindowedDensities(result.densities); })
+        .catch(() => { /* keep the last-known graph windowed pockets on error */ });
+    }, 400);
+    return () => { clearTimeout(timer); };
+  }, [activeDateWindow]);
+  const stageController = useStageController();
   const isLockedRef = useRef(false);
   isLockedRef.current = isLocked;
 
@@ -123,8 +142,16 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   // The graph consumes the same drilldown scope as the map; pocket nodes are
   // the source of truth for which graph edges can render.
   const pockets = useMemo(
-    () => { const result = PocketLayerSelection.apply(Array.from(pocketsMap.values()), drilldownScope); return result; },
-    [drilldownScope, pocketsMap]
+    () => {
+      const scopeFiltered = PocketLayerSelection.apply(Array.from(pocketsMap.values()), drilldownScope);
+      if (windowedDensities === null) {
+        return scopeFiltered;
+      }
+      const activePocketIds = new Set(windowedDensities.map((pocket) => { return pocket.pocketId; }));
+      const result = scopeFiltered.filter((pocket) => { return activePocketIds.has(pocket.pocketId); });
+      return result;
+    },
+    [drilldownScope, pocketsMap, windowedDensities]
   );
 
   const graphArgs = (entityIri: string, depth: number): Omit<Protocol.GraphQueryMsgType, 'queryId' | 'type'> => {

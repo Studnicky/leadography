@@ -59,6 +59,30 @@ const NULL_DIMENSION_TOKEN = 'none';
  */
 const POCKET_ID_DELIMITER = '::';
 
+type DateWindowType = { 'end': number | null; 'start': number | null };
+
+function isDateWindow(value: unknown): value is DateWindowType {
+  return typeof value === 'object'
+    && value !== null
+    && 'end' in value
+    && 'start' in value;
+}
+
+function dateMsOf(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const iso = new Date(value).getTime();
+  if (Number.isFinite(iso)) {
+    return iso;
+  }
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
 // ── StateAccessor structural type (StateAccessorInterface is not re-exported) ──
 
 type StateAccessorType = {
@@ -226,11 +250,33 @@ export class SegmentFoldGather extends GatherStrategy {
       // evicted (shift) when the cap is exceeded. No graph or SPARQL involved.
       const rawCanonical = accessor.get(record.cloneState, 'canonicalRecord');
       if (rawCanonical !== null && typeof rawCanonical === 'object' && !Array.isArray(rawCanonical)) {
+        const canonicalRecord = rawCanonical as Record<string, unknown>;
+        const occurredAtMs = dateMsOf(
+          canonicalRecord['occurredAtUtc'] ?? canonicalRecord['occurredAt']
+        );
+        if (occurredAtMs !== null) {
+          const rawWindow = accessor.get(state, 'dateWindow');
+          const window = isDateWindow(rawWindow)
+            ? rawWindow
+            : { 'end': null, 'start': null };
+          let updated = false;
+          if (window.start === null || occurredAtMs < window.start) {
+            window.start = occurredAtMs;
+            updated = true;
+          }
+          if (window.end === null || occurredAtMs > window.end) {
+            window.end = occurredAtMs;
+            updated = true;
+          }
+          if (updated) {
+            SegmentFoldGather.setStateValue(state, accessor, 'dateWindow', window);
+          }
+        }
         const rawRing = accessor.get(state, 'sampleRecords');
         const ring: GeoSegmentMetrics.SampleRecordsType = Array.isArray(rawRing)
           ? rawRing as GeoSegmentMetrics.SampleRecordsType
           : [];
-        ring.push(rawCanonical as Record<string, unknown>);
+        ring.push(canonicalRecord);
         if (ring.length > this.#recordClamp) {
           ring.shift();
         }

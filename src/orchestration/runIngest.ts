@@ -74,6 +74,8 @@ type RunIngestResultType = {
   'metrics': GeoSegmentMetrics.FoldAccumulatorType;
   /** All captured parse/pipeline rejects from all files. */
   'rejects': RejectCapture.Type[];
+  /** Absolute occurredAt window discovered across every loaded source. */
+  'dateWindow': { 'end': number | null; 'start': number | null } | null;
   /**
    * Capped FIFO ring of decoded canonical records from all files (bounded to
    * stageConfig.recordClamp). For the deferred reify + embed stage (Wave 2).
@@ -182,6 +184,7 @@ export async function runIngest(
 
   const runSourceIngest = async (source: SourcePayload.Type, sourceIndex: number): Promise<{
     'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
+    'dateWindow': { 'end': number | null; 'start': number | null } | null;
     'geoSegments': GeoSegmentMetrics.FoldAccumulatorType;
     'rejects': RejectCapture.Type[];
     'sampleRecords': GeoSegmentMetrics.SampleRecordsType;
@@ -231,14 +234,36 @@ export async function runIngest(
       result = await engine.execute('ingest-upload', uploadState, executeOpts);
     }
 
+    const dateWindow = result.state.dateWindow.start === null && result.state.dateWindow.end === null
+      ? null
+      : { ...result.state.dateWindow };
     return {
       'campaignAccumulators': result.state.campaignAccumulators,
+      'dateWindow': dateWindow,
       'geoSegments': result.state.geoSegments,
       'rejects': result.state.rejects,
       'sampleRecords': result.state.sampleRecords
     };
   };
 
+  const mergeDateWindow = (
+    current: { 'end': number | null; 'start': number | null } | null,
+    next: { 'end': number | null; 'start': number | null } | null
+  ): { 'end': number | null; 'start': number | null } | null => {
+    if (next === null) {
+      return current;
+    }
+    if (current === null) {
+      return { ...next };
+    }
+    const merged = {
+      'end': current.end === null ? next.end : next.end === null ? current.end : Math.max(current.end, next.end),
+      'start': current.start === null ? next.start : next.start === null ? current.start : Math.min(current.start, next.start)
+    };
+    return merged.start === null && merged.end === null ? null : merged;
+  };
+
+  let mergedDateWindow: { 'end': number | null; 'start': number | null } | null = null;
   let nextSourceIndex = 0;
   const workers = Array.from({ 'length': Math.min(MAX_CONCURRENT_SOURCE_INGEST, Math.max(1, sourceCount)) }, async () => {
     while (nextSourceIndex < sourceCount) {
@@ -255,6 +280,8 @@ export async function runIngest(
   await Promise.all(workers);
 
   for (const sourceResult of perSourceResults) {
+    mergedDateWindow = mergeDateWindow(mergedDateWindow, sourceResult.dateWindow);
+
     // Collect parse-level rejects from this file.
     for (const reject of sourceResult.rejects) {
       allRejects.push(reject);
@@ -328,6 +355,7 @@ export async function runIngest(
 
   return {
     'campaignAccumulators': globalCampaignAcc,
+    'dateWindow': mergedDateWindow,
     'graphStore': services.graphStore,
     'metrics': metrics,
     'rejects': allRejects,

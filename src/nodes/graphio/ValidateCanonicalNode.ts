@@ -9,9 +9,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { GraphioRowState } from './GraphioRowState.js';
 
@@ -19,7 +19,9 @@ import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
 
 type Output = 'rejected' | 'valid';
 
-export class ValidateCanonicalNode extends ScalarNode<GraphioRowState, Output> {
+type RoutedItemType = ItemType<GraphioRowState>;
+
+export class ValidateCanonicalNode extends MonadicNode<GraphioRowState, Output> {
   readonly name = 'graphio:validate-canonical';
   readonly outputs = ['valid', 'rejected'] as const;
 
@@ -34,20 +36,42 @@ export class ValidateCanonicalNode extends ScalarNode<GraphioRowState, Output> {
     };
   }
 
-  protected async executeOne(
-    state: GraphioRowState,
-    _context: NodeContextType
-  ): Promise<NodeOutputType<Output>> {
-    await Promise.resolve();
+  static #route(validItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, GraphioRowState> {
+    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
+    if (validItems.length > 0) {
+      entries.push(['valid', DagonizerBatch.from(validItems)]);
+    }
+    if (rejectedItems.length > 0) {
+      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
 
-    if (state.quads.length === 0) {
-      return NodeOutputBuilder.of('valid');
+  async execute(
+    batch: Batch<GraphioRowState>,
+    _context: NodeContextType
+  ): Promise<RoutedBatchType<Output, GraphioRowState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
     const shapes = LeadographyRegistry.toShacl();
-    const report = LeadographyRegistry.validateWithShacl(shapes, state.quads);
+    const validItems: RoutedItemType[] = [];
+    const rejectedItems: RoutedItemType[] = [];
 
-    if (!report.conforms) {
+    for (const item of batch) {
+      const state = item.state;
+      if (state.quads.length === 0) {
+        validItems.push(item);
+        continue;
+      }
+
+      const report = LeadographyRegistry.validateWithShacl(shapes, state.quads);
+      if (report.conforms) {
+        validItems.push(item);
+        continue;
+      }
+
       const parts: string[] = [];
       const resultsLen = report.results.length;
       for (let i = 0; i < resultsLen; i++) {
@@ -55,7 +79,6 @@ export class ValidateCanonicalNode extends ScalarNode<GraphioRowState, Output> {
         if (r !== undefined) { parts.push(r.resultMessage); }
       }
       const reason = parts.join('; ');
-
       state.rejects.push({
         'detectedModel': state.detectedModel,
         'fileId': state.fileId,
@@ -65,10 +88,9 @@ export class ValidateCanonicalNode extends ScalarNode<GraphioRowState, Output> {
         'stage': 'validate-canonical',
         'timestamp': Date.now()
       });
-
-      return NodeOutputBuilder.of('rejected');
+      rejectedItems.push(item);
     }
 
-    return NodeOutputBuilder.of('valid');
+    return ValidateCanonicalNode.#route(validItems, rejectedItems);
   }
 }

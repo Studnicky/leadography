@@ -1,10 +1,8 @@
 /**
- * DrilldownControlsPanel — shared drilldown configuration controls for the
- * left rail. The section edits the current drilldown scope through the FSM:
- * property switches change the active grouping order, the type controls
- * adjust the grouping granularity the worker uses when it discovers values,
- * and the filter toggles write exact-value drilldown filters against the
- * real discovered property values.
+ * DrilldownControlsPanel — active drilldown scope editing for the left rail.
+ * The section edits the current filters and grouping order through the FSM:
+ * property switches change the active grouping order and the filter toggles
+ * write exact-value drilldown filters against the real discovered values.
  *
  * @module
  */
@@ -667,7 +665,88 @@ type DrilldownControlsPanelProps = {
   readonly 'disabled'?: boolean;
 };
 
-export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPanelProps): React.JSX.Element {
+type DrilldownReadoutPanelProps = {
+  readonly 'disabled'?: boolean;
+};
+
+function _ReadoutStat({ label, value }: { readonly 'label': string; readonly 'value': string; }): React.JSX.Element {
+  return (
+    <div className='rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-1.5 min-w-0'>
+      <p className='type-hint truncate'>{label}</p>
+      <p className='type-value truncate'>{value}</p>
+    </div>
+  );
+}
+
+export function DrilldownReadoutPanel({ disabled = false }: DrilldownReadoutPanelProps): React.JSX.Element {
+  const { drilldownCounters, drilldownRetainedCount, drilldownScope, drilldownStatus, drilldownTree, selectedPocketId } = useAppSelector(
+    (s) => {
+      return {
+        'drilldownCounters': s.drilldownCounters,
+        'drilldownRetainedCount': s.drilldownRetainedCount,
+        'drilldownScope': s.drilldownScope,
+        'drilldownStatus': s.drilldownStatus,
+        'drilldownTree': s.drilldownTree,
+        'selectedPocketId': s.selectedPocketId
+      };
+    },
+    shallowEqual
+  );
+  const dispatch = useDispatch();
+  const scope = currentScope({ 'drilldownScope': drilldownScope, 'selectedPocketId': selectedPocketId });
+  const scopeLabel = drilldownScope === null ? 'No active drilldown' : DrilldownScope.label(scope);
+  const recordCount = drilldownTree?.recordCount ?? 0;
+  const groupCount = drilldownTree?.grouped?.length ?? 0;
+  const counterCount = drilldownCounters?.totalCount ?? 0;
+  const retainedLabel = drilldownRetainedCount !== null ? `${drilldownRetainedCount.toLocaleString()} retained` : 'No retention data';
+
+  function resetDrilldown(): void {
+    if (disabled) { return; }
+    dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' });
+  }
+
+  return (
+    <div className='min-w-0 max-w-full space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5'>
+      <div className='flex items-start justify-between gap-2'>
+        <div className='min-w-0'>
+          <p className='type-section'>Current drilldown</p>
+          <p className='type-hint truncate'>{scopeLabel}</p>
+        </div>
+        <Button
+          type='button'
+          variant='ghost'
+          size='sm'
+          className='h-8 shrink-0'
+          disabled={disabled}
+          onClick={resetDrilldown}
+        >
+          Reset
+        </Button>
+      </div>
+      {drilldownStatus.status === 'loading' ? (
+        <p className='type-hint'>Updating drilldown…</p>
+      ) : drilldownTree !== null ? (
+        <div className='grid grid-cols-2 gap-2'>
+          <_ReadoutStat label='Records' value={recordCount.toLocaleString()} />
+          <_ReadoutStat label='Groups' value={groupCount.toLocaleString()} />
+          <_ReadoutStat label='Scope' value={scopeLabel} />
+          <_ReadoutStat label='Retained' value={retainedLabel} />
+        </div>
+      ) : (
+        <p className='type-hint'>Load data to populate the current drilldown readout.</p>
+      )}
+      {counterCount > 0 && (
+        <p className='type-hint'>{counterCount.toLocaleString()} total records in scope</p>
+      )}
+    </div>
+  );
+}
+
+type DrilldownFiltersPanelProps = {
+  readonly 'disabled'?: boolean;
+};
+
+export function DrilldownFiltersPanel({ disabled = false }: DrilldownFiltersPanelProps): React.JSX.Element {
   const dispatch = useDispatch();
   const { drilldownConfig, drilldownDiscovery, drilldownScope, drilldownStatus, groupBy, pockets, recordCount, selectedPocketId } = useAppSelector(
     (s) => { return {
@@ -687,10 +766,7 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
   const scope = currentScope({ 'drilldownScope': drilldownScope, 'selectedPocketId': selectedPocketId });
   const discovery = drilldownDiscovery;
   const availableProperties = discovery?.availableProperties ?? [];
-  const recommendedGrouping = discovery?.recommendedGrouping ?? [];
   const selectedGrouping = currentGroupBy(discovery, groupBy, drilldownConfig);
-  const propertyCounts = PropertyCounts.get(availableProperties);
-  const selectedSet = new Set(selectedGrouping);
   const filterableProperties = availableProperties.filter((property) => {
     return (property.valueOptions?.length ?? 0) > 0;
   });
@@ -751,6 +827,116 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
     });
   }, [dispatch, discovery, drilldownConfig, drilldownStatus.status, recordCount, scope, selectedGrouping]);
 
+  function handleTypeChange(nextConfig: DrillDownConfig.Type): void {
+    if (disabled) { return; }
+    runDrilldown(nextConfig);
+  }
+
+  function handleScopeCommit(dimension: SharedDataFilterDimensionType, proposed: SharedDataFilterCombinedType): void {
+    if (disabled) { return; }
+    const resolved = DrilldownScope.resolveFilterState(pocketRows, pocketFieldMap, proposed, dimension);
+    dispatch({
+      'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig),
+      'queryId': `dd-filter-${Date.now()}`,
+      'scope': DrilldownScope.fromFilterState(resolved),
+      'type': 'RUN_DRILLDOWN'
+    });
+  }
+
+  const configurePanel = (
+    <div className='min-w-0 max-w-full space-y-4 overflow-hidden'>
+      <section className='space-y-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <h3 className='type-section'>Scope filters</h3>
+          <span className='type-hint'>{pocketRows.length.toLocaleString()} pockets</span>
+        </div>
+        {pocketRows.length === 0 ? (
+          <p className='type-hint'>Load data to filter the drilldown scope.</p>
+        ) : (
+          <div className='grid gap-2'>
+            {SCOPE_DIMENSIONS.map((dimension) => {
+              return (
+                <div key={dimension} className='space-y-1.5'>
+                  <Label className='type-label'>{DIMENSION_LABEL[dimension]}</Label>
+                  {dimension === 'tier'
+                    ? <_ScopeTierControl filterState={filterState} commit={handleScopeCommit} fieldMap={pocketFieldMap} rows={pocketRows} />
+                    : <_ScopeOpenFilterControl filterState={filterState} commit={handleScopeCommit} dimension={dimension} fieldMap={pocketFieldMap} rows={pocketRows} />}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className='space-y-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <h3 className='type-section'>Exact-value filters</h3>
+          <span className='type-hint'>Drill by discovered values</span>
+        </div>
+        {filterableProperties.length === 0 ? (
+          <p className='type-hint'>No exact-value filters are available yet.</p>
+        ) : (
+          <div className='grid gap-2'>
+            {filterableProperties.map((property: DrilldownPropertyType) => { return <_FilterRow key={property.name} config={drilldownConfig} onChange={handleTypeChange} property={property} />; })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
+  return (
+    <div className={disabled ? 'min-w-0 max-w-full overflow-hidden space-y-3 pointer-events-none opacity-60' : 'min-w-0 max-w-full overflow-hidden space-y-3'}>
+      {configurePanel}
+    </div>
+  );
+}
+
+export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPanelProps): React.JSX.Element {
+  const dispatch = useDispatch();
+  const { drilldownConfig, drilldownDiscovery, drilldownScope, drilldownStatus, groupBy, recordCount, selectedPocketId } = useAppSelector(
+    (s) => { return {
+      'drilldownConfig': s.drilldownConfig,
+      'drilldownDiscovery': s.drilldownDiscovery,
+      'drilldownScope': s.drilldownScope,
+      'drilldownStatus': s.drilldownStatus,
+      'groupBy': s.groupBy,
+      'recordCount': s.recordCount,
+      'selectedPocketId': s.selectedPocketId
+    }; },
+    shallowEqual
+  );
+  const autoRunSignatureRef = React.useRef<string | null>(null);
+
+  const scope = currentScope({ 'drilldownScope': drilldownScope, 'selectedPocketId': selectedPocketId });
+  const discovery = drilldownDiscovery;
+  const availableProperties = discovery?.availableProperties ?? [];
+  const recommendedGrouping = discovery?.recommendedGrouping ?? [];
+  const selectedGrouping = currentGroupBy(discovery, groupBy, drilldownConfig);
+  const selectedSet = new Set(selectedGrouping);
+
+  React.useEffect(() => {
+    if (disabled) { return; }
+    if (recordCount <= 0) {
+      autoRunSignatureRef.current = null;
+      return;
+    }
+    if (drilldownStatus.status === 'loading' || scope === null) {
+      return;
+    }
+    const signature = `${recordCount}:${DrilldownScope.signature(scope)}`;
+    const hasCurrentDiscovery = discovery !== null;
+    if (autoRunSignatureRef.current === signature && hasCurrentDiscovery) {
+      return;
+    }
+    autoRunSignatureRef.current = signature;
+    dispatch({
+      'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig),
+      'queryId': `dd-auto-${Date.now()}`,
+      'scope': scope,
+      'type': 'RUN_DRILLDOWN'
+    });
+  }, [dispatch, discovery, drilldownConfig, drilldownStatus.status, recordCount, scope, selectedGrouping]);
+
   function useRecommendedGrouping(): void {
     if (disabled) { return; }
     if (recommendedGrouping.length === 0) {
@@ -782,22 +968,6 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
     dispatch({ 'groupBy': nextGroupBy, 'queryId': `dd-group-${Date.now()}`, 'type': 'SET_GROUP_BY' });
   }
 
-  function handleTypeChange(nextConfig: DrillDownConfig.Type): void {
-    if (disabled) { return; }
-    runDrilldown(nextConfig);
-  }
-
-  function handleScopeCommit(dimension: SharedDataFilterDimensionType, proposed: SharedDataFilterCombinedType): void {
-    if (disabled) { return; }
-    const resolved = DrilldownScope.resolveFilterState(pocketRows, pocketFieldMap, proposed, dimension);
-    dispatch({
-      'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig),
-      'queryId': `dd-filter-${Date.now()}`,
-      'scope': DrilldownScope.fromFilterState(resolved),
-      'type': 'RUN_DRILLDOWN'
-    });
-  }
-
   const orderedProperties = [...sortByDiscovery(recommendedGrouping, availableProperties)].sort((a: DrilldownPropertyType, b: DrilldownPropertyType) => {
     const activeDelta = Number(selectedSet.has(b.name)) - Number(selectedSet.has(a.name));
     if (activeDelta !== 0) {
@@ -814,30 +984,7 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
     <div className='min-w-0 max-w-full space-y-4 overflow-hidden'>
       <section className='space-y-2'>
         <div className='flex items-center justify-between gap-2'>
-          <h3 className='type-section'>Scope filters</h3>
-          <span className='type-hint'>{pocketRows.length.toLocaleString()} pockets</span>
-        </div>
-        {pocketRows.length === 0 ? (
-          <p className='type-hint'>Load data to filter the drilldown scope.</p>
-        ) : (
-          <div className='grid gap-2'>
-            {SCOPE_DIMENSIONS.map((dimension) => {
-              return (
-                <div key={dimension} className='space-y-1.5'>
-                  <Label className='type-label'>{DIMENSION_LABEL[dimension]}</Label>
-                  {dimension === 'tier'
-                    ? <_ScopeTierControl filterState={filterState} commit={handleScopeCommit} fieldMap={pocketFieldMap} rows={pocketRows} />
-                    : <_ScopeOpenFilterControl filterState={filterState} commit={handleScopeCommit} dimension={dimension} fieldMap={pocketFieldMap} rows={pocketRows} />}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <section className='space-y-2'>
-        <div className='flex items-center justify-between gap-2'>
-          <h3 className='type-section'>Available fields</h3>
+          <h3 className='type-section'>Active groups</h3>
           <span className='type-hint'>{discovery === null ? 'Waiting for data' : `${availableProperties.length.toLocaleString()} fields`}</span>
         </div>
         <div className='flex min-w-0 max-w-full flex-wrap gap-1.5 overflow-hidden'>
@@ -864,44 +1011,6 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
             </HelpTooltip>
           </div>
         )}
-      </section>
-
-      <section className='space-y-2'>
-        <div className='flex items-center justify-between gap-2'>
-          <h3 className='type-section'>Filters</h3>
-          <span className='type-hint'>Exact-value drilldown filters</span>
-        </div>
-        {filterableProperties.length === 0 ? (
-          <p className='type-hint'>No exact-value filters are available yet.</p>
-        ) : (
-          <div className='grid gap-2'>
-            {filterableProperties.map((property: DrilldownPropertyType) => { return <_FilterRow key={property.name} config={drilldownConfig} onChange={handleTypeChange} property={property} />; })}
-          </div>
-        )}
-      </section>
-
-      <section className='space-y-2'>
-        <div className='flex items-center justify-between gap-2'>
-          <h3 className='type-section'>Type controls</h3>
-          <span className='type-hint'>Shape discovered values</span>
-        </div>
-        <_TypeControls config={drilldownConfig} propertyCounts={propertyCounts} onChange={handleTypeChange} />
-      </section>
-
-      <section className='space-y-2'>
-        <div className='flex items-center justify-between gap-2'>
-          <h3 className='type-section'>Sort order</h3>
-          <span className='type-hint'>Group results</span>
-        </div>
-        <_SortControl config={drilldownConfig} discovery={discovery} onChange={handleTypeChange} />
-      </section>
-
-      <section className='space-y-2'>
-        <div className='flex items-center justify-between gap-2'>
-          <h3 className='type-section'>Auto-group exclusions</h3>
-          <span className='type-hint'>Hide fields from discovery</span>
-        </div>
-        <_ExcludePropertiesControl config={drilldownConfig} availableProperties={availableProperties} onChange={handleTypeChange} />
       </section>
 
       <section className='space-y-2'>
@@ -933,19 +1042,84 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
 
   return (
     <div className={disabled ? 'min-w-0 max-w-full overflow-hidden space-y-3 pointer-events-none opacity-60' : 'min-w-0 max-w-full overflow-hidden space-y-3'}>
-      <div className='flex items-center justify-end'>
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          className='h-8 gap-1.5'
-          disabled={disabled}
-          onClick={resetDrilldown}
-        >
-          <RefreshCwIcon className='h-3.5 w-3.5' />
-          Reset
-        </Button>
-      </div>
+      {configurePanel}
+    </div>
+  );
+}
+
+export function DrilldownConfigPanel({ disabled = false }: DrilldownControlsPanelProps): React.JSX.Element {
+  const dispatch = useDispatch();
+  const { drilldownConfig, drilldownDiscovery, groupBy, pockets } = useAppSelector(
+    (s) => { return {
+      'drilldownConfig': s.drilldownConfig,
+      'drilldownDiscovery': s.drilldownDiscovery,
+      'groupBy': s.groupBy,
+      'pockets': s.pockets
+    }; },
+    shallowEqual
+  );
+
+  const availableProperties = drilldownDiscovery?.availableProperties ?? [];
+  const propertyCounts = PropertyCounts.get(availableProperties);
+  const selectedGrouping = currentGroupBy(drilldownDiscovery, groupBy, drilldownConfig);
+  const pocketRows = React.useMemo(() => { const result = Array.from(pockets.values());
+    return result; }, [pockets]);
+  const pocketFieldMap = React.useMemo<SharedDataFilterFieldMapType<Protocol.GeoSegmentMetricsType>>(() => {
+    return {
+      'country': (p) => { const result = p.country;
+        return result; },
+      'device': (p) => { const result = p.device;
+        return result; },
+      'geo': (p) => { const result = GeoFilter.resolutionOf(p);
+        return result; },
+      'source': (p) => { const result = p.source;
+        return result; },
+      'tier': (p) => { const result = p.tier;
+        return result; }
+    };
+  }, []);
+
+  function handleTypeChange(nextConfig: DrillDownConfig.Type): void {
+    if (disabled) { return; }
+    const queryId = `dd-config-${Date.now()}`;
+    dispatch({
+      'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, nextConfig),
+      'queryId': queryId,
+      'scope': drilldownDiscovery !== null && pocketRows.length > 0 ? currentScope({ 'drilldownScope': DrilldownScope.all(), 'selectedPocketId': null }) : DrilldownScope.all(),
+      'type': 'RUN_DRILLDOWN'
+    });
+  }
+
+  const configurePanel = (
+    <div className='min-w-0 max-w-full space-y-4 overflow-hidden'>
+      <section className='space-y-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <h3 className='type-section'>Type controls</h3>
+          <span className='type-hint'>Shape discovered values</span>
+        </div>
+        <_TypeControls config={drilldownConfig} propertyCounts={propertyCounts} onChange={handleTypeChange} />
+      </section>
+
+      <section className='space-y-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <h3 className='type-section'>Sort order</h3>
+          <span className='type-hint'>Group results</span>
+        </div>
+        <_SortControl config={drilldownConfig} discovery={drilldownDiscovery} onChange={handleTypeChange} />
+      </section>
+
+      <section className='space-y-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <h3 className='type-section'>Auto-group exclusions</h3>
+          <span className='type-hint'>Hide fields from discovery</span>
+        </div>
+        <_ExcludePropertiesControl config={drilldownConfig} availableProperties={availableProperties} onChange={handleTypeChange} />
+      </section>
+    </div>
+  );
+
+  return (
+    <div className={disabled ? 'min-w-0 max-w-full overflow-hidden space-y-3 pointer-events-none opacity-60' : 'min-w-0 max-w-full overflow-hidden space-y-3'}>
       {configurePanel}
     </div>
   );

@@ -72,6 +72,15 @@ type InsightResultType = {
   'rows': Protocol.InsightRowType[];
 };
 
+export type InsightHistoryEntryType = {
+  'columns': string[];
+  'id': string;
+  'preset': string;
+  'ranAt': number;
+  'ready': boolean;
+  'rows': Protocol.InsightRowType[];
+};
+
 type ExperimentResultType = {
   'analysis': Protocol.ExperimentAnalysisType;
   'rows': Protocol.ExperimentRowType[];
@@ -124,14 +133,8 @@ export type AppStateType = {
   /** Global surface warnings when entire data surfaces are absent. */
   'dataGlobalWarnings': string[];
 
-  /**
-   * Selected absolute date/time window, derived from the active drilldown config
-   * and date-group ranges. The map and windowed-pocket overlays read this
-   * projection directly; both null means no drilldown date range is active.
-   * Reset to {start:null,end:null} on CLEARED, RESET_DRILLDOWN, and whenever
-   * drilldown re-enters loading before the next result lands.
-  */
-  'dateWindow': { 'end': number | null; 'start': number | null };
+  /** Absolute occurredAt window discovered from loaded ingest data. */
+  'loadedDateWindow': { 'end': number | null; 'start': number | null } | null;
 
   /** Latest drilldown config the app used for the active scope. */
   'drilldownConfig': DrillDownConfig.Type;
@@ -202,6 +205,7 @@ export type AppStateType = {
 
   'ingestProgress': Map<string, Protocol.IngestProgressType>;
 
+  'insightHistory': InsightHistoryEntryType[];
   'insightCatalog': Protocol.PresetSummaryType[];
   'insightPendingPreset': string | null;
   'insightResult': InsightResultType | null;
@@ -270,6 +274,7 @@ export type AppStateType = {
   'toastSeq': number;
 
   'trips': Protocol.TripPathType[];
+  'tripsPendingQueryId': string | null;
   'tripsPending': boolean;
 
   'tripsVisible': boolean;

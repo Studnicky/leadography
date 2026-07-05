@@ -17,9 +17,9 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 import Papa from 'papaparse';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
@@ -27,7 +27,9 @@ import type { IngestUploadState } from './IngestUploadState.js';
 
 type ParseCsvOutputType = 'reject' | 'success';
 
-export class ParseCsvNode extends ScalarNode<IngestUploadState, ParseCsvOutputType> {
+type RoutedItemType = ItemType<IngestUploadState>;
+
+export class ParseCsvNode extends MonadicNode<IngestUploadState, ParseCsvOutputType> {
   public readonly name = 'detection:parse-csv';
   public readonly outputs = ['reject', 'success'] as const;
 
@@ -38,36 +40,61 @@ export class ParseCsvNode extends ScalarNode<IngestUploadState, ParseCsvOutputTy
     };
   }
 
-  protected override async executeOne(
-    state: IngestUploadState,
+  static #route(successItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<ParseCsvOutputType, IngestUploadState> {
+    const entries: Array<readonly [ParseCsvOutputType, Batch<IngestUploadState>]> = [];
+    if (successItems.length > 0) {
+      entries.push(['success', DagonizerBatch.from(successItems)]);
+    }
+    if (rejectItems.length > 0) {
+      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<IngestUploadState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<ParseCsvOutputType>> {
-    const blob = state.resolvedBlob;
-    if (blob === null) {
-      state.rejects.push(ParseCsvNode.buildReject(state, 'No resolved blob for CSV parse'));
-      return NodeOutputBuilder.of('reject');
+  ): Promise<RoutedBatchType<ParseCsvOutputType, IngestUploadState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const text = await blob.text();
-    const result = Papa.parse<Record<string, string>>(text, {
-      'header': true,
-      'skipEmptyLines': true
-    });
+    const successItems: RoutedItemType[] = [];
+    const rejectItems: RoutedItemType[] = [];
 
-    if (result.errors.length > 0 && result.data.length === 0) {
-      const reason = result.errors[0]?.message ?? 'CSV parse error';
-      state.rejects.push(ParseCsvNode.buildReject(state, reason));
-      return NodeOutputBuilder.of('reject');
-    }
-
-    const rowsLen = result.data.length;
-    for (let i = 0; i < rowsLen; i += 1) {
-      const row = result.data[i];
-      if (row !== undefined) {
-        state.parsedRows.push(row);
+    for (const item of batch) {
+      const state = item.state;
+      const blob = state.resolvedBlob;
+      if (blob === null) {
+        state.rejects.push(ParseCsvNode.buildReject(state, 'No resolved blob for CSV parse'));
+        rejectItems.push(item);
+        continue;
       }
+
+      const text = await blob.text();
+      const result = Papa.parse<Record<string, string>>(text, {
+        'header': true,
+        'skipEmptyLines': true
+      });
+
+      if (result.errors.length > 0 && result.data.length === 0) {
+        const reason = result.errors[0]?.message ?? 'CSV parse error';
+        state.rejects.push(ParseCsvNode.buildReject(state, reason));
+        rejectItems.push(item);
+        continue;
+      }
+
+      const rowsLen = result.data.length;
+      for (let i = 0; i < rowsLen; i += 1) {
+        const row = result.data[i];
+        if (row !== undefined) {
+          state.parsedRows.push(row);
+        }
+      }
+      successItems.push(item);
     }
-    return NodeOutputBuilder.of('success');
+
+    return ParseCsvNode.#route(successItems, rejectItems);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

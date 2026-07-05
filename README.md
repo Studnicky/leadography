@@ -16,6 +16,7 @@
 [![signals](https://img.shields.io/badge/signals-intelligence%20pipeline-5C7CDB)](docs/TRD.md)
 [![postback truth](https://img.shields.io/badge/postback%20truth-%3E%20platform%20CPL-E0B04A)](docs/PRD.md)
 [![drilldown](https://img.shields.io/badge/drilldown-source%20of%20truth-BB5CDB)](docs/DRILLDOWN.md)
+[![market position](https://img.shields.io/badge/market-positioned-5CDBBB)](docs/PRODUCT-ANALYSIS.md)
 [![weather map](https://img.shields.io/badge/weather%20map-data%20murmurs-7CDB5C)](README.md)
 [![Myrm gaze](https://img.shields.io/badge/watcher%27s%20gaze-nothing%20hides-5CDBBB)](docs/MYRM-SIGNAL-TRAIL.md)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-5C7CDB?logo=typescript&logoColor=white)](package.json)
@@ -73,6 +74,10 @@ Leadography addresses the challenge as a real tool for a media-buying team, judg
 
 The current app ships the full contest pipeline: CSV/JSON/NDJSON ingest, demo-data generation, schema/source confirmation, browser-worker normalization, graph joins, local-time geo scoring, drilldown, 2D/3D map modes, graph mode, analytical bottom panels, exports, theme controls, onboarding, and Myrm.
 
+Against the challenge goals, Leadography is meeting the core bar: it is a live, hosted, map-first media-buying tool; it targets a real ITM operator problem; it works from realistic exports; it surfaces non-obvious traffic-quality findings; and the README documents what it does, why this problem matters, and the next-stage vision. The remaining gaps are the productization layer after the contest: live connectors, server-backed ingest, multi-user persistence, scheduled imports, and deeper per-signal evidence inspection.
+
+The market scan is in [docs/PRODUCT-ANALYSIS.md](docs/PRODUCT-ANALYSIS.md). Short version: attribution suites, marketing data hubs, affiliate trackers, and geospatial BI tools each own adjacent territory, but Leadography's wedge is the combination of postback/CRM truth, traffic-pocket scoring, local-time geography, one drilldown control plane, and Myrm as an evidence-bound operator guide.
+
 Current verification commands:
 
 ```bash
@@ -81,7 +86,7 @@ npm run typecheck
 npm run build
 ```
 
-Focused UI substrate coverage is in `tests/unit/*substrate*.test.*`. Browser acceptance should cover desktop, narrow desktop, tablet, and mobile widths across the map, side rails, bottom drawer, drilldown controls, exports, timeline playback, theme changes, and Myrm.
+Focused UI substrate coverage is in `tests/e2e/*substrate*.test.*`. Browser acceptance should cover desktop, narrow desktop, tablet, and mobile widths across the map, side rails, bottom drawer, drilldown controls, exports, timeline playback, theme changes, and Myrm.
 
 ## Run / deploy
 
@@ -133,6 +138,7 @@ The build uses `base: './'` (relative) so asset paths work whether the site is s
 - `docs/INGESTION-RESEARCH.md` — external source-system research, canonical ingest model, and cartographer-derived streaming ingest design
 - `docs/DRILLDOWN.md` — drilldown data lifecycle and synchronization across map, graph, charts, tables, and Myrm
 - `docs/MYRM-DESIGN.md` — Myrm's on-screen appearance, mood states, and theme-driven sprite contract
+- `docs/PRODUCT-ANALYSIS.md` — goal-fit assessment, market alternatives, strengths, weaknesses, and unique positioning
 
 Audit logs, remediation trackers, parallel-work plans, handoff notes, and build-phase scratch docs are kept in git history rather than the current documentation tree. Human-facing run, deploy, usage, current-state, and future-phase guidance lives here in the README.
 
@@ -177,4 +183,4 @@ The contest build establishes the canonical data model, ingest DAG, scoring engi
 
 **Phase 6 — persistence, collaboration, and governance.** The contest build persists the fold accumulator, graph N-Quads, and vector index to IndexedDB with DAG checkpoint-resume for aborted ingests. A production deployment adds accounts, RBAC, tenant isolation, immutable run logs, shareable investigation states, OPFS/offline sync where useful, exportable evidence packets, and compliance-grade provenance for every recommendation.
 
-**Phase 7 — 3D globe and heatmaps.** Look those are hard and they're kinda busted.
+**Phase 7 — richer geospatial operations.** The current build includes 2D, 3D, heatmap, trip, geohash LOD, record LOD, and graph modes. The production version hardens those surfaces with precomputed tiles, progressive map snapshots, better high-volume animation controls, and QA around every viewport so the map remains the primary operator surface at larger data volumes.

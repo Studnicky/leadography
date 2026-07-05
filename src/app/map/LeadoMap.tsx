@@ -118,14 +118,13 @@ const GLOBE_MAX_DEVICE_PIXEL_RATIO = 1.5;
 
 export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }): React.JSX.Element {
   const {
-    'anomalies': anomalies, cameraTarget, dateWindow, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
+    'anomalies': anomalies, cameraTarget, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
     'pockets': pocketsMap, selectedPocketId, 'stagePhase': stagePhase,
     timeline, trips, tripsVisible
   } = useAppSelector(
     (s) => {return {
       'anomalies': s.anomalies,
       'cameraTarget': s.cameraTarget,
-      'dateWindow': s.dateWindow,
       'drilldownConfig': s.drilldownConfig,
       'drilldownMapScope': s.drilldownMapScope,
       'drilldownScope': s.drilldownScope,
@@ -153,6 +152,10 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   groupByRef.current = groupBy;
   const drilldownConfigRef = useRef(drilldownConfig);
   drilldownConfigRef.current = drilldownConfig;
+  const activeDateWindow = useMemo(
+    () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
+    [drilldownConfig]
+  );
 
   // Restore the camera position cached from a prior mount (F-T-6 step 2)
   // instead of always starting at INITIAL_VIEW_STATE — e.g. switching to
@@ -172,12 +175,32 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = Array.from(pocketsMap.values()); return result; },
     [pocketsMap]
   );
+  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
+  useEffect(() => {
+    if (activeDateWindow.start === null || activeDateWindow.end === null) {
+      setWindowedDensities(null);
+      return undefined;
+    }
+    const start = activeDateWindow.start;
+    const end = activeDateWindow.end;
+    const timer = setTimeout(() => {
+      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
+        .then((result) => { setWindowedDensities(result.densities); })
+        .catch(() => { /* leave the last-known windowed densities in place on error */ });
+    }, RECORD_LOD_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); };
+  }, [activeDateWindow]);
   const pockets = useMemo(
     () => {
-      const result = PocketLayerSelection.apply(allPockets, drilldownScope);
+      const scopeFiltered = PocketLayerSelection.apply(allPockets, drilldownScope);
+      if (windowedDensities === null) {
+        return scopeFiltered;
+      }
+      const activePocketIds = new Set(windowedDensities.map((pocket) => { return pocket.pocketId; }));
+      const result = scopeFiltered.filter((pocket) => { return activePocketIds.has(pocket.pocketId); });
       return result;
     },
-    [allPockets, drilldownScope]
+    [allPockets, drilldownScope, windowedDensities]
   );
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
@@ -186,9 +209,10 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const drilldownScopeRef = useRef(drilldownScope);
   drilldownScopeRef.current = drilldownScope;
 
-  // Level-of-detail (F-LOD-1): `pockets` above stays the full, ungrouped set —
-  // fit()/center() and the arc/evidence machinery all need TRUE per-pocket
-  // extents, never a coarsened approximation. `displayPockets` is the
+  // Level-of-detail (F-LOD-1): `pockets` above stays the drilldown-scoped set
+  // after the active date window is applied. fit()/center() and the
+  // arc/evidence machinery still need TRUE per-pocket extents, never a
+  // coarsened approximation. `displayPockets` is the
   // zoom-bucketed set actually handed to the layer factory: grouped into
   // coarser geohash cells while zoomed out, expanding back to individual
   // pockets once zoom reaches the data's native geohash-3 precision (see
@@ -241,25 +265,6 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     return () => { cancelled = true; };
   }, [stagePhase, pocketsMap.size]);
 
-  // Absolute date-range windowing (dateWindow) — a session-wide, viewport-
-  // independent density overlay derived from the active drilldown date filter
-  // or date-group ranges. Both bounds null means no drilldown date range is active.
-  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
-  useEffect(() => {
-    if (dateWindow.start === null || dateWindow.end === null) {
-      setWindowedDensities(null);
-      return undefined;
-    }
-    const start = dateWindow.start;
-    const end = dateWindow.end;
-    const timer = setTimeout(() => {
-      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
-        .then((result) => { setWindowedDensities(result.densities); })
-        .catch(() => { /* leave the last-known windowed densities in place on error */ });
-    }, RECORD_LOD_DEBOUNCE_MS);
-    return () => { clearTimeout(timer); };
-  }, [dateWindow]);
-
   // Record-level LOD tier (F-map-lod-1) — individual record points for the
   // pockets visible in the viewport once zoom crosses RECORD_LOD_ZOOM_THRESHOLD.
   const [viewportRecords, setViewportRecords] = useState<Protocol.RecordPointType[]>([]);
@@ -299,7 +304,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         return;
       }
 
-      const cacheKey = `${visiblePocketIds.join('|')}|${dateWindow.start ?? ''}|${dateWindow.end ?? ''}`;
+      const cacheKey = `${visiblePocketIds.join('|')}|${activeDateWindow.start ?? ''}|${activeDateWindow.end ?? ''}`;
       const cached = viewportRecordsCacheRef.current.get(cacheKey);
       if (cached !== undefined) {
         setViewportRecords(cached.points);
@@ -307,7 +312,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         return;
       }
 
-      queryClientRef.current.viewportRecords({ 'dateWindow': dateWindow, 'pocketIds': visiblePocketIds })
+      queryClientRef.current.viewportRecords({ 'dateWindow': activeDateWindow, 'pocketIds': visiblePocketIds })
         .then((result) => {
           viewportRecordsCacheRef.current.set(cacheKey, { 'points': result.points, 'returned': result.returned, 'total': result.total });
           setViewportRecords(result.points);
@@ -316,7 +321,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         .catch(() => { /* leave the last-known viewport records in place on error */ });
     }, RECORD_LOD_DEBOUNCE_MS);
     return () => { clearTimeout(timer); };
-  }, [viewState, dateWindow]);
+  }, [activeDateWindow, viewState]);
 
   // Geohash-precision LOD aggregation tiers (F-map-geohash-lod) — coarse and
   // fine cell layers, each independently toggle-gated by MapLegend and

@@ -1,15 +1,15 @@
 # Project Compaction: leadography
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-05T03:05:20.808Z | SHA: 525e35c | Source: src
+> Generated: 2026-07-05T16:38:42.641Z | SHA: c352ef0 | Source: src
 ---
 
 ## Stats
 | Metric | Count |
 | --- | --- |
-| Files | 766 |
-| Functions | 3452 |
-| Types | 1214 |
-| Classes | 412 |
+| Files | 799 |
+| Functions | 3904 |
+| Types | 1412 |
+| Classes | 434 |
 
 ## Entry Points
 - src/alerts/index.ts
@@ -23,6 +23,20 @@
 - src/app/map/worldAtlas.d.ts
 - src/app/react/useAppState.ts
 - src/app/react/useDebouncedCallback.ts
+- src/app/templates/action/ActionButton.tsx
+- src/app/templates/chart/ChartDataEquivalent.tsx
+- src/app/templates/data/ResultSection.tsx
+- src/app/templates/data/ResultWindowFooter.tsx
+- src/app/templates/data/RowAction.tsx
+- src/app/templates/disclosure/ContextualHelp.tsx
+- src/app/templates/disclosure/TechnicalDetail.tsx
+- src/app/templates/feedback/FeedbackMessage.tsx
+- src/app/templates/form/CommandSearchFrame.tsx
+- src/app/templates/form/FieldFrame.tsx
+- src/app/templates/layout/LayoutGeometry.ts
+- src/app/templates/layout/MotionToken.ts
+- src/app/templates/layout/StackingLayer.ts
+- src/app/templates/vocab/TaxonomyLegendRow.tsx
 - src/app/theme/iridis/contrast/src/ContrastPlugin.ts
 - src/app/theme/iridis/core/src/engine/index.ts
 - src/app/theme/iridis/core/src/math/ClusterDeltaEMerge.ts
@@ -48,8 +62,6 @@
 - src/app/theme/iridis/core/src/types/SchemaDerived.ts
 - src/app/theme/iridis/core/src/types/Validation.ts
 - src/app/theme/iridis/stylesheet/src/StylesheetPlugin.ts
-- src/app/ui/AlertDescription.tsx
-- src/app/ui/AlertTitle.tsx
 - src/app/ui/Card.tsx
 - src/app/ui/CardAction.tsx
 - src/app/ui/CardContent.tsx
@@ -82,11 +94,11 @@
 - src/app/ui/TableCaption.tsx
 - src/app/ui/TableFooter.tsx
 - src/app/ui/TableHead.tsx
-- src/app/ui/alert.tsx
 - src/app/ui/separator.tsx
 - src/app/ui/skeleton.tsx
 - src/app/ui/textarea.tsx
 - src/app/vite-env.d.ts
+- src/app/vocab/SeverityVocab.ts
 - src/coinsort/ajv-formats-augment.d.ts
 - src/coinsort/constants/index.ts
 - src/coinsort/errors/ConfigurationErrorCode.ts
@@ -116,6 +128,11 @@
 - src/llm/schemas/PlaceResolution.ts
 - src/ontology/LeadographySources.ts
 - src/ontology/LeadographyTbox.ts
+- src/orchestration/BusEmbedRunner.ts
+- src/orchestration/CampaignCommitPlannerWorker.ts
+- src/orchestration/FinalizeDerivedStateWorker.ts
+- src/orchestration/PocketRescoreWorker.ts
+- src/orchestration/vite-worker-url.d.ts
 - src/orchestration/worker.ts
 - src/schemas/CurrencyType.ts
 - src/schemas/DeviceType.ts
@@ -232,42 +249,4 @@
 - <arrow>(input: { readonly 'raw': string | undefined }): number | null
 - <arrow>(input: { readonly 'raw': string | undefined }): string | null
 - <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input)
-- <arrow>(input)
-
-### Exports
-- export variable Google
-
----
-
-## src/adapters/highlevel/highlevel.ts
-
-### Imports
-- ../../ontology/LeadographyIris.js
-- ../types/AdapterModule.js
-
-### Functions
-- <arrow>(value: string | undefined): boolean | null
-- <arrow>(value: string | undefined): number | null
-- <arrow>(value: unknown): string
-- <arrow>(value: string | undefined): number | null
-- <arrow>(value: unknown): string
-- <arrow>(value: string | undefined): string | null
-- <arrow>(<unknown>)
-- <arrow>(<unknown>)
-
-### Exports
-- export variable Highlevel
-
----
-
-## src/adapters/hubspot/hubspot.ts
-
-### Imports
-- ../../ontology/LeadographyIris.js
-- ../types/AdapterModule.js
-
-### Functions
-… [truncated: showing ~1999 of 99745 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1990 of 112527 estimated tokens; raise --max-tokens to see more]

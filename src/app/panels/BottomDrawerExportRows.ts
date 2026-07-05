@@ -3,7 +3,6 @@ import type { AppStateType, ExperimentHistoryEntryType } from '../machine/AppSta
 import type { Protocol } from '../worker/protocol.js';
 
 import { Humanize } from '../vocab/Humanize.js';
-import { DrilldownExportRows } from './DrilldownExportRows.js';
 
 export type BottomDrawerExportSpecType = {
   readonly 'columns'?: readonly string[];
@@ -128,8 +127,6 @@ export class BottomDrawerExportRows {
         return { 'filenameBase': 'anomalies', 'rows': state.anomalies.map(AnomalyExportRow.from) };
       case 'data-gaps':
         return { 'columns': DATA_GAP_COLUMNS, 'filenameBase': 'data-gaps', 'rows': DataGapExportRows.from(state) };
-      case 'drilldown':
-        return { 'filenameBase': 'drilldown', 'rows': DrilldownExportRows.fromTree(state.drilldownTree) };
       case 'experiments':
         return { 'filenameBase': 'experiments', 'rows': ExperimentExportRows.from(state.experimentHistory) };
       case 'insights':

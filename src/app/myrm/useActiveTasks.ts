@@ -82,7 +82,7 @@ export function useActiveTasks(): readonly ActiveTaskType[] {
     tasks.push({ 'id': 'experiment', 'label': `Running ${ExperimentAnalysisVocab.label(state.experimentPending)}…` });
   }
 
-  if (state.drilldownStatus.status === 'loading') { tasks.push({ 'id': 'drilldown', 'label': 'Loading drilldown…' }); }
+  if (state.drilldownStatus.status === 'loading') { tasks.push({ 'id': 'drilldown', 'label': 'Loading drilldown tree…' }); }
 
   if (state.evidenceStatus === 'loading') { tasks.push({ 'id': 'evidence', 'label': 'Loading evidence…' }); }
 

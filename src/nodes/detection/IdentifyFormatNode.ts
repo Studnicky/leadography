@@ -29,16 +29,18 @@
  * @module
  */
 
-import type { NodeContextType, NodeOutputType } from '@studnicky/dagonizer';
+import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { NodeOutputBuilder, ScalarNode } from '@studnicky/dagonizer';
+import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 import type { IngestUploadState } from './IngestUploadState.js';
 
 type FormatOutputType = 'compressed' | 'uncompressed';
 
-export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutputType> {
+type RoutedItemType = ItemType<IngestUploadState>;
+
+export class IdentifyFormatNode extends MonadicNode<IngestUploadState, FormatOutputType> {
   public readonly name = 'detection:identify-format';
   public readonly outputs = ['compressed', 'uncompressed'] as const;
 
@@ -49,32 +51,56 @@ export class IdentifyFormatNode extends ScalarNode<IngestUploadState, FormatOutp
     };
   }
 
-  protected override async executeOne(
-    state: IngestUploadState,
+  static #route(compressedItems: readonly RoutedItemType[], uncompressedItems: readonly RoutedItemType[]): RoutedBatchType<FormatOutputType, IngestUploadState> {
+    const entries: Array<readonly [FormatOutputType, Batch<IngestUploadState>]> = [];
+    if (compressedItems.length > 0) {
+      entries.push(['compressed', DagonizerBatch.from(compressedItems)]);
+    }
+    if (uncompressedItems.length > 0) {
+      entries.push(['uncompressed', DagonizerBatch.from(uncompressedItems)]);
+    }
+    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  async execute(
+    batch: Batch<IngestUploadState>,
     _context: NodeContextType
-  ): Promise<NodeOutputType<FormatOutputType>> {
-    const payload = state.payload;
-    if (payload === null) {
-      state.detectedCompression = 'none';
-      state.detectedContentType = 'unknown';
-      return NodeOutputBuilder.of('uncompressed');
+  ): Promise<RoutedBatchType<FormatOutputType, IngestUploadState>> {
+    if (batch.size === 0) {
+      return RoutedBatchBuilder.empty();
     }
 
-    const blob = await IdentifyFormatNode.toBlob(payload.source);
-    state.resolvedBlob = blob;
+    const compressedItems: RoutedItemType[] = [];
+    const uncompressedItems: RoutedItemType[] = [];
 
-    const compression = await IdentifyFormatNode.detectCompression(blob, payload.mimeType, payload.fileName);
-    state.detectedCompression = compression;
+    for (const item of batch) {
+      const state = item.state;
+      const payload = state.payload;
+      if (payload === null) {
+        state.detectedCompression = 'none';
+        state.detectedContentType = 'unknown';
+        uncompressedItems.push(item);
+        continue;
+      }
 
-    if (compression !== 'none') {
-      // Content type is unknown until decompressed; DecompressOrSkipNode re-sniffs.
-      state.detectedContentType = 'unknown';
-      return NodeOutputBuilder.of('compressed');
+      const blob = await IdentifyFormatNode.toBlob(payload.source);
+      state.resolvedBlob = blob;
+
+      const compression = await IdentifyFormatNode.detectCompression(blob, payload.mimeType, payload.fileName);
+      state.detectedCompression = compression;
+
+      if (compression !== 'none') {
+        state.detectedContentType = 'unknown';
+        compressedItems.push(item);
+        continue;
+      }
+
+      const contentType = await IdentifyFormatNode.sniffContentType(blob, payload.mimeType, payload.fileName);
+      state.detectedContentType = contentType;
+      uncompressedItems.push(item);
     }
 
-    const contentType = await IdentifyFormatNode.sniffContentType(blob, payload.mimeType, payload.fileName);
-    state.detectedContentType = contentType;
-    return NodeOutputBuilder.of('uncompressed');
+    return IdentifyFormatNode.#route(compressedItems, uncompressedItems);
   }
 
   // ── Public static helper (also used by DecompressOrSkipNode after decompression) ─

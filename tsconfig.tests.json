@@ -30,5 +30,5 @@
     "noErrorTruncation": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.d.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.d.ts", "tests/**/*.ts", "tests/**/*.tsx"]
 }
