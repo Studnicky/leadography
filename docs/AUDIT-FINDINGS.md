@@ -33,10 +33,11 @@ the historical audit log for how each issue was found and remediated.
 - Focused hydrate and drilldown tests pass: 122/122.
 - Focused Myrm/router/browser-smoke tests pass: 29/29.
 - Persistence/theme/onboarding/Myrm-memory tests pass: 60/60.
-- `npm run build` passes. The remaining Vite oversized-chunk warning is an accepted
-  risk in `BUILD-WARNINGS.md`.
-- A full `npm test` count-refresh attempt exits with Node heap OOM in
-  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests.
+- `npm run build` passes without circular-chunk or oversized-chunk warnings.
+- The package test path is serialised and the accumulation count-refresh OOM blocker
+  is closed. Gemini Nano Prompt API behavior is covered against the installed adapter
+  dependency, and the SegmentFoldGather accumulator/series-cap regressions pass in
+  focused coverage.
 
 ### Closed by current code inspection
 
@@ -72,18 +73,17 @@ the historical audit log for how each issue was found and remediated.
 
 ### Still open
 
-- **Bundle warnings.** Production build emits only the accepted oversized-chunk warning
-  documented in `BUILD-WARNINGS.md`.
+- **Bundle warnings.** Production build emits no circular-chunk or oversized-chunk
+  warnings.
 - **Browser acceptance smoke.** Focused non-layout functional smoke passes:
   `npx tsx --test tests/unit/browser-functional-smoke.test.ts` covers real worker
   ingest/drilldown, 2D/3D/graph map state, graph expansion and clear recovery, Ask
   semantic command flow, Myrm bottom-tab/table-sort/theme/export commands, theme
   persistence, serializers, and timeline query/playback. Live browser acceptance still
   owns hydrated Drilldown recovery, exact-value menu interaction after the UI layout
-  pass, faceted filters, responsive widths, and console warnings. A full `npm test`
-  count-refresh attempt exits with Node heap OOM in
-  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests, so
-  this audit entry uses the focused smoke result.
+  pass, faceted filters, responsive widths, and console warnings. The package test path
+  no longer OOMs on the accumulation suite, so this audit entry uses the focused smoke
+  result plus targeted regression coverage.
 - **Hydrated Drilldown browser re-drive.** Chrome smoke verifies clean demo ingest
   reaches `Index ready`, 966 pockets, 3,403 mapped leads, 3,464 retained records, 47
   available fields, 47 recommended groups, and exact-value filter controls. The RDF-star
@@ -99,8 +99,11 @@ the historical audit log for how each issue was found and remediated.
 - **UI framework remediation.** `REMEDIATION.md` and
   `UI-REMEDIATION-IMPLEMENTATION.md` track the active template, token, responsive shell,
   primitive, and browser-acceptance work.
-- **Deploy.** Local Pages assets exist; this working tree has no remote, so a live URL
-  still needs remote/push/Pages setup.
+- **Deploy.** Local Pages assets, SEO assets, workflow, and
+  `scripts/setup-github-pages.sh` exist. The target remote is
+  `git@github.com:Studnicky/leadography.git`; the live URL is
+  `https://studnicky.github.io/leadography/` after the setup script pushes `main`
+  and enables Actions-backed Pages.
 
 Sections after §0 are preserved as the round log. Their historical WARN/FAIL language is
 superseded by this section when the same finding appears above.
@@ -124,7 +127,7 @@ superseded by this section when the same finding appears above.
 | §7 directive 4 — full-fidelity graph | **PASS** | Confirmed live: full graph loads all records, no LOD cap, with a progress indicator; no console errors. |
 | §7 directive 7 — view-state continuity across mode switches | **CODE VERIFIED** | `StageViewCache`, `GraphViewCache`, and MapLibre theme retry code exist with unit coverage for the cache modules; browser acceptance checks Graph→Map→Graph continuity. |
 | PRD "ask → map flies to the answer" | **CODE VERIFIED** | Semantic hits carry coordinates and hit rows dispatch `FLY_TO` + `SELECT_POCKET`; browser acceptance checks top-answer flight. |
-| Build gate | **GREEN WITH ACCEPTED BUNDLE-SIZE WARNING** | Typecheck, last full lint gate, focused remediation tests, and build pass; Vite's oversized-chunk warning remains documented. |
+| Build gate | **GREEN** | Typecheck, lint, focused remediation tests, and build pass; Vite emits no circular-chunk or oversized-chunk warning. |
 
 ## 2. Findings — S1 (ranked by user impact)
 
@@ -351,9 +354,9 @@ Current local gate:
 - Focused remediation suites pass: drilldown/router 93/93, Myrm/control-plane 166/166,
   Myrm e2e 91/91, hydrate/drilldown 122/122, Myrm/browser smoke 29/29, and
   persistence/theme/onboarding/Myrm-memory 60/60.
-- `npm run build` passes with only the accepted oversized-chunk warning.
-- A full `npm test` count-refresh attempt exits with Node heap OOM in
-  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests.
+- `npm run build` passes without circular-chunk or oversized-chunk warnings.
+- The accumulation count-refresh path is lowered and serialised; the OOM blocker is
+  closed.
 
 ## 9. Mandate addendum resolutions (AUDIT.md §7's seven directives)
 

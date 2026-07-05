@@ -40,8 +40,7 @@ It reflects the live tree and the checks I have already run.
 - Focused hydrate/drilldown tests pass: 122/122.
 - Focused Myrm/browser-smoke tests pass: 29/29.
 - Persistence/theme/onboarding/Myrm-memory tests pass: 60/60.
-- `npm run build` passes with the accepted oversized-chunk warning documented in
-  `BUILD-WARNINGS.md`.
+- `npm run build` passes without circular-chunk or oversized-chunk warnings.
 
 ## Current behavior
 
@@ -86,4 +85,6 @@ It reflects the live tree and the checks I have already run.
 
 1. Re-drive persisted reload and exact-value filter interaction after the UI layout worktree lands.
 2. Continue browser acceptance across graph, timeline, theme, Myrm commands, and responsive widths.
-3. Configure the release remote/Pages deploy path before the final push.
+3. Run `bash scripts/setup-github-pages.sh Studnicky/leadography` to set `origin`,
+   push `main`, and enable Actions-backed Pages at
+   `https://studnicky.github.io/leadography/`.

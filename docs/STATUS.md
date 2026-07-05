@@ -28,11 +28,12 @@ Verified on July 4, 2026:
 - Myrm router/reliability/browser functional smoke tests pass: 29/29.
 - `npm run build` passes. Browser-externalized Node import warnings, the
   `StreamDownload` mixed import warning, the luma/deck circular chunk warning, and the
-  generated CSS optimizer warning are closed. The remaining Vite oversized-chunk
-  warning is an accepted risk in [BUILD-WARNINGS](./BUILD-WARNINGS.md).
-- A full `npm test` count-refresh attempt exits with Node heap OOM in
-  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests, so
-  the current release evidence uses the focused green tests above.
+  generated CSS optimizer warning are closed. Vite emits no circular-chunk or
+  oversized-chunk warning with the current split.
+- The `tests/unit/orchestration-accumulate.test.ts` count-refresh path is lowered and
+  serialised through `npm test`; the OOM blocker is closed. The failing
+  SegmentFoldGather accumulator/series-cap assertions found by the full package run
+  pass in the focused regression file.
 
 The end-to-end pipeline is correct and the demo produces a believable result. The
 design/information-architecture audit's remediation pass reached its prior
@@ -53,11 +54,11 @@ genuinely new defects this session: cross-upload spend attribution never ran in 
 browser (each upload message ingested in isolation, so cross-platform campaigns
 never joined; the live demo's tier mix collapsed toward uncertain/poison), and a
 lazy stage-component chunk failure could black out the entire app shell with no
-recovery. Gemini Nano's `expectedOutputs` stays documented-only since its source lives
-outside this repo; local release blockers are listed under Remaining work.
-Build gate: local app/test typecheck, last full lint gate, focused remediation tests, and
-production build are green. The production build still emits the accepted oversized
-chunk warning.
+recovery. Gemini Nano's Prompt API adapter is covered by a local regression against
+the installed `@studnicky/dagonizer-adapter-gemini-nano` dependency: tool and
+structured-output requests use `responseConstraint`, not `expectedOutputs`.
+Build gate: local app/test typecheck, lint, focused remediation tests, and
+production build are green.
 
 ### Document map
 
@@ -208,25 +209,27 @@ not authoritative for state/event names until that remediation lands.
   commands, theme persistence, serializers, and timeline query/playback. Remaining live
   browser acceptance must cover persisted hydrated Drilldown recovery, exact-value menu
   interaction after the UI layout pass, faceted filters, responsive widths, and console
-  warnings. A full `npm test` count-refresh attempt exits with Node heap OOM in
-  `tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests, so
-  this Target 4 evidence uses the focused smoke result above.
+  warnings. The full package test path no longer OOMs on the accumulation suite; the
+  current Target 4 evidence uses focused smoke plus targeted regression coverage.
 - **Tests TypeScript coverage.** `npm run typecheck:tests` covers `tests/**/*.ts` with
   strict fixture checking, alongside `npm run typecheck` and `npm run typecheck:app`.
 - **Runtime hydrate follow-up.** The RDF-star hydrate parser and worker snapshot TTL
   path are code-fixed with focused tests. Live browser acceptance still needs a
   persisted reload re-drive to confirm the left Drilldown panel repopulates from the
   restored graph.
-- **Accepted bundle-size warning.** `npm run build` keeps Vite's oversized-chunk warning
-  visible. The risk and owner decision are tracked in
-  [BUILD-WARNINGS](./BUILD-WARNINGS.md).
+- **Bundle split.** `npm run build` completes without circular-chunk or oversized-chunk
+  warnings. Large map, graph, demo-generation, chart, Myrm, drilldown, schema,
+  Dagonizer, SQLite/vector, and UI libraries are split into explicit chunks.
 - **UI framework remediation.** The active UI findings are in
   [REMEDIATION](./REMEDIATION.md) and the dispatch plan is
   [UI-REMEDIATION-IMPLEMENTATION](./UI-REMEDIATION-IMPLEMENTATION.md). The work is
   substrate-first: shared primitives, tokens, responsive shell, template adoption,
   browser acceptance, and doc reconciliation.
-- **Deploy.** Pages assets and workflow files exist locally, but this working tree has no
-  git remote. A live URL needs remote configuration, push, and Pages enablement.
+- **Deploy.** Pages assets, SEO assets, workflow files, and
+  `scripts/setup-github-pages.sh` exist locally. The target remote is
+  `git@github.com:Studnicky/leadography.git`; the live URL is
+  `https://studnicky.github.io/leadography/` after the setup script pushes `main`
+  and enables Actions-backed Pages.
 - **Historical appendices.** Current-state sections are reconciled to this baseline.
   Older wave logs remain as historical record unless superseded by the current-state
   sections.
@@ -342,16 +345,17 @@ New backlog notes from task #65's pass:
   retention cap are genuinely not kept, by design; `RetentionCapBanner` (F-U-11)
   makes that honest and visible, and raising the cap is the user's lever.
 
-One item outside the local release gate remains separately open:
-
-- **F-RT-2 — Gemini Nano `expectedOutputs`.** Documented only per standing user
-  decision; the adapter's source lives outside this repo, so no local fix is possible.
+Gemini Nano Prompt API behavior is locally covered through the installed adapter
+dependency; `expectedOutputs` is not part of the app contract.
 
 ### Demo & deploy
 
-- **Deploy.** No git remote / GitHub Pages yet — a live URL needs remote + push + Pages
-  enable (owner action). `.github/workflows/pages.yml` + `base` + `404.html` +
-  `.nojekyll` exist; local build is green.
+- **Deploy.** GitHub Pages setup is scripted through
+  `scripts/setup-github-pages.sh Studnicky/leadography`; it sets `origin`, pushes
+  `main`, and enables Actions-backed Pages for
+  `https://studnicky.github.io/leadography/`. `.github/workflows/pages.yml`,
+  `base`, `404.html`, `.nojekyll`, favicon assets, manifest, robots, sitemap, and
+  OG image assets exist locally.
 
 ## Post-contest (deferred — see [FUTURE](./FUTURE.md))
 

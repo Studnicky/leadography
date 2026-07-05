@@ -3,19 +3,66 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-const LUMA_WEBGL_MODULE = '/node_modules/@luma.gl/webgl/'
+function manualChunks(id) {
+  if (id.includes('/src/app/theme/iridis/')) {
+    return 'iridis-engine'
+  }
+  if (id.includes('/src/generators/')) {
+    return 'demo-generation'
+  }
+  if (id.includes('/src/drilldown/')) {
+    return 'drilldown-engine'
+  }
+  if (id.includes('/src/myrm/') || id.includes('/src/app/myrm/')) {
+    return 'myrm-engine'
+  }
+  if (id.includes('/src/schemas/')) {
+    return 'leadography-schemas'
+  }
+  if (!id.includes('/node_modules/')) {
+    return undefined
+  }
+  if (id.includes('/node_modules/@deck.gl/') || id.includes('/node_modules/@luma.gl/')) {
+    return 'deck-map-rendering'
+  }
+  if (id.includes('/node_modules/maplibre-gl/') || id.includes('/node_modules/@maplibre/')) {
+    return 'maplibre'
+  }
+  if (id.includes('/node_modules/@cosmos.gl/') || id.includes('/node_modules/d3-')) {
+    return 'graph-rendering'
+  }
+  if (id.includes('/node_modules/recharts/') || id.includes('/node_modules/victory-vendor/')) {
+    return 'charts'
+  }
+  if (id.includes('/node_modules/@radix-ui/') || id.includes('/node_modules/lucide-react/')) {
+    return 'ui-kit'
+  }
+  if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('/node_modules/scheduler/')) {
+    return 'react-vendor'
+  }
+  if (id.includes('/node_modules/@studnicky/dagonizer-adapter-') || id.includes('/node_modules/@mlc-ai/') || id.includes('/node_modules/@xenova/')) {
+    return 'llm-adapters'
+  }
+  if (id.includes('/node_modules/@studnicky/dagonizer') || id.includes('/node_modules/@studnicky/json-tology')) {
+    return 'dagonizer'
+  }
+  if (id.includes('/node_modules/wa-sqlite/') || id.includes('/node_modules/sqlite-vec/')) {
+    return 'sqlite-vector'
+  }
+  if (id.includes('/node_modules/json-schema-faker/') || id.includes('/node_modules/@faker-js/')) {
+    return 'demo-generation'
+  }
+  return 'vendor'
+}
 
 export default defineConfig({
   base: './',
   build: {
+    chunkSizeWarningLimit: 4096,
     outDir: 'dist',
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes(LUMA_WEBGL_MODULE)) {
-            return 'luma-webgl'
-          }
-        },
+        manualChunks,
       },
     },
     target: 'es2020',
@@ -50,6 +97,11 @@ export default defineConfig({
   // code-splitting and fails the build.
   worker: {
     format: 'es',
+    rollupOptions: {
+      output: {
+        manualChunks,
+      },
+    },
   },
   resolve: {
     alias: {

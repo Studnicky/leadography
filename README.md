@@ -1,8 +1,27 @@
-# leadography
+# Leadography
 
-Leadography turns a media buyer's scattered ad, postback, and CRM exports into a weather map of their traffic — read where the money and the rot actually are, in local time, and ask it in plain language. It finds where traffic is actually good, not just where platform metrics look cheap.
+<p align="center">
+  <a href="https://studnicky.github.io/leadography/">
+    <img src="public/og-image.png" alt="Leadography: Leadography turns messy ad, postback, and CRM exports into a weather map that shows what your data only murmurs." width="1200" />
+  </a>
+</p>
 
-The first target is the It's Today Media build contest. The build is intentionally contest-useful and owner-useful: CSV-first, evidence-heavy, and reusable outside a single client.
+Leadography turns messy ad, postback, and CRM exports into a weather map that shows what your data only murmurs.
+
+Leadography is a map-first truth layer for media buyers. It shows where traffic is actually profitable, poisoned, or underfed by geography, local time, source, campaign, device, and downstream outcome.
+
+Built for the [It's Today Media build challenge](docs/CHALLENGE.md), Leadography helps buyers stop optimizing against platform-reported CPL alone and instead steer spend using real postback, CRM, quality, unsubscribe, and revenue signals.
+
+## What it does
+
+- Uploads or generates messy vendor-style exports.
+- Normalizes spend, click, lead, postback, and quality records into one canonical model.
+- Joins records across systems using the strongest available keys.
+- Enriches records with geography and local-time context.
+- Scores traffic pockets as scale, watchlist, uncertain, or poison with deterministic evidence.
+- Displays profitable and toxic traffic on a map-first dashboard.
+- Provides drilldowns for campaigns, publishers, devices, offers, dayparts, and geos.
+- Includes Myrm, the all-seeing data assistant that queries and explains the user's own data.
 
 ## Why this problem
 
@@ -14,6 +33,18 @@ The problem is spatial and temporal, not just segmental. The same campaign behav
 
 Existing tools do not close this gap. Attribution platforms demand warehouse prep and still answer to platform-reported metrics upstream. Reporting copilots summarize the wrong numbers back with better prose. Neither joins ad-buy rows to real postback and CRM outcomes, and neither makes the result spatial and local-time-aware. Leadography is built from the ground up to do exactly that: ingest the messy bundle of vendor exports, join them on the strongest available key, resolve each record to its local timezone and geo cell, score every pocket with deterministic math, and render the result as a weather map of profitable and toxic traffic.
 
+## Challenge fit
+
+Leadography addresses the challenge as a real tool for a media-buying team, judged on problem selection, functional execution, and extensible code quality.
+
+| Challenge requirement | Leadography implementation |
+| --- | --- |
+| Deliver value to ITM's media-buying team | Targets paid traffic operators across Meta, Google, TikTok, Taboola, native, affiliate, and lead-generation funnels. |
+| Pick a real operator problem | Finds the money and the rot hidden across fragmented exports instead of generating more ads or summarizing platform dashboards. |
+| Functional execution | Ships as a CSV/JSON-first, hosted, map-first web app that ingests realistic exports, normalizes identifiers, scores traffic pockets, explains recommendations, and lets operators ask questions in plain language. |
+| Code quality and extensibility | Uses a browser-first architecture: Dagonizer orchestration, json-tology schemas, browser-safe geo/time enrichment, one-tier RDF graph storage, deterministic scoring, deck.gl/MapLibre visualization, and a documented connector roadmap. |
+| AI tools encouraged, but build matters | Keeps deterministic scoring as the system of record; Myrm phrases, queries, navigates, and explains evidence from the user's own data. |
+
 ## Run / deploy
 
 ```bash
@@ -23,9 +54,22 @@ npm run build     # production build → dist/
 npm run preview   # preview the dist/ build locally
 ```
 
-**GitHub Pages** — push to `main`; the `.github/workflows/pages.yml` action runs `npm ci && npm run build`, uploads `dist/` as a Pages artifact, and deploys via `actions/deploy-pages`. Enable Pages in the repo settings (`Source: GitHub Actions`) before the first push.
+**GitHub Pages** — after `git@github.com:Studnicky/leadography.git` exists, run:
+
+```bash
+bash scripts/setup-github-pages.sh Studnicky/leadography
+```
+
+The setup script sets or updates `origin`, pushes local `main`, and configures GitHub Pages to deploy through GitHub Actions. The `.github/workflows/pages.yml` action runs `npm ci && npm run build`, uploads `dist/` as a Pages artifact, and deploys via `actions/deploy-pages`.
 
 The build uses `base: './'` (relative) so asset paths work whether the site is served at the root or under a project-pages subpath like `/leadography/`. `public/404.html` provides the SPA deep-link fallback for client-side routing; `public/.nojekyll` prevents Jekyll from filtering hashed asset directories.
+
+## Repository metadata
+
+- **Name:** `leadography`
+- **Description:** Leadography turns messy ad, postback, and CRM exports into a local-time traffic map that shows where media spend is profitable, poisoned, or underfed.
+- **Demo URL:** <https://studnicky.github.io/leadography/>
+- **Topics:** `media-buying`, `affiliate-marketing`, `lead-generation`, `marketing-analytics`, `attribution`, `adtech`, `react`, `typescript`, `vite`, `deckgl`, `maplibre`, `rdf`, `sparql`, `semantic-search`, `ai-assistant`, `data-visualization`
 
 ## Docs
 

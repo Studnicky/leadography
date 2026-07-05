@@ -102,14 +102,14 @@ export class SegmentFoldGather extends GatherStrategy {
     accessor: StateAccessorType
   ): void {
     const empty: GeoSegmentMetrics.FoldAccumulatorType = {};
-    accessor.set(state, ScoreContribution.AGGREGATES_KEY, empty);
-    accessor.set(state, 'sampleRecords', []);
+    SegmentFoldGather.setStateValue(state, accessor, ScoreContribution.AGGREGATES_KEY, empty);
+    SegmentFoldGather.setStateValue(state, accessor, 'sampleRecords', []);
 
     const emptyCampaignAccumulators: GeoSegmentMetrics.CampaignAccumulatorsType = {
       'campaignCellClicks': {},
       'campaignSpend': {}
     };
-    accessor.set(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, emptyCampaignAccumulators);
+    SegmentFoldGather.setStateValue(state, accessor, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, emptyCampaignAccumulators);
   }
 
   /**
@@ -218,7 +218,7 @@ export class SegmentFoldGather extends GatherStrategy {
           campaignAcc.campaignCellClicks[bucketKey] = cellMap;
         }
 
-        accessor.set(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, campaignAcc);
+        SegmentFoldGather.setStateValue(state, accessor, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, campaignAcc);
       }
 
       // Push canonical record into the capped FIFO sample ring. The ring is
@@ -234,11 +234,11 @@ export class SegmentFoldGather extends GatherStrategy {
         if (ring.length > this.#recordClamp) {
           ring.shift();
         }
-        accessor.set(state, 'sampleRecords', ring);
+        SegmentFoldGather.setStateValue(state, accessor, 'sampleRecords', ring);
       }
     }
 
-    accessor.set(state, ScoreContribution.AGGREGATES_KEY, accumulator);
+    SegmentFoldGather.setStateValue(state, accessor, ScoreContribution.AGGREGATES_KEY, accumulator);
   }
 
   /**
@@ -259,7 +259,7 @@ export class SegmentFoldGather extends GatherStrategy {
     const rawCampaignAcc = accessor.get(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY);
     if (SegmentFoldGather.isCampaignAccumulators(rawCampaignAcc)) {
       // Write back to the typed state property so runIngest can merge it.
-      accessor.set(state, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, rawCampaignAcc);
+      SegmentFoldGather.setStateValue(state, accessor, ScoreContribution.CAMPAIGN_ACCUMULATORS_KEY, rawCampaignAcc);
     }
     return Promise.resolve();
   }
@@ -358,6 +358,17 @@ export class SegmentFoldGather extends GatherStrategy {
       && v !== null
       && 'campaignSpend' in v
       && 'campaignCellClicks' in v;
+  }
+
+  private static setStateValue(
+    state: NodeStateInterface,
+    accessor: StateAccessorType,
+    path: string,
+    value: unknown
+  ): void {
+    accessor.set(state, path, value);
+    const stateWithMetadata = state as { 'setMetadata'?: (key: string, value: unknown) => void };
+    stateWithMetadata.setMetadata?.(path, value);
   }
 
   /**

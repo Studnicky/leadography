@@ -1,7 +1,7 @@
 /**
  * orchestration-accumulate.test.ts — Parameterized scenario-loop integration test.
  *
- * Runs 10 scenarios with varying seed/count/platform-subset and sequential-upload
+ * Runs 10 bounded scenarios with varying seed/count/platform-subset and sequential-upload
  * count through real ingest (no mocks) and asserts the following invariants for
  * every scenario:
  *
@@ -22,14 +22,14 @@
  *       (columns non-empty, rows array). Asserted for every scenario.
  *
  * RecordRegistry cap-eviction micro-tests are intentionally absent:
- * the real cap is 10 000, which 150–500 records per scenario cannot reach
+ * the real cap is 10 000, which bounded integration fixtures cannot reach
  * behaviourally. Those internal contract tests belong in a dedicated unit file.
  *
  * Run: npx tsx --test tests/unit/orchestration-accumulate.test.ts
  */
 
 import assert from 'node:assert/strict';
-import { before, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
@@ -112,9 +112,9 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   {
     // highlevel produces all four enrichment predicates; google and redtrack
     // broaden the mix. highlevel is the invariant anchor for this subset.
-    'label': 'seed-42-count-200-highlevel-google-redtrack',
+    'label': 'seed-42-count-80-highlevel-google-redtrack',
     'seed': 42,
-    'count': 200,
+    'count': 80,
     'platforms': ['highlevel', 'google', 'redtrack'],
     'uploads': 2,
     'hasEnrichment': true
@@ -122,9 +122,9 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   {
     // mailchimp produces all four enrichment predicates; cake, taboola, tiktok
     // add coverage for affiliate/DSP/social formats.
-    'label': 'seed-77-count-350-mailchimp-cake-taboola-tiktok',
+    'label': 'seed-77-count-100-mailchimp-cake-taboola-tiktok',
     'seed': 77,
-    'count': 350,
+    'count': 100,
     'platforms': ['mailchimp', 'cake', 'taboola', 'tiktok'],
     'uploads': 2,
     'hasEnrichment': true
@@ -132,9 +132,9 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   {
     // hubspot produces all four enrichment predicates; klaviyo, meta, everflow,
     // tune cover CRM/ad-network/affiliate/TUNE formats.
-    'label': 'seed-123-count-500-hubspot-klaviyo-meta-everflow-tune',
+    'label': 'seed-123-count-120-hubspot-klaviyo-meta-everflow-tune',
     'seed': 123,
-    'count': 500,
+    'count': 120,
     'platforms': ['hubspot', 'klaviyo', 'meta', 'everflow', 'tune'],
     'uploads': 2,
     'hasEnrichment': true
@@ -142,9 +142,9 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   {
     // hubspot + highlevel together; smaller count exercises the lower boundary
     // of the accumulation invariant for a two-enrichment-source mix.
-    'label': 'seed-999-count-300-highlevel-hubspot',
+    'label': 'seed-999-count-90-highlevel-hubspot',
     'seed': 999,
-    'count': 300,
+    'count': 90,
     'platforms': ['highlevel', 'hubspot'],
     'uploads': 2,
     'hasEnrichment': true
@@ -155,18 +155,18 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   {
     // Non-enrichment mix: affiliate + DSP + search. Verifies accumulation and
     // Insights shape without relying on the datetime+country pipeline.
-    'label': 'seed-200-count-150-cake-taboola-google',
+    'label': 'seed-200-count-70-cake-taboola-google',
     'seed': 200,
-    'count': 150,
+    'count': 70,
     'platforms': ['cake', 'taboola', 'google'],
     'uploads': 2,
     'hasEnrichment': false
   },
   {
     // Ad-network mix (redtrack, meta, tiktok) — no confirmed enrichment source.
-    'label': 'seed-321-count-250-redtrack-meta-tiktok',
+    'label': 'seed-321-count-90-redtrack-meta-tiktok',
     'seed': 321,
-    'count': 250,
+    'count': 90,
     'platforms': ['redtrack', 'meta', 'tiktok'],
     'uploads': 2,
     'hasEnrichment': false
@@ -178,18 +178,18 @@ const SCENARIOS: readonly ScenarioSpec[] = [
     // mailchimp anchors enrichment; redtrack and google extend the mix.
     // Three sequential uploads verify the monotonic invariant across two
     // boundary transitions (after-1 < after-2 < after-3).
-    'label': 'seed-555-count-200-mailchimp-redtrack-google-3up',
+    'label': 'seed-555-count-70-mailchimp-redtrack-google-3up',
     'seed': 555,
-    'count': 200,
+    'count': 70,
     'platforms': ['mailchimp', 'redtrack', 'google'],
     'uploads': 3,
     'hasEnrichment': true
   },
   {
     // hubspot anchors enrichment; cake and taboola add affiliate/DSP coverage.
-    'label': 'seed-777-count-300-hubspot-cake-taboola-3up',
+    'label': 'seed-777-count-80-hubspot-cake-taboola-3up',
     'seed': 777,
-    'count': 300,
+    'count': 80,
     'platforms': ['hubspot', 'cake', 'taboola'],
     'uploads': 3,
     'hasEnrichment': true
@@ -200,44 +200,29 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   {
     // Affiliate/TUNE/CRM platforms that produce no confirmed enrichment quads.
     // Three uploads verify the accumulation invariant for non-enrichment formats.
-    'label': 'seed-888-count-150-everflow-tune-klaviyo-3up',
+    'label': 'seed-888-count-60-everflow-tune-klaviyo-3up',
     'seed': 888,
-    'count': 150,
+    'count': 60,
     'platforms': ['everflow', 'tune', 'klaviyo'],
     'uploads': 3,
     'hasEnrichment': false
   },
   {
     // Social/ad-network mix across three uploads.
-    'label': 'seed-1337-count-250-meta-tiktok-redtrack-3up',
+    'label': 'seed-1337-count-70-meta-tiktok-redtrack-3up',
     'seed': 1337,
-    'count': 250,
+    'count': 70,
     'platforms': ['meta', 'tiktok', 'redtrack'],
     'uploads': 3,
     'hasEnrichment': false
   }
 ];
 
-// ── Per-scenario accumulated state (set in before(), read in each it()) ────────
-
-type ScenarioState = {
-  readonly graphStore: Awaited<ReturnType<typeof runIngest>>['graphStore'];
-  /**
-   * Subject counts after each sequential upload.
-   * counts[0] = after upload 1, counts[1] = after upload 2, etc.
-   * Length matches scenario.uploads.
-   */
-  readonly counts: readonly number[];
-};
-
 // ── Parameterized scenario loop ────────────────────────────────────────────────
 
 for (const scenario of SCENARIOS) {
   describe(`scenario [${scenario.label}]`, () => {
-    // Definite-assignment assertion: populated by before() before any it() runs.
-    let state!: ScenarioState;
-
-    before(async () => {
+    it('accumulates sequential uploads and keeps graph-backed analytics queryable', async () => {
       const services = Services.build();
       const counts: number[] = [];
 
@@ -255,35 +240,21 @@ for (const scenario of SCENARIOS) {
         counts.push(await countDataGraphSubjects(services.graphStore));
       }
 
-      state = {
-        'graphStore': services.graphStore,
-        'counts': counts
-      };
-    });
-
-    // ── (a) Accumulation ─────────────────────────────────────────────────────
-
-    it('(a) sequential ingests accumulate — quad count strictly increases at every boundary', () => {
       assert.ok(
-        state.counts[0] !== undefined && state.counts[0] > 0,
+        counts[0] !== undefined && counts[0] > 0,
         `[${scenario.label}] first ingest must produce at least one subject ` +
-        `(got ${String(state.counts[0])})`
+        `(got ${String(counts[0])})`
       );
-      for (let i = 1; i < state.counts.length; i++) {
-        const prev = state.counts[i - 1]!;
-        const curr = state.counts[i]!;
+      for (let i = 1; i < counts.length; i++) {
+        const prev = counts[i - 1]!;
+        const curr = counts[i]!;
         assert.ok(
           curr > prev,
           `[${scenario.label}] count after upload ${String(i + 1)} (${String(curr)}) ` +
           `must exceed count after upload ${String(i)} (${String(prev)})`
         );
       }
-    });
-
-    // ── (d) Enrichment predicates — only for confirmed enrichment scenarios ──
-
-    if (scenario.hasEnrichment) {
-      it('(d) enrichment predicates land in data graph — localHour, latitude, longitude', async () => {
+      if (scenario.hasEnrichment) {
         const predicates = [
           'urn:leadography:predicate:localHour',
           'urn:leadography:predicate:latitude',
@@ -299,17 +270,12 @@ for (const scenario of SCENARIOS) {
             `} LIMIT 1`
           ].join(' ');
 
-          const result = await state.graphStore.sparqlSelect(query);
+          const result = await services.graphStore.sparqlSelect(query);
           assert.ok(
             result.success && result.data !== null && result.data.length > 0,
             `[${scenario.label}] predicate <${pred}> must appear in the data graph after ingest`
           );
         }
-      });
-
-      // ── (f) Geohash parity ───────────────────────────────────────────────
-
-      it('(f) geohash predicate exists in data graph and matches encoder output', async () => {
         const geohashPred = 'urn:leadography:predicate:geohash';
         const latitudePred = 'urn:leadography:predicate:latitude';
         const longitudePred = 'urn:leadography:predicate:longitude';
@@ -322,7 +288,7 @@ for (const scenario of SCENARIOS) {
           `  }`,
           `} LIMIT 1`
         ].join(' ');
-        const existsResult = await state.graphStore.sparqlSelect(existsQuery);
+        const existsResult = await services.graphStore.sparqlSelect(existsQuery);
         assert.ok(
           existsResult.success && existsResult.data !== null && existsResult.data.length > 0,
           `[${scenario.label}] predicate <${geohashPred}> must appear in the data graph after ingest`
@@ -341,7 +307,7 @@ for (const scenario of SCENARIOS) {
           `  }`,
           `} LIMIT 1`
         ].join(' ');
-        const parityResult = await state.graphStore.sparqlSelect(parityQuery);
+        const parityResult = await services.graphStore.sparqlSelect(parityQuery);
         if (parityResult.success && parityResult.data !== null && parityResult.data.length > 0) {
           const row = parityResult.data[0]!;
           const lat = parseFloat(row.bindings['lat']?.value ?? '');
@@ -357,18 +323,14 @@ for (const scenario of SCENARIOS) {
             `Geohash.encode(${String(lat)},${String(lng)},3)="${expectedGeohash}"`
           );
         }
-      });
-    }
+      }
 
-    // ── (e) Insights shape ───────────────────────────────────────────────────
-
-    it('(e) Insights.run returns well-formed result — columns non-empty, rows array', async () => {
       const presets = Insights.list();
       assert.ok(presets.length > 0, 'Insights.list() must return at least one preset');
 
       const firstPresetId = presets[0]!.id;
       const result = await Insights.run({
-        'graphStore': state.graphStore,
+        'graphStore': services.graphStore,
         'preset': firstPresetId
       });
 

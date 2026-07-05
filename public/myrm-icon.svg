@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Myrm</title>
+  <desc id="desc">Leadography's all-seeing data assistant rendered in the default iridis palette.</desc>
+  <defs>
+    <radialGradient id="body" cx="36%" cy="30%" r="70%">
+      <stop offset="0" stop-color="#f7fbff" stop-opacity=".64"/>
+      <stop offset=".34" stop-color="#5CDBBB" stop-opacity=".88"/>
+      <stop offset=".72" stop-color="#5C7CDB" stop-opacity=".78"/>
+      <stop offset="1" stop-color="#BB5CDB" stop-opacity=".48"/>
+    </radialGradient>
+    <radialGradient id="aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#5CDBBB" stop-opacity=".5"/>
+      <stop offset=".62" stop-color="#5C7CDB" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#5CDBBB" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iris" cx="45%" cy="32%" r="70%">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset=".24" stop-color="#E0B04A"/>
+      <stop offset=".72" stop-color="#DB5C7C"/>
+      <stop offset="1" stop-color="#BB5CDB"/>
+    </radialGradient>
+    <radialGradient id="pupil" cx="50%" cy="50%" r="55%">
+      <stop offset="0" stop-color="#05070a"/>
+      <stop offset=".72" stop-color="#10151b"/>
+      <stop offset="1" stop-color="#DB5C7C" stop-opacity=".5"/>
+    </radialGradient>
+    <filter id="softGlow" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="14" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="innerGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="blur"/>
+      <feOffset dy="6" result="off"/>
+      <feComposite in="off" in2="SourceAlpha" operator="out" result="shadow"/>
+      <feColorMatrix in="shadow" values="0 0 0 0 .36 0 0 0 0 .86 0 0 0 0 .73 0 0 0 .46 0"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#softGlow)">
+    <ellipse cx="256" cy="454" rx="78" ry="34" fill="#5CDBBB" opacity=".18"/>
+    <path d="M202 362c21 20 38 48 46 95 3 18 21 18 26 1 11-43 29-73 52-97z" fill="#5CDBBB" opacity=".34"/>
+    <circle cx="256" cy="250" r="167" fill="url(#aura)"/>
+    <circle cx="256" cy="250" r="134" fill="url(#body)" stroke="#5CDBBB" stroke-opacity=".52" stroke-width="5" filter="url(#innerGlow)"/>
+  </g>
+  <g opacity=".72">
+    <circle cx="211" cy="230" r="73" fill="#5CDBBB" opacity=".42"/>
+    <circle cx="293" cy="205" r="68" fill="#5C7CDB" opacity=".34"/>
+    <circle cx="306" cy="286" r="77" fill="#BB5CDB" opacity=".24"/>
+    <circle cx="209" cy="298" r="58" fill="#7CDB5C" opacity=".22"/>
+  </g>
+  <g>
+    <path d="M232 139c-18-38-26-61-16-69 10-9 28 11 52 59" fill="none" stroke="#DB5C7C" stroke-width="12" stroke-linecap="round" opacity=".42"/>
+    <path d="M279 139c20-37 30-59 21-68-10-9-29 11-56 58" fill="none" stroke="#E0B04A" stroke-width="12" stroke-linecap="round" opacity=".42"/>
+  </g>
+  <g filter="url(#softGlow)">
+    <circle cx="256" cy="252" r="68" fill="#DB5C7C" opacity=".28"/>
+    <circle cx="256" cy="252" r="53" fill="url(#iris)"/>
+    <ellipse cx="258" cy="258" rx="19" ry="33" fill="url(#pupil)"/>
+    <circle cx="239" cy="232" r="12" fill="#f8fbff" opacity=".88"/>
+    <circle cx="274" cy="223" r="5" fill="#f8fbff" opacity=".52"/>
+  </g>
+  <g opacity=".8">
+    <circle cx="219" cy="180" r="7" fill="#E0B04A"/>
+    <circle cx="308" cy="177" r="6" fill="#7CDB5C"/>
+    <circle cx="338" cy="267" r="5" fill="#5CDBBB"/>
+    <circle cx="182" cy="278" r="5" fill="#DB5C7C"/>
+  </g>
+</svg>

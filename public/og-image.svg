@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Leadography</title>
+  <desc id="desc">Leadography turns messy ad, postback, and CRM exports into a weather map that shows what your data only murmurs.</desc>
+  <defs>
+    <radialGradient id="bg" cx="72%" cy="42%" r="72%">
+      <stop offset="0" stop-color="#17243b"/>
+      <stop offset=".48" stop-color="#0b1018"/>
+      <stop offset="1" stop-color="#05070a"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" x2="1">
+      <stop offset="0" stop-color="#5CDBBB"/>
+      <stop offset=".5" stop-color="#E0B04A"/>
+      <stop offset="1" stop-color="#DB5C7C"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <g opacity=".22" stroke="#5CDBBB" stroke-width="1">
+    <path d="M0 96h1200M0 192h1200M0 288h1200M0 384h1200M0 480h1200M0 576h1200"/>
+    <path d="M96 0v630M192 0v630M288 0v630M384 0v630M480 0v630M576 0v630M672 0v630M768 0v630M864 0v630M960 0v630M1056 0v630"/>
+  </g>
+  <path d="M92 470c93-90 170-121 232-91 52 25 77 13 116-47 42-65 91-82 151-52 54 26 104 17 151-29 53-51 114-61 183-30 64 28 126 16 186-37" fill="none" stroke="url(#line)" stroke-width="6" stroke-linecap="round" opacity=".86"/>
+  <defs>
+    <g id="myrm">
+      <ellipse cx="256" cy="454" rx="78" ry="34" fill="#5CDBBB" opacity=".18"/>
+      <path d="M202 362c21 20 38 48 46 95 3 18 21 18 26 1 11-43 29-73 52-97z" fill="#5CDBBB" opacity=".34"/>
+      <circle cx="256" cy="250" r="134" fill="#5CDBBB" opacity=".42" stroke="#5CDBBB" stroke-opacity=".5" stroke-width="5"/>
+      <circle cx="211" cy="230" r="73" fill="#5CDBBB" opacity=".35"/>
+      <circle cx="293" cy="205" r="68" fill="#5C7CDB" opacity=".42"/>
+      <circle cx="306" cy="286" r="77" fill="#BB5CDB" opacity=".28"/>
+      <circle cx="256" cy="252" r="68" fill="#DB5C7C" opacity=".24"/>
+      <circle cx="256" cy="252" r="53" fill="#DB5C7C"/>
+      <circle cx="245" cy="238" r="26" fill="#E0B04A" opacity=".85"/>
+      <ellipse cx="258" cy="258" rx="19" ry="33" fill="#070b10"/>
+      <circle cx="239" cy="232" r="12" fill="#f8fbff" opacity=".88"/>
+    </g>
+  </defs>
+  <g transform="translate(742 73) scale(.78)" filter="url(#soft)">
+    <use href="#myrm"/>
+  </g>
+  <g font-family="Inter, Source Sans 3, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <text x="84" y="172" fill="#f6fbff" font-size="88" font-weight="800" letter-spacing="0">Leadography</text>
+    <text x="88" y="232" fill="#5CDBBB" font-size="29" font-weight="700" letter-spacing="0">Weather maps for media-buying truth</text>
+    <text x="86" y="316" fill="#dce8f4" font-size="39" font-weight="700" letter-spacing="0">
+      <tspan x="86" dy="0">Leadography turns messy ad, postback,</tspan>
+      <tspan x="86" dy="48">and CRM exports into a weather map that</tspan>
+      <tspan x="86" dy="48">shows what your data only murmurs.</tspan>
+    </text>
+    <text x="88" y="540" fill="#9fb3c8" font-size="24" font-weight="600" letter-spacing="0">CSV-first • deterministic scoring • geo + local-time pockets • Ask Myrm</text>
+  </g>
+</svg>

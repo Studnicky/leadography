@@ -1,0 +1,21 @@
+# Leadography
+
+Leadography turns messy ad, postback, and CRM exports into a weather map that shows what your data only murmurs.
+
+## Product
+
+Leadography is a map-first truth layer for media buyers. It ingests scattered vendor exports from ad platforms, affiliate networks, CRMs, and ESPs, normalizes them into one canonical model, joins reported platform performance to downstream outcomes, resolves traffic by geography and local time, and scores each pocket as scale, watchlist, uncertain, or poison.
+
+## Key URLs
+
+- Demo: https://studnicky.github.io/leadography/
+- Repository: https://github.com/Studnicky/leadography
+- Challenge brief: docs/CHALLENGE.md
+- Product requirements: docs/PRD.md
+- Technical requirements: docs/TRD.md
+
+## Constraints
+
+- The contest build is CSV/JSON-first; direct platform connectors are next-stage work.
+- Deterministic scoring is the system of record.
+- Myrm queries, navigates, and explains the user's own data; it does not invent findings.

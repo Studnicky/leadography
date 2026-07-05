@@ -1,0 +1,43 @@
+{
+  "name": "Leadography",
+  "short_name": "Leadography",
+  "description": "Leadography turns messy ad, postback, and CRM exports into a weather map that shows what your data only murmurs.",
+  "id": "/leadography/",
+  "start_url": "/leadography/",
+  "scope": "/leadography/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#5CDBBB",
+  "background_color": "#05070a",
+  "lang": "en-US",
+  "categories": ["business", "productivity", "data"],
+  "icons": [
+    {
+      "src": "/leadography/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    },
+    {
+      "src": "/leadography/favicon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/leadography/favicon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/leadography/og-image.png",
+      "type": "image/png",
+      "sizes": "1200x630",
+      "form_factor": "wide",
+      "label": "Leadography social preview"
+    }
+  ]
+}

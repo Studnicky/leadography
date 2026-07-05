@@ -1,7 +1,7 @@
 {
   "name": "leadography",
   "version": "1.0.0",
-  "description": "Leadography turns a media buyer's scattered ad, postback, and CRM exports into a weather-map reading of their traffic — where the money and the rot actually are, in local time, asked in plain language.",
+  "description": "Leadography turns messy ad, postback, and CRM exports into a local-time traffic map that shows where media spend is profitable, poisoned, or underfed.",
   "main": "index.js",
   "directories": {
     "doc": "docs"
@@ -13,12 +13,41 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:app": "tsc --noEmit -p tsconfig.app.json",
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
-    "test": "tsx --test tests/unit/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/unit/*.test.ts",
     "postinstall": "patch-package"
   },
-  "keywords": [],
+  "keywords": [
+    "media-buying",
+    "affiliate-marketing",
+    "lead-generation",
+    "marketing-analytics",
+    "attribution",
+    "adtech",
+    "react",
+    "typescript",
+    "vite",
+    "deckgl",
+    "maplibre",
+    "rdf",
+    "sparql",
+    "semantic-search",
+    "ai-assistant",
+    "data-visualization"
+  ],
   "author": "",
   "license": "ISC",
+  "homepage": "https://studnicky.github.io/leadography/",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/Studnicky/leadography.git"
+  },
+  "leadography": {
+    "seo": {
+      "googleSiteVerification": "",
+      "bingSiteVerification": "",
+      "twitterHandle": ""
+    }
+  },
   "type": "module",
   "overrides": {
     "@luma.gl/core": "9.2.6",

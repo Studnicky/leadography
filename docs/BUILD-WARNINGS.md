@@ -1,17 +1,20 @@
 # Build Warning Register
 
-## Accepted Risk: Oversized Production Chunks
+## Current State
 
-**Owner:** F1 bundle warnings.
+`npm run build` passes without Vite circular-chunk or oversized-chunk warnings.
 
-**Decision:** The production build may report chunks above Vite's default 500 kB
-warning threshold.
+The current split keeps startup code separate from lazy and domain-heavy surfaces:
+demo generation, map/globe rendering, graph rendering, charts, Myrm, drilldown,
+schema code, Dagonizer, SQLite/vector, UI kit, React vendor, and general vendor code
+all have explicit chunk ownership in `vite.config.ts`.
 
-**Rationale:** The app ships a local-first worker, semantic/RDF query stack, generator
-stack, map renderer, and graph renderer in the browser bundle. The current route and
-surface-level lazy imports already keep optional map/graph surfaces out of the initial
-module path where practical. Further splitting crosses worker, WASM, and renderer
-boundaries and needs browser acceptance plus performance validation as one change.
+## Controls
 
-**Control:** Vite's default chunk-size warning stays enabled so bundle growth remains
-visible in `npm run build`.
+- Keep the Vite chunk warning enabled.
+- Keep demo generation lazy-loaded from `AppRuntime` so faker/json-schema-faker stay
+  off the initial app path.
+- Keep `@faker-js/faker/locale/en` for demo data generation so unused locales stay out
+  of the demo chunk.
+- Do not manually split RDF runtime packages unless the build remains free of Rollup
+  circular chunk edges.

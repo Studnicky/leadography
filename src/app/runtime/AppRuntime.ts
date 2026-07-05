@@ -18,7 +18,6 @@ import type { AppEventType } from '../machine/AppEvent.js';
 import type { AppStateType } from '../machine/AppStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import { Generators } from '../../generators/index.js';
 import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
 import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js';
@@ -317,6 +316,7 @@ export class AppRuntime {
         await this._bus.publish('event', { 'palette': palette, 'type': 'PALETTE_DERIVED' });
       },
       'generateAndIngest': async (effect) => {
+        const { Generators } = await import('../../generators/index.js');
         // Re-resolve the active LLM backend before the upload batch so the
         // worker has the freshest config (handles key rotation mid-session).
         const llmConfig = await LlmProvider.resolveConfig();
@@ -384,6 +384,7 @@ export class AppRuntime {
         this._worker.send(effect.message);
       },
       'streamDownload': async (effect) => {
+        const { Generators } = await import('../../generators/index.js');
         const { StreamDownload } = await import('../io/StreamDownload.js');
         const gc = effect.genConfig;
         const plan = Generators.plan({ 'selections': gc.selections, 'totalCount': gc.count });

@@ -12,7 +12,7 @@
 > (`design/myrm-spritesheet.html`) renders every state in a labeled box; it is a design
 > artifact, not part of the app build.
 
-## 1. Base shape — a one-eyed apparition
+## 1. Base shape — an all-seeing apparition
 
 Myrm is an **apparition**: a small floating translucent ghost-sphere with a single eye — a
 beholder / Kirby-Waddle-Dee / Zelda-Poe sort of little dude. It hovers and bobs; it is
@@ -36,7 +36,7 @@ data murmurs — drawn from the eye's pseudo-elements so every state carries
 them, theme-coloured like the rest. The eye also tracks the cursor (a gentle gaze bias on
 top of the idle wander and blink), giving Myrm presence without feeling like a stare.
 
-Combined: **Myrm is a floating one-eyed ghost-orb whose soul churns within and whose single
+Combined: **Myrm is a floating all-seeing ghost-orb whose soul churns within and whose single
 iris is a living flame.** The inner churn shares the flame's warm hue; the orb body is the
 cool theme accent at low opacity. **The flame hue is state-dependent** — pulling from
 different palette roles per mood (normal → accent-warm; eureka → `tier-scale`; alert →

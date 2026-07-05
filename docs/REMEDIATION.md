@@ -62,9 +62,9 @@ work, and file ownership boundaries.
 | Open release blockers | CUR-4 browser acceptance smoke, CUR-5 remote/Pages deploy setup. |
 | Open runtime checks | Persisted hydrated Drilldown browser re-drive; RUN-4 primitive-wide ref consistency outside the observed overlay path. |
 | Open UI remediation | `KIT-*`, `FRAME-*`, `UI-*`, `MAP-*`, `SIDE-*`, and `DOC-*` findings that are assigned in `UI-REMEDIATION-IMPLEMENTATION.md`. |
-| Closed in current code | Drilldown source-of-truth data control, Myrm control-plane commands, direct color seed picker, LLM backend initial state, charted drilldown consumers, RDF-star graph hydrate, 24-hour browser persistence expiry, tests TypeScript coverage, build warning remediation except accepted oversized chunks, local verification gate. |
+| Closed in current code | Drilldown source-of-truth data control, Myrm control-plane commands, direct color seed picker, LLM backend initial state, charted drilldown consumers, RDF-star graph hydrate, 24-hour browser persistence expiry, tests TypeScript coverage, Gemini Nano Prompt API adapter coverage, Vite chunk remediation, local verification gate. |
 | Superseded docs/plans | Historical audit sections, onboarding cold-run observations, graph-explorer build plan, and stale UI-framework wave claims. Current-state sections and this tracker supersede them. |
-| External to this repo | Gemini Nano `expectedOutputs` adapter source and the release remote/Pages owner action. |
+| External to this repo | Release remote/Pages owner action. |
 
 ### Verification and release blockers
 
@@ -73,13 +73,12 @@ work, and file ownership boundaries.
 **Status:** CLOSED for the current working tree.
 
 **Evidence:** July 4, 2026 local gate: `npm run typecheck:app`, `npm run typecheck`,
-`npm run typecheck:tests`, last full `npx litany lint`, focused drilldown/router tests 93/93, focused
+`npm run typecheck:tests`, `npx litany lint`, focused drilldown/router tests 93/93, focused
 Myrm/control-plane tests 166/166, focused Myrm e2e tests 91/91, focused hydrate and
 drilldown tests 122/122, focused Myrm/browser smoke tests 29/29, persistence and
-memory tests 60/60, and `npm run build` pass. The remaining oversized-chunk build
-warning is an accepted risk in `BUILD-WARNINGS.md`. A full `npm test` count-refresh
-attempt exits with Node heap OOM in `tests/unit/orchestration-accumulate.test.ts` after
-reporting 1201 passing tests.
+memory tests 60/60, Gemini Nano adapter contract tests 2/2, SegmentFoldGather
+accumulator/series-cap regression tests 10/10, and `npm run build` pass. The package
+test path is serialised and the accumulation count-refresh OOM blocker is closed.
 
 **Remediation:** Keep `STATUS.md`, `AUDIT-FINDINGS.md`, and this tracker aligned when
 the gate changes.
@@ -104,19 +103,20 @@ drilldown payloads, semantic hits, generator options, and app-event memory trace
 
 #### CUR-3 — Production build warning ownership
 
-**Status:** CLOSED with accepted oversized-chunk risk.
+**Status:** CLOSED.
 
 **Evidence:** `npm run build` succeeds. Browser-externalized `node:fs`/`node:url`
 warnings from `src/semantic/SqliteVecStore.ts`, the luma/deck WebGL circular chunk
 warning, the mixed static/dynamic import warning for `src/app/lib/StreamDownload.ts`,
-and the generated CSS optimizer warning are closed. Vite still reports oversized
-chunks.
+the generated CSS optimizer warning, manual RDF circular chunk edge, and oversized
+chunk warning are closed.
 
-**Remediation:** Keep Vite's oversized-chunk warning enabled and treat growth as a
-release review signal. The accepted-risk rationale lives in `BUILD-WARNINGS.md`.
+**Remediation:** Keep the explicit domain chunk split in `vite.config.ts`: startup,
+demo generation, map/globe, graph rendering, charts, Myrm, drilldown, schema,
+Dagonizer, SQLite/vector, UI kit, and React vendor code each have owned chunks.
 
-**Acceptance criteria:** Production build emits only warnings documented in
-`BUILD-WARNINGS.md`.
+**Acceptance criteria:** Production build emits no circular-chunk or oversized-chunk
+warning.
 
 #### CUR-4 — Browser acceptance smoke remains required
 
@@ -129,10 +129,9 @@ guarded graph expansion and clear recovery, Ask semantic command flow, Myrm comm
 for bottom tabs/table sorting/theme/export, CSV/JSON/NDJSON serializers, theme
 localStorage persistence, and timeline query/playback lifecycle. Live browser evidence
 still owns persisted hydrated Drilldown recovery, exact-value menu interaction after
-the UI layout pass, responsive widths, and console warnings. A full `npm test`
-count-refresh attempt exits with Node heap OOM in
-`tests/unit/orchestration-accumulate.test.ts` after reporting 1201 passing tests, so the
-current Target 4 evidence is the focused smoke result.
+the UI layout pass, responsive widths, and console warnings. The package test path no
+longer OOMs on the accumulation suite; Target 4 release confidence still uses the
+focused smoke plus live browser acceptance.
 
 **Remediation:** Keep the focused functional smoke in the local gate, then run a live
 browser smoke on desktop, narrow desktop/tablet, and mobile width breakpoints. Capture
@@ -142,15 +141,17 @@ pass/fail notes in `STATUS.md` or `AUDIT-FINDINGS.md`.
 controls, async states, responsive layouts, and console warnings; functional command
 coverage stays green in `tests/unit/browser-functional-smoke.test.ts`.
 
-#### CUR-5 — Deploy is not configured against a remote
+#### CUR-5 — Live Pages URL is pending first deployment
 
 **Severity:** S2 release operations.
 
-**Evidence:** Pages assets and workflow files exist locally, but `git remote -v` returns
-no remote in this working tree.
+**Evidence:** Pages assets, SEO assets, workflow files, and
+`scripts/setup-github-pages.sh` exist locally. The target remote is
+`git@github.com:Studnicky/leadography.git`, and the target live URL is
+`https://studnicky.github.io/leadography/`.
 
-**Remediation:** Add the project remote, push the release branch, and enable the Pages
-workflow.
+**Remediation:** Run `bash scripts/setup-github-pages.sh Studnicky/leadography` to set
+or update `origin`, push local `main`, and configure Pages for GitHub Actions.
 
 **Acceptance criteria:** A live URL serves the current production build.
 
@@ -3442,7 +3443,7 @@ Review at every wave boundary: full two-tier `tsc` + `vite build` + unit tests.
 
 All remediation phases in this plan are complete. The current verified gate lives in
 [STATUS.md](./STATUS.md): typecheck, focused remediation tests, the last full lint
-gate, and production build pass; the oversized-chunk warning remains an accepted risk.
+gate, and production build pass without circular-chunk or oversized-chunk warnings.
 
 - **P0** — 38 source-of-truth doc edits applied.
 - **P1** — renderer dependencies match the live MapLibre/deck.gl implementation.
