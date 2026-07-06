@@ -235,7 +235,7 @@ export class AppRuntime {
       const nextTripsSignature = AppRuntime.#tripsSignature(state);
       const drilldownScope = state.drilldownScope ?? DrilldownScope.all();
       const hasLoadedData = state.recordCount > 0;
-      const stageReadyForProjection = state.stage.phase !== 'loading';
+      const stageReadyForProjection = state.stage.phase === 'reifying' || state.stage.phase === 'embedding' || state.stage.phase === 'ready';
 
       const shouldAutoRunDrilldown = hasLoadedData
         && state.drilldownStatus.status !== 'loading'
