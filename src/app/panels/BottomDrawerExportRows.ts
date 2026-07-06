@@ -468,6 +468,8 @@ class TuningExportRows {
     const windowedPockets = windowedRows(scopedPockets, context, (pocket) => { return pocket; });
     const serverJobManifest = ServerJobManifestBuilder.request(state, windowedPockets);
     return [{
+      'budgetActivationLastRunAt': state.budgetActivationRuns[0]?.executedAt ?? null,
+      'budgetActivationRunCount': state.budgetActivationRuns.length,
       'connectorEnabled': state.connectorRefresh.enabled,
       'connectorIntervalMs': state.connectorRefresh.intervalMs,
       'connectorLastMessage': state.connectorRefresh.lastMessage,
@@ -481,7 +483,7 @@ class TuningExportRows {
       'profitAlertedActionKeys': [...state.profitAlertedActionKeys].join('|'),
       'rowCap': state.cap,
       'serverJobManifest': ServerJobManifestBuilder.serialize(serverJobManifest),
-      'serverJobManifestVersion': 'leadography.server-job-manifest.v1',
+      'serverJobManifestVersion': 'leadography.server-job-manifest.v2',
       'thresholdPoison': state.thresholds.poisonFloor,
       'thresholdScale': state.thresholds.scaleFloor,
       'thresholdWatchlist': state.thresholds.watchFloor

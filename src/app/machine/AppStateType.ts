@@ -141,6 +141,30 @@ export type BudgetActivationQueueEntryType = {
   'request': BudgetActivationManifest.Type;
 };
 
+export type BudgetActivationRunEntryStatusType = 'executed' | 'failed' | 'skipped';
+
+export type BudgetActivationRunEntryType = {
+  'action': BudgetActivationManifest.Type['action'];
+  'expectedImpact': number;
+  'idempotencyKey': string;
+  'message': string;
+  'pocketId': string;
+  'recommendedBudgetDelta': number;
+  'source': string | null;
+  'status': BudgetActivationRunEntryStatusType;
+};
+
+export type BudgetActivationRunType = {
+  'entries': readonly BudgetActivationRunEntryType[];
+  'executedAt': number;
+  'expectedImpact': number;
+  'failed': number;
+  'id': string;
+  'skipped': number;
+  'succeeded': number;
+  'total': number;
+};
+
 export type WorkerPersistenceStatusType = {
   'expiresAt': number | null;
   'message': string | null;
@@ -301,6 +325,8 @@ export type AppStateType = {
   'profitAlertedActionKeys': Set<string>;
   /** Local dry-run activation handoffs queued for connector/server execution. */
   'budgetActivationQueue': BudgetActivationQueueEntryType[];
+  /** Newest-first execution history for local dry-run activation batches. */
+  'budgetActivationRuns': BudgetActivationRunType[];
   /** Operator approval/assignment state for profit-action recommendations. */
   'profitActionWorkflow': Map<string, ProfitActionWorkflowEntryType>;
   /** Newest-first audit trail of local workflow decisions. */

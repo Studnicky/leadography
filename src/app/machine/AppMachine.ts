@@ -17,7 +17,15 @@ import type { SharedDataFilterCombinedType } from '../lib/SharedDataFilterCombin
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, ExperimentHistoryEntryType, InsightHistoryEntryType, ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from './AppStateType.js';
+import type {
+  AppStateType,
+  BudgetActivationRunEntryType,
+  BudgetActivationRunType,
+  ExperimentHistoryEntryType,
+  InsightHistoryEntryType,
+  ProfitActionWorkflowAuditEntryType,
+  ProfitActionWorkflowEntryType
+} from './AppStateType.js';
 import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
 import type { SourceDetectionType } from './SourceDetectionType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
@@ -51,6 +59,7 @@ const REJECTS_CAP = 500;
 const EXPERIMENT_HISTORY_CAP = 20;
 const INSIGHT_HISTORY_CAP = 32;
 const PROFIT_ACTION_WORKFLOW_AUDIT_CAP = 250;
+const BUDGET_ACTIVATION_RUN_HISTORY_CAP = 20;
 const DEFAULT_CONNECTOR_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 const PROFIT_ALERT_BATCH_LIMIT = 3;
 const PROFIT_ALERT_MIN_EXPECTED_IMPACT = 1000;
@@ -105,6 +114,20 @@ function visitBottomTab(state: AppStateType, tab: AppStateType['ui']['bottomTab'
     'bottomTab': tab,
     'visitedBottomTabs': { ...state.ui.visitedBottomTabs, [tab]: true }
   };
+}
+
+function budgetActivationRunMessage(run: BudgetActivationRunType): string {
+  const parts = [`Processed ${run.succeeded.toLocaleString()} activation${run.succeeded === 1 ? '' : 's'}`];
+  if (run.expectedImpact > 0) {
+    parts.push(`covering ${run.expectedImpact.toLocaleString('en-US', { 'currency': 'USD', 'maximumFractionDigits': Math.abs(run.expectedImpact) >= 100 ? 0 : 2, 'style': 'currency' })} expected impact`);
+  }
+  if (run.failed > 0) {
+    parts.push(`${run.failed.toLocaleString()} failed`);
+  }
+  if (run.skipped > 0) {
+    parts.push(`${run.skipped.toLocaleString()} skipped`);
+  }
+  return `${parts.join('; ')}.`;
 }
 
 function firstDiscoveredDateProperty(state: AppStateType): string | null {
@@ -300,6 +323,7 @@ class InitialState {
       'pockets': new Map(),
       'profitAlertedActionKeys': new Set<string>(),
       'budgetActivationQueue': [],
+      'budgetActivationRuns': [],
       'profitActionWorkflow': new Map<string, ProfitActionWorkflowEntryType>(),
       'profitActionWorkflowAudit': [],
       'recordCount': 0,
@@ -902,6 +926,143 @@ const REDUCERS: ReducerMapType = {
       'state': {
         ...state,
         'budgetActivationQueue': [{ 'queuedAt': Date.now(), 'request': request }, ...state.budgetActivationQueue].slice(0, 100),
+        'toasts': [...state.toasts, toast],
+        'toastSeq': state.toastSeq + 1
+      }
+    };
+  },
+
+  'RUN_BUDGET_ACTIVATIONS': (state) => {
+    if (state.budgetActivationQueue.length === 0) {
+      const toast: ToastType = {
+        'id': state.toastSeq,
+        'message': 'No queued budget activations are ready to run.',
+        'severity': 'info'
+      };
+      return {
+        'effects': [],
+        'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+      };
+    }
+    const executedAt = Date.now();
+    const remainingQueue: AppStateType['budgetActivationQueue'] = [];
+    const runEntries: BudgetActivationRunEntryType[] = [];
+    const workflowAuditEntries: ProfitActionWorkflowAuditEntryType[] = [];
+    const nextWorkflow = new Map(state.profitActionWorkflow);
+    let expectedImpact = 0;
+    let failed = 0;
+    let skipped = 0;
+    let succeeded = 0;
+    for (const queued of state.budgetActivationQueue) {
+      const request = queued.request;
+      const currentWorkflow = nextWorkflow.get(request.target.pocketId) ?? request.workflow;
+      if (!BudgetActivationManifest.validate(request)) {
+        failed += 1;
+        remainingQueue.push(queued);
+        runEntries.push({
+          'action': request.action,
+          'expectedImpact': request.expectedImpact,
+          'idempotencyKey': request.idempotencyKey,
+          'message': 'Manifest failed schema validation and stayed queued.',
+          'pocketId': request.target.pocketId,
+          'recommendedBudgetDelta': request.recommendedBudgetDelta,
+          'source': request.target.source,
+          'status': 'failed'
+        });
+        continue;
+      }
+      if (request.readiness !== 'ready') {
+        failed += 1;
+        remainingQueue.push(queued);
+        runEntries.push({
+          'action': request.action,
+          'expectedImpact': request.expectedImpact,
+          'idempotencyKey': request.idempotencyKey,
+          'message': 'Manifest is blocked and stayed queued.',
+          'pocketId': request.target.pocketId,
+          'recommendedBudgetDelta': request.recommendedBudgetDelta,
+          'source': request.target.source,
+          'status': 'failed'
+        });
+        continue;
+      }
+      if (currentWorkflow.status === 'rejected' || currentWorkflow.status === 'queued') {
+        failed += 1;
+        remainingQueue.push(queued);
+        runEntries.push({
+          'action': request.action,
+          'expectedImpact': request.expectedImpact,
+          'idempotencyKey': request.idempotencyKey,
+          'message': `Workflow is ${currentWorkflow.status}; approve it again before execution.`,
+          'pocketId': request.target.pocketId,
+          'recommendedBudgetDelta': request.recommendedBudgetDelta,
+          'source': request.target.source,
+          'status': 'failed'
+        });
+        continue;
+      }
+      if (currentWorkflow.status === 'done') {
+        skipped += 1;
+        runEntries.push({
+          'action': request.action,
+          'expectedImpact': request.expectedImpact,
+          'idempotencyKey': request.idempotencyKey,
+          'message': 'Workflow was already marked done.',
+          'pocketId': request.target.pocketId,
+          'recommendedBudgetDelta': request.recommendedBudgetDelta,
+          'source': request.target.source,
+          'status': 'skipped'
+        });
+        continue;
+      }
+      const updatedWorkflow: ProfitActionWorkflowEntryType = {
+        'note': currentWorkflow.note,
+        'owner': currentWorkflow.owner,
+        'pocketId': currentWorkflow.pocketId,
+        'status': 'done',
+        'updatedAt': executedAt
+      };
+      nextWorkflow.set(updatedWorkflow.pocketId, updatedWorkflow);
+      workflowAuditEntries.push({
+        ...updatedWorkflow,
+        'previousStatus': currentWorkflow.status
+      });
+      expectedImpact += request.expectedImpact;
+      succeeded += 1;
+      runEntries.push({
+        'action': request.action,
+        'expectedImpact': request.expectedImpact,
+        'idempotencyKey': request.idempotencyKey,
+        'message': 'Dry-run activation processed locally and workflow advanced to done.',
+        'pocketId': request.target.pocketId,
+        'recommendedBudgetDelta': request.recommendedBudgetDelta,
+        'source': request.target.source,
+        'status': 'executed'
+      });
+    }
+    const run: BudgetActivationRunType = {
+      'entries': runEntries,
+      'executedAt': executedAt,
+      'expectedImpact': expectedImpact,
+      'failed': failed,
+      'id': `budget-activation-run-${executedAt.toString()}`,
+      'skipped': skipped,
+      'succeeded': succeeded,
+      'total': runEntries.length
+    };
+    const toast: ToastType = {
+      'id': state.toastSeq,
+      'message': budgetActivationRunMessage(run),
+      'severity': failed > 0 ? 'high' : 'info'
+    };
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'budgetActivationQueue': remainingQueue,
+        'budgetActivationRuns': [run, ...state.budgetActivationRuns].slice(0, BUDGET_ACTIVATION_RUN_HISTORY_CAP),
+        'profitActionWorkflow': nextWorkflow,
+        'profitActionWorkflowAudit': [...workflowAuditEntries, ...state.profitActionWorkflowAudit].slice(0, PROFIT_ACTION_WORKFLOW_AUDIT_CAP),
         'toasts': [...state.toasts, toast],
         'toastSeq': state.toastSeq + 1
       }

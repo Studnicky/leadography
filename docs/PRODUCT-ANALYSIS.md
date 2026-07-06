@@ -55,6 +55,39 @@ because a profit-oriented readout is added. Prefer adding a derived field, proje
 tab section, export column, Myrm route, or enrichment emission that composes with the
 current pipeline.
 
+## Verified Implementation Status
+
+Verified against the indexed codebase and current worktree on July 6, 2026.
+
+| Area | Status | Verified implementation |
+| --- | --- | --- |
+| Profit Leak Ledger | Implemented | `src/app/panels/PocketsPanel.tsx` computes scoped ledger totals, per-action impact rows, and ledger export rows. |
+| Profit action contract | Implemented | `src/app/ops/ProfitActions.ts` provides the shared action fallback and expected-impact contract used by Pockets, Myrm, exports, alerts, and server manifests. |
+| Evidence packets | Implemented | `src/app/ops/ProfitActionPacketBuilder.ts`, `src/app/ops/DataRequestPacketBuilder.ts`, and `src/app/panels/ExperimentsPanel.tsx` build cut, scale, makegood, data-request, and experiment packets with drilldown scope, graph paths, row evidence, and workflow context. |
+| Data-gap expected value | Implemented | `src/app/panels/DataGapPanel.tsx`, `src/app/panels/BottomDrawerExportRows.ts`, and `src/app/myrm/MyrmIntentRouter.ts` expose scoped data-gap ranking, packet export, and Myrm playbook routing. |
+| Myrm profit playbooks | Implemented | `src/app/myrm/MyrmIntentRouter.ts` and `src/app/myrm/MyrmCapabilityExecutor.ts` use capability classification to open cut, scale, test, investigate, negotiate, truth-gap, contamination, and budget-queue workflows against the active drilldown scope. |
+| Graph/vector profit discovery | Implemented | `src/orchestration/worker.ts` builds contamination, scale-lookalike, and poison-lookalike peers and indexes pocket semantic documents as `pocket:<pocketId>` entries. |
+| Drilldown-owned date scope | Implemented | `src/app/drilldown/DrilldownScope.ts` and `src/app/drilldown/useDrilldownWindowedCells.ts` drive the worker-backed date window consumed by the map, graph, pockets, Myrm, and bottom-drawer exports. |
+| Auto enrichment and replay | Implemented | `src/orchestration/worker.ts` reposts auto experiments on load/finalize, and `src/app/panels/TimelinePanel.tsx` exposes replay immediately from the live timeline state. |
+| Durable report-state restore | Implemented | `src/orchestration/persistence/WorkerPersistence.ts` and `src/orchestration/worker.ts` persist fold, graph, vectors, keyword index, bounded sample records, and loaded date window, then hydrate and re-emit report enrichments. |
+| Workflow and ops handoff | Implemented | `src/app/panels/PocketsPanel.tsx`, `src/app/panels/TuningPanel.tsx`, `src/app/ops/BudgetActivationManifestBuilder.ts`, and `src/app/ops/ServerJobManifestBuilder.ts` provide local workflow controls, audit history, budget activation manifests, queued activations, local execution history, and server-job manifest export. |
+| Browser-side alerts | Implemented | `src/app/machine/AppMachine.ts` and `src/app/panels/ToastHost.tsx` emit profit-action toasts and route clicks back into the matching pocket evidence state. |
+| Connector refresh and scheduled ingest | Partial | The browser can schedule recurring sample-generator ingest and export scheduled-ingest job manifests, but the app does not yet ship broad external live connectors or a server executor in this repo. |
+| Budget push beyond handoff | Partial | The browser validates, queues, and locally executes approved budget activation manifests with workflow/audit advancement, but direct third-party budget push still remains a future connector/server capability. |
+
+### Current Read
+
+- **P0 is implemented in the current app.** The ledger, shared action contract,
+  scoped exports, data-gap packets, and Myrm action/data-gap playbooks are in the
+  product now.
+- **P1 is implemented in the current app.** Profit discovery, semantic pocket
+  indexing, deterministic graph paths, scoped truth-gap and contamination routing,
+  and snapshot-aware restore behavior are in place.
+- **P2 is partially implemented.** The browser-side workflow, alerts, holdout power
+  planning, activation manifests, and server-job manifests exist. Full live connector
+  coverage and remote execution remain handoff surfaces rather than complete in-app
+  delivery.
+
 ## Competitor Feature Comparison
 
 Market references checked on July 5, 2026:
@@ -480,15 +513,18 @@ Implementation notes:
   idempotency key, preserves the active drilldown scope, and becomes the browser-side
   activation handoff for a connector or server runner. Ops Handoff renders the queued
   rows with pocket, action, recommended budget delta, expected impact, and readiness so
-  the operator can review the handoff before exporting the server manifest.
+  the operator can review the handoff before exporting the server manifest. The same
+  panel can execute the approved queue locally, advance workflow state to done, and
+  retain newest-first activation run history for audit.
 - Myrm can route approved-budget-action requests through the classifier-selected
   `queue-budget-activations` capability, validate each approved cut/scale manifest,
   queue the activations, and point the operator to the Ops Handoff state.
-- Tuning exports include a `leadography.server-job-manifest.v1` handoff that describes
+- Tuning exports include a `leadography.server-job-manifest.v2` handoff that describes
   scheduled ingest, durable graph/vector snapshot, and profit-ledger refresh jobs from
   the current connector schedule, connector runtime status, retention cap, vector
   collection, drilldown state, loaded data counts, profit-action counts, top ranked
-  action evidence, and queued budget activations. Top actions carry pocket IDs,
+  action evidence, queued budget activations, and recent local activation execution
+  history. Top actions carry pocket IDs,
   expected impact, campaign IDs, rationale, risk, score, tier, and graph paths so a
   server or connector runner can execute the handoff without re-deriving the ranked
   recommendation context. The scheduled-ingest job also carries last run, run count,
