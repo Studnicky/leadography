@@ -51,6 +51,7 @@ export type AppEventType =
   | { 'pocketId': string; 'queryId': string; 'type': 'SELECT_POCKET'; }
   | { 'note'?: string | null; 'owner'?: string | null; 'pocketId': string; 'status': ProfitActionWorkflowStatusType; 'type': 'SET_PROFIT_ACTION_WORKFLOW'; 'updatedAt'?: number; }
   | { 'request': BudgetActivationManifest.Type; 'type': 'QUEUE_BUDGET_ACTIVATION'; }
+  | { 'type': 'RUN_BUDGET_ACTIVATIONS'; }
   | { 'groupBy': string[]; 'queryId': string; 'type': 'SET_GROUP_BY'; }
   | { 'drilldownConfig': DrillDownConfig.Type; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; 'force'?: boolean; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }

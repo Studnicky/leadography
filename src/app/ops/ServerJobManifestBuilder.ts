@@ -70,6 +70,29 @@ export class ServerJobManifestBuilder {
       'budgetActivations': state.budgetActivationQueue.map((entry) => {
         return entry.request;
       }),
+      'budgetActivationRuns': state.budgetActivationRuns.map((run): ServerJobManifest.BudgetActivationRunType => {
+        return {
+          'entries': run.entries.map((entry): ServerJobManifest.BudgetActivationRunEntryType => {
+            return {
+              'action': entry.action,
+              'expectedImpact': entry.expectedImpact,
+              'idempotencyKey': entry.idempotencyKey,
+              'message': entry.message,
+              'pocketId': entry.pocketId,
+              'recommendedBudgetDelta': entry.recommendedBudgetDelta,
+              'source': entry.source,
+              'status': entry.status
+            };
+          }),
+          'executedAt': run.executedAt,
+          'expectedImpact': run.expectedImpact,
+          'failed': run.failed,
+          'id': run.id,
+          'skipped': run.skipped,
+          'succeeded': run.succeeded,
+          'total': run.total
+        };
+      }),
       'currentState': {
         'actionCounts': actionCounts(scopedPockets),
         'drilldownConfig': state.drilldownConfig,
@@ -114,7 +137,7 @@ export class ServerJobManifestBuilder {
           'thresholds': state.thresholds
         }
       ],
-      'requestVersion': 'leadography.server-job-manifest.v1'
+      'requestVersion': 'leadography.server-job-manifest.v2'
     };
   }
 
