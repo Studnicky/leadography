@@ -4,7 +4,7 @@ import type React from 'react';
  * TimelinePanel — YouTube-style transport for the absolute-time playback timeline.
  * @module
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import { MapOverlayControl } from '../map/MapOverlayControl.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -17,9 +17,8 @@ import { TimelineChart } from './TimelineChart.js';
 
 export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const isLocked = locked ?? false;
-  const pendingPlayRef = useRef(false);
-  const { playCursorMs, playState, timeline, timelineStatus } = useAppSelector(
-    (s) => {return { 'playCursorMs': s.playCursorMs, 'playState': s.playState, 'timeline': s.timeline, 'timelineStatus': s.timelineStatus };},
+  const { drilldownStatus, playCursorMs, playState, timeline, timelineStatus } = useAppSelector(
+    (s) => {return { 'drilldownStatus': s.drilldownStatus, 'playCursorMs': s.playCursorMs, 'playState': s.playState, 'timeline': s.timeline, 'timelineStatus': s.timelineStatus };},
     shallowEqual
   );
   const dispatch = useDispatch();
@@ -28,13 +27,6 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
   // not on every SEEK — memoized so the chart doesn't re-derive its series
   // ~5x/sec during playback (F-PERF-3).
   const buckets = useMemo(() => { return timeline?.buckets ?? []; }, [timeline]);
-
-  useEffect(() => {
-    if (timeline !== null && pendingPlayRef.current) {
-      pendingPlayRef.current = false;
-      dispatch({ 'type': 'PLAY' });
-    }
-  }, [timeline, dispatch]);
 
   if (timelineStatus.status === 'loading') {
     return (
@@ -53,21 +45,18 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
   }
 
   if (timeline === null) {
+    const loadingText = drilldownStatus.status === 'ready' ? 'Preparing replay…' : 'Replay pending…';
+    const showSpinner = drilldownStatus.status === 'ready';
+    const spinnerLabel = isLocked ? `${loadingText} (wait)…` : loadingText;
     return (
       <MapOverlayControl embedded className='w-full min-w-0'>
-        <Button
-          className='h-full w-full rounded-full px-0 text-[11px] font-mono whitespace-nowrap text-[var(--foreground)]'
-          onClick={() => {
-            if (isLocked) { return; }
-            pendingPlayRef.current = true;
-            dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
-          }}
-          disabled={isLocked}
-          type='button'
-          variant='ghost'
-        >
-          Load timeline
-        </Button>
+        {showSpinner
+          ? <Spinner className='h-full items-center justify-center' label={spinnerLabel} />
+          : (
+            <p className='type-label min-w-0 truncate !text-[var(--foreground-muted)]'>
+              Replay unavailable for current filters.
+            </p>
+          )}
       </MapOverlayControl>
     );
   }
@@ -115,7 +104,7 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
           ⏹
         </Button>
         <DualSlider
-          className='w-32'
+          className='w-32 sm:w-40'
           max={range.maxMs}
           min={range.minMs}
           onValueChange={(values) => {
@@ -129,7 +118,7 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
           thumbLabels={['Timeline playback position']}
           value={[playCursorMs]}
         />
-        <span className='type-value ml-1 whitespace-nowrap'>{dateLabel}</span>
+        <span className='type-value ml-1 min-w-[150px] whitespace-nowrap sm:min-w-[170px]'>{dateLabel}</span>
       </MapOverlayControl>
     </>
   );

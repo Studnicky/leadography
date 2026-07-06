@@ -30,6 +30,7 @@ import { BudgetActivationManifest } from '../../schemas/ops/BudgetActivationMani
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
+import { StagePhaseGate } from './StagePhaseGate.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -87,6 +88,23 @@ function mergeDateWindow(
 function drilldownFilterState(scope: Protocol.DrilldownScopeType | null): SharedDataFilterCombinedType {
   const result = DrilldownScope.filterState(scope);
   return result;
+}
+
+function markDrilldownInteracted(state: AppStateType): AppStateType['ui'] {
+  return state.ui.drilldownInteracted
+    ? state.ui
+    : { ...state.ui, 'drilldownInteracted': true };
+}
+
+function visitBottomTab(state: AppStateType, tab: AppStateType['ui']['bottomTab']): AppStateType['ui'] {
+  if (state.ui.bottomTab === tab && state.ui.visitedBottomTabs[tab] === true) {
+    return state.ui;
+  }
+  return {
+    ...state.ui,
+    'bottomTab': tab,
+    'visitedBottomTabs': { ...state.ui.visitedBottomTabs, [tab]: true }
+  };
 }
 
 function firstDiscoveredDateProperty(state: AppStateType): string | null {
@@ -172,8 +190,15 @@ function withDateRange(config: DrillDownConfig.Type, property: string, start: nu
   };
 }
 
-function drilldownQueryStep(state: AppStateType, queryId: string, scope: Protocol.DrilldownScopeType, config: DrillDownConfig.Type): FsmStepType<AppStateType, AppEffectType> {
+function drilldownQueryStep(
+  state: AppStateType,
+  queryId: string,
+  scope: Protocol.DrilldownScopeType,
+  config: DrillDownConfig.Type,
+  force: boolean = false
+): FsmStepType<AppStateType, AppEffectType> {
   const shouldSkipDuplicate =
+    !force &&
     state.drilldownScope !== null
     && DrilldownScope.signature(state.drilldownScope) === DrilldownScope.signature(scope)
     && JSON.stringify(state.drilldownConfig) === JSON.stringify(config)
@@ -292,7 +317,7 @@ class InitialState {
       'tripsPendingQueryId': null,
       'tripsPending': false,
       'tripsVisible': false,
-      'ui': { 'bottomTab': 'pockets' },
+      'ui': { 'bottomTab': 'pockets', 'drilldownInteracted': false, 'visitedBottomTabs': { 'pockets': true } },
       'variant': 'empty'
     };
   }
@@ -962,7 +987,8 @@ const REDUCERS: ReducerMapType = {
       'drilldownRetainedCount': null,
       'drilldownScope': scope,
       'drilldownTree': null,
-      'groupBy': []
+      'groupBy': [],
+      'ui': markDrilldownInteracted(state)
     };
     if (state.recordCount <= 0) {
       return {
@@ -997,7 +1023,7 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'RUN_DRILLDOWN': (state, event) => {
-    const result = drilldownQueryStep(state, event.queryId, event.scope, event.drilldownConfig);
+    const result = drilldownQueryStep(state, event.queryId, event.scope, event.drilldownConfig, event.force);
     return result;
   },
 
@@ -1092,7 +1118,8 @@ const REDUCERS: ReducerMapType = {
       ...state,
       'evidence': { 'queryId': event.queryId, 'status': 'loading' },
       'narrative': null,
-      'selectedPocketId': event.pocketId
+      'selectedPocketId': event.pocketId,
+      'ui': markDrilldownInteracted(state)
     }
   };},
 
@@ -1118,7 +1145,7 @@ const REDUCERS: ReducerMapType = {
       'experimentPreselectPocketId': event.tab === 'enrichments'
         ? (event.preselectPocketId ?? null)
         : null,
-      'ui': { ...state.ui, 'bottomTab': event.tab }
+      'ui': visitBottomTab(state, event.tab)
     }
   };},
 
@@ -1177,11 +1204,13 @@ const REDUCERS: ReducerMapType = {
         'effects': [],
         'state': {
           ...state,
-          'drilldownConfig': nextConfig
+          'drilldownConfig': nextConfig,
+          'ui': markDrilldownInteracted(state)
         }
       };
     }
     const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
+    result.state.ui = markDrilldownInteracted(result.state);
     return result;
   },
 
@@ -1200,7 +1229,7 @@ const REDUCERS: ReducerMapType = {
 
   'SET_GROUP_BY': (state, event) => {
     const nextConfig = DrilldownScope.configForGrouping(event.groupBy, state.drilldownConfig);
-    const nextState = { ...state, 'groupBy': event.groupBy };
+    const nextState = { ...state, 'groupBy': event.groupBy, 'ui': markDrilldownInteracted(state) };
     if (state.recordCount <= 0) {
       return { 'effects': [], 'state': { ...nextState, 'drilldownConfig': nextConfig } };
     }
@@ -1306,9 +1335,10 @@ const REDUCERS: ReducerMapType = {
     });
     const nextConfig = DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
     if (state.recordCount <= 0) {
-      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope } };
+      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope, 'ui': markDrilldownInteracted(state) } };
     }
     const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
+    result.state.ui = markDrilldownInteracted(result.state);
     return result;
   },
 
@@ -1346,9 +1376,10 @@ const REDUCERS: ReducerMapType = {
     });
     const nextConfig = DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
     if (state.recordCount <= 0) {
-      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope } };
+      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope, 'ui': markDrilldownInteracted(state) } };
     }
     const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
+    result.state.ui = markDrilldownInteracted(result.state);
     return result;
   },
 
@@ -1466,6 +1497,9 @@ export class AppMachine extends StateMachine<AppStateType, AppEventType, AppEffe
 
   reduce(state: AppStateType, event: AppEventType): FsmStepType<AppStateType, AppEffectType> {
     let result: FsmStepType<AppStateType, AppEffectType>;
+    if (!StagePhaseGate.allowsAction(state, event.type)) {
+      return { 'effects': [], 'state': state };
+    }
     try {
       result = (REDUCERS[event.type] as (s: AppStateType, e: AppEventType) => FsmStepType<AppStateType, AppEffectType>)(state, event);
     } catch (err) {

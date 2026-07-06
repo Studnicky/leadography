@@ -149,11 +149,11 @@ export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'
   }
 
   return (
-    <MapOverlayControl embedded className='w-full max-w-[min(620px,calc(100vw-7rem))] min-w-0'>
+    <MapOverlayControl embedded className='w-full min-w-[18rem] gap-3'>
       <span className='type-label'>Date range</span>
       <span className='type-value min-w-[76px] shrink-0'>{DateWindowLabel.format(currentValue[0])}</span>
       <DualSlider
-        className='min-w-[80px] flex-1'
+        className='min-w-[120px] flex-1'
         disabled={disabled}
         max={DateRange.boundsMs(currentProperty)?.end ?? currentValue[1]}
         min={DateRange.boundsMs(currentProperty)?.start ?? currentValue[0]}

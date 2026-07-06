@@ -10,8 +10,9 @@ import { ToastHost } from './panels/ToastHost.js';
 import { MachineProvider } from './react/MachineProvider.js';
 import { Button } from './ui/button.js';
 import { useAppSelector } from './react/useAppSelector.js';
+import { shallowEqual } from './react/shallowEqual.js';
 import { MainStage } from './stage/MainStage.js';
-import { Onboarding } from './onboarding/Onboarding.js';
+import { StagePhaseGate } from './machine/StagePhaseGate.js';
 
 const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
 const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
@@ -59,23 +60,22 @@ export function App(): React.JSX.Element {
 function AppShell(): React.JSX.Element {
   const mapMode = useAppSelector((s) => { const result = s.mapMode;
     return result; });
-  const appVariant = useAppSelector((s) => { return s.variant; });
+  const { 'recordCount': recordCount, 'stagePhase': stagePhase } = useAppSelector(
+    (s) => { return { 'recordCount': s.recordCount, 'stagePhase': s.stage.phase }; },
+    shallowEqual
+  );
   const [leftRailWidth, setLeftRailWidth] = useState<number>(() => { return initialRailWidth('left'); });
   const [rightRailWidth, setRightRailWidth] = useState<number>(() => { return initialRailWidth('right'); });
   const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => { return initialBottomDrawerHeight(); });
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [bottomCollapsed, setBottomCollapsed] = useState(false);
-  const [onboardingActive, setOnboardingActive] = useState<boolean>(() => { return !Onboarding.isComplete(); });
   const bottomDrawerHeightRef = useRef(bottomDrawerHeight);
   const isGraphMode = mapMode === 'graph';
-  const isUiLocked = onboardingActive || appVariant === 'ingesting';
-
-  useEffect(() => {
-    return Onboarding.subscribe(() => {
-      setOnboardingActive(!Onboarding.isComplete());
-    });
-  }, []);
+  const ingestionState = { 'recordCount': recordCount, 'stage': { 'phase': stagePhase } };
+  const isLeftPanelLocked = StagePhaseGate.isPanelLocked(ingestionState, 'leftPanel');
+  const isMyrmPanelLocked = StagePhaseGate.isPanelLocked(ingestionState, 'myrmPanel');
+  const isBottomPanelLocked = StagePhaseGate.isPanelLocked(ingestionState, 'bottomPanel');
 
   useEffect(() => {
     bottomDrawerHeightRef.current = bottomDrawerHeight;
@@ -116,6 +116,8 @@ function AppShell(): React.JSX.Element {
   }
 
   function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
+    if (rail === 'left' && isLeftPanelLocked) { return; }
+    if (rail === 'right' && isMyrmPanelLocked) { return; }
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = rail === 'left' ? leftRailWidth : rightRailWidth;
@@ -177,7 +179,7 @@ function AppShell(): React.JSX.Element {
         } as React.CSSProperties}
       >
         <aside aria-label='Configuration' className='layout-rail layout-rail-left border-r flex flex-col'>
-          <LeftPanel disabled={isUiLocked} />
+          <LeftPanel disabled={isLeftPanelLocked} />
         </aside>
         <div className='layout-rail-gutter layout-rail-gutter-left'>
           <Button
@@ -186,6 +188,7 @@ function AppShell(): React.JSX.Element {
             size='iconCompact'
             className='layout-rail-toggle-button layout-rail-toggle-left'
             aria-label={leftCollapsed ? 'Show configuration rail' : 'Collapse configuration rail'}
+            disabled={isLeftPanelLocked}
             onClick={() => { setLeftCollapsed((collapsed) => { return !collapsed; }); }}
           >
             {leftCollapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
@@ -203,6 +206,7 @@ function AppShell(): React.JSX.Element {
             size='iconCompact'
             className='layout-rail-toggle-button layout-rail-toggle-right'
             aria-label={rightCollapsed ? 'Show Myrm rail' : 'Collapse Myrm rail'}
+            disabled={isMyrmPanelLocked}
             onClick={() => { setRightCollapsed((collapsed) => { return !collapsed; }); }}
           >
             {rightCollapsed ? <PanelRightOpenIcon /> : <PanelRightCloseIcon />}
@@ -210,7 +214,7 @@ function AppShell(): React.JSX.Element {
           <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' onMouseDown={(event) => { startRailDrag('right', event); }} />
         </div>
         <aside aria-label='Myrm assistant' className='layout-rail layout-rail-right border-l flex flex-col'>
-          <MyrmPanel disabled={isUiLocked} />
+          <MyrmPanel disabled={isMyrmPanelLocked} />
         </aside>
         <div className='layout-bottom-gutter'>
           <Button
@@ -219,6 +223,7 @@ function AppShell(): React.JSX.Element {
             size='iconCompact'
             className='layout-bottom-drawer-toggle-button'
             aria-label={bottomCollapsed ? 'Show bottom drawer' : 'Collapse bottom drawer'}
+            disabled={isBottomPanelLocked}
             onMouseDown={(event) => { event.stopPropagation(); }}
             onClick={toggleBottomDrawer}
           >
@@ -228,11 +233,11 @@ function AppShell(): React.JSX.Element {
             type='button'
             className='layout-bottom-drawer-resize-handle'
             aria-label='Resize bottom drawer'
-            onMouseDown={startBottomDrawerDrag}
+            onMouseDown={(event) => { if (!isBottomPanelLocked) { startBottomDrawerDrag(event); } }}
           />
         </div>
         <footer className={`layout-bottom-drawer min-w-0 border-t flex flex-col${bottomCollapsed ? ' layout-bottom-drawer-collapsed' : ''}`}>
-          <BottomTabBar disabled={false} />
+          <BottomTabBar disabled={isBottomPanelLocked} />
         </footer>
       </main>
     </>

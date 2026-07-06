@@ -21,6 +21,7 @@ import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { AppEventType } from '../machine/AppEvent.js';
 import type { ProjectionStatusType } from '../machine/AppStateType.js';
 import type { ProjectionKeyType } from '../machine/ProjectionKeyType.js';
+import type { StagePhaseType } from '../machine/StagePhaseType.js';
 
 import { NoopLlmClient } from '../../llm/NoopLlmClient.js';
 import { ActiveBackend } from '../../llm/providers/ActiveBackend.js';
@@ -41,6 +42,7 @@ import { MyrmAgent } from '../myrm/MyrmAgent.js';
 import { MyrmPrompts } from '../myrm/MyrmPrompts.js';
 import { MyrmSprite } from '../myrm/MyrmSprite.js';
 import { ProjectionNarration } from '../myrm/ProjectionNarration.js';
+import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 import { useActiveTasks } from '../myrm/useActiveTasks.js';
 import { useMyrmMood } from '../myrm/useMyrmMood.js';
 import { Onboarding } from '../onboarding/Onboarding.js';
@@ -189,9 +191,7 @@ function _capabilityToStepType(capability: string): StepTypeType {
 
 // ── Pipeline narration ────────────────────────────────────────────────────────
 
-type PhaseType = 'idle' | 'loading' | 'reifying' | 'embedding' | 'ready' | 'error';
-
-function _phaseNarration(from: PhaseType, to: PhaseType, embedTotal?: number): string | null {
+function _phaseNarration(from: StagePhaseType, to: StagePhaseType, embedTotal?: number): string | null {
   if (to === 'error') { return 'Ingest hit an error — check the Rejects tab or console for details.'; }
   if (to === 'idle' && from !== 'idle') { return 'All data cleared.'; }
   if (from === 'idle' && to === 'loading') {
@@ -208,7 +208,7 @@ function _phaseNarration(from: PhaseType, to: PhaseType, embedTotal?: number): s
 
 type IngestProgressEntry = Protocol.IngestProgressType & { 'name': string };
 
-const INGEST_PHASE_HELP: Record<PhaseType, string> = {
+const INGEST_PHASE_HELP: Record<StagePhaseType, string> = {
   'idle': 'Ready.',
   'loading': 'Load/parse rows and detect source schema.',
   'reifying': 'Build and persist graph edges from accepted rows.',
@@ -644,6 +644,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
       'insightStatus': s.insightStatus,
       'myrmContextTurns': s.myrmContextTurns,
       'myrmExplainRequest': s.myrmExplainRequest,
+      'mapReady': s.mapReady,
       'pendingSchemaMapping': s.pendingSchemaMapping,
       'pendingSourceConfirm': s.pendingSourceConfirm,
       'pockets': s.pockets,
@@ -654,6 +655,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
       'timeline': s.timeline,
       'timelineStatus': s.timelineStatus,
       'toasts': s.toasts,
+      'ui': s.ui,
       'variant': s.variant
     };},
     shallowEqual
@@ -676,13 +678,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Onboarding state — initialised once at mount from localStorage (not reactive)
-  const [onboardingActive, setOnboardingActive] = useState(() => { const result = !Onboarding.isComplete(); return result; });
-  const [onboardingStep, setOnboardingStep] = useState(() => { const result = Onboarding.state().step; return result; });
-  // True while the generate step is running and Next should be blocked
-  const [onboardingWaiting, setOnboardingWaiting] = useState(false);
-  // Track the phase we saw last so we can react to the ready transition
-  const onboardingPhaseRef = useRef<string>('idle');
+  const [onboardingState, setOnboardingState] = useState(() => { return Onboarding.state(); });
 
   // Sprite mood inputs
   const [isListening, setIsListening] = useState(false);
@@ -692,10 +688,26 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
   const [llmProbed, setLlmProbed] = useState(false);
   const [isAlerted, setIsAlerted] = useState(false);
   const prevToastCountRef = useRef(0);
-  // When onboarding is active, suppress the normal greeting by pre-setting greetedRef.
-  const greetedRef = useRef(!Onboarding.isComplete());
+  const greetedRef = useRef(!onboardingState.complete);
   const contextInitializedRef = useRef(false);
   const isDegradedRef = useRef(true);
+  const onboardingActive = !onboardingState.complete;
+  const derivedCompletedOnboardingStepIds = useMemo(() => { return OnboardingScript.completedStepIds(state); }, [state]);
+  const completedOnboardingStepIds = useMemo(() => {
+    return OnboardingScript.steps
+      .filter((step) => {
+        return onboardingState.completedStepIds.includes(step.id) || derivedCompletedOnboardingStepIds.includes(step.id);
+      })
+      .map((step) => { return step.id; });
+  }, [derivedCompletedOnboardingStepIds, onboardingState.completedStepIds]);
+  const onboardingStep = useMemo(() => {
+    return OnboardingScript.firstIncompleteStepIndex(completedOnboardingStepIds);
+  }, [completedOnboardingStepIds]);
+  const onboardingCurrentStep = onboardingActive ? OnboardingScript.steps[onboardingStep] ?? null : null;
+  const onboardingWaiting = onboardingCurrentStep?.waitForPhase !== undefined
+    && state.stage.phase !== 'idle'
+    && !onboardingCurrentStep.isSatisfied(state)
+    && !StagePhaseGate.canAdvanceFrom(state, onboardingCurrentStep.waitForPhase);
 
   // Narration tracking refs
   const pocketMilestonesHitRef = useRef<Set<number>>(new Set());
@@ -746,7 +758,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
   }, [state.pendingSourceConfirm]);
 
   // Pipeline phase narration — Myrm speaks when ingest pipeline transitions
-  const prevPhaseRef = useRef<PhaseType>('idle');
+  const prevPhaseRef = useRef<StagePhaseType>('idle');
   useEffect((): void => {
     const phase = state.stage.phase;
     const prevPhase = prevPhaseRef.current;
@@ -802,44 +814,36 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     dispatch({ 'type': 'MYRM_LOAD_CONTEXT' });
   }, []);
 
-  // ── Onboarding: enter a step — push narration + dispatch action ───────────────
-  // Fires on mount (prevRef=-1 ensures the current step fires immediately) and
-  // whenever onboardingStep changes (user clicked Next). This handles both fresh
-  // users (step=0) and users returning at step N after a mid-tour reload.
-  const prevOnboardingStepRef = useRef(-1);
+  useEffect((): (() => void) => {
+    return Onboarding.subscribe(() => { setOnboardingState(Onboarding.state()); });
+  }, []);
+
   useEffect((): void => {
-    if (!onboardingActive) { return; }
-    if (onboardingStep === prevOnboardingStepRef.current) { return; }
-    prevOnboardingStepRef.current = onboardingStep;
-    const step = OnboardingScript.steps[onboardingStep];
-    if (step === undefined) { return; }
+    Onboarding.syncProgress(
+      completedOnboardingStepIds,
+      completedOnboardingStepIds.length >= OnboardingScript.steps.length
+    );
+  }, [completedOnboardingStepIds]);
+
+  useEffect((): void => {
+    if (!onboardingActive || onboardingState.introShown) { return; }
+    appendEntries([{ 'transcript': [], 'turn': { 'role': 'assistant', 'text': OnboardingScript.INTRO, 'ts': Date.now() } }]);
+    Onboarding.markIntroShown();
+  }, [onboardingActive, onboardingState.introShown]);
+
+  const prevOnboardingStepRef = useRef<string | null>(null);
+  useEffect((): void => {
+    if (!onboardingActive) {
+      prevOnboardingStepRef.current = null;
+      return;
+    }
+    const step = onboardingCurrentStep;
+    if (step === null) { return; }
+    if (prevOnboardingStepRef.current === step.id) { return; }
+    prevOnboardingStepRef.current = step.id;
     const turn: MyrmTurnType = { 'role': 'assistant', 'text': step.narration, 'ts': Date.now() };
     appendEntries([{ 'transcript': [], 'turn': turn }]);
-    if (step.action !== null) {
-      for (const event of step.action()) {
-        dispatch(event);
-      }
-    }
-    if (step.waitForReady) {
-      setOnboardingWaiting(true);
-      onboardingPhaseRef.current = 'idle';
-    }
-  }, [onboardingActive, onboardingStep, dispatch]);
-
-  // ── Onboarding: auto-advance when generate completes (phase → ready) ──────────
-  useEffect((): void => {
-    if (!onboardingWaiting) { return; }
-    const phase = state.stage.phase;
-    const prev = onboardingPhaseRef.current;
-    onboardingPhaseRef.current = phase;
-    if (prev !== 'ready' && phase === 'ready') {
-      setOnboardingWaiting(false);
-      // Auto-advance to the next step
-      const nextStep = onboardingStep + 1;
-      Onboarding.advance();
-      setOnboardingStep(nextStep);
-    }
-  }, [state.stage.phase, onboardingWaiting, onboardingStep]);
+  }, [onboardingActive, onboardingCurrentStep]);
 
   // Initialize entries from stored context when the worker responds.
   useEffect((): void => {
@@ -1364,43 +1368,44 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
           {onboardingActive && (
             <div className='mx-3 mb-2 px-3 py-2 rounded border border-[var(--border)] bg-[var(--surface-raised)] shrink-0 flex flex-col gap-1.5'>
               <p className='type-section'>
-                {'Platform tour — step '}{onboardingStep + 1}{' of '}{OnboardingScript.steps.length}
+                {'Platform guide — '}{completedOnboardingStepIds.length}{' of '}{OnboardingScript.steps.length}{' complete'}
               </p>
-              {onboardingWaiting && (
-                <p className='type-label animate-pulse'>
-                  Generating demo data… the map will fill in shortly.
+              {onboardingCurrentStep !== null && (
+                <p className='type-label'>
+                  {'Current task: '}{onboardingCurrentStep.title}
                 </p>
               )}
+              {onboardingWaiting ? (
+                <p className='type-label animate-pulse'>
+                  Waiting for the current ingest phase to finish so this task becomes usable.
+                </p>
+              ) : null}
+              <ul className='flex flex-col gap-1'>
+                {OnboardingScript.steps.map((step) => {
+                  const complete = completedOnboardingStepIds.includes(step.id);
+                  return (
+                    <li key={step.id} className='flex items-center gap-2'>
+                      <span className='shrink-0 flex items-center'>
+                        {complete
+                          ? <CheckCircle2Icon className='h-3.5 w-3.5 text-[var(--tier-scale)]' />
+                          : <XCircleIcon className='h-3.5 w-3.5 text-[var(--foreground-muted)]' />}
+                      </span>
+                      <span className={`type-label${complete ? ' text-[var(--foreground)]' : ''}`}>{step.title}</span>
+                    </li>
+                  );
+                })}
+              </ul>
               <div className='flex gap-2'>
                 <Button
                   type='button'
                   size='sm'
-                  disabled={onboardingWaiting}
+                  variant='outline'
                   className='flex-1'
                   onClick={(): void => {
-                    const isLast = onboardingStep >= OnboardingScript.LAST_STEP_INDEX;
-                    if (isLast) {
-                      Onboarding.complete();
-                      setOnboardingActive(false);
-                      return;
-                    }
-                    const nextStep = onboardingStep + 1;
-                    Onboarding.advance();
-                    setOnboardingStep(nextStep);
-                  }}
-                >
-                  {onboardingStep >= OnboardingScript.LAST_STEP_INDEX ? 'Finish tour' : 'Next'}
-                </Button>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='outline'
-                  onClick={(): void => {
                     Onboarding.complete();
-                    setOnboardingActive(false);
                   }}
                 >
-                  Skip tour
+                  Dismiss onboarding
                 </Button>
               </div>
             </div>

@@ -1,7 +1,7 @@
 /**
  * Onboarding — persistent onboarding state for the platform tour.
  *
- * Stores `{ complete: boolean, step: number }` in localStorage via PersistedStore.
+ * Stores onboarding completion in localStorage via PersistedStore.
  * Deterministic; no LLM dependency.
  *
  * API:
@@ -9,8 +9,9 @@
  *     absent)
  *   Onboarding.isComplete() — true when the user has finished or skipped the
  *     tour
- *   Onboarding.advance()   — increment the step counter and persist
+ *   Onboarding.syncProgress() — merges completed step ids from real app usage
  *   Onboarding.complete()  — mark the tour complete and persist
+ *   Onboarding.markIntroShown() — persist that the intro copy already showed
  *   Onboarding.reset()     — clear all onboarding state (for dev/test)
  *   Onboarding.subscribe() — register a listener for state changes
  *
@@ -28,16 +29,24 @@ import { StorageKeys } from '../../storage/StorageKeys.js';
 
 const _store = new PersistedStore<OnboardingStateType>(StorageKeys.ONBOARDING);
 
-const _DEFAULTS: OnboardingStateType = { 'complete': false, 'step': 0 };
+const _DEFAULTS: OnboardingStateType = { 'completedStepIds': [], 'complete': false, 'introShown': false };
+
+function withDefaults(state: OnboardingStateType | null): OnboardingStateType {
+  if (state === null) { return _DEFAULTS; }
+  return {
+    'completedStepIds': Array.from(new Set(state.completedStepIds ?? [])),
+    'complete': state.complete === true,
+    'introShown': state.introShown === true
+  };
+}
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
 export namespace Onboarding {
 
-  /** Returns the current onboarding state, defaulting to { complete: false, step: 0 }. */
+  /** Returns the current onboarding state, defaulting to the fresh-run state. */
   export function state(): OnboardingStateType {
-    const persisted = _store.get();
-    return persisted ?? _DEFAULTS;
+    return withDefaults(_store.get());
   }
 
   /** True when the user has completed or skipped the onboarding tour. */
@@ -46,23 +55,31 @@ export namespace Onboarding {
     return result;
   }
 
-  /**
-   * Advance the onboarding step counter by one and persist.
-   * Has no effect when onboarding is already complete.
-   */
-  export function advance(): void {
+  export function markIntroShown(): void {
     const current = state();
-    if (current.complete) { return; }
-    _store.set({ 'complete': false, 'step': current.step + 1 });
+    if (current.introShown) { return; }
+    _store.set({ ...current, 'introShown': true });
   }
 
-  /**
-   * Mark the onboarding tour as complete and persist.
-   * Preserves the current step so returning users keep their progress record.
-   */
   export function complete(): void {
     const current = state();
-    _store.set({ 'complete': true, 'step': current.step });
+    if (current.complete) { return; }
+    _store.set({ ...current, 'complete': true });
+  }
+
+  export function syncProgress(completedStepIds: readonly string[], isComplete: boolean): void {
+    const current = state();
+    const nextCompletedStepIds = Array.from(new Set([...current.completedStepIds, ...completedStepIds]));
+    const nextComplete = current.complete || isComplete;
+    const shouldPersist = current.complete !== nextComplete
+      || current.completedStepIds.length !== nextCompletedStepIds.length
+      || current.completedStepIds.some((stepId, index) => { return stepId !== nextCompletedStepIds[index]; });
+    if (!shouldPersist) { return; }
+    _store.set({
+      ...current,
+      'completedStepIds': nextCompletedStepIds,
+      'complete': nextComplete
+    });
   }
 
   /**
