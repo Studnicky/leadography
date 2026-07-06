@@ -1,13 +1,14 @@
 # Dependency Graph: leadography
 > Import relationships, reverse dependencies, and cycle analysis
-> Generated: 2026-07-05T03:05:20.915Z | SHA: 525e35c | Source: src
+> Generated: 2026-07-06T17:27:53.891Z | SHA: a17e1ae | Source: src
 ---
 
 ## Cycles
 ### Runtime Cycles (0)
 (none)
 
-### Type-Only Cycles (2)
+### Type-Only Cycles (3)
+- src/app/machine/AppEvent.ts -> src/app/machine/AppStateType.ts
 - src/app/theme/iridis/core/src/types/Engine.ts -> src/app/theme/iridis/core/src/types/Plugin.ts -> src/app/theme/iridis/core/src/types/Pipeline.ts
 - src/app/theme/iridis/core/src/types/Pipeline.ts -> src/app/theme/iridis/core/src/types/Registry.ts
 
@@ -90,7 +91,7 @@
 
 ## src/alerts/Anomaly.ts
 - **imports:** src/schemas/FromSchema.ts
-- **imported-by:** src/alerts/AnomalyDetector.ts, src/app/machine/AppEvent.ts, src/app/machine/AppStateType.ts, src/app/myrm/AnomalyList.ts, src/app/myrm/MyrmAgent.ts, src/app/myrm/MyrmState.ts, src/app/panels/AnomalyChart.tsx, src/app/panels/AnomalyChartData.ts, src/app/panels/AnomalyPanel.tsx, src/app/worker/protocol.ts
+- **imported-by:** src/alerts/AnomalyDetector.ts, src/app/machine/AppEvent.ts, src/app/machine/AppStateType.ts, src/app/myrm/AnomalyList.ts, src/app/myrm/MyrmAgent.ts, src/app/myrm/MyrmState.ts, src/app/panels/AnomalyChart.tsx, src/app/panels/AnomalyChartData.ts, src/app/panels/AnomalyPanel.tsx, src/app/panels/BottomDrawerExportRows.ts, src/app/vocab/SeverityVocab.ts, src/app/worker/protocol.ts
 - **external:** ajv
 
 ## src/alerts/AnomalyDetector.ts
@@ -104,9 +105,9 @@
 - **external:** (none)
 
 ## src/app/App.tsx
-- **imports:** src/app/drilldown/DrilldownScope.ts, src/app/map/MapBottomBar.tsx, src/app/panels/BottomTabBar.tsx, src/app/panels/LeftPanel.tsx, src/app/panels/MyrmPanel.tsx, src/app/panels/ToastHost.tsx, src/app/react/MachineProvider.tsx, src/app/react/shallowEqual.ts, src/app/react/useAppSelector.ts, src/app/react/useDispatch.ts, src/app/stage/MainStage.tsx
+- **imports:** src/app/machine/StagePhaseGate.ts, src/app/map/MapBottomBar.tsx, src/app/panels/BottomTabBar.tsx, src/app/panels/LeftPanel.tsx, src/app/panels/MyrmPanel.tsx, src/app/panels/ToastHost.tsx, src/app/react/MachineProvider.tsx, src/app/react/shallowEqual.ts, src/app/react/useAppSelector.ts, src/app/stage/MainStage.tsx, src/app/ui/button.tsx
 - **imported-by:** src/app/main.tsx
-- **external:** react
+- **external:** lucide-react, react
 
 ## src/app/dpad/DeckGlobeController.ts
 - **imports:** src/app/dpad/MajorityFit.ts, src/interfaces/ViewControllerInterface.ts
@@ -129,18 +130,10 @@
 - **external:** (none)
 
 ## src/app/drilldown/DrilldownScope.ts
-- **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/modules/DrillDown.ts, src/drilldown/schema/DrillDownConfig.ts, src/drilldown/typeguards/index.ts
-- **imported-by:** src/app/App.tsx, src/app/drilldown/ProjectionDrilldown.ts, src/app/graph/GraphExplorer.tsx, src/app/machine/AppMachine.ts, src/app/map/LeadoMap.tsx, src/app/map/MapLegend.tsx, src/app/map/MapStatRail.tsx, src/app/map/PocketLayerSelection.ts, src/app/myrm/MyrmCapabilityExecutor.ts, src/app/myrm/PocketNav.ts, src/app/myrm/ProjectionNarration.ts, src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/DataGapPanel.tsx, src/app/panels/DrilldownControlsPanel.tsx, src/app/panels/DrilldownPanel.tsx, src/app/panels/ExperimentDeepLink.ts, src/app/panels/ExperimentsPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx, src/app/panels/ToastHost.tsx, src/myrm/MyrmActions.ts
+- **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/modules/DrillDown.ts, src/drilldown/schema/DrillDownConfig.ts
+- **imported-by:** src/app/drilldown/ProjectionDrilldown.ts, src/app/drilldown/useDrilldownWindowedCells.ts, src/app/graph/GraphExplorer.tsx, src/app/machine/AppMachine.ts, src/app/map/LeadoMap.tsx, src/app/map/MapLegend.tsx, src/app/map/MapStatRail.tsx, src/app/map/PocketLayerSelection.ts, src/app/myrm/MyrmCapabilityExecutor.ts, src/app/myrm/MyrmIntentRouter.ts, src/app/myrm/MyrmScopedPockets.ts, src/app/myrm/PocketNav.ts, src/app/myrm/ProjectionNarration.ts, src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/BottomDrawerExportRows.ts, src/app/panels/DataGapPanel.tsx, src/app/panels/DrilldownControlsPanel.tsx, src/app/panels/DrilldownPanel.tsx, src/app/panels/ExperimentDeepLink.ts, src/app/panels/ExperimentsPanel.tsx, src/app/panels/MyrmPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx, src/app/panels/ToastHost.tsx, src/app/panels/TuningPanel.tsx, src/app/runtime/AppRuntime.ts, src/myrm/MyrmActions.ts
 - **external:** (none)
 
 ## src/app/drilldown/ProjectionDrilldown.ts
 - **imports:** src/app/drilldown/DrilldownScope.ts, src/app/machine/AppEvent.ts, src/app/worker/protocol.ts, src/drilldown/schema/DrillDownConfig.ts
-- **imported-by:** src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/DataGapPanel.tsx, src/app/panels/ExperimentsPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx
-- **external:** (none)
-
-## src/app/graph/CosmosController.ts
-- **imports:** src/interfaces/ViewControllerInterface.ts
-- **imported-by:** src/app/graph/GraphExplorer.tsx
-- **external:** @cosmos.gl/graph
-
-… [truncated: showing ~1993 of 58132 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1975 of 62842 estimated tokens; raise --max-tokens to see more]

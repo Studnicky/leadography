@@ -1,15 +1,15 @@
 # Project Compaction: leadography
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-05T16:38:42.641Z | SHA: c352ef0 | Source: src
+> Generated: 2026-07-06T17:27:53.722Z | SHA: a17e1ae | Source: src
 ---
 
 ## Stats
 | Metric | Count |
 | --- | --- |
-| Files | 799 |
-| Functions | 3904 |
-| Types | 1412 |
-| Classes | 434 |
+| Files | 810 |
+| Functions | 4412 |
+| Types | 1479 |
+| Classes | 444 |
 
 ## Entry Points
 - src/alerts/index.ts
@@ -21,6 +21,7 @@
 - src/app/map/LeadoMap.tsx
 - src/app/map/plottablePockets.ts
 - src/app/map/worldAtlas.d.ts
+- src/app/panels/DrilldownPanel.tsx
 - src/app/react/useAppState.ts
 - src/app/react/useDebouncedCallback.ts
 - src/app/templates/action/ActionButton.tsx
@@ -249,4 +250,4 @@
 - <arrow>(input: { readonly 'raw': string | undefined }): number | null
 - <arrow>(input: { readonly 'raw': string | undefined }): string | null
 - <arrow>(input: { readonly 'raw': string | undefined }): string | null
-… [truncated: showing ~1990 of 112527 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1999 of 121749 estimated tokens; raise --max-tokens to see more]

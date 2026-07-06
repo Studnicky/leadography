@@ -12,6 +12,28 @@ import type { BudgetActivationManifest } from './BudgetActivationManifest.js';
 const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
 
 export namespace ServerJobManifest {
+  export type BudgetActivationRunEntryType = {
+    readonly 'action': BudgetActivationManifest.Type['action'];
+    readonly 'expectedImpact': number;
+    readonly 'idempotencyKey': string;
+    readonly 'message': string;
+    readonly 'pocketId': string;
+    readonly 'recommendedBudgetDelta': number;
+    readonly 'source': string | null;
+    readonly 'status': 'executed' | 'failed' | 'skipped';
+  };
+
+  export type BudgetActivationRunType = {
+    readonly 'entries': readonly BudgetActivationRunEntryType[];
+    readonly 'executedAt': number;
+    readonly 'expectedImpact': number;
+    readonly 'failed': number;
+    readonly 'id': string;
+    readonly 'skipped': number;
+    readonly 'succeeded': number;
+    readonly 'total': number;
+  };
+
   export type SnapshotStatusType = {
     readonly 'expiresAt': number | null;
     readonly 'message': string | null;
@@ -74,6 +96,7 @@ export namespace ServerJobManifest {
 
   export type Type = {
     readonly 'budgetActivations': readonly BudgetActivationManifest.Type[];
+    readonly 'budgetActivationRuns': readonly BudgetActivationRunType[];
     readonly 'currentState': {
       readonly 'actionCounts': Record<'cut' | 'investigate' | 'negotiate' | 'scale' | 'test', number>;
       readonly 'drilldownConfig': unknown;
@@ -87,7 +110,7 @@ export namespace ServerJobManifest {
       readonly 'topActions': readonly TopProfitActionType[];
     };
     readonly 'jobs': readonly JobType[];
-    readonly 'requestVersion': 'leadography.server-job-manifest.v1';
+    readonly 'requestVersion': 'leadography.server-job-manifest.v2';
   };
 
   export const Schema = {
@@ -95,6 +118,50 @@ export namespace ServerJobManifest {
     'additionalProperties': false,
     'properties': {
       'budgetActivations': { 'items': { 'type': 'object' }, 'type': 'array' },
+      'budgetActivationRuns': {
+        'items': {
+          'additionalProperties': false,
+          'properties': {
+            'entries': {
+              'items': {
+                'additionalProperties': false,
+                'properties': {
+                  'action': { 'enum': ['cut', 'investigate', 'negotiate', 'scale', 'test'] },
+                  'expectedImpact': { 'minimum': 0, 'type': 'number' },
+                  'idempotencyKey': { 'minLength': 1, 'type': 'string' },
+                  'message': { 'minLength': 1, 'type': 'string' },
+                  'pocketId': { 'minLength': 1, 'type': 'string' },
+                  'recommendedBudgetDelta': { 'type': 'number' },
+                  'source': { 'type': ['string', 'null'] },
+                  'status': { 'enum': ['executed', 'failed', 'skipped'] }
+                },
+                'required': [
+                  'action',
+                  'expectedImpact',
+                  'idempotencyKey',
+                  'message',
+                  'pocketId',
+                  'recommendedBudgetDelta',
+                  'source',
+                  'status'
+                ],
+                'type': 'object'
+              },
+              'type': 'array'
+            },
+            'executedAt': { 'minimum': 0, 'type': 'number' },
+            'expectedImpact': { 'minimum': 0, 'type': 'number' },
+            'failed': { 'minimum': 0, 'type': 'number' },
+            'id': { 'minLength': 1, 'type': 'string' },
+            'skipped': { 'minimum': 0, 'type': 'number' },
+            'succeeded': { 'minimum': 0, 'type': 'number' },
+            'total': { 'minimum': 0, 'type': 'number' }
+          },
+          'required': ['entries', 'executedAt', 'expectedImpact', 'failed', 'id', 'skipped', 'succeeded', 'total'],
+          'type': 'object'
+        },
+        'type': 'array'
+      },
       'currentState': {
         'additionalProperties': false,
         'properties': {
@@ -271,9 +338,9 @@ export namespace ServerJobManifest {
         },
         'type': 'array'
       },
-      'requestVersion': { 'const': 'leadography.server-job-manifest.v1' }
+      'requestVersion': { 'const': 'leadography.server-job-manifest.v2' }
     },
-    'required': ['budgetActivations', 'currentState', 'jobs', 'requestVersion'],
+    'required': ['budgetActivations', 'budgetActivationRuns', 'currentState', 'jobs', 'requestVersion'],
     'title': 'Server Job Manifest',
     'type': 'object'
   } as const;

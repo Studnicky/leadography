@@ -7284,7 +7284,7 @@ class WindowedPocketsQueryHandler {
       } satisfies Protocol.WindowedPocketsResultMsgType);
       return;
     }
-    const result = await WindowedPocketsQuery.handle(graphStore, logger, msg.queryId, msg.start, msg.end);
+    const result = await WindowedPocketsQuery.handle(graphStore, logger, msg.queryId, msg.property, msg.start, msg.end);
     if (!isGraphReplayGuardCurrent(guard)) {
       return;
     }
