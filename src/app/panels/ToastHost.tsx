@@ -59,6 +59,22 @@ export function ToastHost(): React.JSX.Element {
 
   function handleToastClick(toast: ToastType): void {
     if (toast.severity !== 'critical' && toast.severity !== 'high') { return; }
+    if (toast.target !== undefined) {
+      const queryId = `toast-pocket-${Date.now()}`;
+      dispatch({ 'pocketId': toast.target.pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' });
+      const pocket = pockets.get(toast.target.pocketId);
+      if (pocket !== undefined) {
+        dispatch({
+          'drilldownConfig': DrilldownScope.configForGrouping(groupBy, drilldownConfig),
+          'queryId': queryId,
+          'scope': DrilldownScope.pocket(toast.target.pocketId, { 'projection': { 'field': 'pocketId', 'panel': toast.target.tab, 'values': [toast.target.pocketId] } }),
+          'type': 'RUN_DRILLDOWN'
+        });
+        dispatch({ 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 });
+      }
+      dispatch({ 'tab': toast.target.tab, 'type': 'SET_BOTTOM_TAB' });
+      return;
+    }
     const sorted = [...anomalies].sort((a, b) => {
       const order = (s: string): number => { return s === 'critical' ? 0 : 1; };
       return order(a.severity) - order(b.severity);

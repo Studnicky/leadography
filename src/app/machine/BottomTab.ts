@@ -7,9 +7,7 @@
 export const BottomTab = Object.freeze({
   'anomalies': 'anomalies',
   'data-gaps': 'data-gaps',
-  'drilldown': 'drilldown',
-  'experiments': 'experiments',
-  'insights': 'insights',
+  'enrichments': 'enrichments',
   'pockets': 'pockets',
   'rejects': 'rejects',
   'tuning': 'tuning'

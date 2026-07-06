@@ -41,6 +41,12 @@ const PLATFORMS = Generators.listPlatforms();
 const FORMATS: FileFormat.Type[] = ['csv', 'json', 'ndjson'];
 const MAX_COUNT = 50_000;
 const COUNTRY_CODES = CountryCentroid.CODES;
+const CONNECTOR_REFRESH_INTERVALS = [
+  { 'label': 'Every 5 min', 'value': 5 * 60 * 1000 },
+  { 'label': 'Every 15 min', 'value': 15 * 60 * 1000 },
+  { 'label': 'Every 30 min', 'value': 30 * 60 * 1000 },
+  { 'label': 'Hourly', 'value': 60 * 60 * 1000 }
+] as const;
 
 const PLATFORM_OPTIONS = PLATFORMS.map(p => {return { 'label': p.label, 'value': p.id };});
 const COUNTRY_OPTIONS = COUNTRY_CODES.map(code => {return { 'label': `${code} — ${CountryName.label(code)}`, 'value': code };});
@@ -63,6 +69,11 @@ function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Ele
   );
 }
 
+function formatRunTime(ms: number | null): string {
+  if (ms === null) { return 'not scheduled'; }
+  return new Date(ms).toLocaleTimeString([], { 'hour': '2-digit', 'minute': '2-digit' });
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 type DemoDataPanelPropsType = {
@@ -71,6 +82,7 @@ type DemoDataPanelPropsType = {
 
 export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): React.JSX.Element {
   const gc = useAppSelector((s) => { const result = s.genConfig; return result; });
+  const connectorRefresh = useAppSelector((s) => { const result = s.connectorRefresh; return result; });
   const isIngesting = useAppSelector((s) => {return s.variant === 'ingesting';});
   const isLocked = disabled || isIngesting;
   const palette = useAppSelector((s) => {const result = s.palette;
@@ -115,6 +127,64 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
       >
         {isLocked ? 'Disabled while setup is running' : 'Try it now — add sample data'}
       </Button>
+
+      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="type-section">Sample connector refresh</h3>
+            <p className="type-hint">Scheduled pulls reuse this generator and the normal ingest pipeline.</p>
+          </div>
+          <Checkbox
+            aria-label="Enable sample connector refresh"
+            checked={connectorRefresh.enabled}
+            disabled={disabled}
+            onCheckedChange={(checked) => {
+              dispatch({
+                'enabled': checked === true,
+                'intervalMs': connectorRefresh.intervalMs,
+                'type': 'SET_CONNECTOR_REFRESH'
+              });
+            }}
+          />
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <Select
+            value={String(connectorRefresh.intervalMs)}
+            onValueChange={(value) => {
+              dispatch({
+                'enabled': connectorRefresh.enabled,
+                'intervalMs': Number(value),
+                'type': 'SET_CONNECTOR_REFRESH'
+              });
+            }}
+          >
+            <SelectTrigger size="sm" disabled={disabled} className="type-label">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {CONNECTOR_REFRESH_INTERVALS.map((option) => {
+                return <SelectItem key={option.value} value={String(option.value)}>{option.label}</SelectItem>;
+              })}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isLocked || gc.selections.length === 0 || gc.count === 0}
+            onClick={() => { dispatch({ 'type': 'RUN_CONNECTOR_REFRESH' }); }}
+          >
+            Run now
+          </Button>
+        </div>
+        <div className="grid grid-cols-2 gap-2 type-hint">
+          <span>Status: {connectorRefresh.status}</span>
+          <span className="text-right">Runs: {connectorRefresh.runCount.toLocaleString()}</span>
+          <span>Last: {formatRunTime(connectorRefresh.lastRunAt)}</span>
+          <span className="text-right">Next: {formatRunTime(connectorRefresh.nextRunAt)}</span>
+        </div>
+        {connectorRefresh.lastMessage !== null && <p className="type-hint">{connectorRefresh.lastMessage}</p>}
+      </div>
 
       <_Advanced>
         <div role='group' aria-label='Platform selection' className="mb-3">

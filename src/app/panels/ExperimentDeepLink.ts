@@ -1,8 +1,7 @@
 /**
- * ExperimentDeepLink — shared dispatch pattern behind the "Run holdout test" /
- * "Compare landing pages" CTAs in EvidenceView.tsx and DrilldownPanel.tsx
- * (F-S-2 step 2). Runs the named analysis and navigates to the elevated
- * Experiments surface with the originating pocket preselected, so
+ * ExperimentDeepLink — shared dispatch pattern behind enrichment refresh CTAs
+ * in EvidenceView.tsx and DrilldownPanel.tsx (F-S-2 step 2). Refreshes the
+ * named analysis and navigates to Enrichments with the originating pocket preselected, so
  * ExperimentsPanel can highlight that pocket's row once results land.
  *
  * @module
@@ -15,7 +14,7 @@ import type { Protocol } from '../worker/protocol.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 
 export class ExperimentDeepLink {
-  /** Dispatches a pocket projection, runs `analysis`, then opens Experiments with `pocketId` preselected. */
+  /** Dispatches a pocket projection, refreshes `analysis`, then opens Enrichments with `pocketId` preselected. */
   static open(
     dispatch: (event: AppEventType) => void,
     analysis: Protocol.ExperimentAnalysisType,
@@ -31,6 +30,6 @@ export class ExperimentDeepLink {
       'type': 'RUN_DRILLDOWN'
     });
     dispatch({ 'analysis': analysis, 'params': {}, 'queryId': `exp-${now}`, 'type': 'RUN_EXPERIMENT' });
-    dispatch({ 'preselectPocketId': pocketId, 'tab': 'experiments', 'type': 'SET_BOTTOM_TAB' });
+    dispatch({ 'preselectPocketId': pocketId, 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' });
   }
 }

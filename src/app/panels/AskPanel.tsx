@@ -452,8 +452,8 @@ export function AskPanel(): React.JSX.Element {
           )}
 
           {insightHistorySummaries.length > 0 && (
-            <section aria-label="Insight refreshes" className="border-t border-[var(--border-subtle)] pt-2">
-              <h4 className="type-section pb-1">Insight refreshes</h4>
+            <section aria-label="Preset enrichment refreshes" className="border-t border-[var(--border-subtle)] pt-2">
+              <h4 className="type-section pb-1">Preset refreshes</h4>
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {insightHistorySummaries.map((entry) => {return (
                   <li key={entry.preset} className="py-1.5 type-label">
@@ -465,7 +465,7 @@ export function AskPanel(): React.JSX.Element {
           )}
 
           {state.insightCatalog.length > 0 && (
-            <section aria-label="Insight presets" className="border-t border-[var(--border-subtle)] pt-2">
+            <section aria-label="Preset enrichments" className="border-t border-[var(--border-subtle)] pt-2">
               <h4 className="type-section pb-1">Presets</h4>
               <div className="flex flex-col gap-1 items-start">
                 {state.insightCatalog.map(preset => {return (

@@ -59,7 +59,7 @@ const CONFIG_PATCH_GROUPS = new Set<string>([
 ]);
 
 const BOTTOM_TABS = [
-  'anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects', 'tuning'
+  'anomalies', 'data-gaps', 'enrichments', 'pockets', 'rejects', 'tuning'
 ] as const;
 
 type BottomTabType = typeof BOTTOM_TABS[number];
@@ -281,6 +281,16 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'pocketId': pocketId, 'type': 'FOCUS_POCKET' }];
   },
 
+  'show-cut-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-investigate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-negotiate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-scale-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-test-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];},
+
   'generate-demo': (args, _lookup, _makeId) => {
     // Start from GOOD_SAMPLE — a transparent recommended config. Override only
     // what the user explicitly passed (count, platforms). All other knobs come
@@ -386,7 +396,7 @@ const dispatch: Record<string, HandlerFn> = {
         'type': 'RUN_DRILLDOWN'
       },
       { 'analysis': analysis, 'params': params, 'queryId': experimentQueryId, 'type': 'RUN_EXPERIMENT' },
-      { 'tab': 'experiments', 'type': 'SET_BOTTOM_TAB' }
+      { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }
     ];
   },
 
@@ -557,7 +567,7 @@ const dispatch: Record<string, HandlerFn> = {
       isParamsRecord(args['params']) ? args['params'] : undefined;
     return [
       { 'params': params, 'preset': preset, 'queryId': queryId, 'type': 'RUN_INSIGHT' },
-      { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }
+      { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }
     ];
   },
 
@@ -569,7 +579,7 @@ const dispatch: Record<string, HandlerFn> = {
     const topK: number | undefined = typeof rawTopK === 'number' ? rawTopK : undefined;
     return [
       { 'queryId': queryId, 'queryText': queryText, 'topK': topK, 'type': 'ASK_SEMANTIC' },
-      { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }
+      { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }
     ];
   },
 

@@ -50,7 +50,9 @@ import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
 import type { DataGap } from '../schemas/analysis/DataGap.js';
 import type { TrafficJoinRecord } from '../schemas/analysis/TrafficJoinRecord.js';
 import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
+import type { SnapshotMetadataType } from './persistence/WorkerPersistence.js';
 
+import { ProfitActions } from '../app/ops/ProfitActions.js';
 import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
 import { DrillDown } from '../drilldown/modules/DrillDown.js';
 import { filterEngine } from '../drilldown/modules/rules/filterEngine.js';
@@ -327,6 +329,7 @@ let activeCampaignRuntimeState: CampaignRuntimeStateType = createEmptyCampaignRu
  * and embed stages (Wave 2). Not written to the graph on the load path.
  */
 let activeSampleRuntimeState: SampleRuntimeStateType = createEmptySampleRuntimeState();
+let activeLoadedDateWindow: LoadedDateWindowType = null;
 type DetachedGraphStoreCacheType = {
   readonly 'generation': IngestGeneration;
   readonly 'graphVersion': number;
@@ -383,6 +386,13 @@ type PersistenceMetricsJsonCacheType = {
   readonly 'metricsJson': string;
   readonly 'stateVersion': number;
 };
+
+type PersistenceSampleJsonCacheType = {
+  readonly 'sampleJson': string;
+  readonly 'sampleVersion': number;
+};
+
+type LoadedDateWindowType = { 'end': number | null; 'start': number | null } | null;
 
 type KeywordIndexJsonCacheType = {
   readonly 'keywordJson': string;
@@ -454,6 +464,7 @@ let anomaliesCache: AnomaliesCacheType | null = null;
 let autoExperimentReplayCache: { 'metricsVersion': number; 'sampleVersion': number } | null = null;
 let autoInsightReplayCache: { 'graphVersion': number } | null = null;
 let persistenceMetricsJsonCache: PersistenceMetricsJsonCacheType | null = null;
+let persistenceSampleJsonCache: PersistenceSampleJsonCacheType | null = null;
 
 /**
  * Monotonic projection version.
@@ -982,6 +993,15 @@ function buildSampleRecordIdSet(
     }
   }
   return ids;
+}
+
+function mergeLoadedDateWindow(current: LoadedDateWindowType, next: LoadedDateWindowType): LoadedDateWindowType {
+  if (current === null) { return next; }
+  if (next === null) { return current; }
+  return {
+    'end': current.end === null ? next.end : next.end === null ? current.end : Math.max(current.end, next.end),
+    'start': current.start === null ? next.start : next.start === null ? current.start : Math.min(current.start, next.start)
+  };
 }
 
 function withDefaultGraph(
@@ -1758,6 +1778,7 @@ function bumpActiveMetricsVersion(): void {
 
 function bumpActiveSampleVersion(): void {
   activeSampleRuntimeState.version += 1;
+  persistenceSampleJsonCache = null;
 }
 
 function bumpActiveGraphVersion(): void {
@@ -1950,6 +1971,7 @@ function enqueueSemanticSync(task: IngestTaskType, label: string): void {
 
 type WorkerPersistenceTicketType = {
   readonly 'graphVersion': number;
+  readonly 'sampleVersion': number;
   readonly 'semanticVersion': number;
   readonly 'stateVersion': number;
 };
@@ -1969,6 +1991,10 @@ type WorkerPersistenceStateTicketType = {
   readonly 'stateVersion': number;
 };
 
+type WorkerPersistenceSampleTicketType = {
+  readonly 'sampleVersion': number;
+};
+
 type WorkerPersistenceArtifactsType = {
   readonly 'graphNQuads': string;
   readonly 'vecSnapshotJson': VecSnapshotJsonCacheType;
@@ -1977,6 +2003,11 @@ type WorkerPersistenceArtifactsType = {
 type WorkerPersistenceStateType = {
   readonly 'metricsJson': string;
   readonly 'stateVersion': number;
+};
+
+type WorkerPersistenceSampleType = {
+  readonly 'sampleJson': string;
+  readonly 'sampleVersion': number;
 };
 
 type WorkerPersistenceKeywordType = {
@@ -2004,6 +2035,22 @@ function capturePersistenceMetricsJson(): {
   return { 'metricsJson': metricsJson, 'stateVersion': stateVersion };
 }
 
+function capturePersistenceSampleJson(): {
+  readonly 'sampleJson': string;
+  readonly 'sampleVersion': number;
+} {
+  const sampleVersion = activeSampleRuntimeState.version;
+  const cached = persistenceSampleJsonCache;
+  if (cached !== null && cached.sampleVersion === sampleVersion) {
+    return cached;
+  }
+  const sampleJson = JSON.stringify(activeSampleRuntimeState.records);
+  if (activeSampleRuntimeState.version === sampleVersion) {
+    persistenceSampleJsonCache = { 'sampleJson': sampleJson, 'sampleVersion': sampleVersion };
+  }
+  return { 'sampleJson': sampleJson, 'sampleVersion': sampleVersion };
+}
+
 function captureKeywordIndexJson(): {
   readonly 'keywordJson': string;
   readonly 'semanticVersion': number;
@@ -2023,6 +2070,7 @@ function captureKeywordIndexJson(): {
 function captureWorkerPersistenceTicket(): WorkerPersistenceTicketType {
   return {
     'graphVersion': activeGraphRuntimeState.version,
+    'sampleVersion': activeSampleRuntimeState.version,
     'semanticVersion': activeSemanticRuntimeState.version,
     'stateVersion': activePocketRuntimeState.metricsVersion
   };
@@ -2031,6 +2079,12 @@ function captureWorkerPersistenceTicket(): WorkerPersistenceTicketType {
 function captureWorkerPersistenceStateTicket(): WorkerPersistenceStateTicketType {
   return {
     'stateVersion': activePocketRuntimeState.metricsVersion
+  };
+}
+
+function captureWorkerPersistenceSampleTicket(): WorkerPersistenceSampleTicketType {
+  return {
+    'sampleVersion': activeSampleRuntimeState.version
   };
 }
 
@@ -2078,6 +2132,19 @@ function prepareWorkerPersistenceState(
   return metricsSnapshot;
 }
 
+function prepareWorkerPersistenceSample(
+  ticket: WorkerPersistenceSampleTicketType
+): WorkerPersistenceSampleType | null {
+  const sampleSnapshot = capturePersistenceSampleJson();
+  if (sampleSnapshot.sampleVersion !== ticket.sampleVersion) {
+    return null;
+  }
+  if (activeSampleRuntimeState.version !== ticket.sampleVersion) {
+    return null;
+  }
+  return sampleSnapshot;
+}
+
 function prepareWorkerPersistenceKeyword(
   semanticVersion: number
 ): WorkerPersistenceKeywordType | null {
@@ -2122,11 +2189,13 @@ async function prepareWorkerPersistenceArtifacts(
 
 function scheduleWorkerPersistence(
   container: ServiceContainer,
+  ctx: typeof workerContext,
   generation: IngestGeneration,
   uploadId: string,
   ticket: WorkerPersistenceTicketType,
   preparedArtifactsPromise?: Promise<WorkerPersistenceArtifactsType | null>,
   preparedStatePromise?: Promise<WorkerPersistenceStateType | null>,
+  preparedSamplePromise?: Promise<WorkerPersistenceSampleType | null>,
   preparedKeywordPromise?: Promise<WorkerPersistenceKeywordType | null>,
   stateReadyPromise?: Promise<void>
 ): void {
@@ -2140,6 +2209,7 @@ function scheduleWorkerPersistence(
     }
     if (
       activeGraphRuntimeState.version !== ticket.graphVersion
+      || activeSampleRuntimeState.version !== ticket.sampleVersion
       || activeSemanticRuntimeState.version !== ticket.semanticVersion
       || activePocketRuntimeState.metricsVersion !== ticket.stateVersion
     ) {
@@ -2160,6 +2230,14 @@ function scheduleWorkerPersistence(
     if (resolvedMetricsSnapshot === null) {
       return;
     }
+    const sampleJsonStartMs = monotonicNowMs();
+    const sampleSnapshot = preparedSamplePromise !== undefined
+      ? await preparedSamplePromise
+      : prepareWorkerPersistenceSample({ 'sampleVersion': ticket.sampleVersion });
+    persistenceStats.metricsJsonMs += monotonicNowMs() - sampleJsonStartMs;
+    if (sampleSnapshot === null) {
+      return;
+    }
     const keywordJsonStartMs = monotonicNowMs();
     const keywordSnapshot = preparedKeywordPromise !== undefined
       ? await preparedKeywordPromise
@@ -2170,6 +2248,7 @@ function scheduleWorkerPersistence(
     }
     if (
       resolvedMetricsSnapshot.stateVersion !== ticket.stateVersion
+      || sampleSnapshot.sampleVersion !== ticket.sampleVersion
       || keywordSnapshot.semanticVersion !== ticket.semanticVersion
       || activeGraphRuntimeState.version !== ticket.graphVersion
     ) {
@@ -2192,6 +2271,7 @@ function scheduleWorkerPersistence(
     }
     if (
       activeGraphRuntimeState.version !== ticket.graphVersion
+      || activeSampleRuntimeState.version !== ticket.sampleVersion
       || activeSemanticRuntimeState.version !== ticket.semanticVersion
       || activePocketRuntimeState.metricsVersion !== ticket.stateVersion
     ) {
@@ -2205,9 +2285,13 @@ function scheduleWorkerPersistence(
     await WorkerPersistence.persistSnapshot(persistenceStore, {
       'graphNQuads': preparedArtifacts.graphNQuads,
       'keywordJson': keywordSnapshot.keywordJson,
+      'loadedDateWindowJson': JSON.stringify(activeLoadedDateWindow),
       'metricsJson': resolvedMetricsSnapshot.metricsJson,
+      'sampleJson': sampleSnapshot.sampleJson,
       'vecJson': preparedArtifacts.vecSnapshotJson.vecJson
     }, { 'stateVersion': ticket.stateVersion });
+    const metadata = await WorkerPersistence.metadata(persistenceStore);
+    postPersistenceStatus(ctx, 'persisted', metadata, null);
     persistenceStats.persistWriteMs += monotonicNowMs() - persistWriteStartMs;
     logger.debug(Log.entry({
       'component': 'worker',
@@ -2245,6 +2329,22 @@ class PersistenceStoreBoot {
   }
 }
 let persistenceStore: PersistenceStoreInterface | null = null;
+
+function postPersistenceStatus(
+  ctx: typeof workerContext,
+  status: Protocol.PersistenceStatusValueType,
+  metadata: SnapshotMetadataType | null,
+  message: string | null = null
+): void {
+  ctx.postMessage({
+    'expiresAt': metadata?.expiresAt ?? null,
+    'message': message,
+    'savedAt': metadata?.savedAt ?? null,
+    'stateVersion': metadata?.stateVersion ?? null,
+    'status': status,
+    'type': 'persistence:status'
+  } satisfies Protocol.PersistenceStatusMsgType);
+}
 
 // ── LLM config (received from the main thread) ────────────────────────────────
 
@@ -2318,6 +2418,481 @@ class ActiveServices {
 
 // ── Pocket → Protocol mapping ────────────────────────────────────────────────
 
+function finiteNumber(value: number | null | undefined): number {
+  if (value === null || value === undefined || !Number.isFinite(value)) { return 0; }
+  return value;
+}
+
+function nonNegative(value: number | null | undefined): number {
+  const finite = finiteNumber(value);
+  return finite > 0 ? finite : 0;
+}
+
+function clamp01(value: number): number {
+  if (value < 0) { return 0; }
+  if (value > 1) { return 1; }
+  return value;
+}
+
+function safeRate(numerator: number, denominator: number): number {
+  if (denominator <= 0) { return 0; }
+  return clamp01(numerator / denominator);
+}
+
+function profitRisk(action: Protocol.ProfitActionKindType, confidence: number): Protocol.ProfitRiskType {
+  if (confidence < 0.45) { return 'high'; }
+  if (action === 'cut' || action === 'scale') {
+    return confidence >= 0.75 ? 'medium' : 'high';
+  }
+  return confidence >= 0.65 ? 'low' : 'medium';
+}
+
+function buildProfitMetrics(bucket: GeoSegmentMetrics.Type): Protocol.ProfitMetricsType {
+  const counters = bucket.counters;
+  const spend = nonNegative(bucket.attributedSpend ?? counters.spend);
+  const revenue = nonNegative(counters.revenue + counters.saleValue - counters.refundValue);
+  const payout = nonNegative(counters.payout);
+  const qualityDenominator = Math.max(counters.postbackCount, counters.leadCount, counters.totalCount);
+  const leadDenominator = Math.max(counters.leadCount, counters.totalCount);
+  const totalDenominator = counters.totalCount;
+  const reportedConversions = nonNegative(counters.reportedConversions);
+  const postbacks = nonNegative(counters.postbackCount);
+  const truthGapRate = reportedConversions > 0
+    ? clamp01(Math.max(0, reportedConversions - postbacks) / reportedConversions)
+    : 0;
+  return {
+    'approvedLeadRate': bucket.metrics.approvedLeadRate,
+    'complaintRate': safeRate(counters.complaintCount, totalDenominator),
+    'confidence': clamp01(bucket.metrics.confidence ?? 0),
+    'cpl': bucket.metrics.cpl,
+    'duplicateRate': safeRate(counters.duplicateCount, leadDenominator),
+    'margin': bucket.metrics.margin,
+    'payout': payout,
+    'rejectionRate': safeRate(counters.rejectedCount, qualityDenominator),
+    'revenue': revenue,
+    'revenuePerLead': bucket.metrics.revenuePerLead,
+    'spend': spend,
+    'suppressionRate': safeRate(counters.unsubscribeCount + counters.complaintCount, totalDenominator),
+    'truthGapRate': truthGapRate
+  };
+}
+
+function buildProfitAction(bucket: GeoSegmentMetrics.Type, metrics: Protocol.ProfitMetricsType): Protocol.ProfitActionType {
+  const tier = bucket.metrics.tier ?? 'uncertain';
+  const confidence = metrics.confidence;
+  const margin = metrics.margin ?? metrics.revenue - metrics.spend;
+  const qualityDrag = metrics.spend * clamp01(metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate);
+  const missingSignals = bucket.metrics.signals === null
+    ? 7
+    : Object.values(bucket.metrics.signals).filter((value) => { return value === null; }).length;
+  const uncertaintySpend = metrics.spend * clamp01((missingSignals / 7) + (1 - confidence));
+
+  let action: Protocol.ProfitActionKindType = 'test';
+  let expectedImpact = Math.max(0, margin * 0.2, metrics.spend * 0.1 * confidence);
+  let impactKind: Protocol.ProfitImpactKindType = 'gain';
+  let reason = 'Mixed evidence; run a scoped test before moving budget.';
+
+  if (tier === 'poison' || (metrics.spend > 0 && margin < 0 && confidence >= 0.45)) {
+    action = 'cut';
+    expectedImpact = Math.max(qualityDrag, Math.abs(Math.min(0, margin)), metrics.spend * confidence);
+    impactKind = 'save';
+    reason = 'Downstream quality and margin evidence point to wasted spend.';
+  } else if (metrics.rejectionRate >= 0.25 && metrics.spend > 0 && confidence >= 0.45) {
+    action = 'negotiate';
+    expectedImpact = Math.max(qualityDrag, metrics.spend * metrics.rejectionRate * confidence);
+    impactKind = 'recover';
+    reason = 'Rejected postbacks are high enough to support a source or publisher dispute.';
+  } else if (tier === 'scale' && margin > 0 && confidence >= 0.55) {
+    action = 'scale';
+    expectedImpact = Math.max(margin * confidence, metrics.revenuePerLead !== null ? metrics.revenuePerLead * bucket.counters.approvedCount * confidence : 0);
+    impactKind = 'gain';
+    reason = 'Approved downstream value and margin support adding budget.';
+  } else if (confidence < 0.55 || missingSignals >= 3 || metrics.truthGapRate >= 0.35) {
+    action = 'investigate';
+    expectedImpact = Math.max(uncertaintySpend, qualityDrag);
+    impactKind = 'resolve';
+    reason = 'Missing or conflicting signals are blocking a confident budget decision.';
+  }
+
+  return {
+    'action': action,
+    'confidence': confidence,
+    'expectedImpact': Number.isFinite(expectedImpact) ? Math.max(0, expectedImpact) : 0,
+    'impactKind': impactKind,
+    'reason': reason,
+    'risk': profitRisk(action, confidence)
+  };
+}
+
+function discoveryMetricVector(pocket: Protocol.GeoSegmentMetricsType): readonly number[] {
+  const metrics = pocket.profitMetrics;
+  return [
+    pocket.score,
+    metrics?.confidence ?? pocket.score,
+    metrics?.approvedLeadRate ?? 0,
+    metrics?.rejectionRate ?? 0,
+    metrics?.duplicateRate ?? 0,
+    metrics?.suppressionRate ?? 0,
+    metrics?.truthGapRate ?? 0,
+    metrics?.spend !== undefined && metrics.spend > 0 && metrics.margin !== null
+      ? clamp01((metrics.margin / metrics.spend + 1) / 2)
+      : 0
+  ];
+}
+
+function cosineSimilarity(left: readonly number[], right: readonly number[]): number {
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  const len = Math.min(left.length, right.length);
+  for (let i = 0; i < len; i++) {
+    const leftValue = left[i] ?? 0;
+    const rightValue = right[i] ?? 0;
+    dot += leftValue * rightValue;
+    leftNorm += leftValue * leftValue;
+    rightNorm += rightValue * rightValue;
+  }
+  if (leftNorm <= 0 || rightNorm <= 0) { return 0; }
+  return clamp01(dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
+}
+
+function discoveryDimensionTokens(pocket: Protocol.GeoSegmentMetricsType): string[] {
+  const result: string[] = [];
+  const add = (dimension: string, value: string | null): void => {
+    if (value === null || value.length === 0) { return; }
+    result.push(`${dimension}=${value}`);
+  };
+  add('source', pocket.source);
+  add('offer', pocket.offer);
+  add('page', pocket.page);
+  add('device', pocket.device);
+  add('daypart', pocket.daypart);
+  add('country', pocket.country);
+  for (const campaignId of pocket.campaignIds.slice(0, 8)) {
+    add('campaign', campaignId);
+  }
+  return result;
+}
+
+function sharedDiscoveryDimensions(left: Protocol.GeoSegmentMetricsType, right: Protocol.GeoSegmentMetricsType): string[] {
+  const leftValues = discoveryDimensionTokens(left);
+  const rightValues = new Set(discoveryDimensionTokens(right));
+  const shared: string[] = [];
+  for (const token of leftValues) {
+    if (rightValues.has(token)) {
+      shared.push(token);
+    }
+  }
+  return shared;
+}
+
+function discoveryGraphPath(sharedDimensions: readonly string[]): string {
+  if (sharedDimensions.length === 0) {
+    return 'pocket -> vector-similar peer';
+  }
+  const path = sharedDimensions.slice(0, 4).join(' -> ');
+  return `pocket -> ${path} -> peer`;
+}
+
+function profitDiscoveryPeer(
+  peer: Protocol.GeoSegmentMetricsType,
+  score: number,
+  sharedDimensions: readonly string[],
+  reason: string
+): Protocol.ProfitDiscoveryPeerType {
+  const action = ProfitActions.of(peer);
+  return {
+    'action': action.action,
+    'expectedImpact': action.expectedImpact,
+    'graphPath': discoveryGraphPath(sharedDimensions),
+    'pocketId': peer.pocketId,
+    'reason': reason,
+    'score': score,
+    'sharedDimensions': [...sharedDimensions]
+  };
+}
+
+function topDiscoveryPeers(peers: Protocol.ProfitDiscoveryPeerType[]): Protocol.ProfitDiscoveryPeerType[] {
+  peers.sort((a, b) => {
+    const scoreDelta = b.score - a.score;
+    return scoreDelta !== 0 ? scoreDelta : b.expectedImpact - a.expectedImpact;
+  });
+  return peers.slice(0, 3);
+}
+
+function buildDiscoveryNeighbors(pockets: readonly Protocol.GeoSegmentMetricsType[]): Map<string, ProfitDiscoveryNeighborType[]> {
+  const byKey = new Map<string, Protocol.GeoSegmentMetricsType[]>();
+  for (const pocket of pockets) {
+    for (const token of discoveryDimensionTokens(pocket)) {
+      const rows = byKey.get(token) ?? [];
+      rows.push(pocket);
+      byKey.set(token, rows);
+    }
+  }
+  const result = new Map<string, ProfitDiscoveryNeighborType[]>();
+  for (const pocket of pockets) {
+    const candidates = new Map<string, { 'pocket': Protocol.GeoSegmentMetricsType; 'sharedDimensions': Set<string> }>();
+    for (const token of discoveryDimensionTokens(pocket)) {
+      const rows = byKey.get(token) ?? [];
+      for (const peer of rows) {
+        if (peer.pocketId === pocket.pocketId) { continue; }
+        const entry = candidates.get(peer.pocketId) ?? { 'pocket': peer, 'sharedDimensions': new Set<string>() };
+        entry.sharedDimensions.add(token);
+        candidates.set(peer.pocketId, entry);
+      }
+    }
+    result.set(pocket.pocketId, [...candidates.values()].map((entry) => {
+      return { 'pocket': entry.pocket, 'sharedDimensions': [...entry.sharedDimensions] };
+    }));
+  }
+  return result;
+}
+
+function buildProfitDiscoveryForPocket(
+  pocket: Protocol.GeoSegmentMetricsType,
+  graphNeighbors: readonly ProfitDiscoveryNeighborType[],
+  scalePool: readonly Protocol.GeoSegmentMetricsType[],
+  poisonPool: readonly Protocol.GeoSegmentMetricsType[]
+): Protocol.ProfitDiscoveryType {
+  const pocketVector = discoveryMetricVector(pocket);
+  const contaminationPeers: Protocol.ProfitDiscoveryPeerType[] = [];
+  for (const neighbor of graphNeighbors) {
+    const peerAction = ProfitActions.of(neighbor.pocket).action;
+    const peerMetrics = neighbor.pocket.profitMetrics;
+    const contaminationScore = clamp01(
+      (neighbor.sharedDimensions.length / 5) +
+      (peerMetrics?.rejectionRate ?? 0) +
+      (peerMetrics?.suppressionRate ?? 0) +
+      (peerMetrics?.truthGapRate ?? 0)
+    );
+    if ((peerAction === 'cut' || peerAction === 'negotiate' || neighbor.pocket.tier === 'poison') && contaminationScore > 0.35) {
+      contaminationPeers.push(profitDiscoveryPeer(
+        neighbor.pocket,
+        contaminationScore,
+        neighbor.sharedDimensions,
+        'Shared source, geo, page, offer, or daypart links this pocket to contaminated traffic.'
+      ));
+    }
+  }
+
+  const scalePeers: Protocol.ProfitDiscoveryPeerType[] = [];
+  for (const peer of scalePool) {
+    if (peer.pocketId === pocket.pocketId) { continue; }
+    const shared = sharedDiscoveryDimensions(pocket, peer);
+    const similarity = cosineSimilarity(pocketVector, discoveryMetricVector(peer));
+    const score = clamp01(similarity * 0.75 + Math.min(shared.length, 4) * 0.0625);
+    if (score >= 0.6) {
+      scalePeers.push(profitDiscoveryPeer(
+        peer,
+        score,
+        shared,
+        'Metric-vector similarity links this pocket to proven scale traffic.'
+      ));
+    }
+  }
+
+  const poisonPeers: Protocol.ProfitDiscoveryPeerType[] = [];
+  for (const peer of poisonPool) {
+    if (peer.pocketId === pocket.pocketId) { continue; }
+    const shared = sharedDiscoveryDimensions(pocket, peer);
+    const similarity = cosineSimilarity(pocketVector, discoveryMetricVector(peer));
+    const score = clamp01(similarity * 0.7 + Math.min(shared.length, 4) * 0.075);
+    if (score >= 0.6) {
+      poisonPeers.push(profitDiscoveryPeer(
+        peer,
+        score,
+        shared,
+        'Metric-vector similarity links this pocket to known poison traffic.'
+      ));
+    }
+  }
+
+  return {
+    'contaminationRadius': topDiscoveryPeers(contaminationPeers),
+    'poisonLookalikes': topDiscoveryPeers(poisonPeers),
+    'scaleLookalikes': topDiscoveryPeers(scalePeers)
+  };
+}
+
+let profitDiscoveryVersion = -1;
+let pocketSemanticIndexVersion = -1;
+
+function refreshProfitDiscovery(): void {
+  if (profitDiscoveryVersion === activePocketRuntimeState.metricsVersion) { return; }
+  const pockets = [...activePocketRuntimeState.projections.values()];
+  if (pockets.length === 0) {
+    profitDiscoveryVersion = activePocketRuntimeState.metricsVersion;
+    return;
+  }
+  const graphNeighborMap = buildDiscoveryNeighbors(pockets);
+  const scalePool = pockets
+    .filter((pocket) => { return ProfitActions.of(pocket).action === 'scale' || pocket.tier === 'scale'; })
+    .sort(ProfitActions.compareExpectedImpactDesc)
+    .slice(0, 80);
+  const poisonPool = pockets
+    .filter((pocket) => {
+      const action = ProfitActions.of(pocket).action;
+      return action === 'cut' || action === 'negotiate' || pocket.tier === 'poison';
+    })
+    .sort(ProfitActions.compareExpectedImpactDesc)
+    .slice(0, 80);
+  for (const pocket of pockets) {
+    activePocketRuntimeState.projections.set(pocket.pocketId, {
+      ...pocket,
+      'profitDiscovery': buildProfitDiscoveryForPocket(
+        pocket,
+        graphNeighborMap.get(pocket.pocketId) ?? [],
+        scalePool,
+        poisonPool
+      )
+    });
+  }
+  aggregateDeltaCache = null;
+  profitDiscoveryVersion = activePocketRuntimeState.metricsVersion;
+}
+
+function pocketMoneyLabel(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '$0';
+  }
+  const rounded = Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2);
+  return `$${rounded}`;
+}
+
+function pocketSemanticText(pocket: Protocol.GeoSegmentMetricsType): string {
+  const action = ProfitActions.of(pocket);
+  const metrics = pocket.profitMetrics;
+  const discovery = pocket.profitDiscovery;
+  const parts = [
+    `profit pocket ${pocket.pocketId}`,
+    `tier ${pocket.tier}`,
+    `score ${pocket.score.toFixed(3)}`,
+    `leads ${pocket.count.toString()}`,
+    `country ${pocket.country}`,
+    `source ${pocket.source ?? 'unknown'}`,
+    `device ${pocket.device ?? 'unknown'}`,
+    `page ${pocket.page ?? 'unknown'}`,
+    `offer ${pocket.offer ?? 'unknown'}`,
+    `daypart ${pocket.daypart ?? 'unknown'}`,
+    `campaigns ${pocket.campaignIds.length > 0 ? pocket.campaignIds.join(' ') : 'unknown'}`
+  ];
+  parts.push(
+    `action ${action.action}`,
+    `impact ${action.impactKind} ${pocketMoneyLabel(action.expectedImpact)}`,
+    `confidence ${(action.confidence * 100).toFixed(0)} percent`,
+    `risk ${action.risk}`,
+    action.reason
+  );
+  if (metrics !== undefined) {
+    parts.push(
+      `spend ${pocketMoneyLabel(metrics.spend)}`,
+      `revenue ${pocketMoneyLabel(metrics.revenue)}`,
+      `margin ${pocketMoneyLabel(metrics.margin)}`,
+      `approved rate ${((metrics.approvedLeadRate ?? 0) * 100).toFixed(0)} percent`,
+      `rejection rate ${(metrics.rejectionRate * 100).toFixed(0)} percent`,
+      `duplicate rate ${(metrics.duplicateRate * 100).toFixed(0)} percent`,
+      `suppression rate ${(metrics.suppressionRate * 100).toFixed(0)} percent`,
+      `truth gap ${(metrics.truthGapRate * 100).toFixed(0)} percent`
+    );
+  }
+  if (discovery !== undefined) {
+    const peerIds = [
+      ...discovery.contaminationRadius,
+      ...discovery.scaleLookalikes,
+      ...discovery.poisonLookalikes
+    ].map((peer) => { return peer.pocketId; });
+    if (peerIds.length > 0) {
+      parts.push(`graph vector peers ${peerIds.join(' ')}`);
+    }
+  }
+  return parts.join(' | ');
+}
+
+async function indexPocketSemanticDocuments(
+  services: DagServices.Interface,
+  pocketIds: readonly string[] | undefined
+): Promise<number> {
+  refreshProfitDiscovery();
+  if (pocketIds === undefined && pocketSemanticIndexVersion === activePocketRuntimeState.metricsVersion) {
+    return 0;
+  }
+  const pockets = pocketIds === undefined
+    ? [...activePocketRuntimeState.projections.values()]
+    : pocketIds
+      .map((pocketId) => { return activePocketRuntimeState.projections.get(pocketId); })
+      .filter((pocket): pocket is Protocol.GeoSegmentMetricsType => { return pocket !== undefined; });
+  if (pockets.length === 0) {
+    if (pocketIds === undefined) {
+      pocketSemanticIndexVersion = activePocketRuntimeState.metricsVersion;
+    }
+    return 0;
+  }
+  const collection = services.config.vectorCollection;
+  const ready = await EmbedStage.ensureCollection(services);
+  if (!ready) {
+    return 0;
+  }
+  const texts = pockets.map(pocketSemanticText);
+  const vectors = await services.embedder.embedBatch(texts);
+  const items: EmbeddedItemType[] = [];
+  for (let i = 0; i < pockets.length; i++) {
+    const pocket = pockets[i];
+    const text = texts[i];
+    const vector = vectors[i];
+    if (pocket === undefined || text === undefined || vector === undefined) {
+      continue;
+    }
+    items.push({
+      'id': `pocket:${pocket.pocketId}`,
+      'metadata': {
+        'pocketCount': pocket.count,
+        'pocketId': pocket.pocketId,
+        'semanticKind': 'pocket'
+      },
+      'text': text,
+      'vector': new Float32Array(vector)
+    });
+  }
+  if (items.length === 0) {
+    return 0;
+  }
+  const publisher = new AppendOnlyVectorPublisher(services.vecStore, collection);
+  publisher.publish(items, items.map((item) => { return { 'id': item.id, 'text': item.text ?? '' }; }));
+  await publisher.drain();
+  if (pocketIds === undefined) {
+    pocketSemanticIndexVersion = activePocketRuntimeState.metricsVersion;
+  }
+  return items.length;
+}
+
+async function refreshPocketSemanticDocuments(
+  services: DagServices.Interface | null,
+  pocketIds: readonly string[] | undefined,
+  contextLabel: string
+): Promise<number> {
+  if (services === null) {
+    return 0;
+  }
+  try {
+    return await indexPocketSemanticDocuments(services, pocketIds);
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    logger.warn(Log.entry({
+      'component': 'worker',
+      'context': { 'error': error.message },
+      'message': `pocket semantic index skipped for ${contextLabel}: ${error.message}`,
+      'operation': 'pocket-semantic-index'
+    }));
+    return 0;
+  }
+}
+
+function campaignIdsForPocket(pocketId: string): string[] {
+  const ids = activeCampaignRuntimeState.state.pocketToCampaignIds.get(pocketId);
+  if (ids === undefined) { return []; }
+  return [...ids].sort().slice(0, 16);
+}
+
 function bucketToPocket(
   pocketId: string,
   bucket: GeoSegmentMetrics.Type
@@ -2326,7 +2901,9 @@ function bucketToPocket(
     bucket.dimensionKey.country,
     bucket.dimensionKey.geohash
   );
+  const profitMetrics = buildProfitMetrics(bucket);
   return {
+    'campaignIds': campaignIdsForPocket(pocketId),
     'count': bucket.counters.totalCount,
     'country': bucket.dimensionKey.country,
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
@@ -2338,9 +2915,12 @@ function bucketToPocket(
     'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
     'page': bucket.dimensionKey.page,
     'pocketId': pocketId,
+    'profitAction': buildProfitAction(bucket, profitMetrics),
+    'profitMetrics': profitMetrics,
     'sampleIris': [...bucket.sampleIris],
     'score': bucket.metrics.trafficQuality ?? 0,
     'source': bucket.platforms.length > 0 ? bucket.platforms.join(', ') : null,
+    'sourceRows': [...(bucket.sourceRows ?? [])],
     'tier': bucket.metrics.tier ?? 'uncertain'
   };
 }
@@ -2359,9 +2939,11 @@ class FoldAccumulator {
           ...bucket,
           'facets': { 'offerIds': [...bucket.facets.offerIds], 'regions': [...bucket.facets.regions] },
           'platforms': [...bucket.platforms],
-          'sampleIris': [...bucket.sampleIris]
+          'sampleIris': [...bucket.sampleIris],
+          'sourceRows': [...(bucket.sourceRows ?? [])]
         };
       } else {
+        existing.sourceRows ??= [];
         existing.counters.approvalLatencyCount += bucket.counters.approvalLatencyCount;
         existing.counters.approvalLatencyMsSum += bucket.counters.approvalLatencyMsSum;
         existing.counters.approvedCount += bucket.counters.approvedCount;
@@ -2391,6 +2973,10 @@ class FoldAccumulator {
         if (remaining > 0) {
           existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
         }
+        const sourceRowRemaining = 20 - existing.sourceRows.length;
+        if (sourceRowRemaining > 0) {
+          existing.sourceRows.push(...(bucket.sourceRows ?? []).slice(0, sourceRowRemaining));
+        }
         existing.updatedAt = Math.max(existing.updatedAt, bucket.updatedAt);
         // Union platforms and facets (insertion-ordered, deduplicated)
         for (const p of bucket.platforms) {
@@ -2419,6 +3005,11 @@ type PocketRuntimeStateType = {
   'metricsVersion': number;
   'projections': Map<string, Protocol.GeoSegmentMetricsType>;
   'versions': Map<string, number>;
+};
+
+type ProfitDiscoveryNeighborType = {
+  readonly 'pocket': Protocol.GeoSegmentMetricsType;
+  readonly 'sharedDimensions': string[];
 };
 
 type SampleRuntimeStateType = {
@@ -2632,6 +3223,37 @@ function createEmptySampleRuntimeState(): SampleRuntimeStateType {
   };
 }
 
+async function restoreSampleRuntimeState(
+  records: GeoSegmentMetrics.SampleRecordsType,
+  metrics: GeoSegmentMetrics.FoldAccumulatorType
+): Promise<void> {
+  if (records.length === 0) {
+    activeSampleRuntimeState = createEmptySampleRuntimeState();
+    return;
+  }
+  const recordIds = buildSampleRecordIdSet(records);
+  const pocketIds = new Set(Object.keys(metrics));
+  const derivedState = await ParallelFinalizeDeriver.derive({
+    'candidateSampleRecords': [],
+    'existingSampleRecordIds': recordIds,
+    'existingSampleRecordIriIndex': new Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>(),
+    'existingSampleRecordPocketIriIndex': new Map<string, ReadonlySet<string>>(),
+    'existingSampleRecordPocketRecordsIndex': new Map<string, GeoSegmentMetrics.SampleRecordsType>(),
+    'existingSampleRecords': records,
+    'metrics': metrics,
+    'pocketIds': pocketIds,
+    'recordClamp': records.length
+  });
+  const derived = derivedState.response;
+  commitSampleRuntimeState(
+    [...derived.sampleRecordCommitPlan.nextSampleRecords],
+    new Set(derived.sampleRecordCommitPlan.nextSampleRecordIds),
+    derived.sampleRecordIndexCommitPlan.nextSampleRecordIriIndex,
+    derived.sampleRecordIndexCommitPlan.nextSampleRecordPocketIriIndex,
+    derived.sampleRecordIndexCommitPlan.nextSampleRecordPocketRecordsIndex
+  );
+}
+
 function createEmptyCampaignState(): CampaignStateType {
   return {
     'campaignAcc': {
@@ -2715,7 +3337,8 @@ function cloneBucket(bucket: GeoSegmentMetrics.Type): GeoSegmentMetrics.Type {
     },
     'metrics': cloneBucketMetrics(bucket.metrics),
     'platforms': [...bucket.platforms],
-    'sampleIris': [...bucket.sampleIris]
+    'sampleIris': [...bucket.sampleIris],
+    'sourceRows': [...(bucket.sourceRows ?? [])]
   };
 }
 
@@ -3290,6 +3913,7 @@ async function refreshKeywordIndex(services: DagServices.Interface): Promise<voi
  * re-clones the full accumulated pocket set once per file.
  */
 function postAggregateDelta(ctx: WorkerContextType, pocketIds?: readonly string[]): void {
+  refreshProfitDiscovery();
   const pockets: Protocol.GeoSegmentMetricsType[] = [];
   if (pocketIds === undefined) {
     const cached = aggregateDeltaCache;
@@ -3577,7 +4201,6 @@ function schedulePostFinalizeTail(
     readonly 'deferredReattributionPromise'?: Promise<void>;
     readonly 'embedResult': EmbedStage.RunResultType;
     readonly 'generation': IngestGeneration;
-    readonly 'persistenceArtifactsPromise'?: Promise<WorkerPersistenceArtifactsType | null>;
     readonly 'persistenceTicket': WorkerPersistenceTicketType;
     readonly 'reifyResult': ReifyStage.RunResultType;
     readonly 'uploadId': string;
@@ -3592,7 +4215,6 @@ function schedulePostFinalizeTail(
     deferredReattributionPromise,
     embedResult,
     generation,
-    persistenceArtifactsPromise: preparedArtifactsPromise,
     persistenceTicket,
     reifyResult,
     uploadId
@@ -3600,8 +4222,8 @@ function schedulePostFinalizeTail(
   const persistenceStatePromise = Promise.resolve(
     prepareWorkerPersistenceState(captureWorkerPersistenceStateTicket())
   );
-  const persistenceKeywordPromise = Promise.resolve(
-    prepareWorkerPersistenceKeyword(activeSemanticRuntimeState.version)
+  const persistenceSamplePromise = Promise.resolve(
+    prepareWorkerPersistenceSample(captureWorkerPersistenceSampleTicket())
   );
   startPostFinalize(async () => {
     logger.debug(Log.entry({
@@ -3623,16 +4245,24 @@ function schedulePostFinalizeTail(
       'operation': 'coref-after'
     }));
 
-    ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount } satisfies Protocol.EmbedCompleteMsgType);
+    const pocketVectorCount = await refreshPocketSemanticDocuments(
+      container.services(),
+      undefined,
+      `uploadId=${uploadId}`
+    );
+
+    ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount + pocketVectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
     scheduleWorkerPersistence(
       container,
+      ctx,
       generation,
       uploadId,
       persistenceTicket,
-      preparedArtifactsPromise,
+      undefined,
       persistenceStatePromise,
-      persistenceKeywordPromise,
+      persistenceSamplePromise,
+      undefined,
       deferredReattributionPromise
     );
   }, uploadId, (error) => {
@@ -3893,10 +4523,8 @@ class IngestAndPost {
           () => { return stage; }
         );
       } catch (err) {
-        // F-D-1: a mid-pipeline throw (e.g. CorefStage's candidate lookup against
-        // a store under load) used to leave the UI's progress indicator hanging
-        // forever with no explanation. Surface it as a real, visible error
-        // instead of a silent, unrecoverable stall.
+        // F-D-1: surface mid-pipeline throws as visible ingest errors so the UI
+        // can leave loading state with an explanation.
         const error = err instanceof Error ? err : new Error(String(err));
         logger.error(Log.entry({
           'component': 'worker',
@@ -4367,11 +4995,13 @@ class IngestAndPost {
       deferredReattributionPreparedPromise
     );
 
+    activeLoadedDateWindow = mergeLoadedDateWindow(activeLoadedDateWindow, loadResult.dateWindow);
+
     // Post load:complete — signals the UI that the load stage is done and
     // the sample ring is stable for the deferred reify/embed stage (Wave 2).
     ctx.postMessage({
       'recordCount': finalizedRecordCount,
-      'dateWindow': loadResult.dateWindow,
+      'dateWindow': activeLoadedDateWindow,
       'sampleCount': activeSampleRuntimeState.records.length,
       'type': 'load:complete'
     } satisfies Protocol.LoadCompleteMsgType);
@@ -4721,38 +5351,12 @@ class IngestAndPost {
     const {
       reifyResult,
       embedResult,
-      corefResult,
-      pendingSemanticVersion,
-      persistenceGraphSnapshotPromise,
-      persistenceSemanticSnapshotPromise
+      corefResult
     } = finalized;
     const persistenceTicket = captureWorkerPersistenceTicket();
 
     ctx.postMessage({ 'type': 'pipeline:ready', 'vectorCount': embedResult.vectorCount } satisfies Protocol.PipelineReadyMsgType);
     setStage('persist');
-    const persistenceArtifactsPromise = (async () => {
-      const [detachedGraphSnapshot, vecSnapshotJson] = await Promise.all([
-        persistenceGraphSnapshotPromise,
-        persistenceSemanticSnapshotPromise !== null
-          ? persistenceSemanticSnapshotPromise.then((detachedSnapshot) => {
-            if (detachedSnapshot === null) {
-              return null;
-            }
-            return {
-              'semanticVersion': pendingSemanticVersion,
-              'vecJson': JSON.stringify(detachedSnapshot.vecStore.serialize())
-            } satisfies VecSnapshotJsonCacheType;
-          })
-          : captureVecSnapshotJson()
-      ]);
-      if (detachedGraphSnapshot === null || vecSnapshotJson === null) {
-        return null;
-      }
-      return {
-        'graphNQuads': await TieredGraphStore.serializeQuadsToNQuads(detachedGraphSnapshot.snapshotHotQuads()),
-        'vecSnapshotJson': vecSnapshotJson
-      } satisfies WorkerPersistenceArtifactsType;
-    })();
     schedulePostFinalizeTail({
       container,
       corefResult,
@@ -4762,7 +5366,6 @@ class IngestAndPost {
       'deferredReattributionPromise': deferredReattributionPromise,
       embedResult,
       generation,
-      'persistenceArtifactsPromise': persistenceArtifactsPromise,
       'persistenceTicket': persistenceTicket,
       reifyResult,
       uploadId
@@ -4780,6 +5383,7 @@ class Clear {
     activePendingUploads.clear();
     activePocketRuntimeState = createEmptyPocketRuntimeState();
     activeSampleRuntimeState = createEmptySampleRuntimeState();
+    activeLoadedDateWindow = null;
     activeCampaignRuntimeState.state = createEmptyCampaignState();
     activeConfig = ConfigEntity.CONFIG_DEFAULTS;
     activeConfigVersion = 0;
@@ -4793,6 +5397,7 @@ class Clear {
     autoExperimentReplayCache = null;
     autoInsightReplayCache = null;
     persistenceMetricsJsonCache = null;
+    persistenceSampleJsonCache = null;
     activeVectorCollectionReady = false;
     registry.clear();
     lastTimelineQuery = null;
@@ -4803,6 +5408,7 @@ class Clear {
     await waitForPipelineRunsToDrain();
     if (persistenceStore !== null) {
       await WorkerPersistence.clear(persistenceStore);
+      postPersistenceStatus(ctx, 'cleared', null, null);
     }
     if (container !== null) {
       const containerForDispose: ServiceContainer = container;
@@ -5567,7 +6173,35 @@ class Query {
         }
       }
 
+      const netRevenue = nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue);
+      const spend = nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
+      const platformReportedConversions = nonNegative(bucket.counters.reportedConversions);
+      const postbacks = nonNegative(bucket.counters.postbackCount);
+      const truthGap = Math.max(0, platformReportedConversions - postbacks);
+      const truthGapRate = platformReportedConversions > 0 ? clamp01(truthGap / platformReportedConversions) : 0;
+      const truthDelta: Protocol.EvidenceTruthDeltaType = {
+        'approvedPostbacks': bucket.counters.approvedCount,
+        'clicks': bucket.counters.clickCount,
+        'complaints': bucket.counters.complaintCount,
+        'crmDuplicates': bucket.counters.duplicateCount,
+        'crmValidContacts': bucket.counters.validContactCount,
+        'leads': bucket.counters.leadCount,
+        'margin': bucket.metrics.margin,
+        'netRevenue': netRevenue,
+        'payout': nonNegative(bucket.counters.payout),
+        'platformReportedConversions': platformReportedConversions,
+        'postbacks': postbacks,
+        'rejectedPostbacks': bucket.counters.rejectedCount,
+        'spend': spend,
+        'truthGap': truthGap,
+        'truthGapRate': truthGapRate,
+        'unsubscribes': bucket.counters.unsubscribeCount
+      };
+
+      refreshProfitDiscovery();
+      const pocketProjection = activePocketRuntimeState.projections.get(msg.pocketId) ?? bucketToPocket(msg.pocketId, bucket);
       const evidence: Protocol.EvidencePayloadType = {
+        'campaignIds': pocketProjection.campaignIds,
         'confidence': bucket.metrics.trafficQuality ?? 0,
         'duplicateCount': duplicateCount,
         'inputs': {
@@ -5576,19 +6210,30 @@ class Query {
           'cpl': bucket.metrics.cpl,
           'daypart': bucket.dimensionKey.daypart,
           'device': bucket.dimensionKey.device,
+          'duplicateCount': bucket.counters.duplicateCount,
           'leadCount': bucket.counters.leadCount,
           'margin': bucket.metrics.margin,
           'offerId': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
           'platform': bucket.platforms.length > 0 ? bucket.platforms.join(', ') : null,
+          'postbackCount': bucket.counters.postbackCount,
+          'rejectedCount': bucket.counters.rejectedCount,
+          'reportedConversions': bucket.counters.reportedConversions,
           'revenuePerLead': bucket.metrics.revenuePerLead,
-          'spend': bucket.counters.spend
+          'spend': spend,
+          'truthGapRate': truthGapRate
         },
         'lat': coord.lat,
         'lng': coord.lng,
         'pocketId': msg.pocketId,
+        'profitAction': pocketProjection.profitAction ?? null,
+        'profitDiscovery': pocketProjection.profitDiscovery ?? null,
+        'profitMetrics': pocketProjection.profitMetrics ?? null,
+        'sampleIris': bucket.sampleIris,
         'sampleSize': bucket.counters.totalCount,
+        'sourceRows': bucket.sourceRows ?? [],
         'thresholdCrossed': thresholdCrossed,
-        'tier': tier
+        'tier': tier,
+        'truthDelta': truthDelta
       };
       return {
         'payload': evidence,
@@ -5968,6 +6613,17 @@ function pocketForRecordIri(recordIri: string): { 'lat': number; 'lng': number; 
   return activeSampleRuntimeState.recordIriIndex.get(recordIri);
 }
 
+function pocketForSemanticHitId(id: string): { 'lat': number; 'lng': number; 'pocketId': string } | undefined {
+  if (id.startsWith('pocket:')) {
+    const pocketId = id.slice('pocket:'.length);
+    const pocket = activePocketRuntimeState.projections.get(pocketId);
+    if (pocket !== undefined) {
+      return { 'lat': pocket.lat, 'lng': pocket.lng, 'pocketId': pocket.pocketId };
+    }
+  }
+  return pocketForRecordIri(id);
+}
+
 class SemanticQuery {
   static async handle(msg: Protocol.SemanticQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const guard = captureProjectionReplayGuard();
@@ -6010,7 +6666,7 @@ class SemanticQuery {
     } catch { /* default [] */ }
 
     const semanticHits: Protocol.SemanticHitType[] = hits.map((h) => {
-      const pocket = pocketForRecordIri(h.id);
+      const pocket = pocketForSemanticHitId(h.id);
       return {
         'embeddingText': h.text,
         'id': h.id,
@@ -6259,6 +6915,7 @@ class SetCap {
     }
 
     postAggregateDelta(ctx);
+    await refreshPocketSemanticDocuments(services, undefined, 'cap-refresh');
     postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
     postAutoExperiments(ctx);
@@ -6390,7 +7047,9 @@ class Recalc {
     }
 
     if (updated.length > 0) {
-      ctx.postMessage({ 'pockets': updated, 'type': 'aggregate:delta' } satisfies Protocol.AggregateDeltaMsgType);
+      const updatedPocketIds = updated.map((pocket) => { return pocket.pocketId; });
+      postAggregateDelta(ctx, updatedPocketIds);
+      await refreshPocketSemanticDocuments(ActiveServices.get(), updatedPocketIds, 'recalc');
     }
     RepostStaleProjections.run(ctx);
     postDataGaps(ctx, config.sourceEval.minBaselineSamples);
@@ -6399,7 +7058,6 @@ class Recalc {
   }
 }
 
-/** Legacy narrow retune — delegates to the generalized Recalc. */
 class Retune {
   static async handle(msg: Protocol.RetuneMsgType, ctx: WorkerContextType): Promise<void> {
     const generation = ingestGeneration;
@@ -6663,9 +7321,9 @@ class GeohashLodQueryHandler {
  * Re-runs and re-posts the timeline and drilldown projections when they have
  * previously been requested. `Recalc.fromConfig` and `SetCap.handle` already
  * push fresh `aggregate:delta`/`data-gaps`/`anomalies` on every tuning
- * change; Timeline and Drilldown are pull-based and would otherwise go stale
- * until the user manually re-requests them. Called at the end of both — a
- * no-op for whichever projection was never requested this session.
+ * change; Timeline and Drilldown are pull-based, so this keeps requested
+ * projections current after tuning changes. Called at the end of both — a no-op
+ * for whichever projection was never requested this session.
  */
 class RepostStaleProjections {
   static run(ctx: WorkerContextType): void {
@@ -6708,7 +7366,7 @@ class MyrmIntentQuery {
       ...(msg.topK !== undefined ? { 'topK': msg.topK } : {})
     };
     const services = ActiveServices.get();
-    let classification = MyrmSkillIndex.classifyLexical(msg.queryText, rankOptions);
+    let classification = MyrmSkillIndex.emptyClassification(context);
 
     if (services !== null) {
       try {
@@ -6729,13 +7387,12 @@ class MyrmIntentQuery {
         if (cachedVectors === null) { throw new Error('MYRM skill vectors unavailable'); }
         const queryVector = await services.embedder.embed(msg.queryText);
         classification = MyrmSkillIndex.classifyVector(
-          msg.queryText,
           queryVector,
           cachedVectors.vectors,
           rankOptions
         );
       } catch {
-        classification = MyrmSkillIndex.classifyLexical(msg.queryText, rankOptions);
+        classification = MyrmSkillIndex.emptyClassification(context);
       }
     }
 
@@ -6745,7 +7402,6 @@ class MyrmIntentQuery {
         return {
           'capabilityName': hit.capabilityName,
           'cosineScore': hit.cosineScore,
-          'lexicalScore': hit.lexicalScore,
           'score': hit.score
         };
       }),
@@ -6783,10 +7439,13 @@ function runExperimentRows(
   params: Protocol.ExperimentQueryParamsType | undefined
 ): Protocol.ExperimentRowType[] {
   if (analysis === 'holdout') {
+    refreshProfitDiscovery();
     const pockets: HoldoutSuggester.PocketSummaryType[] = [];
     for (const [pocketId, bucket] of Object.entries(activePocketRuntimeState.metrics)) {
+      const projection = activePocketRuntimeState.projections.get(pocketId);
       pockets.push({
         'confidence': bucket.metrics.confidence,
+        'expectedDollarImpact': projection === undefined ? 0 : ProfitActions.of(projection).expectedImpact,
         'pocketId': pocketId,
         'sampleSize': bucket.counters.totalCount,
         'tier': bucket.metrics.tier ?? null,
@@ -7257,7 +7916,7 @@ class ArcAssociationsHandler {
             if (a === undefined || b === undefined) { continue; }
             const [aPocketId, aClicks] = a;
             const [bPocketId, bClicks] = b;
-            const pairKey = aPocketId < bPocketId ? `${aPocketId} ${bPocketId}` : `${bPocketId} ${aPocketId}`;
+            const pairKey = aPocketId < bPocketId ? `${aPocketId}\u0000${bPocketId}` : `${bPocketId}\u0000${aPocketId}`;
             const orderedA = aPocketId < bPocketId ? aPocketId : bPocketId;
             const orderedB = aPocketId < bPocketId ? bPocketId : aPocketId;
             const addedWeight = Math.min(aClicks, bClicks);
@@ -7286,9 +7945,17 @@ class ArcAssociationsHandler {
 
 class Hydrate {
   static async boot(ctx: typeof workerContext): Promise<void> {
-    persistenceStore = await PersistenceStoreBoot.open();
+    try {
+      persistenceStore = await PersistenceStoreBoot.open();
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      postPersistenceStatus(ctx, 'error', null, error.message);
+      return;
+    }
+    const metadata = await WorkerPersistence.metadata(persistenceStore);
     const result = await WorkerPersistence.hydrate(persistenceStore);
     if (result === null) {
+      postPersistenceStatus(ctx, 'ready', null, 'No durable worker snapshot found.');
       return;
     }
     logger.info(Log.entry({
@@ -7302,13 +7969,20 @@ class Hydrate {
     activePocketRuntimeState.versions = new Map<string, number>();
     rebuildAllPocketProjections();
     bumpActiveMetricsVersion();
+    await restoreSampleRuntimeState(result.sampleRecords, activePocketRuntimeState.metrics);
+    activeLoadedDateWindow = result.loadedDateWindow;
+    const restoredRecordCount = Object.values(activePocketRuntimeState.metrics).reduce((sum, bucket) => {
+      return sum + bucket.counters.totalCount;
+    }, 0);
+    ctx.postMessage({
+      'dateWindow': activeLoadedDateWindow,
+      'recordCount': restoredRecordCount,
+      'sampleCount': activeSampleRuntimeState.records.length,
+      'type': 'load:complete'
+    } satisfies Protocol.LoadCompleteMsgType);
     Query.invalidateCaches();
-    // Restore graph + vec when there is content in the snapshot. Wrapped in
-    // try/catch: a failure here (e.g. the embedder's WASM load) used to abort
-    // Hydrate.boot before it ever reached postAggregateDelta below, leaving a
-    // returning user's map/graph/pockets silently empty with no error and no
-    // fold-derived data even restored — the one durable signal (activePocketRuntimeState.metrics,
-    // set above) is preserved and posted regardless of what happens here.
+    // Restore graph + vectors when there is content in the snapshot. Graph/vector
+    // restore errors are isolated so fold-derived pockets still post below.
     if (result.graphNQuads.length > 0) {
       try {
         activeContainer ??= new ServiceContainer({ 'forBrowser': IS_BROWSER, 'logger': logger });
@@ -7344,15 +8018,8 @@ class Hydrate {
             bumpActiveSemanticVersion();
           }
         }
-        // The UI's `stage.phase` only ever reaches 'ready' via an `embed:complete`
-        // message (see EMBED_COMPLETE in AppMachine.ts) — a message a fresh
-        // upload posts at the end of its pipeline, but hydration-only boot
-        // (a returning user with no new upload this session) never did. Without
-        // this, `stage.phase` stayed 'idle' forever for such a session: the
-        // GraphExplorer full-fidelity load (gated on phase === 'ready') never
-        // fired, and the "Index ready — ask and insights enabled" status never
-        // appeared, even though the graph and vector stores were genuinely
-        // queryable right now.
+        // Hydration posts the same ready signal as a completed embed stage so
+        // graph, insight, and search surfaces can query the restored indexes.
         ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': vectorCount } satisfies Protocol.EmbedCompleteMsgType);
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err));
@@ -7378,6 +8045,7 @@ class Hydrate {
     }
     // Re-post the aggregate so the UI reflects persisted state immediately.
     postAggregateDelta(ctx);
+    await refreshPocketSemanticDocuments(activeContainer?.services() ?? null, undefined, 'hydrate');
     postDataGaps(ctx, ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples);
     postAnomalies(ctx);
     postAutoExperiments(ctx);
@@ -7387,6 +8055,7 @@ class Hydrate {
       'hydrate',
       captureMetricsDiagnosticsTicket(ConfigEntity.CONFIG_DEFAULTS.sourceEval.minBaselineSamples)
     );
+    postPersistenceStatus(ctx, 'restored', metadata, null);
   }
 }
 

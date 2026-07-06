@@ -6,17 +6,13 @@
  * navigation) — the same pattern `MyrmPanel.tsx`'s Chat/Config/Reasoning
  * tabs already use correctly.
  *
- * `SET_BOTTOM_TAB` with `tab: 'experiments'` — dispatched by Myrm's
- * `set-bottom-tab` capability and by `ExperimentDeepLink`'s "Run holdout
- * test"/"Compare landing pages" CTAs — switches straight to this tab, the
- * same as any other value.
- *
  * @module
  */
 
 import { RefreshCwIcon } from 'lucide-react';
 import React from 'react';
 
+import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
@@ -42,16 +38,36 @@ const TAB_TRIGGER_CLASS = 'type-section min-w-0 overflow-hidden text-ellipsis wh
 
 const TAB_CONTENT_CLASS = 'h-full m-0';
 
+function EnrichmentsPanel(): React.JSX.Element {
+  return (
+    <div className='grid min-h-full grid-cols-1 divide-y divide-[var(--border)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0'>
+      <section className='min-h-0'>
+        <AskPanel />
+      </section>
+      <section className='min-h-0'>
+        <ExperimentsPanel />
+      </section>
+    </div>
+  );
+}
+
 type BottomTabBarPropsType = {
   readonly 'disabled'?: boolean;
 };
 
 export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React.JSX.Element {
-  const tabsValue = useAppSelector((s) => {
-    const result = s.ui.bottomTab;
-    return ReadoutTab.isValue(result) ? result : 'pockets';
+  const { drilldownConfig, tabsValue } = useAppSelector((s) => {
+    const tab = s.ui.bottomTab;
+    return {
+      'drilldownConfig': s.drilldownConfig,
+      'tabsValue': ReadoutTab.isValue(tab) ? tab : 'pockets'
+    };
   });
-  const exportSpec = useAppSelector((s) => { const result = BottomDrawerExportRows.fromState(s); return result; });
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
+  const exportSpec = useAppSelector((s) => {
+    const result = BottomDrawerExportRows.fromState(s, { 'windowedCellIds': windowedCells.cellIds });
+    return result;
+  });
   const dispatch = useDispatch();
 
   const handleReadoutChange = (value: string): void => {
@@ -90,11 +106,10 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
       </nav>
       <div className='flex-1 overflow-y-auto p-0'>
         <TabsContent className={TAB_CONTENT_CLASS} value='pockets'><PocketsPanel /></TabsContent>
-        <TabsContent className={TAB_CONTENT_CLASS} value='insights'><AskPanel /></TabsContent>
+        <TabsContent className={TAB_CONTENT_CLASS} value='enrichments'><EnrichmentsPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='rejects'><RejectPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='data-gaps'><DataGapPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='anomalies'><AnomalyPanel /></TabsContent>
-        <TabsContent className={TAB_CONTENT_CLASS} value='experiments'><ExperimentsPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='tuning'><TuningPanel /></TabsContent>
       </div>
     </Tabs>

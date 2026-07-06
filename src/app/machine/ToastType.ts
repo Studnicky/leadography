@@ -9,4 +9,8 @@ export type ToastType = {
   'id': number;
   'message': string;
   'severity': 'critical' | 'high' | 'info';
+  'target'?: {
+    'pocketId': string;
+    'tab': 'anomalies' | 'pockets';
+  };
 };

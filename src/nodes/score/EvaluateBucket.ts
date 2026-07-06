@@ -72,8 +72,7 @@ export namespace EvaluateBucket {
      *
      * When provided (post-fold attribution pass), replaces `counters.spend`
      * for all monetization computations (ROAS, CPL, margin). When absent,
-     * falls back to `counters.spend` so the call site is backward-compatible
-     * with fold-time partial evaluations.
+     * uses `counters.spend` for fold-time partial evaluations.
      */
     'attributedSpend'?: number;
     /** Bounded rolling click-delta series for Kalman spike detection. */
@@ -103,7 +102,7 @@ export namespace EvaluateBucket {
     // ── Effective spend ────────────────────────────────────────────────────────
     // Post-fold attribution replaces raw counters.spend for all monetization
     // signals. During fold-time partial evaluations attributedSpend is absent
-    // and counters.spend is used unchanged (backward-compatible).
+    // and counters.spend is used unchanged.
 
     const effectiveSpend = attributedSpend ?? counters.spend;
 

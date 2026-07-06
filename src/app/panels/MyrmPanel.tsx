@@ -13,7 +13,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type React from 'react';
 
 import { CheckCircle2Icon, MoonIcon, RefreshCwIcon, SunIcon, XCircleIcon } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { BackendAvailabilityType, ProviderIdType } from '../../llm/providers/ProviderId.js';
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
@@ -31,7 +31,10 @@ import { PreferredModels } from '../../llm/providers/PreferredModels.js';
 import { MyrmMemory } from '../../myrm/MyrmMemory.js';
 import { MyrmMemoryPreference } from '../../storage/MyrmMemoryPreference.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
+import { PocketLabel } from '../lib/PocketLabel.js';
 import { Pluralize } from '../lib/Pluralize.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { ProjectionKey } from '../machine/ProjectionKey.js';
 import { LlmCall } from '../myrm/LlmCall.js';
 import { MyrmAgent } from '../myrm/MyrmAgent.js';
@@ -42,6 +45,7 @@ import { useActiveTasks } from '../myrm/useActiveTasks.js';
 import { useMyrmMood } from '../myrm/useMyrmMood.js';
 import { Onboarding } from '../onboarding/Onboarding.js';
 import { OnboardingScript } from '../onboarding/OnboardingScript.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -75,6 +79,30 @@ const MAX_CONVERSATION = 20;
 const SUMMARY_KEEP = 5;
 /** Fallback for a projection-status field that isn't present yet on a mid-session state (F-U-8). */
 const DEFAULT_PROJECTION_STATUS: ProjectionStatusType = { 'status': 'idle' };
+
+function profitImpactOf(pocket: Protocol.GeoSegmentMetricsType): number {
+  const result = ProfitActions.of(pocket).expectedImpact;
+  return result;
+}
+
+function topProfitPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType | null {
+  let top: Protocol.GeoSegmentMetricsType | null = null;
+  for (const pocket of pockets) {
+    if (top === null || profitImpactOf(pocket) > profitImpactOf(top)) {
+      top = pocket;
+    }
+  }
+  return top !== null && profitImpactOf(top) > 0 ? top : null;
+}
+
+function formatCurrency(value: number): string {
+  const result = value.toLocaleString('en-US', {
+    'currency': 'USD',
+    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
+    'style': 'currency'
+  });
+  return result;
+}
 
 // ── Narration turn builder ────────────────────────────────────────────────────
 
@@ -632,6 +660,15 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
   );
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
+  const windowedCells = useDrilldownWindowedCells(state.drilldownConfig, 400);
+  const scopedPockets = useMemo(() => {
+    const rows = Array.from(state.pockets.values());
+    if (windowedCells.cellIds === null) {
+      return rows;
+    }
+    const result = rows.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
+    return result;
+  }, [state.pockets, windowedCells.cellIds]);
   const agentRef = useRef<MyrmAgent | null>(null);
   const llmRef = useRef<LlmClientInterface | null>(null);
   const [entries, setEntries] = useState<ChatEntryType[]>([]);
@@ -669,6 +706,8 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     'ask': 'idle', 'drilldown': 'idle', 'evidence': 'idle', 'experiment': 'idle', 'insight': 'idle', 'timeline': 'idle'
   });
   const prevDataGapsSizeRef = useRef(0);
+  const narratedProfitActionRef = useRef<string | null>(null);
+  const narratedDrilldownReadySignatureRef = useRef<string | null>(null);
   const nudgedSchemaMappingIdsRef = useRef<Set<string>>(new Set());
   const recordMilestonesHitRef = useRef<Set<number>>(new Set());
   const narratedAutoDetectionIdsRef = useRef<Set<string>>(new Set());
@@ -1004,7 +1043,15 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
       if (next === 'loading') {
         const text = ProjectionNarration.forStart(projection, state);
         if (text !== null) { toNarrate.push(text); }
+        if (projection === 'drilldown') {
+          narratedDrilldownReadySignatureRef.current = null;
+        }
       } else if (next === 'ready' && prev === 'loading') {
+        if (projection === 'drilldown' && state.drilldownScope !== null && state.drilldownTree !== null) {
+          const signature = `${DrilldownScope.signature(state.drilldownScope)}:${state.drilldownTree.recordCount}`;
+          if (narratedDrilldownReadySignatureRef.current === signature) { continue; }
+          narratedDrilldownReadySignatureRef.current = signature;
+        }
         const text = ProjectionNarration.forReady(projection, state);
         if (text !== null) { toNarrate.push(text); }
       } else if (next === 'error') {
@@ -1028,7 +1075,18 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     appendEntries([_narrTurn(`Data quality notice: ${state.dataGaps.size} pocket${plural} have missing signals. Open the Data Gaps tab for details.`)]);
   }, [state.dataGaps.size]);
 
-  // 4i. Schema mapping proposal narration — suppressed for uploads already nudged by the
+  // 4i. Profit-action alerting
+  useEffect((): void => {
+    const top = topProfitPocket(scopedPockets);
+    if (top === null) { return; }
+    const action = ProfitActions.of(top);
+    const narrationKey = `${top.pocketId}:${action.action}`;
+    if (narratedProfitActionRef.current === narrationKey) { return; }
+    narratedProfitActionRef.current = narrationKey;
+    appendEntries([_narrTurn(`Profit action ready: ${action.action} ${PocketLabel.format(top)} — expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)}. Open Pockets for graph/vector evidence and exportable packets.`)]);
+  }, [scopedPockets]);
+
+  // 4j. Schema mapping proposal narration — suppressed for uploads already nudged by the
   // source-confirm effect above, so the same file never gets two back-to-back chat turns.
   useEffect((): void => {
     if (state.pendingSchemaMapping.size === 0) { return; }
@@ -1043,7 +1101,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     appendEntries([_narrTurn(`Unknown vendor detected in ${freshFileNames.join(', ')}. Open Upload to review and confirm column mappings.`)]);
   }, [state.pendingSchemaMapping]);
 
-  // 4j. Record count milestones
+  // 4k. Record count milestones
   const RECORD_MILESTONES = [1000, 10000, 100000] as const;
   useEffect((): void => {
     if (state.recordCount === 0) { return; }
@@ -1124,13 +1182,16 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
         'anomalies': state.anomalies,
         'config': state.config,
         'conversation': conversation,
+        'dataGaps': state.dataGaps,
         'drilldownConfig': state.drilldownConfig,
         'drilldownScope': state.drilldownScope,
         'groupBy': state.groupBy,
         'memory': memory,
         'pendingSchemaMapping': state.pendingSchemaMapping,
         'pendingSourceConfirm': state.pendingSourceConfirm,
-        'pockets': Array.from(state.pockets.values()),
+        'pockets': scopedPockets,
+        'profitActionWorkflow': state.profitActionWorkflow,
+        'profitActionWorkflowAudit': state.profitActionWorkflowAudit,
         'question': trimmed
       });
 

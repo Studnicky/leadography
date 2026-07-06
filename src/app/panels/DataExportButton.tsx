@@ -22,6 +22,7 @@ type DataExportButtonPropsType = {
   readonly 'disabled'?: boolean;
   readonly 'columns'?: readonly string[] | undefined;
   readonly 'filenameBase': string;
+  readonly 'label'?: string;
   readonly 'rows': readonly Record<string, unknown>[];
 };
 
@@ -42,7 +43,7 @@ const SERIALIZE: Record<FileFormat.Type, (rows: readonly Record<string, unknown>
     return result; }
 };
 
-export function DataExportButton({ columns, disabled = false, filenameBase, rows }: DataExportButtonPropsType): React.JSX.Element {
+export function DataExportButton({ columns, disabled = false, filenameBase, label = 'Export', rows }: DataExportButtonPropsType): React.JSX.Element {
   function handleExport(format: FileFormat.Type): void {
     if (disabled) {
       return;
@@ -54,9 +55,9 @@ export function DataExportButton({ columns, disabled = false, filenameBase, rows
   return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type='button' variant='outline' size='compact' disabled={disabled || rows.length === 0} className='gap-1.5' aria-label={`Export ${String(rows.length)} displayed rows`}>
+          <Button type='button' variant='outline' size='compact' disabled={disabled || rows.length === 0} className='gap-1.5' aria-label={`${label} ${String(rows.length)} displayed rows`}>
             <DownloadIcon />
-            Export
+            {label}
           </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>

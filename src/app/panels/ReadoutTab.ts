@@ -1,27 +1,18 @@
 /**
- * ReadoutTab — the bottom-tab values and their display order. Extracted
- * from `BottomTabBar.tsx` so the value set/ordering contract and the
- * tab-value type guard are directly unit-testable without mounting the
- * component.
- *
- * `'tuning'` is analytics (re-scores already-ingested data), not data-in —
- * it's ordered last since it's a settings surface rather than a result
- * surface. `'experiments'` is the app's one action-producing tab (run a test
- * → get a recommendation); it's ordered second-to-last, ahead of Tuning.
+ * ReadoutTab — bottom-drawer tab values and display order.
  *
  * @module
  */
 
-type ReadoutTabValueType = 'anomalies' | 'data-gaps' | 'experiments' | 'insights' | 'pockets' | 'rejects' | 'tuning';
+type ReadoutTabValueType = 'anomalies' | 'data-gaps' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';
 
 export class ReadoutTab {
   static readonly ORDERED: readonly { 'label': string; 'value': ReadoutTabValueType }[] = [
     { 'label': 'Pockets', 'value': 'pockets' },
-    { 'label': 'Insights', 'value': 'insights' },
+    { 'label': 'Enrichments', 'value': 'enrichments' },
     { 'label': 'Rejects', 'value': 'rejects' },
     { 'label': 'Data Gaps', 'value': 'data-gaps' },
     { 'label': 'Anomalies', 'value': 'anomalies' },
-    { 'label': 'Experiments', 'value': 'experiments' },
     { 'label': 'Tuning', 'value': 'tuning' }
   ];
 

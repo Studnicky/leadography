@@ -10,6 +10,7 @@ import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import type { BudgetActivationManifest } from '../../schemas/ops/BudgetActivationManifest.js';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { CameraControlActionType } from './AppEvent.js';
@@ -104,6 +105,46 @@ export type AppUiStateType = {
   'bottomTab': BottomTabType;
 };
 
+export type ProfitActionWorkflowStatusType = 'approved' | 'done' | 'queued' | 'rejected';
+
+export type ProfitActionWorkflowEntryType = {
+  'note': string | null;
+  'owner': string | null;
+  'pocketId': string;
+  'status': ProfitActionWorkflowStatusType;
+  'updatedAt': number;
+};
+
+export type ProfitActionWorkflowAuditEntryType = ProfitActionWorkflowEntryType & {
+  'previousStatus': ProfitActionWorkflowStatusType | null;
+};
+
+export type ConnectorRefreshStatusType = 'error' | 'idle' | 'paused' | 'running' | 'scheduled';
+
+export type ConnectorRefreshJobType = {
+  'enabled': boolean;
+  'intervalMs': number;
+  'lastMessage': string | null;
+  'lastRunAt': number | null;
+  'nextRunAt': number | null;
+  'runCount': number;
+  'source': 'sample-generator';
+  'status': ConnectorRefreshStatusType;
+};
+
+export type BudgetActivationQueueEntryType = {
+  'queuedAt': number;
+  'request': BudgetActivationManifest.Type;
+};
+
+export type WorkerPersistenceStatusType = {
+  'expiresAt': number | null;
+  'message': string | null;
+  'savedAt': number | null;
+  'stateVersion': number | null;
+  'status': Protocol.PersistenceStatusValueType;
+};
+
 /** One retained experiment run (F-PERF-11) — newest-first in AppStateType.experimentHistory, capped at EXPERIMENT_HISTORY_CAP. */
 export type ExperimentHistoryEntryType = {
   'analysis': Protocol.ExperimentAnalysisType;
@@ -127,6 +168,9 @@ export type AppStateType = {
 
   /** Full pipeline config. `thresholds` is a convenience sub-view kept in sync. */
   'config': ConfigEntity.Type;
+
+  /** Browser-side connector refresh job that reuses the normal ingest pipeline. */
+  'connectorRefresh': ConnectorRefreshJobType;
 
   /** Per-pocket DataGap records, keyed by pocketId. */
   'dataGaps': Map<string, DataGap.Type[]>;
@@ -174,16 +218,12 @@ export type AppStateType = {
   'experimentHistory': ExperimentHistoryEntryType[];
   'experimentPending': Protocol.ExperimentAnalysisType | null;
   /**
-   * Pocket a deep-link CTA (EvidenceView/DrilldownPanel "Run holdout test" /
-   * "Compare landing pages") asked Experiments to highlight once results
-   * arrive. Set by SET_BOTTOM_TAB's optional preselectPocketId; cleared to
-   * null on any SET_BOTTOM_TAB that omits it, and explicitly cleared by
-   * ExperimentsPanel once it has used the value, so it never outlives the
-   * visit that requested it.
+   * Pocket a deep-link CTA asked experiment enrichments to highlight once
+   * results arrive.
    */
   'experimentPreselectPocketId': string | null;
   'experimentResult': ExperimentResultType | null;
-  /** Query lifecycle for experiment runs (F-U-8) — see `ProjectionStatusType`. */
+  /** Query lifecycle for experiment enrichment refreshes (F-U-8) — see `ProjectionStatusType`. */
   'experimentStatus': ProjectionStatusType;
   /** Demo-data generation config. All generation knobs in one place. */
   'genConfig': GenConfigEntity.Type;
@@ -249,6 +289,18 @@ export type AppStateType = {
   'playState': PlayStateType;
 
   'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
+
+  /** Durable worker snapshot lifecycle reported by the worker persistence layer. */
+  'persistenceStatus': WorkerPersistenceStatusType;
+
+  /** Alert keys already surfaced for high-impact profit actions in this loaded dataset. */
+  'profitAlertedActionKeys': Set<string>;
+  /** Local dry-run activation handoffs queued for connector/server execution. */
+  'budgetActivationQueue': BudgetActivationQueueEntryType[];
+  /** Operator approval/assignment state for profit-action recommendations. */
+  'profitActionWorkflow': Map<string, ProfitActionWorkflowEntryType>;
+  /** Newest-first audit trail of local workflow decisions. */
+  'profitActionWorkflowAudit': ProfitActionWorkflowAuditEntryType[];
 
   'recordCount': number;
   'rejects': Protocol.RejectedRowType[];

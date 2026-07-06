@@ -15,7 +15,9 @@ import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { MyrmMemoryType } from '../../myrm/MyrmMemoryType.js';
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { Protocol } from '../worker/protocol.js';
@@ -32,6 +34,7 @@ type InitType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
+  readonly 'dataGaps': ReadonlyMap<string, readonly DataGap.Type[]>;
   readonly 'drilldownConfig': DrillDownConfig.Type;
   readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
   readonly 'groupBy': readonly string[];
@@ -41,6 +44,8 @@ type InitType = {
   readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
   readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
+  readonly 'profitActionWorkflow': ReadonlyMap<string, ProfitActionWorkflowEntryType>;
+  readonly 'profitActionWorkflowAudit': readonly ProfitActionWorkflowAuditEntryType[];
   readonly 'question': string;
 };
 
@@ -51,6 +56,12 @@ export class MyrmState extends NodeStateBase {
   conversation: readonly MyrmTurnType[] = [];
   /** Pocket snapshot for grounding and coordinate lookup. */
   pockets: readonly Protocol.GeoSegmentMetricsType[] = [];
+  /** Current per-pocket data gaps for expected-value ranked upload guidance. */
+  dataGaps: ReadonlyMap<string, readonly DataGap.Type[]> = new Map();
+  /** Operator workflow state keyed by pocketId for approved budget/action handoffs. */
+  profitActionWorkflow: ReadonlyMap<string, ProfitActionWorkflowEntryType> = new Map();
+  /** Newest-first workflow audit entries used for budget activation handoffs. */
+  profitActionWorkflowAudit: readonly ProfitActionWorkflowAuditEntryType[] = [];
   /** Active pipeline config for grounding tool suggestions and tune-config previews. */
   config: ConfigEntity.Type = ConfigEntity.CONFIG_DEFAULTS;
   /** Active drilldown config for stateful deterministic navigation. */
@@ -66,7 +77,7 @@ export class MyrmState extends NodeStateBase {
   /** Pending schema mapping proposals awaiting confirmation, keyed by uploadId — snapshot for confirm-mapping default resolution. */
   pendingSchemaMapping: ReadonlyMap<string, SchemaMappingProposalType> = new Map();
   /** Registry-derived capability shortlist selected for this question before the ReAct prompt is built. */
-  skillClassification: MyrmSkillIndex.ClassificationType = MyrmSkillIndex.classifyLexical('');
+  skillClassification: MyrmSkillIndex.ClassificationType = MyrmSkillIndex.emptyClassification();
   /** Durable bounded recall from prior MYRM runs. */
   memory: MyrmMemoryType = MyrmMemory.empty();
   /** Accumulated observations from query capability calls. */
@@ -96,6 +107,7 @@ export class MyrmState extends NodeStateBase {
     state.anomalies = init.anomalies ?? [];
     state.config = init.config;
     state.conversation = init.conversation ?? [];
+    state.dataGaps = init.dataGaps ?? new Map();
     state.drilldownConfig = init.drilldownConfig ?? DrillDownConfig.DEFAULT;
     state.drilldownScope = init.drilldownScope ?? null;
     state.groupBy = init.groupBy ?? [];
@@ -104,12 +116,12 @@ export class MyrmState extends NodeStateBase {
     state.pendingSourceConfirm = init.pendingSourceConfirm ?? new Map();
     state.pendingSchemaMapping = init.pendingSchemaMapping ?? new Map();
     state.pockets = init.pockets ?? [];
+    state.profitActionWorkflow = init.profitActionWorkflow ?? new Map();
+    state.profitActionWorkflowAudit = init.profitActionWorkflowAudit ?? [];
     state.question = init.question;
-    state.skillClassification = MyrmSkillIndex.classifyLexical(state.question, {
-      'context': {
-        'pendingSchemaMapping': state.pendingSchemaMapping.size > 0,
-        'pendingSourceConfirm': state.pendingSourceConfirm.size > 0
-      }
+    state.skillClassification = MyrmSkillIndex.emptyClassification({
+      'pendingSchemaMapping': state.pendingSchemaMapping.size > 0,
+      'pendingSourceConfirm': state.pendingSourceConfirm.size > 0
     });
     return state;
   }

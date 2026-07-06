@@ -64,10 +64,37 @@ export namespace Recommendation {
         'minLength': 1,
         'type': 'string'
       },
+      'sampleIris': {
+        'description': 'Bounded set of canonical record IRIs that prove the recommendation and allow row-level graph follow-up.',
+        'items': {
+          'minLength': 1,
+          'type': 'string'
+        },
+        'type': 'array'
+      },
       'sampleSize': {
         'description': 'Number of canonical records included in the evidence sample that produced this recommendation. Larger sample sizes increase confidence and reduce the effect of outliers. Very small samples (< 30) should be treated with caution.',
         'minimum': 0,
         'type': 'integer'
+      },
+      'sourceRows': {
+        'description': 'Bounded source file and row-number locators proving which source rows support the recommendation.',
+        'items': {
+          'additionalProperties': false,
+          'properties': {
+            'sourceFileId': {
+              'minLength': 1,
+              'type': 'string'
+            },
+            'sourceRowNumber': {
+              'minimum': 0,
+              'type': 'number'
+            }
+          },
+          'required': ['sourceFileId', 'sourceRowNumber'],
+          'type': 'object'
+        },
+        'type': 'array'
       },
       'thresholdCrossed': {
         'description': 'Human-readable label of the specific scoring threshold that drove the tier classification for this pocket (e.g. "poisonFloor", "scaleFloor", "watchFloor"). Tells the media buyer which line was crossed and why the system placed the pocket in its current tier.',
@@ -77,6 +104,47 @@ export namespace Recommendation {
       'tier': {
         'description': 'The quality tier this pocket was classified into based on its composite score and the configured thresholds. "scale" = strong quality, increase spend; "watchlist" = borderline, monitor closely; "uncertain" = insufficient data, hold; "poison" = low quality or fraud signal, cut immediately.',
         'enum': _TIER
+      },
+      'truthDelta': {
+        'additionalProperties': false,
+        'description': 'Postback truth chain comparing platform-reported conversions with joined click, lead, postback, CRM, ESP, and money outcomes.',
+        'properties': {
+          'approvedPostbacks': { 'minimum': 0, 'type': 'number' },
+          'clicks': { 'minimum': 0, 'type': 'number' },
+          'complaints': { 'minimum': 0, 'type': 'number' },
+          'crmDuplicates': { 'minimum': 0, 'type': 'number' },
+          'crmValidContacts': { 'minimum': 0, 'type': 'number' },
+          'leads': { 'minimum': 0, 'type': 'number' },
+          'margin': { 'type': ['number', 'null'] },
+          'netRevenue': { 'minimum': 0, 'type': 'number' },
+          'payout': { 'minimum': 0, 'type': 'number' },
+          'platformReportedConversions': { 'minimum': 0, 'type': 'number' },
+          'postbacks': { 'minimum': 0, 'type': 'number' },
+          'rejectedPostbacks': { 'minimum': 0, 'type': 'number' },
+          'spend': { 'minimum': 0, 'type': 'number' },
+          'truthGap': { 'minimum': 0, 'type': 'number' },
+          'truthGapRate': { 'maximum': 1, 'minimum': 0, 'type': 'number' },
+          'unsubscribes': { 'minimum': 0, 'type': 'number' }
+        },
+        'required': [
+          'approvedPostbacks',
+          'clicks',
+          'complaints',
+          'crmDuplicates',
+          'crmValidContacts',
+          'leads',
+          'margin',
+          'netRevenue',
+          'payout',
+          'platformReportedConversions',
+          'postbacks',
+          'rejectedPostbacks',
+          'spend',
+          'truthGap',
+          'truthGapRate',
+          'unsubscribes'
+        ],
+        'type': 'object'
       }
     },
     'required': [
@@ -85,9 +153,12 @@ export namespace Recommendation {
       'lat',
       'lng',
       'pocketId',
+      'sampleIris',
       'sampleSize',
+      'sourceRows',
       'thresholdCrossed',
-      'tier'
+      'tier',
+      'truthDelta'
     ],
     'title': 'Recommendation',
     'type': 'object'

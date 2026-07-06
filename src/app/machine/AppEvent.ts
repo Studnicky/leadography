@@ -13,12 +13,14 @@ import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import type { BudgetActivationManifest } from '../../schemas/ops/BudgetActivationManifest.js';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { GeohashLodLevelType } from './GeohashLodVisibilityType.js';
 import type { MapEncodingLayerType } from './MapLayerVisibilityType.js';
 import type { ProjectionKeyType } from './ProjectionKeyType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
+import type { ProfitActionWorkflowStatusType } from './AppStateType.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -44,7 +46,11 @@ export type AppEventType =
   | { 'type': 'GENERATE_DOWNLOAD' }
   | { 'type': 'GENERATE_INGEST' }
   | { 'file': File; 'type': 'UPLOAD_FILES'; 'uploadId': string }
+  | { 'enabled': boolean; 'intervalMs': number | undefined; 'type': 'SET_CONNECTOR_REFRESH'; }
+  | { 'type': 'RUN_CONNECTOR_REFRESH'; }
   | { 'pocketId': string; 'queryId': string; 'type': 'SELECT_POCKET'; }
+  | { 'note'?: string | null; 'owner'?: string | null; 'pocketId': string; 'status': ProfitActionWorkflowStatusType; 'type': 'SET_PROFIT_ACTION_WORKFLOW'; 'updatedAt'?: number; }
+  | { 'request': BudgetActivationManifest.Type; 'type': 'QUEUE_BUDGET_ACTIVATION'; }
   | { 'groupBy': string[]; 'queryId': string; 'type': 'SET_GROUP_BY'; }
   | { 'drilldownConfig': DrillDownConfig.Type; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
@@ -119,6 +125,8 @@ export type AppEventType =
   // ── Experiment events ──────────────────────────────────────────────────────
   | { 'analysis': Protocol.ExperimentAnalysisType; 'params': Protocol.ExperimentQueryParamsType; 'queryId': string; 'type': 'RUN_EXPERIMENT'; }
   | { 'analysis': Protocol.ExperimentAnalysisType; 'auto'?: boolean; 'queryId': string; 'rows': Protocol.ExperimentRowType[]; 'type': 'EXPERIMENT_RESULT'; }
+  // ── Durable worker snapshot events ─────────────────────────────────────────
+  | { 'expiresAt': number | null; 'message': string | null; 'savedAt': number | null; 'stateVersion': number | null; 'status': Protocol.PersistenceStatusValueType; 'type': 'PERSISTENCE_STATUS'; }
   // ── Narrative events ───────────────────────────────────────────────────────
   | { 'narrative': string | null; 'type': 'NARRATIVE_RESULT'; }
   // ── Theme events ───────────────────────────────────────────────────────────
@@ -128,9 +136,10 @@ export type AppEventType =
   | { 'backend': string; 'type': 'SET_LLM_BACKEND'; }
   | { 'type': 'RECHECK_LLM_BACKENDS'; }
   // ── UI events ──────────────────────────────────────────────────────────────
+  | { 'type': 'CLEAR_EXPERIMENT_PRESELECT'; }
   | {
     'preselectPocketId'?: string;
-    'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'experiments' | 'insights' | 'pockets' | 'rejects' | 'tuning';
+    'tab': 'anomalies' | 'data-gaps' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';
     'type': 'SET_BOTTOM_TAB';
   }
   | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; }

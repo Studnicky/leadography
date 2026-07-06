@@ -1,0 +1,83 @@
+/**
+ * useDrilldownWindowedCells — worker-backed date-window cell scope for drilldown.
+ *
+ * @module
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import type { Protocol } from '../worker/protocol.js';
+
+import { useQueryClient } from '../react/useQueryClient.js';
+import { DrilldownScope } from './DrilldownScope.js';
+
+type ResultType = {
+  readonly 'cellIds': ReadonlySet<string> | null;
+  readonly 'densities': readonly Protocol.WindowedPocketDensityType[] | null;
+};
+
+export function useDrilldownWindowedCells(
+  drilldownConfig: DrillDownConfig.Type,
+  debounceMs: number
+): ResultType {
+  const queryClient = useQueryClient();
+  const queryClientRef = useRef(queryClient);
+  queryClientRef.current = queryClient;
+  const activeDateWindow = useMemo(
+    () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
+    [drilldownConfig]
+  );
+  const [densities, setDensities] = useState<readonly Protocol.WindowedPocketDensityType[] | null>(null);
+
+  useEffect(() => {
+    if (activeDateWindow.property === null || activeDateWindow.start === null || activeDateWindow.end === null) {
+      setDensities(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const start = activeDateWindow.start;
+    const end = activeDateWindow.end;
+    const property = activeDateWindow.property;
+    const timer = setTimeout(() => {
+      queryClientRef.current.windowedPockets({
+        'end': end,
+        'property': property,
+        'start': start
+      })
+        .then((result) => {
+          if (!cancelled) {
+            setDensities(result.densities);
+          }
+        })
+        .catch(() => { /* keep the last-known windowed cells on error */ });
+    }, debounceMs);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeDateWindow.end, activeDateWindow.start, activeDateWindow.property, debounceMs]);
+
+  const cellIds = useMemo(() => {
+    if (densities === null) {
+      return null;
+    }
+    const result = new Set(densities.map((density) => { return density.cellId; }));
+    return result;
+  }, [densities]);
+
+  return { 'cellIds': cellIds, 'densities': densities };
+}
+
+export function applyDrilldownWindowedCells<T>(
+  rows: readonly T[],
+  cellIds: ReadonlySet<string> | null,
+  pocketOf: (row: T) => Protocol.GeoSegmentMetricsType | undefined
+): T[] {
+  if (cellIds === null) { return [...rows]; }
+  const result = rows.filter((row) => {
+    const pocket = pocketOf(row);
+    return pocket !== undefined && cellIds.has(pocket.h3Cell);
+  });
+  return result;
+}

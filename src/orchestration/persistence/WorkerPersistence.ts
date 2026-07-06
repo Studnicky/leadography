@@ -6,6 +6,8 @@
  *   - `worker:graph`   — N-Quads string from TieredGraphStore.serializeHotToNQuads()
  *   - `worker:vec`     — VecStoreSnapshotType (JSON)
  *   - `worker:keyword` — MiniSearch index JSON (from MiniSearch.toJSON())
+ *   - `worker:sample`  — bounded canonical sample records (JSON)
+ *   - `worker:loaded-date-window` — discovered loaded date bounds (JSON)
  *   - `worker:meta`    — snapshot metadata with savedAt/expiresAt epoch ms
  *
  * Callers supply a `PersistenceStoreInterface` so the storage backend is
@@ -21,7 +23,9 @@ import type { PersistenceStoreInterface } from './PersistenceStoreInterface.js';
 type HydrationResultType = {
   readonly 'graphNQuads': string;
   readonly 'keywordJson': string;
+  readonly 'loadedDateWindow': { 'end': number | null; 'start': number | null } | null;
   readonly 'metrics': GeoSegmentMetrics.FoldAccumulatorType;
+  readonly 'sampleRecords': GeoSegmentMetrics.SampleRecordsType;
   readonly 'vecSnapshot': VecStoreSnapshotType;
 };
 
@@ -33,11 +37,13 @@ type PersistOptionsType = {
 type PersistedWorkerSnapshotType = {
   readonly 'graphNQuads': string;
   readonly 'keywordJson': string;
+  readonly 'loadedDateWindowJson'?: string;
   readonly 'metricsJson': string;
+  readonly 'sampleJson'?: string;
   readonly 'vecJson': string;
 };
 
-type SnapshotMetadataType = {
+export type SnapshotMetadataType = {
   readonly 'expiresAt': number;
   readonly 'savedAt': number;
   readonly 'stateVersion'?: number;
@@ -50,7 +56,9 @@ export class WorkerPersistence {
     'FOLD': 'worker:fold',
     'GRAPH': 'worker:graph',
     'KEYWORD': 'worker:keyword',
+    'LOADED_DATE_WINDOW': 'worker:loaded-date-window',
     'META': 'worker:meta',
+    'SAMPLE': 'worker:sample',
     'VEC': 'worker:vec'
   } as const;
 
@@ -60,12 +68,16 @@ export class WorkerPersistence {
     graphNQuads: string,
     vecSnapshot: VecStoreSnapshotType,
     keywordJson: string,
-    options?: PersistOptionsType
+    options?: PersistOptionsType,
+    sampleRecords: GeoSegmentMetrics.SampleRecordsType = [],
+    loadedDateWindow: { 'end': number | null; 'start': number | null } | null = null
   ): Promise<void> {
     const snapshot: PersistedWorkerSnapshotType = {
       'graphNQuads': graphNQuads,
       'keywordJson': keywordJson,
+      'loadedDateWindowJson': JSON.stringify(loadedDateWindow),
       'metricsJson': JSON.stringify(metrics),
+      'sampleJson': JSON.stringify(sampleRecords),
       'vecJson': JSON.stringify(vecSnapshot)
     };
     await WorkerPersistence.persistSnapshot(store, snapshot, options);
@@ -85,7 +97,9 @@ export class WorkerPersistence {
     await Promise.all([
       store.save(WorkerPersistence.KEYS.FOLD, snapshot.metricsJson),
       store.save(WorkerPersistence.KEYS.GRAPH, snapshot.graphNQuads),
+      store.save(WorkerPersistence.KEYS.LOADED_DATE_WINDOW, snapshot.loadedDateWindowJson ?? 'null'),
       store.save(WorkerPersistence.KEYS.META, JSON.stringify(metadata)),
+      store.save(WorkerPersistence.KEYS.SAMPLE, snapshot.sampleJson ?? '[]'),
       store.save(WorkerPersistence.KEYS.VEC, snapshot.vecJson),
       store.save(WorkerPersistence.KEYS.KEYWORD, snapshot.keywordJson)
     ]);
@@ -97,24 +111,38 @@ export class WorkerPersistence {
       return null;
     }
     const metadataRaw = await store.load(WorkerPersistence.KEYS.META);
-    if (metadataRaw === null || WorkerPersistence.isExpired(metadataRaw, options?.nowMs ?? Date.now())) {
+    const metadata = WorkerPersistence.parseMetadata(metadataRaw, options?.nowMs ?? Date.now());
+    if (metadata === null) {
       await WorkerPersistence.clear(store);
       return null;
     }
-    const [graphNQuads, vecRaw, keywordJson] = await Promise.all([
+    const [graphNQuads, loadedDateWindowRaw, sampleRaw, vecRaw, keywordJson] = await Promise.all([
       store.load(WorkerPersistence.KEYS.GRAPH),
+      store.load(WorkerPersistence.KEYS.LOADED_DATE_WINDOW),
+      store.load(WorkerPersistence.KEYS.SAMPLE),
       store.load(WorkerPersistence.KEYS.VEC),
       store.load(WorkerPersistence.KEYS.KEYWORD)
     ]);
     return {
       'graphNQuads': graphNQuads ?? '',
       'keywordJson': keywordJson ?? '{}',
+      'loadedDateWindow': JSON.parse(loadedDateWindowRaw ?? 'null') as { 'end': number | null; 'start': number | null } | null,
       'metrics': JSON.parse(raw) as GeoSegmentMetrics.FoldAccumulatorType,
+      'sampleRecords': JSON.parse(sampleRaw ?? '[]') as GeoSegmentMetrics.SampleRecordsType,
       'vecSnapshot': JSON.parse(vecRaw ?? '{"collections":{}}') as VecStoreSnapshotType
     };
   }
 
-  private static isExpired(raw: string, nowMs: number): boolean {
+  static async metadata(store: PersistenceStoreInterface, options?: Pick<PersistOptionsType, 'nowMs'>): Promise<SnapshotMetadataType | null> {
+    const metadataRaw = await store.load(WorkerPersistence.KEYS.META);
+    const result = WorkerPersistence.parseMetadata(metadataRaw, options?.nowMs ?? Date.now());
+    return result;
+  }
+
+  private static parseMetadata(raw: string | null, nowMs: number): SnapshotMetadataType | null {
+    if (raw === null) {
+      return null;
+    }
     try {
       const metadata = JSON.parse(raw) as Partial<SnapshotMetadataType>;
       if (
@@ -123,12 +151,19 @@ export class WorkerPersistence {
         || typeof metadata.savedAt !== 'number'
         || !Number.isFinite(metadata.savedAt)
       ) {
-        return true;
+        return null;
       }
-      return metadata.expiresAt <= nowMs;
+      if (metadata.expiresAt <= nowMs) {
+        return null;
+      }
+      return {
+        'expiresAt': metadata.expiresAt,
+        'savedAt': metadata.savedAt,
+        ...(typeof metadata.stateVersion === 'number' && Number.isFinite(metadata.stateVersion) ? { 'stateVersion': metadata.stateVersion } : {})
+      };
     }
     catch {
-      return true;
+      return null;
     }
   }
 

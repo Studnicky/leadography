@@ -214,12 +214,17 @@ export class DrilldownScope {
     };
   }
 
-  static dateWindowFromConfig(config: DrillDownConfig.Type): { 'end': number | null; 'start': number | null } {
+  static dateWindowFromConfig(config: DrillDownConfig.Type): {
+    readonly 'end': number | null;
+    readonly 'property': string | null;
+    readonly 'start': number | null;
+  } {
     const rule = config.filter?.find((candidate) => { return candidate.type === 'date'; }) ?? null;
     if (rule === null) {
-      return { 'end': null, 'start': null };
+      return { 'end': null, 'property': null, 'start': null };
     }
     return {
+      'property': rule.property,
       'end': rule.max === undefined ? null : new Date(rule.max).getTime(),
       'start': rule.min === undefined ? null : new Date(rule.min).getTime()
     };

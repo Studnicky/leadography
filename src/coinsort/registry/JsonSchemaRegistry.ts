@@ -45,7 +45,7 @@ export class JsonSchemaRegistry implements JsonSchemaRegistryInterface {
   /**
    * Factory method — preferred over calling `new` directly.
    *
-   * @param _config - Accepted for API compatibility; currently unused.
+   * @param _config - Registry construction options.
    */
   public static create(_config?: JsonSchemaRegistryConfigType): JsonSchemaRegistry {
     return new JsonSchemaRegistry();

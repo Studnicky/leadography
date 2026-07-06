@@ -65,12 +65,74 @@ export namespace Protocol {
   /** How a geo coordinate was produced. 'none' means no geo is resolvable. */
   export type GeoType = 'derived' | 'inferred' | 'none' | 'provided';
 
+  /** Operator action class derived from pocket-level money and quality signals. */
+  export type ProfitActionKindType = 'cut' | 'investigate' | 'negotiate' | 'scale' | 'test';
+
+  /** Dollar-impact interpretation for a profit action. */
+  export type ProfitImpactKindType = 'gain' | 'recover' | 'resolve' | 'save';
+
+  /** Risk band for acting on a profit recommendation. */
+  export type ProfitRiskType = 'high' | 'low' | 'medium';
+
+  /** Compact money metrics projected with each pocket for action ranking and export. */
+  export type ProfitMetricsType = {
+    'approvedLeadRate': number | null;
+    'complaintRate': number;
+    'confidence': number;
+    'cpl': number | null;
+    'duplicateRate': number;
+    'margin': number | null;
+    'payout': number;
+    'rejectionRate': number;
+    'revenue': number;
+    'revenuePerLead': number | null;
+    'spend': number;
+    'suppressionRate': number;
+    'truthGapRate': number;
+  };
+
+  /** Profit action derived from the existing scoring, counters, and graph fold. */
+  export type ProfitActionType = {
+    'action': ProfitActionKindType;
+    'confidence': number;
+    'expectedImpact': number;
+    'impactKind': ProfitImpactKindType;
+    'reason': string;
+    'risk': ProfitRiskType;
+  };
+
+  /** Related pocket produced by graph-adjacent or vector-similar profit discovery. */
+  export type ProfitDiscoveryPeerType = {
+    'action': ProfitActionKindType;
+    'expectedImpact': number;
+    'graphPath': string;
+    'pocketId': string;
+    'reason': string;
+    'score': number;
+    'sharedDimensions': string[];
+  };
+
+  /** Additive graph/vector discovery summary attached to a pocket recommendation. */
+  export type ProfitDiscoveryType = {
+    'contaminationRadius': ProfitDiscoveryPeerType[];
+    'poisonLookalikes': ProfitDiscoveryPeerType[];
+    'scaleLookalikes': ProfitDiscoveryPeerType[];
+  };
+
+  /** Source row locator attached to a bounded pocket sample for operational evidence packets. */
+  export type SourceRowEvidenceType = {
+    'sourceFileId': string;
+    'sourceRowNumber': number;
+  };
+
   /**
    * GeoSegmentMetrics — the O(1) fold accumulator for a geo × daypart ×
    * source × device × page × offer pocket. Drives map layers and counters.
    * Carries back-reference IRIs for on-demand evidence queries (GRAPH-STORE §1).
    */
   export type GeoSegmentMetricsType = {
+    /** Bounded campaign IDs associated with the pocket through the campaign association graph. */
+    'campaignIds': string[];
     'count': number;
     /** ISO 3166-1 alpha-2 country code from geo enrichment; 'ZZ' when unresolved. */
     'country': string;
@@ -83,9 +145,17 @@ export namespace Protocol {
     'offer': null | string;
     'page': null | string;
     'pocketId': string;
+    /** Derived money-action recommendation. Consumers derive a fallback when partial projections omit it. */
+    'profitAction'?: ProfitActionType;
+    /** Graph/vector profit discovery over peer pockets. */
+    'profitDiscovery'?: ProfitDiscoveryType;
+    /** Derived money metrics used by the profit action and exported evidence rows. */
+    'profitMetrics'?: ProfitMetricsType;
     'sampleIris': string[];
     'score': number;
     'source': null | string;
+    /** Bounded source row locators backing `sampleIris` and packet exports. */
+    'sourceRows': SourceRowEvidenceType[];
     'tier': LeadTierType;
   };
 
@@ -114,7 +184,28 @@ export namespace Protocol {
   };
 
   /** Evidence block for a selected pocket (cold-path query result). */
+  export type EvidenceTruthDeltaType = {
+    'approvedPostbacks': number;
+    'clicks': number;
+    'complaints': number;
+    'crmDuplicates': number;
+    'crmValidContacts': number;
+    'leads': number;
+    'margin': number | null;
+    'netRevenue': number;
+    'payout': number;
+    'platformReportedConversions': number;
+    'postbacks': number;
+    'rejectedPostbacks': number;
+    'spend': number;
+    'truthGap': number;
+    'truthGapRate': number;
+    'unsubscribes': number;
+  };
+
   export type EvidencePayloadType = {
+    /** Bounded campaign IDs associated with this evidence pocket. */
+    'campaignIds': string[];
     'confidence': number;
     /** Count of owl:sameAs co-references found for the pocket's representative record. */
     'duplicateCount': number;
@@ -122,9 +213,18 @@ export namespace Protocol {
     'lat': number;
     'lng': number;
     'pocketId': string;
+    /** Derived profit action attached to the pocket projection when available. */
+    'profitAction': ProfitActionType | null;
+    /** Graph/vector discovery attached to the pocket projection when available. */
+    'profitDiscovery': ProfitDiscoveryType | null;
+    /** Derived pocket money metrics attached to the pocket projection when available. */
+    'profitMetrics': ProfitMetricsType | null;
+    'sampleIris': string[];
     'sampleSize': number;
+    'sourceRows': SourceRowEvidenceType[];
     'thresholdCrossed': string;
     'tier': LeadTierType;
+    'truthDelta': EvidenceTruthDeltaType;
   };
 
   /**
@@ -299,10 +399,10 @@ export namespace Protocol {
    * per-record scoring pipeline, which is out of scope for this query.
    */
   export type WindowedPocketDensityType = {
+    'cellId': string;
     'count': number;
     'lat': number;
     'lng': number;
-    'pocketId': string;
   };
 
   /**
@@ -478,7 +578,6 @@ export namespace Protocol {
   export type MyrmIntentHitType = {
     'capabilityName': string;
     'cosineScore': number;
-    'lexicalScore': number;
     'score': number;
   };
 
@@ -487,7 +586,7 @@ export namespace Protocol {
     'capabilityNames': string[];
     'hits': MyrmIntentHitType[];
     'indexHash': string;
-    'method': 'lexical' | 'vector';
+    'method': 'vector';
     'queryId': string;
     'type': 'myrm:intent:result';
   };
@@ -498,8 +597,7 @@ export namespace Protocol {
    * `ready` distinguishes "the graph index isn't built yet" (false — reify/embed
    * haven't completed since the pipeline naturally makes pockets/map available
    * long before the index that Insights queries) from "the query genuinely
-   * matched zero rows" (true, empty `rows`) — the two used to be indistinguishable
-   * on the wire, so the UI silently showed an empty table in both cases.
+   * matched zero rows" (true, empty `rows`).
    *
    * `auto` marks a pipeline-emitted refresh instead of a user-triggered query.
    */
@@ -871,6 +969,18 @@ export namespace Protocol {
     'type': 'arcs:associations:result';
   };
 
+  export type PersistenceStatusValueType = 'cleared' | 'error' | 'persisted' | 'ready' | 'restored';
+
+  /** Worker→UI: durable worker snapshot lifecycle state for restore/export handoffs. */
+  export type PersistenceStatusMsgType = {
+    'expiresAt': number | null;
+    'message': string | null;
+    'savedAt': number | null;
+    'stateVersion': number | null;
+    'status': PersistenceStatusValueType;
+    'type': 'persistence:status';
+  };
+
   export type WorkerToUiMsgType =
     | AggregateDeltaMsgType
     | AnomalyDetectedMsgType
@@ -894,6 +1004,7 @@ export namespace Protocol {
     | LoadProgressMsgType
     | MyrmContextMsgType
     | MyrmIntentResultMsgType
+    | PersistenceStatusMsgType
     | PipelineReadyMsgType
     | PreparePhaseMsgType
     | QueryErrorMsgType
@@ -1171,6 +1282,7 @@ export namespace Protocol {
    */
   export type WindowedPocketsQueryMsgType = {
     'end': number;
+    'property': string;
     'queryId': string;
     'start': number;
     'type': 'pockets:windowed';

@@ -102,6 +102,14 @@ export namespace GeoSegmentMetrics {
     'validContactCount': number;
   };
 
+  /** Bounded source-row locator used in operational evidence packets. */
+  export type SourceRowEvidenceType = {
+    /** Stable source file identifier carried from the upload/canonical row. */
+    'sourceFileId': string;
+    /** Zero-based source row number carried from the upload/canonical row. */
+    'sourceRowNumber': number;
+  };
+
   /**
    * Per-signal values used to compute the composite traffic-quality score.
    * Each field is null when insufficient data is available to compute that signal.
@@ -185,6 +193,12 @@ export namespace GeoSegmentMetrics {
      * (GIU-2). Capped at a bounded maximum (e.g. 20) to keep O(1) memory.
      */
     'sampleIris': string[];
+    /**
+     * Source file and row-number locators for the bounded sample. Kept beside
+     * `sampleIris` so exports can prove which source rows support a money action
+     * without issuing a cold graph query.
+     */
+    'sourceRows': SourceRowEvidenceType[];
     /** Epoch milliseconds of the most recent fold update for this bucket. */
     'updatedAt': number;
   };

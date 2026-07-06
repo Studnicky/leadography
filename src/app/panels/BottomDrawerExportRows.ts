@@ -1,7 +1,16 @@
 import type { Anomaly } from '../../alerts/Anomaly.js';
-import type { AppStateType, ExperimentHistoryEntryType } from '../machine/AppStateType.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
+import type { AppStateType, ExperimentHistoryEntryType, ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
+import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldMapType.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
+import { GeoFilter } from '../map/GeoFilter.js';
+import { DataRequestPacketBuilder } from '../ops/DataRequestPacketBuilder.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
+import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
+import { ServerJobManifestBuilder } from '../ops/ServerJobManifestBuilder.js';
 import { Humanize } from '../vocab/Humanize.js';
 
 export type BottomDrawerExportSpecType = {
@@ -10,26 +19,316 @@ export type BottomDrawerExportSpecType = {
   readonly 'rows': readonly Record<string, unknown>[];
 };
 
-const DATA_GAP_COLUMNS = ['pocketId', 'signal', 'reason', 'tier', 'source', 'country', 'device'] as const;
+type BottomDrawerExportContextType = {
+  readonly 'windowedCellIds': ReadonlySet<string> | null;
+};
+
+type PocketExportContextType = {
+  readonly 'drilldownScope'?: Protocol.DrilldownScopeType | null;
+  readonly 'groupBy'?: readonly string[];
+  readonly 'workflow'?: ProfitActionWorkflowEntryType | null;
+  readonly 'workflowAudit'?: readonly ProfitActionWorkflowAuditEntryType[];
+};
+
+type DataGapExportRowType = {
+  readonly 'gap': DataGap.Type;
+  readonly 'pocket': Protocol.GeoSegmentMetricsType | undefined;
+};
+
+const DATA_GAP_COLUMNS = ['pocketId', 'signal', 'reason', 'decisionUnlocked', 'expectedValue', 'spendAtRisk', 'tier', 'source', 'country', 'device', 'dataRequestPacket'] as const;
 const ASK_HIT_COLUMNS = ['id', 'score', 'embeddingText'] as const;
+const POCKET_FIELD_MAP = {
+  'country': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.country;
+    return result; },
+  'device': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.device;
+    return result; },
+  'geo': (pocket: Protocol.GeoSegmentMetricsType) => { const result = GeoFilter.resolutionOf(pocket);
+    return result; },
+  'source': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.source;
+    return result; },
+  'tier': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.tier;
+    return result; }
+};
+
+const DATA_GAP_FIELD_MAP = {
+  'country': (row: DataGapExportRowType) => { return row.pocket?.country ?? null; },
+  'device': (row: DataGapExportRowType) => { return row.pocket?.device ?? null; },
+  'geo': (row: DataGapExportRowType) => { return row.pocket === undefined ? null : GeoFilter.resolutionOf(row.pocket); },
+  'source': (row: DataGapExportRowType) => { return row.pocket?.source ?? null; },
+  'tier': (row: DataGapExportRowType) => { return row.pocket?.tier ?? null; }
+};
+
+const DATA_GAP_PROJECTION_ACCESSORS = {
+  ...DATA_GAP_FIELD_MAP,
+  'reason': (row: DataGapExportRowType) => { return row.gap.reason; },
+  'signal': (row: DataGapExportRowType) => { return row.gap.signal; }
+};
+
+function rawStringField(raw: Record<string, unknown>, key: string): string | null {
+  const value = raw[key];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function reasonCategory(reason: string): string {
+  const colonIdx = reason.indexOf(':');
+  if (colonIdx > 0 && colonIdx < 60) {
+    return reason.slice(0, colonIdx).trim();
+  }
+  if (reason.length > 60) {
+    return `${reason.slice(0, 57).trimEnd()}...`;
+  }
+  return reason;
+}
+
+function isLeadTier(value: string): value is Protocol.LeadTierType {
+  return value === 'poison' || value === 'scale' || value === 'uncertain' || value === 'watchlist';
+}
+
+function windowedRows<T>(
+  rows: readonly T[],
+  context: BottomDrawerExportContextType,
+  pocketOf: (row: T) => Protocol.GeoSegmentMetricsType | undefined
+): T[] {
+  if (context.windowedCellIds === null) {
+    return [...rows];
+  }
+  const result = rows.filter((row) => {
+    const pocket = pocketOf(row);
+    return pocket !== undefined && context.windowedCellIds.has(pocket.h3Cell);
+  });
+  return result;
+}
+
+function pocketFromId(state: AppStateType, pocketId: string | null | undefined): Protocol.GeoSegmentMetricsType | undefined {
+  if (pocketId === null || pocketId === undefined || pocketId === '') { return undefined; }
+  const result = state.pockets.get(pocketId);
+  return result;
+}
+
+function pocketIdOfInsight(row: Protocol.InsightRowType): string | null {
+  const value = row['pocketId'];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function pocketIdOfSemanticHit(hit: Protocol.SemanticHitType): string | null {
+  const result = hit.pocketId ?? null;
+  return result;
+}
+
+function insightFieldMap(columns: readonly string[]): SharedDataFilterFieldMapType<Protocol.InsightRowType> {
+  const columnSet = new Set(columns);
+  const map: SharedDataFilterFieldMapType<Protocol.InsightRowType> = {};
+  if (columnSet.has('tier')) {
+    map.tier = (row) => {
+      const value = row['tier'];
+      return typeof value === 'string' && isLeadTier(value) ? value : null;
+    };
+  }
+  if (columnSet.has('country')) {
+    map.country = (row) => {
+      const value = row['country'];
+      return typeof value === 'string' ? value : null;
+    };
+  }
+  if (columnSet.has('device')) {
+    map.device = (row) => {
+      const value = row['device'];
+      return typeof value === 'string' ? value : null;
+    };
+  }
+  if (columnSet.has('source')) {
+    map.source = (row) => {
+      const value = row['source'];
+      return typeof value === 'string' ? value : null;
+    };
+  }
+  if (!columnSet.has('source') && columnSet.has('platform')) {
+    map.source = (row) => {
+      const value = row['platform'];
+      return typeof value === 'string' ? value : null;
+    };
+  }
+  return map;
+}
+
+function scopedPockets(state: AppStateType, context: BottomDrawerExportContextType): Protocol.GeoSegmentMetricsType[] {
+  const scoped = DrilldownScope.apply([...state.pockets.values()], state.drilldownScope, POCKET_FIELD_MAP, (pocket) => {
+    return pocket.pocketId;
+  });
+  const result = windowedRows(scoped, context, (pocket) => { return pocket; });
+  return result;
+}
+
+function scopedAnomalies(state: AppStateType, context: BottomDrawerExportContextType): Anomaly.Type[] {
+  const fieldMap = {
+    'country': (anomaly: Anomaly.Type) => { return state.pockets.get(anomaly.pocketId)?.country ?? null; },
+    'device': (anomaly: Anomaly.Type) => { return state.pockets.get(anomaly.pocketId)?.device ?? null; },
+    'geo': (anomaly: Anomaly.Type) => {
+      const pocket = state.pockets.get(anomaly.pocketId);
+      return pocket === undefined ? null : GeoFilter.resolutionOf(pocket);
+    },
+    'source': (anomaly: Anomaly.Type) => { return state.pockets.get(anomaly.pocketId)?.source ?? null; },
+    'tier': (anomaly: Anomaly.Type) => { return state.pockets.get(anomaly.pocketId)?.tier ?? null; }
+  };
+  const filtered = DrilldownScope.apply(state.anomalies, state.drilldownScope, fieldMap, (anomaly) => {
+    return anomaly.pocketId;
+  });
+  const projected = ProjectionDrilldown.applyProjection(filtered, state.drilldownScope, 'anomalies', {
+    'metric': (anomaly) => { return anomaly.metric; },
+    'severity': (anomaly) => { return anomaly.severity; }
+  });
+  const result = windowedRows(projected, context, (anomaly) => { return pocketFromId(state, anomaly.pocketId); });
+  return result;
+}
+
+function projectionValueOf(row: Protocol.ExperimentRowType, key: string): string | null {
+  const value = row[key];
+  if (typeof value === 'string') { return value; }
+  if (typeof value === 'number') { return String(value); }
+  return null;
+}
+
+function experimentPocketIdOf(row: Protocol.ExperimentRowType): string | null {
+  const value = row['pocketId'];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function experimentFieldMap(pockets: ReadonlyMap<string, Protocol.GeoSegmentMetricsType>) {
+  return {
+    'country': (row: Protocol.ExperimentRowType) => {
+      const pocketId = experimentPocketIdOf(row);
+      return pocketId === null ? null : pockets.get(pocketId)?.country ?? null;
+    },
+    'device': (row: Protocol.ExperimentRowType) => {
+      const pocketId = experimentPocketIdOf(row);
+      return pocketId === null ? null : pockets.get(pocketId)?.device ?? null;
+    },
+    'geo': (row: Protocol.ExperimentRowType) => {
+      const pocketId = experimentPocketIdOf(row);
+      const pocket = pocketId === null ? undefined : pockets.get(pocketId);
+      return pocket === undefined ? null : GeoFilter.resolutionOf(pocket);
+    },
+    'source': (row: Protocol.ExperimentRowType) => {
+      const pocketId = experimentPocketIdOf(row);
+      return pocketId === null ? null : pockets.get(pocketId)?.source ?? null;
+    },
+    'tier': (row: Protocol.ExperimentRowType) => {
+      const pocketId = experimentPocketIdOf(row);
+      return pocketId === null ? null : pockets.get(pocketId)?.tier ?? null;
+    }
+  };
+}
+
+function experimentProjectionAccessors(analysis: Protocol.ExperimentAnalysisType): Record<string, (row: Protocol.ExperimentRowType) => string | null> {
+  return {
+    'analysis': () => { return analysis; },
+    'currentTier': (row) => { return projectionValueOf(row, 'currentTier'); },
+    'dimensionField': (row) => { return projectionValueOf(row, 'dimensionField'); },
+    'dimensionValue': (row) => { return projectionValueOf(row, 'dimensionValue'); },
+    'holdoutDimension': (row) => { return projectionValueOf(row, 'holdoutDimension'); },
+    'landingPageUrl': (row) => { return projectionValueOf(row, 'landingPageUrl'); },
+    'pocketId': (row) => { return projectionValueOf(row, 'pocketId'); },
+    'powerReadiness': (row) => { return projectionValueOf(row, 'powerReadiness'); },
+    'shiftDirection': (row) => { return projectionValueOf(row, 'shiftDirection'); },
+    'signal': (row) => { return projectionValueOf(row, 'signal'); },
+    'suggestionCategory': (row) => { return projectionValueOf(row, 'suggestionCategory'); }
+  };
+}
+
+function scopedRejects(state: AppStateType, context: BottomDrawerExportContextType): Protocol.RejectedRowType[] {
+  const rejectFieldMap = {
+    'country': (row: Protocol.RejectedRowType) => { return rawStringField(row.raw, 'country'); },
+    'device': (row: Protocol.RejectedRowType) => { return rawStringField(row.raw, 'device'); },
+    'source': (row: Protocol.RejectedRowType) => { return rawStringField(row.raw, 'source'); }
+  };
+  const filtered = DrilldownScope.apply(state.rejects, state.drilldownScope, rejectFieldMap, (row) => {
+    return rawStringField(row.raw, 'pocketId');
+  });
+  const projected = ProjectionDrilldown.applyProjection(filtered, state.drilldownScope, 'rejects', {
+    'reason': (row) => { return reasonCategory(row.reason); }
+  });
+  const result = windowedRows(projected, context, (row) => { return pocketFromId(state, rawStringField(row.raw, 'pocketId')); });
+  return result;
+}
 
 class PocketExportRow {
-  static from(pocket: Protocol.GeoSegmentMetricsType): Record<string, unknown> {
+  private static discoverySummary(peers: readonly Protocol.ProfitDiscoveryPeerType[] | undefined): null | string {
+    if (peers === undefined || peers.length === 0) { return null; }
+    const result = peers.map((peer) => {
+      return `${peer.pocketId}:${peer.score.toFixed(3)}:${peer.graphPath}`;
+    }).join('|');
+    return result;
+  }
+
+  private static evidencePacket(pocket: Protocol.GeoSegmentMetricsType, context: PocketExportContextType): string {
+    const action = ProfitActions.of(pocket);
+    const result = JSON.stringify({
+      'drilldownScope': context.drilldownScope ?? null,
+      'groupBy': context.groupBy ?? [],
+      'campaignIds': pocket.campaignIds,
+      'graphPaths': ProfitGraphPaths.forPocket(pocket),
+      'metrics': pocket.profitMetrics ?? null,
+      'pocketId': pocket.pocketId,
+      'recommendation': action,
+      'sampleIris': pocket.sampleIris,
+      'sourceRows': pocket.sourceRows,
+      'similarityAndGraphDiscovery': pocket.profitDiscovery ?? null,
+      'tier': pocket.tier,
+      'workflow': context.workflow ?? null,
+      'workflowAudit': context.workflowAudit ?? []
+    });
+    return result;
+  }
+
+  static from(pocket: Protocol.GeoSegmentMetricsType, context: PocketExportContextType = {}): Record<string, unknown> {
+    const action = ProfitActions.of(pocket);
     return {
+      'campaignIds': pocket.campaignIds.join('|') || null,
       'country': pocket.country,
       'count': pocket.count,
       'daypart': pocket.daypart,
       'device': pocket.device,
+      'drilldownScope': context.drilldownScope === undefined ? null : JSON.stringify(context.drilldownScope),
+      'evidencePacket': PocketExportRow.evidencePacket(pocket, context),
       'geoType': pocket.geoType,
+      'groupBy': context.groupBy === undefined ? null : context.groupBy.join('|'),
       'h3Cell': pocket.h3Cell,
       'lat': pocket.lat,
       'lng': pocket.lng,
       'offer': pocket.offer,
       'page': pocket.page,
       'pocketId': pocket.pocketId,
+      'profitAction': action.action,
+      'profitContaminationRadius': PocketExportRow.discoverySummary(pocket.profitDiscovery?.contaminationRadius),
+      'profitConfidence': action.confidence,
+      'profitExpectedImpact': action.expectedImpact,
+      'profitGraphPaths': ProfitGraphPaths.serialize(pocket),
+      'profitImpactKind': action.impactKind,
+      'profitPoisonLookalikes': PocketExportRow.discoverySummary(pocket.profitDiscovery?.poisonLookalikes),
+      'profitReason': action.reason,
+      'profitRisk': action.risk,
+      'profitScaleLookalikes': PocketExportRow.discoverySummary(pocket.profitDiscovery?.scaleLookalikes),
+      'profitApprovedLeadRate': pocket.profitMetrics?.approvedLeadRate ?? null,
+      'profitComplaintRate': pocket.profitMetrics?.complaintRate ?? null,
+      'profitCpl': pocket.profitMetrics?.cpl ?? null,
+      'profitDuplicateRate': pocket.profitMetrics?.duplicateRate ?? null,
+      'profitMargin': pocket.profitMetrics?.margin ?? null,
+      'profitPayout': pocket.profitMetrics?.payout ?? null,
+      'profitRejectionRate': pocket.profitMetrics?.rejectionRate ?? null,
+      'profitRevenue': pocket.profitMetrics?.revenue ?? null,
+      'profitRevenuePerLead': pocket.profitMetrics?.revenuePerLead ?? null,
+      'profitSpend': pocket.profitMetrics?.spend ?? null,
+      'profitSuppressionRate': pocket.profitMetrics?.suppressionRate ?? null,
+      'profitTruthGapRate': pocket.profitMetrics?.truthGapRate ?? null,
+      'sampleIris': pocket.sampleIris.join('|'),
       'score': pocket.score,
       'source': pocket.source,
-      'tier': pocket.tier
+      'sourceRows': pocket.sourceRows.map((row) => { return `${row.sourceFileId}:${row.sourceRowNumber.toString()}`; }).join('|') || null,
+      'tier': pocket.tier,
+      'workflowNote': context.workflow?.note ?? null,
+      'workflowOwner': context.workflow?.owner ?? null,
+      'workflowStatus': context.workflow?.status ?? null,
+      'workflowUpdatedAt': context.workflow?.updatedAt ?? null
     };
   }
 }
@@ -62,30 +361,53 @@ class AnomalyExportRow {
 }
 
 class DataGapExportRows {
-  static from(state: AppStateType): readonly Record<string, unknown>[] {
-    const rows: Record<string, unknown>[] = [];
+  private static dataRequestPacket(gap: DataGap.Type, pocket: Protocol.GeoSegmentMetricsType | undefined, state: AppStateType): string {
+    const result = DataRequestPacketBuilder.serialize(gap, pocket, state.drilldownConfig, state.drilldownScope, state.groupBy);
+    return result;
+  }
+
+  static from(state: AppStateType, context: BottomDrawerExportContextType): readonly Record<string, unknown>[] {
+    const gapRows: DataGapExportRowType[] = [];
     for (const gaps of state.dataGaps.values()) {
       for (const gap of gaps) {
         const pocket = state.pockets.get(gap.pocketId);
-        rows.push({
+        gapRows.push({ 'gap': gap, 'pocket': pocket });
+      }
+    }
+    const scoped = DrilldownScope.apply(gapRows, state.drilldownScope, DATA_GAP_FIELD_MAP, (row) => {
+      return row.gap.pocketId;
+    });
+    const projected = ProjectionDrilldown.applyProjection(scoped, state.drilldownScope, 'data-gaps', DATA_GAP_PROJECTION_ACCESSORS);
+    const filtered = windowedRows(projected, context, (row) => { return row.pocket; });
+    const rows = filtered.map((row) => {
+      const gap = row.gap;
+      const pocket = row.pocket;
+      return {
           'country': pocket?.country ?? null,
+          'dataRequestPacket': DataGapExportRows.dataRequestPacket(gap, pocket, state),
+          'decisionUnlocked': gap.decisionUnlocked ?? null,
           'device': pocket?.device ?? null,
+          'expectedValue': gap.expectedValue ?? null,
           'pocketId': gap.pocketId,
           'reason': gap.reason,
           'signal': gap.signal,
           'source': pocket?.source ?? null,
+          'spendAtRisk': gap.spendAtRisk ?? null,
           'tier': pocket?.tier ?? null
-        });
-      }
-    }
+      };
+    });
     return rows;
   }
 }
 
 class ExperimentExportRows {
-  static from(entries: readonly ExperimentHistoryEntryType[]): readonly Record<string, unknown>[] {
+  static from(entries: readonly ExperimentHistoryEntryType[], state: AppStateType, context: BottomDrawerExportContextType): readonly Record<string, unknown>[] {
     return entries.flatMap((entry) => {
-      return entry.rows.map((row) => {
+      const fieldMap = experimentFieldMap(state.pockets);
+      const scoped = DrilldownScope.apply(entry.rows, state.drilldownScope, fieldMap, experimentPocketIdOf);
+      const projected = ProjectionDrilldown.applyProjection(scoped, state.drilldownScope, 'experiments', experimentProjectionAccessors(entry.analysis));
+      const filtered = windowedRows(projected, context, (row) => { return pocketFromId(state, experimentPocketIdOf(row)); });
+      return filtered.map((row) => {
         return {
           ...row,
           'analysis': entry.analysis,
@@ -98,18 +420,35 @@ class ExperimentExportRows {
 }
 
 class InsightExportRows {
-  static from(state: AppStateType): BottomDrawerExportSpecType {
+  static from(state: AppStateType, context: BottomDrawerExportContextType): BottomDrawerExportSpecType {
     if (state.insightResult?.ready === true) {
+      const scoped = DrilldownScope.apply(
+        state.insightResult.rows,
+        state.drilldownScope,
+        insightFieldMap(state.insightResult.columns),
+        pocketIdOfInsight
+      );
+      const rows = windowedRows(scoped, context, (row) => { return pocketFromId(state, pocketIdOfInsight(row)); });
       return {
         'columns': state.insightResult.columns,
         'filenameBase': `insight-${Humanize.label(state.insightResult.preset).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(?:^-|-$)/g, '')}`,
-        'rows': state.insightResult.rows
+        'rows': rows
       };
     }
+    const scopedHits = ProjectionDrilldown.applyProjection(
+      state.askHits,
+      state.drilldownScope,
+      'insights',
+      {
+        'pocketId': (hit) => { return hit.pocketId ?? null; },
+        'semanticHitId': (hit) => { return hit.id; }
+      }
+    );
+    const hits = windowedRows(scopedHits, context, (hit) => { return pocketFromId(state, pocketIdOfSemanticHit(hit)); });
     return {
       'columns': ASK_HIT_COLUMNS,
       'filenameBase': 'semantic-search',
-      'rows': state.askHits.map((hit) => {
+      'rows': hits.map((hit) => {
         return {
           'embeddingText': hit.embeddingText ?? null,
           'id': hit.id,
@@ -120,23 +459,79 @@ class InsightExportRows {
   }
 }
 
+class TuningExportRows {
+  static from(state: AppStateType, context: BottomDrawerExportContextType): readonly Record<string, unknown>[] {
+    const scopedPockets = DrilldownScope.apply([...state.pockets.values()], state.drilldownScope, POCKET_FIELD_MAP, (pocket) => {
+      const result = pocket.pocketId;
+      return result;
+    });
+    const windowedPockets = windowedRows(scopedPockets, context, (pocket) => { return pocket; });
+    const serverJobManifest = ServerJobManifestBuilder.request(state, windowedPockets);
+    return [{
+      'connectorEnabled': state.connectorRefresh.enabled,
+      'connectorIntervalMs': state.connectorRefresh.intervalMs,
+      'connectorLastMessage': state.connectorRefresh.lastMessage,
+      'connectorLastRunAt': state.connectorRefresh.lastRunAt,
+      'connectorNextRunAt': state.connectorRefresh.nextRunAt,
+      'connectorRunCount': state.connectorRefresh.runCount,
+      'connectorSource': state.connectorRefresh.source,
+      'connectorStatus': state.connectorRefresh.status,
+      'queuedBudgetActivationCount': state.budgetActivationQueue.length,
+      'profitAlertedActionCount': state.profitAlertedActionKeys.size,
+      'profitAlertedActionKeys': [...state.profitAlertedActionKeys].join('|'),
+      'rowCap': state.cap,
+      'serverJobManifest': ServerJobManifestBuilder.serialize(serverJobManifest),
+      'serverJobManifestVersion': 'leadography.server-job-manifest.v1',
+      'thresholdPoison': state.thresholds.poisonFloor,
+      'thresholdScale': state.thresholds.scaleFloor,
+      'thresholdWatchlist': state.thresholds.watchFloor
+    }];
+  }
+}
+
 export class BottomDrawerExportRows {
-  static fromState(state: AppStateType): BottomDrawerExportSpecType {
+  static fromPocket(pocket: Protocol.GeoSegmentMetricsType, context: PocketExportContextType = {}): Record<string, unknown> {
+    const result = PocketExportRow.from(pocket, context);
+    return result;
+  }
+
+  static fromState(
+    state: AppStateType,
+    context: BottomDrawerExportContextType = { 'windowedCellIds': null }
+  ): BottomDrawerExportSpecType {
     switch (state.ui.bottomTab) {
       case 'anomalies':
-        return { 'filenameBase': 'anomalies', 'rows': state.anomalies.map(AnomalyExportRow.from) };
+        return { 'filenameBase': 'anomalies', 'rows': scopedAnomalies(state, context).map(AnomalyExportRow.from) };
       case 'data-gaps':
-        return { 'columns': DATA_GAP_COLUMNS, 'filenameBase': 'data-gaps', 'rows': DataGapExportRows.from(state) };
-      case 'experiments':
-        return { 'filenameBase': 'experiments', 'rows': ExperimentExportRows.from(state.experimentHistory) };
-      case 'insights':
-        return InsightExportRows.from(state);
+        return { 'columns': DATA_GAP_COLUMNS, 'filenameBase': 'data-gaps', 'rows': DataGapExportRows.from(state, context) };
+      case 'enrichments': {
+        const insights = InsightExportRows.from(state, context);
+        const experiments = ExperimentExportRows.from(state.experimentHistory, state, context);
+        return {
+          'filenameBase': 'enrichments',
+          'rows': [
+            ...insights.rows.map((row) => { return { ...row, 'enrichmentType': 'insight' }; }),
+            ...experiments.map((row) => { return { ...row, 'enrichmentType': 'experiment' }; })
+          ]
+        };
+      }
       case 'pockets':
-        return { 'filenameBase': 'pockets', 'rows': Array.from(state.pockets.values()).map(PocketExportRow.from) };
+        return {
+          'filenameBase': 'pockets',
+          'rows': scopedPockets(state, context).map((pocket) => {
+            const workflowAudit = state.profitActionWorkflowAudit.filter((entry) => { return entry.pocketId === pocket.pocketId; });
+            return BottomDrawerExportRows.fromPocket(pocket, {
+              'drilldownScope': state.drilldownScope,
+              'groupBy': state.groupBy,
+              'workflow': state.profitActionWorkflow.get(pocket.pocketId) ?? null,
+              'workflowAudit': workflowAudit
+            });
+          })
+        };
       case 'rejects':
-        return { 'filenameBase': 'rejects', 'rows': state.rejects.map(RejectExportRow.from) };
+        return { 'filenameBase': 'rejects', 'rows': scopedRejects(state, context).map(RejectExportRow.from) };
       case 'tuning':
-        return { 'filenameBase': 'tuning', 'rows': [] };
+        return { 'filenameBase': 'tuning', 'rows': TuningExportRows.from(state, context) };
     }
   }
 }

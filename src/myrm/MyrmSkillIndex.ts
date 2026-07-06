@@ -8,6 +8,8 @@
  * @module
  */
 
+import type { Protocol } from '../app/worker/protocol.js';
+
 import { MyrmCapabilities } from './MyrmCapabilities.js';
 
 export namespace MyrmSkillIndex {
@@ -26,14 +28,13 @@ export namespace MyrmSkillIndex {
   export type HitType = {
     readonly 'capabilityName': string;
     readonly 'cosineScore': number;
-    readonly 'lexicalScore': number;
     readonly 'score': number;
   };
 
   export type ClassificationType = {
     readonly 'capabilityNames': readonly string[];
     readonly 'hits': readonly HitType[];
-    readonly 'method': 'lexical' | 'vector';
+    readonly 'method': 'vector';
   };
 
   export type ContextType = {
@@ -50,7 +51,13 @@ export namespace MyrmSkillIndex {
   const MAX_CAPABILITIES = 14;
   const EMPTY_CONTEXT: ContextType = { 'pendingSchemaMapping': false, 'pendingSourceConfirm': false };
   const VALID_CAPABILITIES = new Set(MyrmCapabilities.names);
-
+  const PROFIT_ACTION_CAPABILITIES = new Map<string, Protocol.ProfitActionKindType>([
+    ['show-cut-playbook', 'cut'],
+    ['show-investigate-playbook', 'investigate'],
+    ['show-negotiate-playbook', 'negotiate'],
+    ['show-scale-playbook', 'scale'],
+    ['show-test-playbook', 'test']
+  ]);
   export const documents: readonly DocumentType[] = MyrmCapabilities.registry.map((capability) => {
     return {
       'aliases': capability.aliases ?? [],
@@ -104,27 +111,24 @@ export namespace MyrmSkillIndex {
     ].join('\n');
   }
 
-  export function classifyLexical(queryText: string, options?: RankOptionsType): ClassificationType {
-    const hits = rankedHits(queryText, null, [], options?.topK ?? DEFAULT_TOP_K);
-    return {
-      'capabilityNames': capabilityPack(hits, options?.context ?? EMPTY_CONTEXT),
-      'hits': hits,
-      'method': 'lexical'
-    };
-  }
-
   export function classifyVector(
-    queryText: string,
     queryVector: readonly number[],
     documentVectors: readonly DocumentVectorType[],
     options?: RankOptionsType
   ): ClassificationType {
-    const hits = rankedHits(queryText, queryVector, documentVectors, options?.topK ?? DEFAULT_TOP_K);
-    const hasVectorSignal = hits.some((hit) => { return hit.cosineScore > 0; });
+    const hits = rankedHits(queryVector, documentVectors, options?.topK ?? DEFAULT_TOP_K);
     return {
       'capabilityNames': capabilityPack(hits, options?.context ?? EMPTY_CONTEXT),
       'hits': hits,
-      'method': hasVectorSignal ? 'vector' : 'lexical'
+      'method': 'vector'
+    };
+  }
+
+  export function emptyClassification(context: ContextType = EMPTY_CONTEXT): ClassificationType {
+    return {
+      'capabilityNames': capabilityPack([], context),
+      'hits': [],
+      'method': 'vector'
     };
   }
 
@@ -156,6 +160,19 @@ export namespace MyrmSkillIndex {
     return out;
   }
 
+  export function profitActionForCapability(capabilityName: string): Protocol.ProfitActionKindType | null {
+    const result = PROFIT_ACTION_CAPABILITIES.get(capabilityName) ?? null;
+    return result;
+  }
+
+  export function profitActionForClassification(classification: ClassificationType): Protocol.ProfitActionKindType | null {
+    for (const capabilityName of classification.capabilityNames) {
+      const action = profitActionForCapability(capabilityName);
+      if (action !== null) { return action; }
+    }
+    return null;
+  }
+
   export function normalizeCapabilityNames(names: readonly string[]): readonly string[] {
     const out: string[] = [];
     for (const name of names) {
@@ -167,8 +184,7 @@ export namespace MyrmSkillIndex {
   }
 
   function rankedHits(
-    queryText: string,
-    queryVector: readonly number[] | null,
+    queryVector: readonly number[],
     documentVectors: readonly DocumentVectorType[],
     topK: number
   ): readonly HitType[] {
@@ -178,23 +194,18 @@ export namespace MyrmSkillIndex {
     }
 
     const hits = documents.map((document) => {
-      const lexicalScore = scoreLexical(queryText, document);
       const vector = vectorByCapability.get(document.capabilityName);
-      const cosineScore = queryVector !== null && vector !== undefined ? Math.max(0, cosine(queryVector, vector)) : 0;
-      const score = queryVector !== null
-        ? (cosineScore * 0.78) + (lexicalScore * 0.22)
-        : lexicalScore;
+      const cosineScore = vector !== undefined ? Math.max(0, cosine(queryVector, vector)) : 0;
       return {
         'capabilityName': document.capabilityName,
         'cosineScore': cosineScore,
-        'lexicalScore': lexicalScore,
-        'score': score
+        'score': cosineScore
       };
     });
 
     hits.sort((a, b) => {
       if (b.score !== a.score) { return b.score - a.score; }
-      return b.lexicalScore - a.lexicalScore;
+      return a.capabilityName.localeCompare(b.capabilityName);
     });
 
     const nonZero = hits.filter((hit) => { return hit.score > 0; });
@@ -230,37 +241,6 @@ export namespace MyrmSkillIndex {
 
   function schemaString(value: unknown): string {
     return typeof value === 'string' ? value : '';
-  }
-
-  function scoreLexical(queryText: string, document: DocumentType): number {
-    const query = queryText.toLowerCase();
-    const queryTokens = tokenSet(query);
-    const documentTokens = tokenSet(`${document.text} ${document.aliases.join(' ')}`);
-    const overlap = jaccard(queryTokens, documentTokens);
-    let aliasHits = 0;
-    for (const alias of document.aliases) {
-      if (query.includes(alias.toLowerCase())) { aliasHits += 1; }
-    }
-    const aliasScore = document.aliases.length === 0 ? 0 : Math.min(1, aliasHits / Math.min(3, document.aliases.length));
-    return Math.min(1, (overlap * 0.55) + (aliasScore * 0.45));
-  }
-
-  function tokenSet(text: string): Set<string> {
-    const tokens = text
-      .toLowerCase()
-      .split(/[^a-z0-9#]+/u)
-      .filter((token) => { return token.length > 1; });
-    return new Set(tokens);
-  }
-
-  function jaccard(a: Set<string>, b: Set<string>): number {
-    if (a.size === 0 || b.size === 0) { return 0; }
-    let intersection = 0;
-    for (const token of a) {
-      if (b.has(token)) { intersection += 1; }
-    }
-    const union = a.size + b.size - intersection;
-    return union === 0 ? 0 : intersection / union;
   }
 
   function cosine(a: readonly number[], b: readonly number[]): number {

@@ -17,7 +17,7 @@ import type { SharedDataFilterCombinedType } from '../lib/SharedDataFilterCombin
 import type { Protocol } from '../worker/protocol.js';
 import type { AppEffectType } from './AppEffect.js';
 import type { AppEventType } from './AppEvent.js';
-import type { AppStateType, ExperimentHistoryEntryType, InsightHistoryEntryType } from './AppStateType.js';
+import type { AppStateType, ExperimentHistoryEntryType, InsightHistoryEntryType, ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from './AppStateType.js';
 import type { SchemaMappingProposalType } from './SchemaMappingProposalType.js';
 import type { SourceDetectionType } from './SourceDetectionType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
@@ -26,7 +26,9 @@ import type { ToastType } from './ToastType.js';
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import { BudgetActivationManifest } from '../../schemas/ops/BudgetActivationManifest.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -47,6 +49,11 @@ const REJECTS_CAP = 500;
 // this-many runs across all analysis types combined.
 const EXPERIMENT_HISTORY_CAP = 20;
 const INSIGHT_HISTORY_CAP = 32;
+const PROFIT_ACTION_WORKFLOW_AUDIT_CAP = 250;
+const DEFAULT_CONNECTOR_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+const PROFIT_ALERT_BATCH_LIMIT = 3;
+const PROFIT_ALERT_MIN_EXPECTED_IMPACT = 1000;
+const PROFIT_ALERT_CRITICAL_EXPECTED_IMPACT = 10000;
 
 type DrilldownFilterRuleType = NonNullable<DrillDownConfig.Type['filter']>[number];
 type DrilldownDateFilterRuleType = Extract<DrilldownFilterRuleType, { 'type': 'date' }>;
@@ -101,6 +108,38 @@ function insightLabelFor(state: AppStateType, preset: string): string {
   return state.insightCatalog.find((entry) => { return entry.id === preset; })?.label ?? preset;
 }
 
+function connectorRefreshNextRun(intervalMs: number, now: number = Date.now()): number {
+  return now + Math.max(60_000, intervalMs);
+}
+
+function profitAlertKey(pocket: Protocol.GeoSegmentMetricsType): string | null {
+  const action = ProfitActions.of(pocket);
+  return `${pocket.pocketId}:${action.action}`;
+}
+
+function isProfitAlertCandidate(pocket: Protocol.GeoSegmentMetricsType): boolean {
+  const action = ProfitActions.of(pocket);
+  if (action.expectedImpact < PROFIT_ALERT_MIN_EXPECTED_IMPACT) { return false; }
+  if (action.confidence < 0.5) { return false; }
+  return action.action === 'cut' || action.action === 'negotiate' || action.action === 'scale';
+}
+
+function profitAlertSeverity(pocket: Protocol.GeoSegmentMetricsType): ToastType['severity'] {
+  const action = ProfitActions.of(pocket);
+  if (action.expectedImpact >= PROFIT_ALERT_CRITICAL_EXPECTED_IMPACT || action.risk === 'high') { return 'critical'; }
+  return 'high';
+}
+
+function profitAlertMessage(pocket: Protocol.GeoSegmentMetricsType): string {
+  const action = ProfitActions.of(pocket);
+  const amount = action.expectedImpact.toLocaleString('en-US', {
+    'currency': 'USD',
+    'maximumFractionDigits': Math.abs(action.expectedImpact) >= 100 ? 0 : 2,
+    'style': 'currency'
+  });
+  return `Profit action alert: ${action.action} ${pocket.source ?? 'unknown source'} / ${pocket.country} — ${amount} expected impact`;
+}
+
 function withoutDateFilters(config: DrillDownConfig.Type, property: string | null): DrillDownConfig.Type {
   const retained = (config.filter ?? []).filter((filter) => {
     return filter.type !== 'date' || (property !== null && filter.property !== property);
@@ -134,6 +173,15 @@ function withDateRange(config: DrillDownConfig.Type, property: string, start: nu
 }
 
 function drilldownQueryStep(state: AppStateType, queryId: string, scope: Protocol.DrilldownScopeType, config: DrillDownConfig.Type): FsmStepType<AppStateType, AppEffectType> {
+  const shouldSkipDuplicate =
+    state.drilldownScope !== null
+    && DrilldownScope.signature(state.drilldownScope) === DrilldownScope.signature(scope)
+    && JSON.stringify(state.drilldownConfig) === JSON.stringify(config)
+    && (state.drilldownStatus.status === 'loading' || state.drilldownStatus.status === 'ready');
+  if (shouldSkipDuplicate) {
+    return { 'effects': [], 'state': state };
+  }
+
   const message: Protocol.QueryMsgType = {
     'drilldownConfig': config,
     'queryId': queryId,
@@ -166,6 +214,16 @@ class InitialState {
       'cameraTarget': null,
       'cap': 10_000,
       'config': ConfigEntity.CONFIG_DEFAULTS,
+      'connectorRefresh': {
+        'enabled': false,
+        'intervalMs': DEFAULT_CONNECTOR_REFRESH_INTERVAL_MS,
+        'lastMessage': null,
+        'lastRunAt': null,
+        'nextRunAt': null,
+        'runCount': 0,
+        'source': 'sample-generator',
+        'status': 'idle'
+      },
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
       'loadedDateWindow': null,
@@ -205,9 +263,20 @@ class InitialState {
       'palette': null,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
+      'persistenceStatus': {
+        'expiresAt': null,
+        'message': 'No durable worker snapshot found.',
+        'savedAt': null,
+        'stateVersion': null,
+        'status': 'ready'
+      },
       'playCursorMs': 0,
       'playState': 'idle',
       'pockets': new Map(),
+      'profitAlertedActionKeys': new Set<string>(),
+      'budgetActivationQueue': [],
+      'profitActionWorkflow': new Map<string, ProfitActionWorkflowEntryType>(),
+      'profitActionWorkflowAudit': [],
       'recordCount': 0,
       'rejects': [],
       'selectedPocketId': null,
@@ -304,9 +373,30 @@ const REDUCERS: ReducerMapType = {
     for (const p of nextPockets.values()) {
       recordCount += p.count;
     }
+    const nextAlertKeys = new Set(state.profitAlertedActionKeys);
+    const alertPockets = event.pockets
+      .filter((pocket) => {
+        const key = profitAlertKey(pocket);
+        return key !== null && !nextAlertKeys.has(key) && isProfitAlertCandidate(pocket);
+      })
+      .sort(ProfitActions.compareExpectedImpactDesc)
+      .slice(0, PROFIT_ALERT_BATCH_LIMIT);
+    const toasts = [...state.toasts];
+    let toastSeq = state.toastSeq;
+    for (const alertPocket of alertPockets) {
+      const key = profitAlertKey(alertPocket);
+      if (key !== null) { nextAlertKeys.add(key); }
+      toasts.push({
+        'id': toastSeq,
+        'message': profitAlertMessage(alertPocket),
+        'severity': profitAlertSeverity(alertPocket),
+        'target': { 'pocketId': alertPocket.pocketId, 'tab': 'pockets' }
+      });
+      toastSeq += 1;
+    }
     return {
       'effects': [],
-      'state': { ...state, 'pockets': nextPockets, 'recordCount': recordCount }
+      'state': { ...state, 'pockets': nextPockets, 'profitAlertedActionKeys': nextAlertKeys, 'recordCount': recordCount, 'toasts': toasts, 'toastSeq': toastSeq }
     };
   },
 
@@ -367,6 +457,7 @@ const REDUCERS: ReducerMapType = {
       ...InitialState.make(),
       'cap': state.cap,
       'config': state.config,
+      'connectorRefresh': state.connectorRefresh,
       'genConfig': state.genConfig,
       'insightCatalog': state.insightCatalog,
       'mapMode': state.mapMode,
@@ -471,10 +562,20 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'EMBED_COMPLETE': (state) => {return {
-    'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
-  };},
+  'EMBED_COMPLETE': (state) => {
+    const connectorRefresh = state.connectorRefresh.status === 'running'
+      ? {
+        ...state.connectorRefresh,
+        'lastMessage': 'Connector refresh completed through the ingest pipeline.',
+        'nextRunAt': state.connectorRefresh.enabled ? connectorRefreshNextRun(state.connectorRefresh.intervalMs) : null,
+        'status': state.connectorRefresh.enabled ? 'scheduled' as const : 'idle' as const
+      }
+      : state.connectorRefresh;
+    return {
+      'effects': [],
+      'state': { ...state, 'connectorRefresh': connectorRefresh, 'stage': { ...state.stage, 'embedProgress': null, 'phase': 'ready' } }
+    };
+  },
 
   'EMBED_PROGRESS': (state, event) => {return {
     'effects': [],
@@ -515,6 +616,9 @@ const REDUCERS: ReducerMapType = {
       'ranAt': Date.now(),
       'rows': event.rows
     };
+    const nextStatus = isAuto && state.experimentStatus.status === 'loading'
+      ? state.experimentStatus
+      : { 'status': 'ready' as const };
     return {
       'effects': [],
       'state': {
@@ -522,7 +626,7 @@ const REDUCERS: ReducerMapType = {
         'experimentHistory': [entry, ...state.experimentHistory].slice(0, EXPERIMENT_HISTORY_CAP),
         'experimentPending': isAuto ? state.experimentPending : null,
         'experimentResult': { 'analysis': event.analysis, 'rows': event.rows },
-        'experimentStatus': { 'status': 'ready' }
+        'experimentStatus': nextStatus
       }
     };
   },
@@ -585,10 +689,19 @@ const REDUCERS: ReducerMapType = {
       'message': `Ingest failed at ${event.stage} stage — ${event.message}`,
       'severity': 'critical'
     };
+    const connectorRefresh = state.connectorRefresh.status === 'running'
+      ? {
+        ...state.connectorRefresh,
+        'lastMessage': `Connector refresh failed at ${event.stage}: ${event.message}`,
+        'nextRunAt': state.connectorRefresh.enabled ? connectorRefreshNextRun(state.connectorRefresh.intervalMs) : null,
+        'status': 'error' as const
+      }
+      : state.connectorRefresh;
     return {
       'effects': [],
       'state': {
         ...state,
+        'connectorRefresh': connectorRefresh,
         'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'error', 'reifyProgress': null },
         'toasts': [...state.toasts, toast],
         'toastSeq': state.toastSeq + 1
@@ -705,6 +818,20 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'playState': 'playing' }
   };},
 
+  'PERSISTENCE_STATUS': (state, event) => {return {
+    'effects': [],
+    'state': {
+      ...state,
+      'persistenceStatus': {
+        'expiresAt': event.expiresAt,
+        'message': event.message,
+        'savedAt': event.savedAt,
+        'stateVersion': event.stateVersion,
+        'status': event.status
+      }
+    }
+  };},
+
   // F-U-8: a projection's worker-side query threw. Dispatched by projection
   // (QUERY_ERROR_HANDLERS, defined above) — each handler applies the same
   // staleness guard every *_RESULT reducer already uses before flipping that
@@ -712,6 +839,49 @@ const REDUCERS: ReducerMapType = {
   // query can't clobber a newer one's state.
   'QUERY_ERROR': (state, event) => { const result = QUERY_ERROR_HANDLERS[event.projection](state, event);
     return result; },
+
+  'QUEUE_BUDGET_ACTIVATION': (state, event) => {
+    const request = event.request;
+    const existing = state.budgetActivationQueue.find((entry) => {
+      return entry.request.idempotencyKey === request.idempotencyKey;
+    });
+    if (existing !== undefined) {
+      const toast: ToastType = {
+        'id': state.toastSeq,
+        'message': `Budget activation already queued for ${request.target.pocketId}.`,
+        'severity': 'info'
+      };
+      return {
+        'effects': [],
+        'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+      };
+    }
+    if (!BudgetActivationManifest.validate(request)) {
+      const toast: ToastType = {
+        'id': state.toastSeq,
+        'message': `Budget activation manifest is invalid for ${request.target.pocketId}.`,
+        'severity': 'critical'
+      };
+      return {
+        'effects': [],
+        'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+      };
+    }
+    const toast: ToastType = {
+      'id': state.toastSeq,
+      'message': `Budget activation queued for ${request.target.pocketId}.`,
+      'severity': 'info'
+    };
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'budgetActivationQueue': [{ 'queuedAt': Date.now(), 'request': request }, ...state.budgetActivationQueue].slice(0, 100),
+        'toasts': [...state.toasts, toast],
+        'toastSeq': state.toastSeq + 1
+      }
+    };
+  },
 
   'RECHECK_LLM_BACKENDS': (state) => {return {
     'effects': [],
@@ -831,6 +1001,35 @@ const REDUCERS: ReducerMapType = {
     return result;
   },
 
+  'RUN_CONNECTOR_REFRESH': (state) => {
+    if (state.variant === 'ingesting' || state.connectorRefresh.status === 'running') {
+      return { 'effects': [], 'state': state };
+    }
+    const now = Date.now();
+    const toast: ToastType = {
+      'id': state.toastSeq,
+      'message': 'Connector refresh started from the sample-generator connector.',
+      'severity': 'info'
+    };
+    return {
+      'effects': [{ 'genConfig': state.genConfig, 'variant': 'generateAndIngest' }],
+      'state': {
+        ...state,
+        'connectorRefresh': {
+          ...state.connectorRefresh,
+          'lastMessage': 'Connector refresh running through the ingest pipeline.',
+          'lastRunAt': now,
+          'nextRunAt': null,
+          'runCount': state.connectorRefresh.runCount + 1,
+          'status': 'running'
+        },
+        'stage': { ...state.stage, 'phase': 'loading' },
+        'toasts': [...state.toasts, toast],
+        'toastSeq': state.toastSeq + 1
+      }
+    };
+  },
+
   'RUN_EXPERIMENT': (state, event) => {
     const message: Protocol.ExperimentQueryMsgType = {
       'analysis': event.analysis,
@@ -914,9 +1113,18 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': {
       ...state,
-      'experimentPreselectPocketId': event.preselectPocketId ?? null,
+      // UI-navigation only; drilldown execution still flows via RUN_DRILLDOWN in
+      // the dedicated drilldown control plane.
+      'experimentPreselectPocketId': event.tab === 'enrichments'
+        ? (event.preselectPocketId ?? null)
+        : null,
       'ui': { ...state.ui, 'bottomTab': event.tab }
     }
+  };},
+
+  'CLEAR_EXPERIMENT_PRESELECT': (state) => {return {
+    'effects': [],
+    'state': { ...state, 'experimentPreselectPocketId': null }
   };},
 
   'SET_CAP': (state, event) => {return {
@@ -1026,6 +1234,66 @@ const REDUCERS: ReducerMapType = {
     'effects': [],
     'state': { ...state, 'mapMode': event.mode }
   };},
+
+  'SET_CONNECTOR_REFRESH': (state, event) => {
+    const intervalMs = event.intervalMs ?? state.connectorRefresh.intervalMs;
+    const nextRunAt = event.enabled ? connectorRefreshNextRun(intervalMs) : null;
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'connectorRefresh': {
+          ...state.connectorRefresh,
+          'enabled': event.enabled,
+          'intervalMs': intervalMs,
+          'lastMessage': event.enabled ? 'Connector refresh scheduled.' : 'Connector refresh paused.',
+          'nextRunAt': nextRunAt,
+          'status': event.enabled ? 'scheduled' : 'paused'
+        }
+      }
+    };
+  },
+
+  'SET_PROFIT_ACTION_WORKFLOW': (state, event) => {
+    const existing = state.profitActionWorkflow.get(event.pocketId) ?? null;
+    const entry: ProfitActionWorkflowEntryType = {
+      'note': event.note !== undefined ? event.note : existing?.note ?? null,
+      'owner': event.owner !== undefined ? event.owner : existing?.owner ?? null,
+      'pocketId': event.pocketId,
+      'status': event.status,
+      'updatedAt': event.updatedAt ?? Date.now()
+    };
+    if (
+      existing === null &&
+      entry.note === null &&
+      entry.owner === null &&
+      entry.status === 'queued'
+    ) {
+      return { 'effects': [], 'state': state };
+    }
+    if (
+      existing !== null &&
+      existing.note === entry.note &&
+      existing.owner === entry.owner &&
+      existing.status === entry.status
+    ) {
+      return { 'effects': [], 'state': state };
+    }
+    const nextWorkflow = new Map(state.profitActionWorkflow);
+    nextWorkflow.set(event.pocketId, entry);
+    const auditEntry: ProfitActionWorkflowAuditEntryType = {
+      ...entry,
+      'previousStatus': existing?.status ?? null
+    };
+    return {
+      'effects': [],
+      'state': {
+        ...state,
+        'profitActionWorkflow': nextWorkflow,
+        'profitActionWorkflowAudit': [auditEntry, ...state.profitActionWorkflowAudit].slice(0, PROFIT_ACTION_WORKFLOW_AUDIT_CAP)
+      }
+    };
+  },
 
   'SET_SHARED_FILTER': (state, event) => {
     const current = drilldownFilterState(state.drilldownScope);

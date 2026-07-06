@@ -10,6 +10,7 @@ import type { Protocol } from '../worker/protocol.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
 import { DeckMapController } from '../dpad/DeckMapController.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
@@ -156,6 +157,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
     [drilldownConfig]
   );
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, RECORD_LOD_DEBOUNCE_MS);
 
   // Restore the camera position cached from a prior mount (F-T-6 step 2)
   // instead of always starting at INITIAL_VIEW_STATE — e.g. switching to
@@ -175,32 +177,16 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = Array.from(pocketsMap.values()); return result; },
     [pocketsMap]
   );
-  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
-  useEffect(() => {
-    if (activeDateWindow.start === null || activeDateWindow.end === null) {
-      setWindowedDensities(null);
-      return undefined;
-    }
-    const start = activeDateWindow.start;
-    const end = activeDateWindow.end;
-    const timer = setTimeout(() => {
-      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
-        .then((result) => { setWindowedDensities(result.densities); })
-        .catch(() => { /* leave the last-known windowed densities in place on error */ });
-    }, RECORD_LOD_DEBOUNCE_MS);
-    return () => { clearTimeout(timer); };
-  }, [activeDateWindow]);
   const pockets = useMemo(
     () => {
       const scopeFiltered = PocketLayerSelection.apply(allPockets, drilldownScope);
-      if (windowedDensities === null) {
+      if (windowedCells.cellIds === null) {
         return scopeFiltered;
       }
-      const activePocketIds = new Set(windowedDensities.map((pocket) => { return pocket.pocketId; }));
-      const result = scopeFiltered.filter((pocket) => { return activePocketIds.has(pocket.pocketId); });
+      const result = scopeFiltered.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
       return result;
     },
-    [allPockets, drilldownScope, windowedDensities]
+    [allPockets, drilldownScope, windowedCells.cellIds]
   );
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
@@ -605,11 +591,11 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // returned a windowed-density response; null otherwise.
   const densityLayer = useMemo(
     () => {
-      if (windowedDensities === null) { return null; }
-      const result = LeadoLayerFactory.densityNodes(windowedDensities, palette);
+      if (windowedCells.densities === null) { return null; }
+      const result = LeadoLayerFactory.densityNodes([...windowedCells.densities], palette);
       return result;
     },
-    [windowedDensities, palette, is3D]
+    [windowedCells.densities, palette, is3D]
   );
   // Geohash-precision LOD aggregation cells (F-map-geohash-lod) — each level's
   // flat colored badge + count-label pair, only present once its toggle is on

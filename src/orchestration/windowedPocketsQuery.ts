@@ -5,7 +5,8 @@
  * every record whose `occurredAtUtc` falls within an arbitrary [start,end]
  * absolute-time window into geohash-3 density cells via a single async-
  * generator fold pass. Unlike `TimelineQuery`, there is no bucketing over
- * time — one flat pass produces one array of count-only density cells.
+ * time — one flat pass produces one array of count-only density cells whose
+ * `cellId` is the geohash-3 key.
  *
  * `GeoSegmentMetrics.DimensionKeyType` folds records into pockets keyed by
  * country/daypart/device/geohash-3/page with no absolute-date dimension — the
@@ -42,6 +43,19 @@ type LoggerType = {
 
 type ValidRowType = { 'lat': number; 'lng': number; 'tsMs': number };
 type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
+
+function resolvedDatePredicate(property: string): string {
+  if (property === 'occurredAt') {
+    return LeadographyIris.occurredAtPred;
+  }
+  if (property === 'occurredAtUtc') {
+    return LeadographyIris.occurredAtUtcPred;
+  }
+  if (property.startsWith('http://') || property.startsWith('https://') || property.startsWith('urn:')) {
+    return property;
+  }
+  return LeadographyIris.occurredAtUtcPred;
+}
 
 export class WindowedPocketsQuery {
   /**
@@ -102,6 +116,7 @@ export class WindowedPocketsQuery {
     graphStore: GraphStoreType,
     logger: LoggerType,
     queryId: string,
+    property: string,
     start: number,
     end: number
   ): Promise<Protocol.WindowedPocketsResultMsgType> {
@@ -111,11 +126,13 @@ export class WindowedPocketsQuery {
       'type': 'pockets:windowed:result'
     };
 
+    const datePredicate = resolvedDatePredicate(property);
+
     // Unlimited SELECT — no LIMIT clause
     const sparql = `SELECT ?record ?lat ?lng ?ts
 WHERE {
   GRAPH <${LeadographyIris.dataGraph}> {
-    ?record <${LeadographyIris.occurredAtUtcPred}> ?ts .
+    ?record <${datePredicate}> ?ts .
     ?record <${LeadographyIris.latitudePred}> ?lat .
     ?record <${LeadographyIris.longitudePred}> ?lng .
   }
@@ -167,10 +184,10 @@ WHERE {
     const densities: Protocol.WindowedPocketDensityType[] = [];
     for (const [gh3, acc] of cells) {
       densities.push({
+        'cellId': gh3,
         'count': acc.count,
         'lat': acc.latSum / acc.count,
-        'lng': acc.lngSum / acc.count,
-        'pocketId': gh3
+        'lng': acc.lngSum / acc.count
       });
     }
 

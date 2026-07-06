@@ -7,6 +7,8 @@ type PaletteEntry = {
 
 const PALETTE_MAP: ReadonlyMap<string, PaletteEntry> = new Map([
   ['urn:leadography:dimension:offer', { 'label': 'Offer' }],
+  ['urn:leadography:dimension:page', { 'label': 'Page' }],
+  ['urn:leadography:dimension:source', { 'label': 'Source' }],
   [LeadographyIris.CampaignClass, { 'label': 'Campaign' }],
   [LeadographyIris.ClickClass,    { 'label': 'Click' }],
   [LeadographyIris.LeadClass,     { 'label': 'Lead' }],

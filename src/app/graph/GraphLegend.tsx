@@ -90,8 +90,10 @@ const OWL_SAME_AS = `${LeadographyIris.OWL}sameAs` as const;
 const EDGE_ITEMS: readonly { 'label': string; 'meaning': string; 'predicate': string }[] = [
   { 'label': 'identity',    'meaning': 'Same entity across sources', 'predicate': OWL_SAME_AS },
   { 'label': 'derivedFrom', 'meaning': 'Data lineage', 'predicate': LeadographyIris.provWasDerivedFrom },
+  { 'label': 'source',      'meaning': 'Shared source or platform', 'predicate': LeadographyIris.platformPred },
   { 'label': 'campaign',    'meaning': 'Shared campaign ID', 'predicate': LeadographyIris.campaignIdPred },
   { 'label': 'offer',       'meaning': 'Shared offer ID', 'predicate': LeadographyIris.offerIdPred },
+  { 'label': 'page',        'meaning': 'Shared landing page', 'predicate': LeadographyIris.landingPageUrlPred },
   { 'label': 'click',       'meaning': 'Shared click ID', 'predicate': LeadographyIris.clickIdPred },
   { 'label': 'transaction', 'meaning': 'Shared transaction ID', 'predicate': LeadographyIris.transactionIdPred },
   { 'label': 'lead',        'meaning': 'Shared lead ID', 'predicate': LeadographyIris.leadIdPred }

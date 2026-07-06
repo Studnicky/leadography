@@ -748,20 +748,17 @@ type DrilldownFiltersPanelProps = {
 
 export function DrilldownFiltersPanel({ disabled = false }: DrilldownFiltersPanelProps): React.JSX.Element {
   const dispatch = useDispatch();
-  const { drilldownConfig, drilldownDiscovery, drilldownScope, drilldownStatus, groupBy, pockets, recordCount, selectedPocketId } = useAppSelector(
+  const { drilldownConfig, drilldownDiscovery, drilldownScope, groupBy, pockets, selectedPocketId } = useAppSelector(
     (s) => { return {
       'drilldownConfig': s.drilldownConfig,
       'drilldownDiscovery': s.drilldownDiscovery,
       'drilldownScope': s.drilldownScope,
-      'drilldownStatus': s.drilldownStatus,
       'groupBy': s.groupBy,
       'pockets': s.pockets,
-      'recordCount': s.recordCount,
       'selectedPocketId': s.selectedPocketId
     }; },
     shallowEqual
   );
-  const autoRunSignatureRef = React.useRef<string | null>(null);
 
   const scope = currentScope({ 'drilldownScope': drilldownScope, 'selectedPocketId': selectedPocketId });
   const discovery = drilldownDiscovery;
@@ -798,34 +795,11 @@ export function DrilldownFiltersPanel({ disabled = false }: DrilldownFiltersPane
     }
     dispatch({
       'drilldownConfig': DrilldownScope.configForGrouping(nextGroupBy, nextConfig),
-      'queryId': `dd-controls-${Date.now()}`,
+      'queryId': `dd-filter-${Date.now()}`,
       'scope': scope,
       'type': 'RUN_DRILLDOWN'
     });
   }
-
-  React.useEffect(() => {
-    if (disabled) { return; }
-    if (recordCount <= 0) {
-      autoRunSignatureRef.current = null;
-      return;
-    }
-    if (drilldownStatus.status === 'loading' || scope === null) {
-      return;
-    }
-    const signature = `${recordCount}:${DrilldownScope.signature(scope)}`;
-    const hasCurrentDiscovery = discovery !== null;
-    if (autoRunSignatureRef.current === signature && hasCurrentDiscovery) {
-      return;
-    }
-    autoRunSignatureRef.current = signature;
-    dispatch({
-      'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig),
-      'queryId': `dd-auto-${Date.now()}`,
-      'scope': scope,
-      'type': 'RUN_DRILLDOWN'
-    });
-  }, [dispatch, discovery, drilldownConfig, drilldownStatus.status, recordCount, scope, selectedGrouping]);
 
   function handleTypeChange(nextConfig: DrillDownConfig.Type): void {
     if (disabled) { return; }
@@ -913,6 +887,7 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
   const recommendedGrouping = discovery?.recommendedGrouping ?? [];
   const selectedGrouping = currentGroupBy(discovery, groupBy, drilldownConfig);
   const selectedSet = new Set(selectedGrouping);
+  const nextConfig = DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig);
 
   React.useEffect(() => {
     if (disabled) { return; }
@@ -920,22 +895,27 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
       autoRunSignatureRef.current = null;
       return;
     }
-    if (drilldownStatus.status === 'loading' || scope === null) {
+    if (scope === null) {
       return;
     }
-    const signature = `${recordCount}:${DrilldownScope.signature(scope)}`;
+    const signature = `${recordCount}:${DrilldownScope.signature(scope)}:${JSON.stringify(nextConfig)}`;
+    if (drilldownStatus.status === 'loading') {
+      autoRunSignatureRef.current = signature;
+      return;
+    }
     const hasCurrentDiscovery = discovery !== null;
     if (autoRunSignatureRef.current === signature && hasCurrentDiscovery) {
       return;
     }
     autoRunSignatureRef.current = signature;
     dispatch({
-      'drilldownConfig': DrilldownScope.configForGrouping(selectedGrouping, drilldownConfig),
+      'drilldownConfig': nextConfig,
       'queryId': `dd-auto-${Date.now()}`,
       'scope': scope,
       'type': 'RUN_DRILLDOWN'
     });
   }, [dispatch, discovery, drilldownConfig, drilldownStatus.status, recordCount, scope, selectedGrouping]);
+
 
   function useRecommendedGrouping(): void {
     if (disabled) { return; }

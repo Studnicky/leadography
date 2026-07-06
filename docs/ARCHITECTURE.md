@@ -209,9 +209,9 @@ the confidence, and the threshold it crossed.
   A bounded ReAct loop (`MyrmStep`: thought → action → observe) over a capability
   registry (`MyrmCapabilities`) of 14 query capabilities and 26 command
   capabilities that map to `AppEvents` via `MyrmActions`. Visual answers are
-  command-driven: `show-insight`/`show-search` open Insights, `run-experiment`
-  writes an Experiments drilldown projection and opens Experiments, `open-drilldown`
-  opens Drilldown, and deterministic business routes open Pockets, Rejects, Data
+  command-driven: `show-insight`/`show-search` open Enrichments, `run-experiment`
+  writes an experiment enrichment drilldown projection and opens Enrichments, `open-drilldown`
+  updates the left-rail drilldown state, and deterministic business routes open Pockets, Rejects, Data
   Gaps, or Anomalies from the question context. Myrm-only query tools read into the
   scratchpad: guarded `compose-sparql`, structured `query-graph`, `trace-lineage`,
   and `describe-schema`.

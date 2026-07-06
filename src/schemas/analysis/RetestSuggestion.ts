@@ -51,20 +51,61 @@ export namespace RetestSuggestion {
         'minimum': 0,
         'type': 'number'
       },
+      'expectedDollarImpact': {
+        'description': 'Estimated dollar value currently blocked or affected by the suggested holdout. Derived from the pocket profit-action projection when available.',
+        'minimum': 0,
+        'type': 'number'
+      },
       'holdoutDimension': {
         'description': 'The dimension to hold out or vary in the suggested experiment (e.g. "creative", "daypart", "traffic-volume"). Guides the media buyer in structuring the holdout test.',
         'minLength': 1,
         'type': 'string'
+      },
+      'estimatedPower': {
+        'description': 'Approximate current statistical power [0, 1] for the recommended two-arm holdout at the suggested minimum detectable effect.',
+        'maximum': 1,
+        'minimum': 0,
+        'type': 'number'
+      },
+      'geoTestDesign': {
+        'description': 'Human-readable experiment design recommendation for splitting or expanding traffic geographically.',
+        'minLength': 1,
+        'type': 'string'
+      },
+      'minimumDetectableEffect': {
+        'description': 'Minimum absolute score/rate lift the suggested holdout is sized to detect.',
+        'maximum': 1,
+        'minimum': 0,
+        'type': 'number'
       },
       'pocketId': {
         'description': 'Identifier of the traffic pocket being suggested for holdout or retest. Corresponds to the map key of the GeoSegmentMetrics entry (serialised dimension key).',
         'minLength': 1,
         'type': 'string'
       },
+      'priorityScore': {
+        'description': 'Combined information-gain and dollar-impact priority score. Higher values should appear first in holdout planning queues.',
+        'minimum': 0,
+        'type': 'number'
+      },
+      'powerReadiness': {
+        'description': 'Readiness band for running the recommended holdout with the current sample size.',
+        'enum': ['directional', 'ready', 'underpowered']
+      },
       'rationale': {
         'description': 'Human-readable explanation of why this pocket was flagged for a holdout experiment. Describes the specific metric or condition that triggered the suggestion.',
         'minLength': 1,
         'type': 'string'
+      },
+      'recommendedSampleSize': {
+        'description': 'Recommended total sample size across both holdout arms for approximately 80% power at 5% alpha.',
+        'minimum': 0,
+        'type': 'number'
+      },
+      'sampleShortfall': {
+        'description': 'Additional total samples needed to reach the recommendedSampleSize. Zero when the current sample is sufficient.',
+        'minimum': 0,
+        'type': 'number'
       },
       'suggestionCategory': {
         'description': 'Domain-informative discriminator that identifies the reason for the holdout recommendation. "borderline-tier" means the score is near a tier boundary; "low-confidence" means the confidence estimate is too low to act; "uncertain-tier" means the pocket was classified as uncertain due to insufficient signal; "small-sample" means the pocket has fewer records than the minimum reliable threshold.',

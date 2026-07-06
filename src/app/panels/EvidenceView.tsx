@@ -14,6 +14,7 @@ import React from 'react';
 import type { Protocol } from '../worker/protocol.js';
 
 import { Pluralize } from '../lib/Pluralize.js';
+import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -44,10 +45,15 @@ const METRIC_DESCRIPTORS: ReadonlyMap<string, MetricDescriptor> = new Map([
   ['approvedLeadRate',  { 'format': 'percent',  'label': 'Approved Lead Rate' }],
   ['clickCount',        { 'format': 'count',    'label': 'Clicks' }],
   ['cpl',               { 'format': 'currency', 'label': 'Cost Per Lead' }],
+  ['duplicateCount',    { 'format': 'count',    'label': 'Duplicates' }],
   ['leadCount',         { 'format': 'count',    'label': 'Leads' }],
   ['margin',            { 'format': 'percent',  'label': 'Margin' }],
+  ['postbackCount',     { 'format': 'count',    'label': 'Postbacks' }],
+  ['rejectedCount',     { 'format': 'count',    'label': 'Rejected' }],
+  ['reportedConversions', { 'format': 'count',  'label': 'Reported Conversions' }],
   ['revenuePerLead',    { 'format': 'currency', 'label': 'Revenue Per Lead' }],
-  ['spend',             { 'format': 'currency', 'label': 'Spend' }]
+  ['spend',             { 'format': 'currency', 'label': 'Spend' }],
+  ['truthGapRate',      { 'format': 'percent',  'label': 'Truth Gap' }]
 ]);
 
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
@@ -65,6 +71,16 @@ class Metric {
     // percent
     return `${(value * 100).toFixed(1)}%`;
   }
+}
+
+function formatMoney(value: number | null): string {
+  if (value === null) { return '—'; }
+  const result = value.toLocaleString('en-US', {
+    'currency': 'USD',
+    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
+    'style': 'currency'
+  });
+  return result;
 }
 
 // ── Threshold sentence ───────────────────────────────────────────────────────
@@ -168,6 +184,148 @@ function InputsBreakdown({ inputs }: InputsBreakdownInterface): React.JSX.Elemen
   );
 }
 
+type TruthDeltaViewPropsType = {
+  readonly 'sampleIris': readonly string[];
+  readonly 'sourceRows': readonly Protocol.SourceRowEvidenceType[];
+  readonly 'truthDelta': Protocol.EvidenceTruthDeltaType;
+};
+
+function TruthDeltaView({ sampleIris, sourceRows, truthDelta }: TruthDeltaViewPropsType): React.JSX.Element {
+  const chainRows = [
+    ['Platform reported', truthDelta.platformReportedConversions],
+    ['Clicks joined', truthDelta.clicks],
+    ['Leads joined', truthDelta.leads],
+    ['Postbacks joined', truthDelta.postbacks],
+    ['Approved postbacks', truthDelta.approvedPostbacks],
+    ['Rejected postbacks', truthDelta.rejectedPostbacks],
+    ['CRM valid contacts', truthDelta.crmValidContacts],
+    ['CRM duplicates', truthDelta.crmDuplicates],
+    ['Unsubscribes', truthDelta.unsubscribes],
+    ['Complaints', truthDelta.complaints]
+  ] as const;
+  const displayedIris = sampleIris.slice(0, 6);
+  const displayedSourceRows = sourceRows.slice(0, 6);
+
+  return (
+    <section aria-label="Postback truth delta" className="mt-2">
+      <h5 className='type-section'><TermHint term="truthgap">Postback Truth Delta</TermHint></h5>
+      <dl>
+        <dt className='type-label'>Truth gap</dt>
+        <dd className='type-value'>
+          {truthDelta.truthGap.toLocaleString()} unmatched
+          {' '}({(truthDelta.truthGapRate * 100).toFixed(0)}%)
+        </dd>
+        <dt className='type-label'>Spend / Revenue / Payout</dt>
+        <dd className='type-value'>
+          {formatMoney(truthDelta.spend)} / {formatMoney(truthDelta.netRevenue)} / {formatMoney(truthDelta.payout)}
+        </dd>
+        <dt className='type-label'>Margin</dt>
+        <dd className='type-value'>{formatMoney(truthDelta.margin)}</dd>
+      </dl>
+      <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+        {chainRows.map(([label, value]) => {
+          return (
+            <React.Fragment key={label}>
+              <span className='type-label'>{label}</span>
+              <span className='type-value text-right'>{value.toLocaleString()}</span>
+            </React.Fragment>
+          );
+        })}
+      </div>
+      {displayedIris.length > 0 && (
+        <div className="mt-1">
+          <span className='type-label'>Evidence IRIs</span>
+          <ul className="mt-0.5 flex flex-col gap-0.5">
+            {displayedIris.map((iri) => {
+              return <li key={iri} className="type-hint truncate" title={iri}>{iri}</li>;
+            })}
+          </ul>
+        </div>
+      )}
+      {displayedSourceRows.length > 0 && (
+        <div className="mt-1">
+          <span className='type-label'>Source rows</span>
+          <ul className="mt-0.5 flex flex-col gap-0.5">
+            {displayedSourceRows.map((row) => {
+              const label = `${row.sourceFileId}:${row.sourceRowNumber.toString()}`;
+              return <li key={label} className="type-hint truncate" title={label}>{label}</li>;
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+type ProfitEvidenceViewPropsType = {
+  readonly 'campaignIds': readonly string[];
+  readonly 'graphPaths': readonly string[];
+  readonly 'profitAction': Protocol.ProfitActionType | null;
+  readonly 'profitDiscovery': Protocol.ProfitDiscoveryType | null;
+  readonly 'profitMetrics': Protocol.ProfitMetricsType | null;
+};
+
+function formatPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined) { return '—'; }
+  return `${(value * 100).toFixed(0)}%`;
+}
+
+function discoveryRows(discovery: Protocol.ProfitDiscoveryType | null): readonly Protocol.ProfitDiscoveryPeerType[] {
+  if (discovery === null) { return []; }
+  const result = [
+    ...discovery.contaminationRadius,
+    ...discovery.scaleLookalikes,
+    ...discovery.poisonLookalikes
+  ];
+  return result;
+}
+
+function ProfitEvidenceView({ campaignIds, graphPaths, profitAction, profitDiscovery, profitMetrics }: ProfitEvidenceViewPropsType): React.JSX.Element | null {
+  if (campaignIds.length === 0 && graphPaths.length === 0 && profitAction === null && profitDiscovery === null && profitMetrics === null) { return null; }
+  const peers = discoveryRows(profitDiscovery).slice(0, 6);
+  return (
+    <section aria-label="Profit evidence" className="mt-2">
+      <h5 className='type-section'><TermHint term="profitaction">Profit Evidence</TermHint></h5>
+      <dl>
+        {profitAction !== null && (
+          <>
+            <dt className='type-label'>Action</dt>
+            <dd className='type-value'>{Humanize.label(profitAction.action)} · {formatMoney(profitAction.expectedImpact)} · {(profitAction.confidence * 100).toFixed(0)}%</dd>
+          </>
+        )}
+        {profitMetrics !== null && (
+          <>
+            <dt className='type-label'>Quality drag</dt>
+            <dd className='type-value'>
+              Reject {formatPercent(profitMetrics.rejectionRate)}
+              {' · '}Duplicate {formatPercent(profitMetrics.duplicateRate)}
+              {' · '}Suppression {formatPercent(profitMetrics.suppressionRate)}
+            </dd>
+          </>
+        )}
+        {campaignIds.length > 0 && (
+          <>
+            <dt className='type-label'>Campaigns</dt>
+            <dd className='type-value truncate' title={campaignIds.join(', ')}>{campaignIds.slice(0, 6).join(', ')}</dd>
+          </>
+        )}
+      </dl>
+      {graphPaths.length > 0 && (
+        <div className="mt-1">
+          <span className='type-label'>Graph paths</span>
+          <ul className="mt-0.5 flex flex-col gap-0.5">
+            {graphPaths.slice(0, 7).map((path) => {
+              const peer = peers.find((candidate) => { return path.startsWith(`${candidate.pocketId}:`); });
+              const title = peer === undefined ? path : `${peer.reason} ${peer.sharedDimensions.join(', ')}`;
+              return <li key={path} className="type-hint truncate" title={title}>{path}</li>;
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ── Public component ─────────────────────────────────────────────────────────
 
 export function EvidenceView(): React.JSX.Element {
@@ -214,6 +372,14 @@ export function EvidenceView(): React.JSX.Element {
               </>
             )}
           </dl>
+          <ProfitEvidenceView
+            campaignIds={ev.evidence.campaignIds}
+            graphPaths={ProfitGraphPaths.forEvidence(ev.evidence)}
+            profitAction={ev.evidence.profitAction}
+            profitDiscovery={ev.evidence.profitDiscovery}
+            profitMetrics={ev.evidence.profitMetrics}
+          />
+          <TruthDeltaView sampleIris={ev.evidence.sampleIris} sourceRows={ev.evidence.sourceRows} truthDelta={ev.evidence.truthDelta} />
           <div className='flex gap-2 my-2'>
             <Button
               type='button'
@@ -221,7 +387,7 @@ export function EvidenceView(): React.JSX.Element {
               size='sm'
               onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', drilldownConfig, groupBy, ev.evidence.pocketId); }}
             >
-              Run <TermHint term="holdout">holdout</TermHint> test
+              Refresh <TermHint term="holdout">holdout</TermHint> enrichment
             </Button>
             <Button
               type='button'

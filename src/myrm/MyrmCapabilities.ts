@@ -155,7 +155,7 @@ export namespace MyrmCapabilities {
         'required': ['preset'],
         'type': 'object'
       },
-      'description': 'Use when the user asks an analytical question that maps to a named insight preset. Runs the preset and returns its result rows to the scratchpad for reasoning and summarisation. Use show-insight instead if the user wants the insight panel shown on screen.',
+      'description': 'Use when the user asks an analytical question that maps to a named insight preset. Runs the preset and returns its result rows to the scratchpad for reasoning and summarisation. Use show-insight instead if the user wants Enrichments shown on screen.',
       'name': 'insight-rows',
       'type': 'query'
     },
@@ -603,6 +603,278 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['what should i cut', 'cut candidates', 'cut list', 'pause spend', 'stop spend', 'reduce spend', 'bad traffic to cut', 'poison budget'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-cut-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the cut profit playbook command. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks which traffic to cut, pause, reduce, stop spending on, or remove from the budget. Opens the Pockets profit-action queue and ranks cut recommendations by expected saved spend and evidence strength.',
+      'name': 'show-cut-playbook',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['scale candidates', 'increase budget', 'add budget', 'spend more', 'profitable traffic to scale', 'best budget increases'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-scale-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the scale profit playbook command. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks which traffic to scale, increase spend on, add budget to, or expand. Opens the Pockets profit-action queue and ranks scale recommendations by expected gain, margin, confidence, and graph/vector lookalike support.',
+      'name': 'show-scale-playbook',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['test candidates', 'geo test candidates', 'holdout candidates', 'what should i test', 'experiment priorities'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-test-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the test profit playbook command. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks what to test next, which candidates need holdouts, or where experiments should run. Opens the Pockets and experiment context for test recommendations ranked by expected impact and holdout readiness.',
+      'name': 'show-test-playbook',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['investigate candidates', 'missing signal candidates', 'blocked decisions', 'what needs investigation', 'data gaps to resolve'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-investigate-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the investigate profit playbook command. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks what needs investigation before budget moves, which decisions are blocked by missing signals, or where data gaps affect profit decisions. Opens the Pockets/Data Gaps path for investigate recommendations ranked by expected value unlocked.',
+      'name': 'show-investigate-playbook',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['what should i upload next', 'which data should i upload', 'upload next', 'missing data value', 'data gap expected value', 'highest value data gap', 'which connector resolves the most money'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-data-gap-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the data-gap expected-value playbook command. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks what data, upload, connector, or missing surface should be resolved next. Opens Data Gaps and ranks missing signals by expected value, spend at risk, and the budget decision unlocked.',
+      'name': 'show-data-gap-playbook',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['makegood', 'make good', 'refund', 'publisher dispute', 'negotiate', 'network credit', 'truth gap claim'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-negotiate-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the negotiate profit playbook command. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks for makegoods, refunds, publisher disputes, network credits, or negotiation candidates. Opens the Pockets profit-action queue and ranks negotiate recommendations by recoverable impact, postback truth delta, and rejection drag.',
+      'name': 'show-negotiate-playbook',
+      'type': 'command'
+    },
+
+    {
+      'aliases': ['queue approved budget actions', 'queue budget activations', 'push approved changes', 'activate approved budget changes', 'send approved cut scale changes', 'prepare budget push'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:queue-budget-activations',
+        'additionalProperties': false,
+        'description': 'Args for the queue-budget-activations deterministic route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to queue, push, activate, or prepare approved budget changes. Myrm validates approved cut/scale recommendations against the budget activation manifest and queues them for the browser/server handoff.',
+      'name': 'queue-budget-activations',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['approved actions', 'approved profit actions', 'budget changes', 'budget export', 'approved queue', 'done actions', 'action approvals'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-approved-actions',
+        'additionalProperties': false,
+        'description': 'Args for the show-approved-actions deterministic route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to review approved or completed profit actions before exporting or operationalizing budget changes. Opens Pockets and summarizes approved action handoffs.',
+      'name': 'show-approved-actions',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['make me money', 'what should i do', 'profit action', 'profit actions', 'profit leak', 'money leaking', 'action queue', 'budget movement'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-profit-action-queue',
+        'additionalProperties': false,
+        'description': 'Args for the show-profit-action-queue deterministic route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks for the highest-value money-making action across cut, scale, test, investigate, and negotiate recommendations. Opens the Pockets profit-action queue and ranks recommendations by expected financial impact.',
+      'name': 'show-profit-action-queue',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['truth gap', 'platform truth', 'reported conversions', 'downstream truth', 'postback truth', 'platform fiction'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-truth-gap-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the show-truth-gap-playbook deterministic route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks where platform-reported performance diverges from downstream postback or approval truth. Opens the Pockets evidence path and ranks truth-gap candidates by rate and expected impact.',
+      'name': 'show-truth-gap-playbook',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['contamination radius', 'blast radius', 'contaminated', 'poison lookalike', 'poison lookalikes', 'bad source spread'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-contamination-playbook',
+        'additionalProperties': false,
+        'description': 'Args for the show-contamination-playbook deterministic route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks how bad traffic spreads through adjacent pockets, sources, or graph/vector lookalikes. Opens the strongest contamination candidate and summarizes linked contaminated peers.',
+      'name': 'show-contamination-playbook',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['how many leads', 'total leads', 'lead count', 'number of leads', 'loaded lead volume'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-lead-total',
+        'additionalProperties': false,
+        'description': 'Args for the lead total route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks how many leads, records, campaigns, pockets, or segments are loaded in the current drilldown scope. Opens Pockets and summarizes scoped volume.',
+      'name': 'show-lead-total',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['best campaign', 'top campaign', 'highest scoring pocket', 'top segment', 'best segment'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-best-pocket',
+        'additionalProperties': false,
+        'description': 'Args for the best pocket route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks for the best campaign, top pocket, highest-scoring segment, or where performance is strongest without naming a specific dimension.',
+      'name': 'show-best-pocket',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['worst campaign', 'lowest scoring pocket', 'bottom segment', 'underperforming segment', 'bad campaign'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-worst-pocket',
+        'additionalProperties': false,
+        'description': 'Args for the worst pocket route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks for the worst campaign, lowest-scoring pocket, bottom segment, or underperforming traffic without specifically asking for the cut playbook.',
+      'name': 'show-worst-pocket',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['best country', 'top country', 'best region', 'top geo', 'highest performing country'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-best-country',
+        'additionalProperties': false,
+        'description': 'Args for the best country route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks which country, region, or geo performs best in the current drilldown scope.',
+      'name': 'show-best-country',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['best device', 'top device', 'highest performing device', 'mobile versus desktop'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-best-device',
+        'additionalProperties': false,
+        'description': 'Args for the best device route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks which device performs best in the current drilldown scope.',
+      'name': 'show-best-device',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['best source', 'top source', 'best platform', 'top traffic source', 'highest performing source'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:show-best-source',
+        'additionalProperties': false,
+        'description': 'Args for the best traffic source route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks which traffic source or platform performs best in the current drilldown scope.',
+      'name': 'show-best-source',
+      'type': 'query'
+    },
+
+    {
       'aliases': ['fit map', 'frame data', 'zoom to fit', 'show all'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:fit-view',
@@ -697,14 +969,14 @@ export namespace MyrmCapabilities {
             'type': 'object'
           },
           'preset': {
-            'description': 'The named SPARQL insight preset to run and display in the insight panel (e.g. rotten-publishers, top-sources).',
+            'description': 'The named SPARQL insight preset to run and display in Enrichments (e.g. rotten-publishers, top-sources).',
             'type': 'string'
           }
         },
         'required': ['preset'],
         'type': 'object'
       },
-      'description': 'Use when the user wants the insight panel populated with a named preset result. Dispatches the insight query and opens the Insights panel so chartable rows render visually. Use insight-rows instead only when Myrm needs private scratchpad rows without showing them.',
+      'description': 'Use when the user wants Enrichments populated with a named preset result. Dispatches the insight query and opens Enrichments so chartable rows render visually. Use insight-rows instead only when Myrm needs private scratchpad rows without showing them.',
       'name': 'show-insight',
       'type': 'command'
     },
@@ -732,7 +1004,7 @@ export namespace MyrmCapabilities {
         'required': ['queryText'],
         'type': 'object'
       },
-      'description': 'Use when the user wants the semantic search panel populated with results for a natural-language query. Dispatches the search and opens the Insights panel so matching records and score charts appear on screen. Use semantic-search instead only when Myrm needs private scratchpad hits without showing them.',
+      'description': 'Use when the user wants Enrichments populated with semantic results for a natural-language query. Dispatches the search and opens Enrichments so matching records and score charts appear on screen. Use semantic-search instead only when Myrm needs private scratchpad hits without showing them.',
       'name': 'show-search',
       'type': 'command'
     },
@@ -841,14 +1113,14 @@ export namespace MyrmCapabilities {
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:run-experiment',
         'additionalProperties': false,
-        'description': 'Args for the run-experiment command capability.',
+        'description': 'Args for the experiment enrichment refresh command capability.',
         'examples': [
           { 'analysis': 'holdout' },
           { 'analysis': 'creative', 'params': { 'dimensionField': 'platform', 'signal': 'approvedLeadRate' } }
         ],
         'properties': {
           'analysis': {
-            'description': 'Which experiment analyzer to run: holdout (A/B holdout comparison), creative (creative-angle performance correlation), or landing (landing-page funnel analysis).',
+            'description': 'Which experiment enrichment to refresh: holdout (A/B holdout comparison), creative (creative-angle performance correlation), or landing (landing-page funnel analysis).',
             'enum': ['creative', 'holdout', 'landing'],
             'type': 'string'
           },
@@ -861,9 +1133,57 @@ export namespace MyrmCapabilities {
         'required': ['analysis'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to run a statistical experiment on the current data. Dispatches the experiment analysis (holdout, creative, or landing) to the worker and opens the Experiments tab so the analysis-specific chart renders.',
+      'description': 'Use when the user wants to refresh or inspect experiment enrichment on the current data. Dispatches the selected enrichment (holdout, creative, or landing) to the worker and opens Enrichments so the analysis-specific chart renders.',
       'name': 'run-experiment',
       'type': 'command'
+    },
+
+    {
+      'aliases': ['holdout', 'retest', 'a/b', 'ab test', 'experiment priorities', 'geo test'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:run-holdout-experiment',
+        'additionalProperties': false,
+        'description': 'Args for the holdout experiment enrichment route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks for holdout, retest, A/B, or geo-test enrichment. Opens Enrichments, refreshes the holdout analyzer, and emits the result into the enrichment surface.',
+      'name': 'run-holdout-experiment',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['creative', 'creative angle', 'ad copy', 'copy test', 'angle test'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:run-creative-experiment',
+        'additionalProperties': false,
+        'description': 'Args for the creative experiment enrichment route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks for creative, angle, or ad-copy enrichment. Opens Enrichments and refreshes the creative correlation analyzer.',
+      'name': 'run-creative-experiment',
+      'type': 'query'
+    },
+
+    {
+      'aliases': ['landing page', 'landing-page', 'funnel', 'page lift', 'landing conversion'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:run-landing-experiment',
+        'additionalProperties': false,
+        'description': 'Args for the landing experiment enrichment route. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks to compare landing pages, funnel performance, or page conversion lift. Opens Enrichments and refreshes the landing-page analyzer.',
+      'name': 'run-landing-experiment',
+      'type': 'query'
     },
 
     {
@@ -874,21 +1194,20 @@ export namespace MyrmCapabilities {
         'description': 'Args for the set-bottom-tab command capability.',
         'examples': [
           { 'tab': 'anomalies' },
-          { 'tab': 'drilldown' },
-          { 'tab': 'insights' },
+          { 'tab': 'enrichments' },
           { 'tab': 'pockets' }
         ],
         'properties': {
           'tab': {
-            'description': 'The bottom panel to open. Valid values: anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects, tuning.',
-            'enum': ['anomalies', 'data-gaps', 'drilldown', 'experiments', 'insights', 'pockets', 'rejects', 'tuning'],
+            'description': 'The bottom panel to open. Valid values: anomalies, data-gaps, enrichments, pockets, rejects, tuning.',
+            'enum': ['anomalies', 'data-gaps', 'enrichments', 'pockets', 'rejects', 'tuning'],
             'type': 'string'
           }
         },
         'required': ['tab'],
         'type': 'object'
       },
-      'description': 'Use when the user wants to open or switch to a specific bottom panel view (anomalies, data-gaps, drilldown, experiments, insights, pockets, rejects, tuning). Dispatches SET_BOTTOM_TAB so the app navigates there. Use this instead of narrating "open the Anomalies tab" — actually open it.',
+      'description': 'Use when the user wants to open or switch to a specific bottom panel view (anomalies, data-gaps, enrichments, pockets, rejects, tuning). Dispatches SET_BOTTOM_TAB so the app navigates there.',
       'name': 'set-bottom-tab',
       'type': 'command'
     },

@@ -29,6 +29,7 @@ import type { MyrmState } from './MyrmState.js';
 import { MyrmStep } from '../../myrm/MyrmStep.js';
 import { LlmCall } from './LlmCall.js';
 import { MyrmPrompts } from './MyrmPrompts.js';
+import { MyrmScopedPockets } from './MyrmScopedPockets.js';
 
 type OutputType = 'done' | 'step';
 
@@ -136,8 +137,9 @@ export class MyrmStepNode extends MonadicNode<MyrmState, OutputType> {
       }
 
       if (step.step.type === 'action') {
+        const scopedPockets = MyrmScopedPockets.list(state);
         const lookup = (id: string): { 'lat': number; 'lng': number } | null => {
-          const p = state.pockets.find(x => { return x.pocketId === id; });
+          const p = scopedPockets.find(x => { return x.pocketId === id; });
           return p !== undefined ? { 'lat': p.lat, 'lng': p.lng } : null;
         };
         const makeQueryId = (): string => { const result = crypto.randomUUID();

@@ -1,5 +1,5 @@
 /**
- * DrilldownPanel — bottom-drawer readout for the active drilldown state.
+ * DrilldownPanel — left-rail readout for the active drilldown state.
  *
  * @module
  */
@@ -297,7 +297,7 @@ export function DrilldownPanel(): React.JSX.Element {
         size='sm'
         onClick={() => { ExperimentDeepLink.open(dispatch, 'holdout', drilldownConfig, groupBy, activePocketId); }}
       >
-        Run holdout test
+        Refresh holdout enrichment
       </Button>
       <Button
         type='button'

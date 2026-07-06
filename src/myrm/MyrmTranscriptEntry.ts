@@ -11,7 +11,7 @@ import type { MyrmStep } from './MyrmStep.js';
 export type MyrmIntentTranscriptEntryType = {
   readonly 'capabilityNames': readonly string[];
   readonly 'kind': 'intent';
-  readonly 'method': 'lexical' | 'vector';
+  readonly 'method': 'vector';
   readonly 'observation': null;
   readonly 'thought': string;
 };

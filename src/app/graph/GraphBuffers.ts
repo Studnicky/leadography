@@ -21,7 +21,9 @@ const ENTITY_SIZE = 14;
 const HUB_SIZE = 20;
 const HUB_CLASSES: ReadonlySet<string> = new Set([
   LeadographyIris.CampaignClass,
-  'urn:leadography:dimension:offer'
+  'urn:leadography:dimension:offer',
+  'urn:leadography:dimension:page',
+  'urn:leadography:dimension:source'
 ]);
 
 function lngToX(lng: number): number { return ((lng + 180) / 360) * SPACE_SIZE; }

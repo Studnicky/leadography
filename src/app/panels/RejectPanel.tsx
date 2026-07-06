@@ -29,6 +29,7 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
+import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { tableView } from '../react/tableView.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -283,16 +284,22 @@ export function RejectPanel(): React.JSX.Element {
   );
   const drilldownConfig = useAppSelector((s) => { const result = s.drilldownConfig; return result; });
   const groupBy = useAppSelector((s) => { const result = s.groupBy; return result; });
+  const pockets = useAppSelector((s) => { const result = s.pockets; return result; });
   const dispatch = useDispatch();
   const binding = tableView('rejects', tableViewSlice, dispatch);
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
 
   const total = rejects.length;
   const atCap = total >= REJECTS_WINDOW_CAP;
 
   const sharedFiltered = useMemo(() => {
-    const result = DrilldownScope.apply(rejects, drilldownScope, REJECT_FIELD_MAP, PocketIdOf.reject);
+    const scoped = DrilldownScope.apply(rejects, drilldownScope, REJECT_FIELD_MAP, PocketIdOf.reject);
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (row) => {
+      const pocketId = PocketIdOf.reject(row);
+      return pocketId === null ? undefined : pockets.get(pocketId);
+    });
     return result;
-  }, [drilldownScope, rejects]);
+  }, [drilldownScope, pockets, rejects, windowedCells.cellIds]);
 
   const projectionFiltered = useMemo(() => {
     const result = ProjectionDrilldown.applyProjection(sharedFiltered, drilldownScope, 'rejects', {

@@ -471,8 +471,6 @@ export namespace Scenario {
     // Which one actually surfaces in a given generation run depends entirely
     // on which ad platform is selected; marking all four guarantees the
     // finding survives any platform subset, not only ones that include meta.
-    // lyingCampaignId (singular) stays the first candidate for backward
-    // compatibility with existing scenario consumers.
     const AD_PLATFORMS_WITH_SPEND: readonly PlatformId.Type[] = ['meta', 'google', 'tiktok', 'taboola'];
     const lyingCampaignIds: string[] = AD_PLATFORMS_WITH_SPEND
       .map((platformId) => { const result = campaigns.find((c) => { return c.platform === platformId; });

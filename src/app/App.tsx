@@ -105,9 +105,6 @@ function AppShell(): React.JSX.Element {
   }, [leftCollapsed, leftRailWidth, rightCollapsed, rightRailWidth]);
 
   function toggleBottomDrawer(): void {
-    if (isUiLocked) {
-      return;
-    }
     setBottomCollapsed((collapsed) => {
       if (collapsed) {
         setBottomDrawerHeight(bottomDrawerHeightRef.current);
@@ -119,9 +116,6 @@ function AppShell(): React.JSX.Element {
   }
 
   function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
-    if (isUiLocked) {
-      return;
-    }
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = rail === 'left' ? leftRailWidth : rightRailWidth;
@@ -149,9 +143,6 @@ function AppShell(): React.JSX.Element {
   }
 
   function startBottomDrawerDrag(event: React.MouseEvent<HTMLButtonElement>): void {
-    if (isUiLocked) {
-      return;
-    }
     event.preventDefault();
     if (bottomCollapsed) {
       setBottomCollapsed(false);
@@ -189,63 +180,59 @@ function AppShell(): React.JSX.Element {
           <LeftPanel disabled={isUiLocked} />
         </aside>
         <div className='layout-rail-gutter layout-rail-gutter-left'>
-          <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('left', event); } }} />
           <Button
             type='button'
             variant='outline'
             size='iconCompact'
-            className='layout-rail-toggle-button'
+            className='layout-rail-toggle-button layout-rail-toggle-left'
             aria-label={leftCollapsed ? 'Show configuration rail' : 'Collapse configuration rail'}
-            disabled={isUiLocked}
             onClick={() => { setLeftCollapsed((collapsed) => { return !collapsed; }); }}
           >
             {leftCollapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
           </Button>
+          <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-left' aria-label='Resize configuration rail' onMouseDown={(event) => { startRailDrag('left', event); }} />
         </div>
         <section className='layout-stage relative min-w-0 overflow-hidden'>
           <MainStage isLocked={false} />
           {!isGraphMode && <MapBottomBar isLocked={false} />}
         </section>
         <div className='layout-rail-gutter layout-rail-gutter-right'>
-          <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' disabled={isUiLocked} onMouseDown={(event) => { if (!isUiLocked) { startRailDrag('right', event); } }} />
           <Button
             type='button'
             variant='outline'
             size='iconCompact'
-            className='layout-rail-toggle-button'
+            className='layout-rail-toggle-button layout-rail-toggle-right'
             aria-label={rightCollapsed ? 'Show Myrm rail' : 'Collapse Myrm rail'}
-            disabled={isUiLocked}
             onClick={() => { setRightCollapsed((collapsed) => { return !collapsed; }); }}
           >
             {rightCollapsed ? <PanelRightOpenIcon /> : <PanelRightCloseIcon />}
           </Button>
+          <button type='button' className='layout-rail-resize-handle layout-rail-resize-handle-right' aria-label='Resize Myrm rail' onMouseDown={(event) => { startRailDrag('right', event); }} />
         </div>
         <aside aria-label='Myrm assistant' className='layout-rail layout-rail-right border-l flex flex-col'>
           <MyrmPanel disabled={isUiLocked} />
         </aside>
         <div className='layout-bottom-gutter'>
-          <button
-            type='button'
-            className='layout-bottom-drawer-resize-handle'
-            aria-label='Resize bottom drawer'
-            disabled={isUiLocked}
-            onMouseDown={startBottomDrawerDrag}
-          />
           <Button
             type='button'
             variant='outline'
             size='iconCompact'
             className='layout-bottom-drawer-toggle-button'
             aria-label={bottomCollapsed ? 'Show bottom drawer' : 'Collapse bottom drawer'}
-            disabled={isUiLocked}
             onMouseDown={(event) => { event.stopPropagation(); }}
             onClick={toggleBottomDrawer}
           >
             {bottomCollapsed ? <PanelBottomOpenIcon /> : <PanelBottomCloseIcon />}
           </Button>
+          <button
+            type='button'
+            className='layout-bottom-drawer-resize-handle'
+            aria-label='Resize bottom drawer'
+            onMouseDown={startBottomDrawerDrag}
+          />
         </div>
         <footer className={`layout-bottom-drawer min-w-0 border-t flex flex-col${bottomCollapsed ? ' layout-bottom-drawer-collapsed' : ''}`}>
-          <BottomTabBar disabled={isUiLocked} />
+          <BottomTabBar disabled={false} />
         </footer>
       </main>
     </>

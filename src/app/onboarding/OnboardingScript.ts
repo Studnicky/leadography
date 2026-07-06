@@ -13,7 +13,7 @@
  *   0 — Goal statement (truth-layer thesis)
  *   1 — Load GOOD_SAMPLE demo data via generate-demo path (blocks until ready)
  *   2 — Map orientation + open Pockets tab
- *   3 — Drilldown controls and bottom readout
+ *   3 — Drilldown controls and current readout
  *   4 — Anomalies tab
  *   5 — Data Gaps tab
  *   6 — Insights + tour-complete narration
@@ -36,7 +36,7 @@ const _steps: readonly OnboardingStepType[] = [
     'narration':
       'Leadography is the platform truth layer: it shows where reported ad performance diverges from real downstream value by geography and local time. '
       + 'Spend can look healthy, but certain geos, publishers, or dayparts quietly drain budget while delivering nothing. '
-      + 'This tour loads a demo dataset and walks through the full platform: map, drilldown, anomalies, data quality, insights, experiments, and tuning.',
+      + 'This tour loads a demo dataset and walks through the full platform: map, drilldown, anomalies, data quality, enrichments, and tuning.',
     'waitForReady': false
   },
 
@@ -76,7 +76,7 @@ const _steps: readonly OnboardingStepType[] = [
     'action': (): AppEventType[] => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
     'narration':
       'The Drilldown sections in the left rail control how the app breaks a selected pocket down by dimension — scope filters, exact-value filters, and grouping order. '
-      + 'Click any pocket on the map or in Pockets to select it, then read the current drilldown in the left rail instead of a bottom drawer. '
+      + 'Click any pocket on the map or in Pockets to select it, then read the current drilldown in the left rail. '
       + 'A pocket that looks amber overall may contain a single device or daypart that is fully poisoned, hiding in the average.',
     'waitForReady': false
   },
@@ -107,12 +107,12 @@ const _steps: readonly OnboardingStepType[] = [
   // Step 6 — Insights + tour complete
   {
     'action': (): AppEventType[] => {
-      return [{ 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }];
+      return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];
     },
     'narration':
-      'Insights runs named analytical queries across all pockets at once — rotten publishers, top sources, funnel drop-off, spend-to-approval ratio. '
-      + 'Experiment workflows run controlled comparisons to validate changes, and Tuning lets you refine scoring, model choice, and thresholds for your dataset. '
-      + 'Use those together with insights to confirm root cause before taking action. '
+      'Enrichments combine named analytical queries, semantic search, and experiment workflows in one readout. '
+      + 'Use them to inspect rotten publishers, top sources, funnel drop-off, spend-to-approval ratio, holdouts, creative lift, and landing-page shifts before taking action. '
+      + 'Tuning lets you refine scoring, model choice, and thresholds for your dataset. '
       + 'Tour complete. Ask me anything: "What are the top scoring pockets?", "Show me rotten publishers.", '
       + 'or "Why is this pocket poisoned?" — I\'m here to reason over your traffic data.',
     'waitForReady': false

@@ -133,8 +133,7 @@ WHERE {
     const data = result.data;
 
     // Pass 1: establish the numeric occurredAt range via generator.
-    // Timestamps are ISO-8601 datetime strings (from canonicalRecord.occurredAtUtc)
-    // or legacy epoch-ms numeric strings; parseTs() handles both forms.
+    // Timestamps are ISO-8601 datetime strings or epoch-ms numeric strings.
     let minMs: number | undefined;
     let maxMs: number | undefined;
     for (const row of TimelineQuery.rows(data, recordFilter)) {

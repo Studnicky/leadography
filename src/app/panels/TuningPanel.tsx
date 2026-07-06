@@ -17,10 +17,16 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { BudgetActivationQueueEntryType, ConnectorRefreshJobType, WorkerPersistenceStatusType } from '../machine/AppStateType.js';
+import type { Protocol } from '../worker/protocol.js';
 
 import { StageConfig } from '../../orchestration/StageConfig.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
+import { GeoFilter } from '../map/GeoFilter.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDebouncedControl } from '../react/useDebouncedControl.js';
@@ -101,6 +107,20 @@ const FIELD_HELP_OVERRIDES: Record<string, string> = {
 // Fields whose UX role is a rate/threshold/sensitivity control even though their
 // numeric ceiling exceeds 1 — control-type follows role, not raw bounds.
 const RATE_FIELD_PATHS = new Set<string>(['sourceEval.driftSigma']);
+
+const OPS_ACTION_ORDER: readonly Protocol.ProfitActionKindType[] = ['cut', 'scale', 'test', 'investigate', 'negotiate'];
+const POCKET_FIELD_MAP = {
+  'country': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.country;
+    return result; },
+  'device': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.device;
+    return result; },
+  'geo': (pocket: Protocol.GeoSegmentMetricsType) => { const result = GeoFilter.resolutionOf(pocket);
+    return result; },
+  'source': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.source;
+    return result; },
+  'tier': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.tier;
+    return result; }
+};
 
 // Honest-realtime hints (F-U-*): which groups only take effect on the NEXT
 // upload versus which re-score already-ingested data immediately — mirrors
@@ -440,6 +460,163 @@ function _GroupHint({ group }: { 'group': string }): React.JSX.Element | null {
   return <p className='type-hint px-3 pt-1.5'>{hint}</p>;
 }
 
+function _formatTime(ms: number | null): string {
+  if (ms === null) { return 'Not scheduled'; }
+  return new Date(ms).toLocaleString();
+}
+
+function _formatCurrency(value: number): string {
+  const result = value.toLocaleString('en-US', {
+    'currency': 'USD',
+    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
+    'style': 'currency'
+  });
+  return result;
+}
+
+function _profitActionCounts(pockets: readonly Protocol.GeoSegmentMetricsType[]): Record<Protocol.ProfitActionKindType, number> {
+  const result: Record<Protocol.ProfitActionKindType, number> = {
+    'cut': 0,
+    'investigate': 0,
+    'negotiate': 0,
+    'scale': 0,
+    'test': 0
+  };
+  for (const pocket of pockets) {
+    const action = ProfitActions.of(pocket).action;
+    result[action] += 1;
+  }
+  return result;
+}
+
+function _expectedImpact(pockets: readonly Protocol.GeoSegmentMetricsType[]): number {
+  let result = 0;
+  for (const pocket of pockets) {
+    result += ProfitActions.of(pocket).expectedImpact;
+  }
+  return result;
+}
+
+type OpsHandoffSectionPropsType = {
+  readonly 'cap': number;
+  readonly 'connectorRefresh': ConnectorRefreshJobType;
+  readonly 'dispatch': (event: AppEventType) => void;
+  readonly 'expectedImpact': number;
+  readonly 'isLoading': boolean;
+  readonly 'loadedDateWindow': { readonly 'end': number | null; readonly 'start': number | null } | null;
+  readonly 'persistenceStatus': WorkerPersistenceStatusType;
+  readonly 'pocketCount': number;
+  readonly 'profitActionCounts': Record<Protocol.ProfitActionKindType, number>;
+  readonly 'queuedActivations': readonly BudgetActivationQueueEntryType[];
+  readonly 'recordCount': number;
+  readonly 'rejectCount': number;
+  readonly 'vectorCollection': string;
+};
+
+function _OpsHandoffSection({
+  cap,
+  connectorRefresh,
+  dispatch,
+  expectedImpact,
+  isLoading,
+  loadedDateWindow,
+  persistenceStatus,
+  pocketCount,
+  profitActionCounts,
+  queuedActivations,
+  recordCount,
+  rejectCount,
+  vectorCollection
+}: OpsHandoffSectionPropsType): React.JSX.Element {
+  const scheduleLabel = connectorRefresh.enabled ? 'Pause schedule' : 'Schedule refresh';
+  const queuedActivationCount = queuedActivations.length;
+  return (
+    <AccordionSection
+      label="Ops Handoff"
+      helpContext="Server handoff: scheduled ingest, durable graph/vector snapshot, and profit-ledger refresh jobs exported from the current state."
+      defaultOpen={true}
+    >
+      <div className="grid gap-3 px-3 py-2.5 md:grid-cols-3">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="type-section">Scheduled ingest</span>
+            <span className="type-value">{connectorRefresh.status}</span>
+          </div>
+          <p className="type-hint">Source {connectorRefresh.source}; next run {_formatTime(connectorRefresh.nextRunAt)}.</p>
+          <p className="type-hint">Last run {_formatTime(connectorRefresh.lastRunAt)}; {connectorRefresh.runCount.toLocaleString()} completed.</p>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={isLoading || connectorRefresh.status === 'running'}
+              onClick={() => { dispatch({ 'type': 'RUN_CONNECTOR_REFRESH' }); }}
+            >
+              Run now
+            </Button>
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={connectorRefresh.status === 'running'}
+              onClick={() => {
+                dispatch({
+                  'enabled': !connectorRefresh.enabled,
+                  'intervalMs': connectorRefresh.intervalMs,
+                  'type': 'SET_CONNECTOR_REFRESH'
+                });
+              }}
+            >
+              {scheduleLabel}
+            </Button>
+          </div>
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="type-section">Durable snapshot</span>
+            <span className="type-value">{persistenceStatus.status}</span>
+          </div>
+          <p className="type-hint">{recordCount.toLocaleString()} rows; collection {vectorCollection}; retention cap {cap.toLocaleString()}.</p>
+          <p className="type-hint">Saved {_formatTime(persistenceStatus.savedAt)}; expires {_formatTime(persistenceStatus.expiresAt)}.</p>
+          <p className="type-hint">Artifacts worker:fold, worker:graph, worker:vec, worker:keyword, worker:sample, worker:loaded-date-window, worker:meta.</p>
+          <p className="type-hint">Loaded window {_formatTime(loadedDateWindow?.start ?? null)} to {_formatTime(loadedDateWindow?.end ?? null)}.</p>
+          {persistenceStatus.message !== null && <p className="type-hint">{persistenceStatus.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="type-section">Ledger refresh</span>
+            <span className="type-value">{_formatCurrency(expectedImpact)}</span>
+          </div>
+          <p className="type-hint">{pocketCount.toLocaleString()} pockets; {rejectCount.toLocaleString()} rejects retained; {queuedActivationCount.toLocaleString()} activations queued.</p>
+          <p className="type-hint">
+            {OPS_ACTION_ORDER.map((action) => {
+              return `${action} ${profitActionCounts[action].toLocaleString()}`;
+            }).join(' · ')}
+          </p>
+          {queuedActivations.length > 0 && (
+            <ul className="mt-1 divide-y divide-[var(--border-subtle)]">
+              {queuedActivations.slice(0, 5).map((entry) => {
+                const request = entry.request;
+                return (
+                  <li key={request.idempotencyKey} className="py-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="type-label">{Humanize.label(request.action)} · {request.target.pocketId}</span>
+                      <span className="type-value">{_formatCurrency(request.recommendedBudgetDelta)}</span>
+                    </div>
+                    <p className="type-hint">
+                      {request.target.source ?? 'Unknown source'} · {request.target.country} · expected {_formatCurrency(request.expectedImpact)} · {request.readiness}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </AccordionSection>
+  );
+}
+
 // ── Per-group section ─────────────────────────────────────────────────────────
 
 type ConfigGroupSectionPropsType = {
@@ -556,14 +733,44 @@ function _ConfigGroupSection({ cap, config, configRef, dispatch, group, recordCo
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function TuningPanel(): React.JSX.Element {
-  const { cap, config, phase, recordCount } = useAppSelector(
-    (s) => {return { 'cap': s.cap, 'config': s.config, 'phase': s.stage.phase, 'recordCount': s.recordCount };},
+  const { budgetActivationQueue, cap, config, connectorRefresh, drilldownConfig, drilldownScope, loadedDateWindow, persistenceStatus, phase, pockets, recordCount, rejectCount } = useAppSelector(
+    (s) => {return {
+      'budgetActivationQueue': s.budgetActivationQueue,
+      'cap': s.cap,
+      'config': s.config,
+      'connectorRefresh': s.connectorRefresh,
+      'drilldownConfig': s.drilldownConfig,
+      'drilldownScope': s.drilldownScope,
+      'loadedDateWindow': s.loadedDateWindow,
+      'persistenceStatus': s.persistenceStatus,
+      'phase': s.stage.phase,
+      'pockets': s.pockets,
+      'recordCount': s.recordCount,
+      'rejectCount': s.rejects.length
+    };},
     shallowEqual
   );
   const dispatch = useDispatch();
   const configRef = useRef(config);
   useEffect(() => { configRef.current = config; }, [config]);
   const isLoading = IngestLoadState.isLoading(phase);
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
+  const scopedPockets = useMemo(() => {
+    const scoped = DrilldownScope.apply([...pockets.values()], drilldownScope, POCKET_FIELD_MAP, (pocket) => {
+      const result = pocket.pocketId;
+      return result;
+    });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { return pocket; });
+    return result;
+  }, [drilldownScope, pockets, windowedCells.cellIds]);
+  const profitActionCounts = useMemo(() => {
+    const result = _profitActionCounts(scopedPockets);
+    return result;
+  }, [scopedPockets]);
+  const expectedImpact = useMemo(() => {
+    const result = _expectedImpact(scopedPockets);
+    return result;
+  }, [scopedPockets]);
 
   return (
     <div className='flex flex-col h-full'>
@@ -572,6 +779,23 @@ export function TuningPanel(): React.JSX.Element {
         {isLoading && <Spinner />}
       </div>
       <ScrollArea className='flex-1 min-h-0'>
+        <div className="px-3 py-2">
+          <_OpsHandoffSection
+            cap={cap}
+            connectorRefresh={connectorRefresh}
+            dispatch={dispatch}
+            expectedImpact={expectedImpact}
+            isLoading={isLoading}
+            loadedDateWindow={loadedDateWindow}
+            persistenceStatus={persistenceStatus}
+            pocketCount={scopedPockets.length}
+            profitActionCounts={profitActionCounts}
+            queuedActivations={budgetActivationQueue}
+            recordCount={recordCount}
+            rejectCount={rejectCount}
+            vectorCollection={config.vectorCollection}
+          />
+        </div>
         <div className='grid grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2'>
           {CONFIG_CLUSTERS.map((cluster, index) => {
             const groups = cluster.groups

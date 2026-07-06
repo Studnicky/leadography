@@ -101,7 +101,7 @@ export async function runIngest(
     'forcedModel'?: string;
     /**
      * When `false`, the load-only pipeline runs: no RDF quad projection,
-     * no graphio chain. Defaults to `true` for backward compatibility.
+     * no graphio chain. The default full path builds graph state.
      */
     'graph'?: boolean;
     /**
@@ -303,8 +303,9 @@ export async function runIngest(
       }
       const existing = metrics[key];
       if (existing === undefined) {
-        metrics[key] = { ...bucket, 'sampleIris': [...bucket.sampleIris] };
+        metrics[key] = { ...bucket, 'sampleIris': [...bucket.sampleIris], 'sourceRows': [...(bucket.sourceRows ?? [])] };
       } else {
+        existing.sourceRows ??= [];
         existing.counters.approvedCount += bucket.counters.approvedCount;
         existing.counters.clickCount += bucket.counters.clickCount;
         existing.counters.leadCount += bucket.counters.leadCount;
@@ -315,6 +316,10 @@ export async function runIngest(
         const remaining = 20 - existing.sampleIris.length;
         if (remaining > 0) {
           existing.sampleIris.push(...bucket.sampleIris.slice(0, remaining));
+        }
+        const sourceRowRemaining = 20 - existing.sourceRows.length;
+        if (sourceRowRemaining > 0) {
+          existing.sourceRows.push(...(bucket.sourceRows ?? []).slice(0, sourceRowRemaining));
         }
         existing.updatedAt = Math.max(existing.updatedAt, bucket.updatedAt);
       }

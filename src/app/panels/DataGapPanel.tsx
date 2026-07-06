@@ -17,9 +17,13 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
+import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataGroup } from '../lib/DataGroup.js';
+import { DataSort } from '../lib/DataSort.js';
+import { NumericFormat } from '../lib/NumericFormat.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { GeoFilter } from '../map/GeoFilter.js';
+import { DataRequestPacketBuilder } from '../ops/DataRequestPacketBuilder.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -42,6 +46,13 @@ type GapRowType = {
 type GlobalWarningRowType = {
   readonly 'index': number;
   readonly 'warning': string;
+};
+type SurfaceGapSummaryType = {
+  readonly 'count': number;
+  readonly 'decisionUnlocked': string | null;
+  readonly 'expectedValue': number;
+  readonly 'signal': DataGap.SignalType;
+  readonly 'spendAtRisk': number;
 };
 
 const GLOBAL_WARNING_FIELD = 'globalWarning';
@@ -90,6 +101,46 @@ const PROJECTION_ACCESSORS: Record<string, (row: GapRowType) => string | null> =
 
 function isGroupKey(key: string): key is keyof typeof GROUP_KEY_FN {
   return key in GROUP_KEY_FN;
+}
+
+function gapExpectedValue(row: GapRowType): number {
+  const result = row.gap.expectedValue ?? 0;
+  return result;
+}
+
+function surfaceGapSummaries(rows: readonly GapRowType[]): SurfaceGapSummaryType[] {
+  const summaries = new Map<DataGap.SignalType, SurfaceGapSummaryType>();
+  for (const row of rows) {
+    const current = summaries.get(row.gap.signal) ?? {
+      'count': 0,
+      'decisionUnlocked': row.gap.decisionUnlocked ?? null,
+      'expectedValue': 0,
+      'signal': row.gap.signal,
+      'spendAtRisk': 0
+    };
+    summaries.set(row.gap.signal, {
+      'count': current.count + 1,
+      'decisionUnlocked': current.decisionUnlocked ?? row.gap.decisionUnlocked ?? null,
+      'expectedValue': current.expectedValue + (row.gap.expectedValue ?? 0),
+      'signal': row.gap.signal,
+      'spendAtRisk': current.spendAtRisk + (row.gap.spendAtRisk ?? 0)
+    });
+  }
+  const result = [...summaries.values()].sort((a, b) => {
+    const valueDelta = b.expectedValue - a.expectedValue;
+    return valueDelta !== 0 ? valueDelta : b.spendAtRisk - a.spendAtRisk;
+  });
+  return result;
+}
+
+function formatCurrency(value: number): string {
+  if (value === 0) { return NumericFormat.currency(0, 0); }
+  const result = value.toLocaleString('en-US', {
+    'currency': 'USD',
+    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
+    'style': 'currency'
+  });
+  return result;
 }
 
 const FIELD_MAP: SharedDataFilterFieldMapType<GapRowType> = {
@@ -169,9 +220,15 @@ function PocketGroupedGaps({ drilldownConfig, groupBy, lowSamplePocketIds, rows 
             <ul className='pl-3 divide-y divide-[var(--border-subtle)]'>
               {section.rows.map((row, i) => {return (
                 <li key={i} className='py-1 text-[var(--foreground-muted)]'>
-                  <span className='font-medium'><TermHint term={row.gap.signal}>{Humanize.label(row.gap.signal)}</TermHint></span>
-                  {': '}
-                  {row.gap.reason}
+                  <div className='flex min-w-0 items-start justify-between gap-2'>
+                    <span className='min-w-0'>
+                      <span className='font-medium'><TermHint term={row.gap.signal}>{Humanize.label(row.gap.signal)}</TermHint></span>
+                      {': '}
+                      {row.gap.reason}
+                    </span>
+                    <span className='type-value shrink-0 text-right'>{formatCurrency(row.gap.expectedValue ?? 0)}</span>
+                  </div>
+                  {row.gap.decisionUnlocked !== undefined && <div className='type-hint mt-0.5'>Unlocks: {row.gap.decisionUnlocked}</div>}
                 </li>
               );})}
             </ul>
@@ -223,13 +280,19 @@ function GenericGroupedGaps({ drilldownConfig, group, lowSamplePocketIds, rows, 
           <ul className='pl-3 divide-y divide-[var(--border-subtle)]'>
             {section.rows.map((row, i) => {return (
               <li key={i} className='py-1'>
-                <div className='flex items-center gap-2'>
-                  <span className='type-value font-semibold' title={row.gap.pocketId}>
-                    {row.pocket !== undefined ? PocketLabel.format(row.pocket) : row.gap.pocketId}
-                  </span>
-                  <LowSampleBadge lowSamplePocketIds={lowSamplePocketIds} pocketId={row.gap.pocketId} />
+                <div className='flex min-w-0 items-start justify-between gap-2'>
+                  <div className='min-w-0'>
+                    <div className='flex items-center gap-2'>
+                      <span className='type-value font-semibold truncate' title={row.gap.pocketId}>
+                        {row.pocket !== undefined ? PocketLabel.format(row.pocket) : row.gap.pocketId}
+                      </span>
+                      <LowSampleBadge lowSamplePocketIds={lowSamplePocketIds} pocketId={row.gap.pocketId} />
+                    </div>
+                    <div className='text-[var(--foreground-muted)]'>{row.gap.reason}</div>
+                    {row.gap.decisionUnlocked !== undefined && <div className='type-hint'>Unlocks: {row.gap.decisionUnlocked}</div>}
+                  </div>
+                  <span className='type-value shrink-0 text-right'>{formatCurrency(row.gap.expectedValue ?? 0)}</span>
                 </div>
-                <div className='text-[var(--foreground-muted)]'>{row.gap.reason}</div>
               </li>
             );})}
           </ul>
@@ -242,16 +305,41 @@ function GenericGroupedGaps({ drilldownConfig, group, lowSamplePocketIds, rows, 
 function exportRowOf(row: GapRowType): Record<string, unknown> {
   return {
     'country': row.pocket?.country ?? null,
+    'decisionUnlocked': row.gap.decisionUnlocked ?? null,
     'device': row.pocket?.device ?? null,
+    'expectedValue': row.gap.expectedValue ?? null,
     'pocketId': row.gap.pocketId,
     'reason': row.gap.reason,
     'signal': row.gap.signal,
     'source': row.pocket?.source ?? null,
+    'spendAtRisk': row.gap.spendAtRisk ?? null,
     'tier': row.pocket?.tier ?? null
   };
 }
 
-const EXPORT_COLUMNS = ['pocketId', 'signal', 'reason', 'tier', 'source', 'country', 'device'];
+function dataRequestPacketOf(
+  row: GapRowType,
+  drilldownConfig: DrillDownConfig.Type,
+  drilldownScope: Protocol.DrilldownScopeType | null,
+  groupBy: readonly string[]
+): string {
+  const result = DataRequestPacketBuilder.serialize(row.gap, row.pocket, drilldownConfig, drilldownScope, groupBy);
+  return result;
+}
+
+function exportPacketRowOf(
+  row: GapRowType,
+  drilldownConfig: DrillDownConfig.Type,
+  drilldownScope: Protocol.DrilldownScopeType | null,
+  groupBy: readonly string[]
+): Record<string, unknown> {
+  return {
+    ...exportRowOf(row),
+    'dataRequestPacket': dataRequestPacketOf(row, drilldownConfig, drilldownScope, groupBy)
+  };
+}
+
+const EXPORT_COLUMNS = ['pocketId', 'signal', 'reason', 'decisionUnlocked', 'expectedValue', 'spendAtRisk', 'tier', 'source', 'country', 'device', 'dataRequestPacket'];
 
 function GapsTableBody({ drilldownConfig, group, groupBy, lowSamplePocketIds, rows, sourceScope }: {
   readonly 'drilldownConfig': DrillDownConfig.Type;
@@ -278,6 +366,58 @@ function GapsTableBody({ drilldownConfig, group, groupBy, lowSamplePocketIds, ro
   );
 }
 
+function DataGapSurfaceLedger({ onSelect, summaries }: {
+  readonly 'onSelect': (signal: DataGap.SignalType) => void;
+  readonly 'summaries': readonly SurfaceGapSummaryType[];
+}): React.JSX.Element {
+  const top = summaries[0] ?? null;
+  return (
+    <PanelUtilityBox title="Upload / Connect Next">
+      {top !== null ? (
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 text-left whitespace-normal justify-start type-value hover:!text-[var(--primary)]"
+              onClick={() => { onSelect(top.signal); }}
+            >
+              {Humanize.label(top.signal)}
+            </Button>
+            <p className="type-hint">
+              Resolves {formatCurrency(top.expectedValue)} expected value and {formatCurrency(top.spendAtRisk)} spend at risk across {top.count.toLocaleString()} gaps.
+            </p>
+            {top.decisionUnlocked !== null && <p className="type-hint">Unlocks: {top.decisionUnlocked}</p>}
+          </div>
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {summaries.slice(0, 5).map((summary) => {
+              return (
+                <li key={summary.signal} className="py-1.5">
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0 text-left whitespace-normal justify-start type-label hover:!text-[var(--primary)]"
+                    onClick={() => { onSelect(summary.signal); }}
+                  >
+                    {Humanize.label(summary.signal)}
+                  </Button>
+                  <div className="mt-0.5 flex items-center justify-between gap-2 type-hint">
+                    <span>{summary.count.toLocaleString()} gaps</span>
+                    <span className="type-value">{formatCurrency(summary.expectedValue)}</span>
+                  </div>
+                  <div className="type-hint">{formatCurrency(summary.spendAtRisk)} spend at risk</div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : (
+        <span className="type-label">No missing data surfaces in scope.</span>
+      )}
+    </PanelUtilityBox>
+  );
+}
+
 function globalWarningProjection(warning: string): Protocol.DrilldownProjectionScopeType {
   return { 'field': GLOBAL_WARNING_FIELD, 'panel': 'data-gaps', 'values': [warning] };
 }
@@ -298,6 +438,7 @@ export function DataGapPanel(): React.JSX.Element {
   );
   const dispatch = useDispatch();
   const group = groupBy.find(isGroupKey) ?? null;
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
 
   const globalWarningRows = useMemo(() => {
     const rows = dataGlobalWarnings.map((warning, index): GlobalWarningRowType => { return { 'index': index, 'warning': warning }; });
@@ -321,19 +462,30 @@ export function DataGapPanel(): React.JSX.Element {
     return rows;
   }, [dataGaps, pockets]);
 
-  const scopeFilteredRows = DrilldownScope.apply(gapRows, drilldownScope, FIELD_MAP, (row) => { const result = row.gap.pocketId;
-    return result; });
+  const scopeFilteredRows = useMemo(() => {
+    const scoped = DrilldownScope.apply(gapRows, drilldownScope, FIELD_MAP, (row) => { const result = row.gap.pocketId;
+      return result; });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (row) => { return row.pocket; });
+    return result;
+  }, [drilldownScope, gapRows, windowedCells.cellIds]);
   const filteredRows = ProjectionDrilldown.applyProjection(scopeFilteredRows, drilldownScope, 'data-gaps', PROJECTION_ACCESSORS);
-  const sortedRows = filteredRows;
+  const sortedRows = DataSort.by(filteredRows, gapExpectedValue, 'desc');
+  const surfaceSummaries = surfaceGapSummaries(sortedRows);
+  const exportRows = sortedRows.map((row) => { const result = exportPacketRowOf(row, drilldownConfig, drilldownScope, groupBy);
+    return result; });
   const chartGaps = sortedRows.map((row) => { const result = row.gap;
     return result; });
-  const scopeFilteredPockets = DrilldownScope.apply(
-    [...pockets.values()],
-    drilldownScope,
-    POCKET_FIELD_MAP,
-    (pocket) => { const result = pocket.pocketId;
-      return result; }
-  );
+  const scopeFilteredPockets = useMemo(() => {
+    const scoped = DrilldownScope.apply(
+      [...pockets.values()],
+      drilldownScope,
+      POCKET_FIELD_MAP,
+      (pocket) => { const result = pocket.pocketId;
+        return result; }
+    );
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { return pocket; });
+    return result;
+  }, [drilldownScope, pockets, windowedCells.cellIds]);
 
   function handleSignalSelect(signal: DataGap.SignalType): void {
     const rows = scopeFilteredRows.filter((row) => { return row.gap.signal === signal; });
@@ -393,29 +545,32 @@ export function DataGapPanel(): React.JSX.Element {
   return (
     <BottomPanelLayout
       header={header}
-      filterBar={hasRawGaps ? <DataExportButton rows={sortedRows.map(exportRowOf)} columns={EXPORT_COLUMNS} filenameBase='data-gaps' /> : undefined}
+      filterBar={hasRawGaps ? <DataExportButton rows={exportRows} columns={EXPORT_COLUMNS} filenameBase='data-gaps' /> : undefined}
       utility={
-        <PanelUtilityBox title="Surface Warnings">
-          {visibleGlobalWarningRows.length > 0 ? (
-            <ul className='divide-y divide-[var(--border-subtle)]'>
-              {visibleGlobalWarningRows.map((row) => {return (
-                <li key={row.index} className='py-1.5 text-[12px] text-[var(--foreground-muted)] flex items-start gap-2'>
-                  <span className='text-[var(--severity-medium)] shrink-0'>⚠</span>
-                  <Button
-                    type='button'
-                    variant='link'
-                    className='h-auto p-0 text-left whitespace-normal justify-start text-[12px] text-[var(--foreground-muted)] hover:!text-[var(--primary)]'
-                    onClick={() => { handleGlobalWarningSelect(row.warning); }}
-                  >
-                    {row.warning}
-                  </Button>
-                </li>
-              );})}
-            </ul>
-          ) : (
-            <span className='type-label'>None.</span>
-          )}
-        </PanelUtilityBox>
+        <div className="flex flex-col gap-3">
+          <DataGapSurfaceLedger summaries={surfaceSummaries} onSelect={handleSignalSelect} />
+          <PanelUtilityBox title="Surface Warnings">
+            {visibleGlobalWarningRows.length > 0 ? (
+              <ul className='divide-y divide-[var(--border-subtle)]'>
+                {visibleGlobalWarningRows.map((row) => {return (
+                  <li key={row.index} className='py-1.5 text-[12px] text-[var(--foreground-muted)] flex items-start gap-2'>
+                    <span className='text-[var(--severity-medium)] shrink-0'>⚠</span>
+                    <Button
+                      type='button'
+                      variant='link'
+                      className='h-auto p-0 text-left whitespace-normal justify-start text-[12px] text-[var(--foreground-muted)] hover:!text-[var(--primary)]'
+                      onClick={() => { handleGlobalWarningSelect(row.warning); }}
+                    >
+                      {row.warning}
+                    </Button>
+                  </li>
+                );})}
+              </ul>
+            ) : (
+              <span className='type-label'>None.</span>
+            )}
+          </PanelUtilityBox>
+        </div>
       }
       table={
         hasRawGaps ? (

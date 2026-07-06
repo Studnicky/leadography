@@ -83,6 +83,15 @@ function dateMsOf(value: unknown): number | null {
   return Number.isFinite(numeric) ? numeric : null;
 }
 
+function sourceRowEvidenceOf(record: Record<string, unknown>): GeoSegmentMetrics.SourceRowEvidenceType | null {
+  const sourceFileId = typeof record['sourceFileId'] === 'string' ? record['sourceFileId'] : null;
+  const sourceRowNumber = typeof record['sourceRowNumber'] === 'number' ? record['sourceRowNumber'] : null;
+  if (sourceFileId === null || sourceRowNumber === null) {
+    return null;
+  }
+  return { 'sourceFileId': sourceFileId, 'sourceRowNumber': sourceRowNumber };
+}
+
 // ── StateAccessor structural type (StateAccessorInterface is not re-exported) ──
 
 type StateAccessorType = {
@@ -272,6 +281,16 @@ export class SegmentFoldGather extends GatherStrategy {
             SegmentFoldGather.setStateValue(state, accessor, 'dateWindow', window);
           }
         }
+        const sourceRow = sourceRowEvidenceOf(canonicalRecord);
+        if (
+          sourceRow !== null
+          && bucket.sourceRows.length < SAMPLE_IRI_CAP
+          && !bucket.sourceRows.some((existing) => {
+            return existing.sourceFileId === sourceRow.sourceFileId && existing.sourceRowNumber === sourceRow.sourceRowNumber;
+          })
+        ) {
+          bucket.sourceRows.push(sourceRow);
+        }
         const rawRing = accessor.get(state, 'sampleRecords');
         const ring: GeoSegmentMetrics.SampleRecordsType = Array.isArray(rawRing)
           ? rawRing as GeoSegmentMetrics.SampleRecordsType
@@ -380,6 +399,7 @@ export class SegmentFoldGather extends GatherStrategy {
       },
       'platforms': [],
       'sampleIris': [],
+      'sourceRows': [],
       'updatedAt': 0
     };
   }

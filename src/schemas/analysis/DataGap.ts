@@ -48,9 +48,24 @@ export namespace DataGap {
         'minLength': 1,
         'type': 'string'
       },
+      'decisionUnlocked': {
+        'description': 'Plain-language budget decision that becomes possible when this missing signal is resolved.',
+        'minLength': 1,
+        'type': 'string'
+      },
+      'expectedValue': {
+        'description': 'Estimated dollar value of resolving this data gap for the affected pocket, derived from exposed spend/revenue/payout and pocket confidence. Zero means the current upload does not contain enough money exposure to estimate value.',
+        'minimum': 0,
+        'type': 'number'
+      },
       'signal': {
         'description': 'The specific quality signal that is missing. One of the seven dimensions in the composite score: "cadence" (click-delivery regularity), "contamination" (fraud and rejection rate), "delayedValue" (approval latency penalty), "monetization" (ROAS or CPL stability), "platformTruth" (platform vs postback agreement), "suppression" (unsubscribe and complaint rate), or "validity" (contact deliverability × approval rate).',
         'enum': _SIGNAL
+      },
+      'spendAtRisk': {
+        'description': 'Ad spend currently blocked from a confident cut/scale/test decision by this missing signal.',
+        'minimum': 0,
+        'type': 'number'
       }
     },
     'required': ['pocketId', 'reason', 'signal'],

@@ -6,11 +6,11 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { GraphQuery } from '../../orchestration/GraphQuery.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { PocketLayerSelection } from '../map/PocketLayerSelection.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
-import { useQueryClient } from '../react/useQueryClient.js';
 import { GraphViewCache } from '../stage/GraphViewCache.js';
 import { useStageController } from '../stage/useStageController.js';
 import { CosmosController } from './CosmosController.js';
@@ -74,10 +74,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
       return result; },
     [drilldownConfig, groupBy]
   );
-  const activeDateWindow = useMemo(
-    () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
-    [drilldownConfig]
-  );
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
   const graphFilterSignature = useMemo(
     () => { const result = `${DrilldownScope.signature(graphDrilldownScope)}:${JSON.stringify(graphDrilldownConfig)}`;
       return result; },
@@ -91,24 +88,6 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   graphDrilldownScopeRef.current = graphDrilldownScope;
   const groupByRef = useRef(groupBy);
   groupByRef.current = groupBy;
-  const queryClient = useQueryClient();
-  const queryClientRef = useRef(queryClient);
-  queryClientRef.current = queryClient;
-  const [windowedDensities, setWindowedDensities] = useState<Protocol.WindowedPocketDensityType[] | null>(null);
-  useEffect(() => {
-    if (activeDateWindow.start === null || activeDateWindow.end === null) {
-      setWindowedDensities(null);
-      return undefined;
-    }
-    const start = activeDateWindow.start;
-    const end = activeDateWindow.end;
-    const timer = setTimeout(() => {
-      queryClientRef.current.windowedPockets({ 'end': end, 'start': start })
-        .then((result) => { setWindowedDensities(result.densities); })
-        .catch(() => { /* keep the last-known graph windowed pockets on error */ });
-    }, 400);
-    return () => { clearTimeout(timer); };
-  }, [activeDateWindow]);
   const stageController = useStageController();
   const isLockedRef = useRef(false);
   isLockedRef.current = isLocked;
@@ -144,14 +123,13 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   const pockets = useMemo(
     () => {
       const scopeFiltered = PocketLayerSelection.apply(Array.from(pocketsMap.values()), drilldownScope);
-      if (windowedDensities === null) {
+      if (windowedCells.cellIds === null) {
         return scopeFiltered;
       }
-      const activePocketIds = new Set(windowedDensities.map((pocket) => { return pocket.pocketId; }));
-      const result = scopeFiltered.filter((pocket) => { return activePocketIds.has(pocket.pocketId); });
+      const result = scopeFiltered.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
       return result;
     },
-    [drilldownScope, pocketsMap, windowedDensities]
+    [drilldownScope, pocketsMap, windowedCells.cellIds]
   );
 
   const graphArgs = (entityIri: string, depth: number): Omit<Protocol.GraphQueryMsgType, 'queryId' | 'type'> => {

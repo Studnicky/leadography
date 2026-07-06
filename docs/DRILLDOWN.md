@@ -708,8 +708,8 @@ remove the ambiguity; this requires a coordinated worker + FSM + map change.
 date filters in `drilldownConfig.filter` plus date grouping through `granularity.date`.
 The map date-range control uses the discovered date-property bounds from the active
 drilldown payload and applies its range as a drilldown date filter. Map density and
-record overlays read `AppState.dateWindow` as a projection of the active drilldown
-config/result; they do not maintain an independent temporal filter.
+record overlays read `drilldownScope` as a projection of the active drilldown config/result;
+they do not maintain an independent temporal filter.
 
 ### [DD-11] Default grouping source
 

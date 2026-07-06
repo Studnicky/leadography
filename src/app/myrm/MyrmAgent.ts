@@ -24,7 +24,9 @@ import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { MyrmMemoryType } from '../../myrm/MyrmMemoryType.js';
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
@@ -38,6 +40,7 @@ import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { MyrmCapabilityExecutor } from './MyrmCapabilityExecutor.js';
 import { MyrmIntentRouter } from './MyrmIntentRouter.js';
+import { MyrmScopedPockets } from './MyrmScopedPockets.js';
 import { MyrmState } from './MyrmState.js';
 import { MyrmStepNode } from './MyrmStepNode.js';
 import { PocketNav } from './PocketNav.js';
@@ -46,6 +49,7 @@ type RunInputType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
+  readonly 'dataGaps': ReadonlyMap<string, readonly DataGap.Type[]>;
   readonly 'drilldownConfig': DrillDownConfig.Type;
   readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
   readonly 'groupBy': readonly string[];
@@ -55,6 +59,8 @@ type RunInputType = {
   readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
   readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
+  readonly 'profitActionWorkflow': ReadonlyMap<string, ProfitActionWorkflowEntryType>;
+  readonly 'profitActionWorkflowAudit': readonly ProfitActionWorkflowAuditEntryType[];
   readonly 'question': string;
 };
 
@@ -107,8 +113,7 @@ function successfulConfigActionAnswer(events: readonly AppEventType[]): string |
  * Before falling through to raw semantic search (embedding similarity over
  * ingested record text — which has no way to answer aggregate or ranking
  * questions like "best", "worst", or "most profitable"), MyrmIntentRouter
- * checks the question against common business-question shapes a media
- * buyer/seller/advertiser/publisher would ask and answers them directly from
+ * executes any vector-selected local business capability directly from
  * already-computed pocket/anomaly data. Only a genuinely open-ended question
  * falls through to the semantic search below.
  *
@@ -123,6 +128,7 @@ async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClie
   if (state.pockets.length === 0) {
     return 'No data loaded yet.';
   }
+  const scopedPockets = MyrmScopedPockets.list(state);
   const configActionAnswer = successfulConfigActionAnswer(state.emittedEvents);
   if (configActionAnswer !== null) {
     return configActionAnswer;
@@ -143,19 +149,23 @@ async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClie
   } catch {
     return `I couldn't find anything relevant to that in your data. ${reason}`;
   }
+  if (state.drilldownScope !== null) {
+    const scopedPocketIds = new Set(scopedPockets.map((pocket) => { return pocket.pocketId; }));
+    hits = hits.filter((hit) => { return hit.pocketId === undefined || scopedPocketIds.has(hit.pocketId); });
+  }
 
   if (hits.length === 0) {
     return `I couldn't find anything relevant to that in your data. ${reason}`;
   }
 
   const topHitPocket = hits[0]!.pocketId !== undefined
-    ? state.pockets.find(p => { return p.pocketId === hits[0]!.pocketId; })
+    ? scopedPockets.find(p => { return p.pocketId === hits[0]!.pocketId; })
     : undefined;
   if (topHitPocket !== undefined) {
     state.emittedEvents.push(...PocketNav.events(topHitPocket, state.drilldownConfig, state.groupBy));
   }
 
-  return `Here's what I found:\n${SemanticHits.format(hits, state.pockets)}\n\n${reason}`;
+  return `Here's what I found:\n${SemanticHits.format(hits, scopedPockets)}\n\n${reason}`;
 }
 
 async function classifySkills(state: MyrmState, queryClient: WorkerQueryClient): Promise<void> {
@@ -171,7 +181,7 @@ async function classifySkills(state: MyrmState, queryClient: WorkerQueryClient):
     }, 2_500);
     const capabilityNames = MyrmSkillIndex.normalizeCapabilityNames(result.capabilityNames);
     if (capabilityNames.length === 0) {
-      state.skillClassification = MyrmSkillIndex.classifyLexical(state.question, { 'context': context });
+      state.skillClassification = MyrmSkillIndex.emptyClassification(context);
       return;
     }
     state.skillClassification = {
@@ -180,14 +190,13 @@ async function classifySkills(state: MyrmState, queryClient: WorkerQueryClient):
         return {
           'capabilityName': hit.capabilityName,
           'cosineScore': hit.cosineScore,
-          'lexicalScore': hit.lexicalScore,
           'score': hit.score
         };
       }),
       'method': result.method
     };
   } catch {
-    state.skillClassification = MyrmSkillIndex.classifyLexical(state.question, { 'context': context });
+    state.skillClassification = MyrmSkillIndex.emptyClassification(context);
   }
 }
 
@@ -254,12 +263,15 @@ export class MyrmAgent {
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'dataGaps': new Map(),
         'drilldownConfig': DrillDownConfig.DEFAULT,
         'drilldownScope': null,
         'groupBy': [],
         'pendingSchemaMapping': new Map(),
         'pendingSourceConfirm': new Map(),
         'pockets': [],
+        'profitActionWorkflow': new Map(),
+        'profitActionWorkflowAudit': [],
         'question': ''
       });
       return result;

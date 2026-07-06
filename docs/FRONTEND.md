@@ -61,9 +61,9 @@ and LLM schemas carry `description`/`examples`.
   `MyrmStep`: thought → action → observe) over `MyrmCapabilities` (14 query
   capabilities and 26 command capabilities) mapped to `AppEvents` via `MyrmActions`
   and dispatched through the runtime. Visual answers are part of the command contract:
-  `show-insight`/`show-search` open Insights, `run-experiment` writes an
-  Experiments drilldown projection and opens Experiments,
-  `open-drilldown` opens Drilldown, and deterministic routes open Pockets, Rejects,
+  `show-insight`/`show-search` open Enrichments, `run-experiment` writes an
+  experiment enrichment drilldown projection and opens Enrichments,
+  `open-drilldown` updates the left-rail drilldown state, and deterministic routes open Pockets, Rejects,
   Data Gaps, or Anomalies based on the question. The agent reads worker data via
   `WorkerQueryClient` (exposed by `AppRuntime`) and resolves its LLM from `LlmProvider`,
   degrading to deterministic ranking, anomaly, data-quality, data-gap, lead-volume,
@@ -146,10 +146,10 @@ narratives with a deterministic fallback when no LLM is available. It fires on e
 load via `AppRuntime` (output surfaced in `EvidenceView`) and on `explain-pocket` via
 `MyrmCapabilityExecutor` (output surfaced in Myrm chat).
 
-### Experiments panel (delivered)
+### Experiment enrichments (delivered)
 
 `HoldoutSuggester`, `CreativeAngleCorrelator`, and `LandingPageDiff`
-(`src/experiments/`) back `ExperimentsPanel` (wired as the `experiments` bottom tab).
+(`src/experiments/`) back `ExperimentsPanel` inside the Enrichments bottom tab.
 Dispatches `RUN_EXPERIMENT` events; reads `experimentResult` and `experimentPending`
 from state. Myrm `run-experiment` command capability triggers the panel. The panel
 renders analysis-specific charts: holdout confidence vs. expected-information-gain

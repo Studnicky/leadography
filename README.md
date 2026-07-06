@@ -113,7 +113,7 @@ The build uses `base: './'` (relative) so asset paths work whether the site is s
 2. Confirm detected sources and schema mappings when prompted.
 3. Use the left rail to tune demo generation, ingestion settings, and drilldown filters.
 4. Read the map by pocket tier: scale, watchlist, uncertain, and poison.
-5. Use the bottom drawer for Pockets, Drilldown, Insights, Rejects, Data Gaps, Anomalies, Experiments, and Tuning.
+5. Use the bottom drawer for Pockets, Enrichments, Rejects, Data Gaps, Anomalies, and Tuning.
 6. Keep Drilldown as the shared control plane. Reset, export, filters, groups, sort, map clicks, chart selections, graph selections, and Myrm commands all operate on the same scoped report.
 7. Ask Myrm questions about the loaded data. Myrm can navigate tabs, explain pockets, run insights, apply non-destructive configuration changes, and narrate projection lifecycle events.
 8. Use **Clear data** when you want to wipe the current local browser session.

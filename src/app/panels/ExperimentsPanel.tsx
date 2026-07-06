@@ -1,7 +1,7 @@
 /**
- * ExperimentsPanel — on-demand experiment analysis.
+ * ExperimentsPanel — enrichment-emitted experiment analysis.
  *
- * Provides three analyses over the current fold/records:
+ * Displays three analyses over the current fold/records:
  *   - Holdout suggestions: pockets that warrant a retest due to ambiguous signal.
  *   - Creative correlation: per-dimension signal performance ranking.
  *   - Landing page diff: before/after approval-rate shift across landing pages,
@@ -13,11 +13,8 @@
  * stacking a duplicate below it. History itself is FSM state, not component
  * state, so it survives this panel unmounting/remounting.
  *
- * A deep-link CTA in EvidenceView/DrilldownPanel ("Run holdout test" / "Compare
- * landing pages") can set state.experimentPreselectPocketId before navigating
- * here; this panel captures it once into local highlight state (so it survives
- * the FSM clearing it right after) and highlights/scrolls to that pocket's row
- * in the Holdout Suggestions table, if present.
+ * Deep-link CTAs can select a pocket for the next experiment enrichment
+ * readout and highlight its row when present.
  *
  * Each analysis's rows render in a bounded, "show more"-paginated window
  * (ExperimentsWindow) rather than all at once — Holdout Suggestions alone can
@@ -35,8 +32,11 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
+import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataSort } from '../lib/DataSort.js';
 import { NumericFormat } from '../lib/NumericFormat.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
+import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -75,6 +75,15 @@ function _percentCell(value: null | number | string): string {
   return typeof value === 'number' ? NumericFormat.percent(value) : '—';
 }
 
+function _currencyCell(value: null | number | string): string {
+  if (typeof value !== 'number') { return '—'; }
+  return value.toLocaleString('en-US', {
+    'currency': 'USD',
+    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
+    'style': 'currency'
+  });
+}
+
 function _enumCell(value: null | number | string): string {
   return typeof value === 'string' ? Humanize.label(value) : '—';
 }
@@ -102,7 +111,15 @@ const _COLUMN_SPECS: Record<Protocol.ExperimentAnalysisType, readonly Experiment
     { 'format': _percentCell, 'key': 'currentScore', 'label': 'Score', 'widthClass': 'w-16' },
     { 'format': _percentCell, 'key': 'currentConfidence', 'label': 'Confidence', 'widthClass': 'w-20' },
     { 'format': _percentCell, 'key': 'expectedInformationGain', 'label': 'Info Gain', 'widthClass': 'w-20' },
+    { 'format': _currencyCell, 'key': 'expectedDollarImpact', 'label': 'Dollar Impact', 'widthClass': 'w-24' },
+    { 'key': 'priorityScore', 'label': 'Priority', 'widthClass': 'w-20' },
+    { 'format': _percentCell, 'key': 'estimatedPower', 'label': 'Power', 'widthClass': 'w-16' },
+    { 'format': _enumCell, 'key': 'powerReadiness', 'label': 'Readiness', 'widthClass': 'w-24' },
+    { 'key': 'recommendedSampleSize', 'label': 'Target N', 'widthClass': 'w-20' },
+    { 'key': 'sampleShortfall', 'label': 'N Gap', 'widthClass': 'w-20' },
+    { 'format': _percentCell, 'key': 'minimumDetectableEffect', 'label': 'MDE', 'widthClass': 'w-16' },
     { 'format': _enumCell, 'key': 'holdoutDimension', 'label': 'Dimension', 'widthClass': 'w-24' },
+    { 'key': 'geoTestDesign', 'label': 'Geo Test', 'widthClass': 'w-72' },
     { 'key': 'rationale', 'label': 'Rationale', 'widthClass': 'w-72' }
   ],
   'landing': [
@@ -128,8 +145,10 @@ function _cellDisplay(col: ExperimentColumnSpecType, val: null | number | string
  * rationale) sorts lexicographically as a string. */
 const _NUMERIC_SORT_FIELDS: ReadonlySet<string> = new Set([
   'afterApprovedLeadRate', 'afterSampleSize', 'beforeApprovedLeadRate', 'beforeSampleSize',
-  'currentConfidence', 'currentScore', 'deltaApprovedLeadRate', 'expectedInformationGain',
-  'lift', 'magnitude', 'rank', 'sampleSize', 'signalMean'
+  'currentConfidence', 'currentScore', 'deltaApprovedLeadRate', 'estimatedPower',
+  'expectedInformationGain', 'expectedDollarImpact', 'lift', 'magnitude',
+  'minimumDetectableEffect', 'priorityScore', 'rank', 'recommendedSampleSize',
+  'sampleShortfall', 'sampleSize', 'signalMean'
 ]);
 
 function _sortValueOf(row: Protocol.ExperimentRowType, key: string): number | string {
@@ -229,7 +248,13 @@ function experimentProjectionAccessors(
       return result; },
     'dimensionValue': (row) => { const result = _projectionValueOf(row, 'dimensionValue');
       return result; },
+    'estimatedPower': (row) => { const result = _projectionValueOf(row, 'estimatedPower');
+      return result; },
     'expectedInformationGain': (row) => { const result = _projectionValueOf(row, 'expectedInformationGain');
+      return result; },
+    'expectedDollarImpact': (row) => { const result = _projectionValueOf(row, 'expectedDollarImpact');
+      return result; },
+    'geoTestDesign': (row) => { const result = _projectionValueOf(row, 'geoTestDesign');
       return result; },
     'holdoutDimension': (row) => { const result = _projectionValueOf(row, 'holdoutDimension');
       return result; },
@@ -239,11 +264,21 @@ function experimentProjectionAccessors(
       return result; },
     'magnitude': (row) => { const result = _projectionValueOf(row, 'magnitude');
       return result; },
+    'minimumDetectableEffect': (row) => { const result = _projectionValueOf(row, 'minimumDetectableEffect');
+      return result; },
     'pocketId': (row) => { const result = _projectionValueOf(row, 'pocketId');
+      return result; },
+    'powerReadiness': (row) => { const result = _projectionValueOf(row, 'powerReadiness');
+      return result; },
+    'priorityScore': (row) => { const result = _projectionValueOf(row, 'priorityScore');
       return result; },
     'rank': (row) => { const result = _projectionValueOf(row, 'rank');
       return result; },
+    'recommendedSampleSize': (row) => { const result = _projectionValueOf(row, 'recommendedSampleSize');
+      return result; },
     'sampleSize': (row) => { const result = _projectionValueOf(row, 'sampleSize');
+      return result; },
+    'sampleShortfall': (row) => { const result = _projectionValueOf(row, 'sampleShortfall');
       return result; },
     'shiftDirection': (row) => { const result = _projectionValueOf(row, 'shiftDirection');
       return result; },
@@ -254,6 +289,68 @@ function experimentProjectionAccessors(
     'suggestionCategory': (row) => { const result = _projectionValueOf(row, 'suggestionCategory');
       return result; }
   };
+}
+
+function experimentDiscoveryGraphPaths(pocket: Protocol.GeoSegmentMetricsType | undefined): string[] {
+  if (pocket === undefined) { return []; }
+  return [...ProfitGraphPaths.forPocket(pocket)];
+}
+
+function experimentMetricTable(row: Protocol.ExperimentRowType, pocket: Protocol.GeoSegmentMetricsType | undefined): readonly Record<string, number | string | null>[] {
+  const metrics = pocket?.profitMetrics;
+  return [
+    { 'metric': 'expectedInformationGain', 'value': typeof row['expectedInformationGain'] === 'number' ? row['expectedInformationGain'] : null },
+    { 'metric': 'expectedDollarImpact', 'value': typeof row['expectedDollarImpact'] === 'number' ? row['expectedDollarImpact'] : null },
+    { 'metric': 'priorityScore', 'value': typeof row['priorityScore'] === 'number' ? row['priorityScore'] : null },
+    { 'metric': 'estimatedPower', 'value': typeof row['estimatedPower'] === 'number' ? row['estimatedPower'] : null },
+    { 'metric': 'recommendedSampleSize', 'value': typeof row['recommendedSampleSize'] === 'number' ? row['recommendedSampleSize'] : null },
+    { 'metric': 'sampleShortfall', 'value': typeof row['sampleShortfall'] === 'number' ? row['sampleShortfall'] : null },
+    { 'metric': 'spend', 'value': metrics?.spend ?? null },
+    { 'metric': 'margin', 'value': metrics?.margin ?? null },
+    { 'metric': 'truthGapRate', 'value': metrics?.truthGapRate ?? null },
+    { 'metric': 'rejectionRate', 'value': metrics?.rejectionRate ?? null }
+  ];
+}
+
+function experimentExportPacket(
+  analysis: Protocol.ExperimentAnalysisType,
+  row: Protocol.ExperimentRowType,
+  drilldownConfig: DrillDownConfig.Type,
+  drilldownScope: Protocol.DrilldownScopeType | null,
+  groupBy: readonly string[],
+  pockets: ReadonlyMap<string, Protocol.GeoSegmentMetricsType>
+): string | null {
+  if (analysis !== 'holdout') { return null; }
+  const pocketId = experimentPocketIdOf(row);
+  const pocket = pocketId === null ? undefined : pockets.get(pocketId);
+  const action = pocket === undefined ? null : ProfitActions.of(pocket);
+  const result = JSON.stringify({
+    'analysis': analysis,
+    'campaignIds': pocket?.campaignIds ?? [],
+    'drilldownConfig': drilldownConfig,
+    'drilldownScope': drilldownScope,
+    'expectedImpact': action?.expectedImpact ?? null,
+    'graphPaths': experimentDiscoveryGraphPaths(pocket),
+    'groupBy': groupBy,
+    'metricTable': experimentMetricTable(row, pocket),
+    'packetType': 'experimentPacket',
+    'pocketId': pocketId,
+    'profitAction': action,
+    'profitDiscovery': pocket?.profitDiscovery ?? null,
+    'profitMetrics': pocket?.profitMetrics ?? null,
+    'recommendation': row,
+    'rowEvidence': {
+      'campaignIds': pocket?.campaignIds ?? [],
+      'sampleIris': pocket?.sampleIris ?? [],
+      'sourceRows': pocket?.sourceRows ?? []
+    },
+    'sampleIris': pocket?.sampleIris ?? [],
+    'sourceRows': pocket?.sourceRows ?? [],
+    'summaryRecommendation': pocket === undefined
+      ? null
+      : `Refresh ${analysis} for ${PocketLabel.format(pocket)} (${pocket.pocketId}) before moving budget.`
+  });
+  return result;
 }
 
 function isProjectionColumn(key: string): boolean {
@@ -335,6 +432,21 @@ function _AnalysisSection({ analysis, drilldownConfig, drilldownScope, groupBy, 
   const columnKeys = useMemo(() => { const result = columns.map((c) => { const key = c.key;
     return key; });
   return result; }, [columns]);
+  const exportColumns = useMemo(() => {
+    const result = analysis === 'holdout' ? [...columnKeys, 'experimentPacket'] : columnKeys;
+    return result;
+  }, [analysis, columnKeys]);
+  const exportRows = useMemo(() => {
+    const result = sortedRows.map((row): Record<string, unknown> => {
+      const packet = experimentExportPacket(analysis, row, drilldownConfig, drilldownScope, groupBy, pockets);
+      if (packet === null) { return row; }
+      return {
+        ...row,
+        'experimentPacket': packet
+      };
+    });
+    return result;
+  }, [analysis, drilldownConfig, drilldownScope, groupBy, pockets, sortedRows]);
 
   const hasMore = visibleCount < sortedRows.length;
 
@@ -390,8 +502,8 @@ function _AnalysisSection({ analysis, drilldownConfig, drilldownScope, groupBy, 
         <>
           <div className='flex items-center justify-end gap-3 mb-2'>
             <DataExportButton
-              rows={sortedRows}
-              columns={columnKeys}
+              rows={exportRows}
+              columns={exportColumns}
               filenameBase={`experiments-${analysis}`}
             />
           </div>
@@ -513,21 +625,17 @@ export function ExperimentsPanel(): React.JSX.Element {
     shallowEqual
   );
   const dispatch = useDispatch();
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
 
   /** Hides the results section locally without touching the shared FSM history. */
   const [dismissed, setDismissed] = useState(false);
-  /** Captured once from experimentPreselectPocketId, then held locally so the
-   * highlight survives the FSM-side value being cleared right after capture. */
   const [highlightPocketId, setHighlightPocketId] = useState<string | null>(null);
 
   useEffect(() => {
     if (experimentPreselectPocketId !== null) {
       setHighlightPocketId(experimentPreselectPocketId);
       setDismissed(false);
-      // Consume-and-clear: re-dispatching with no preselectPocketId clears it
-      // FSM-side without navigating away, so a later plain visit to Experiments
-      // never inherits a stale highlight from this one.
-      dispatch({ 'tab': 'experiments', 'type': 'SET_BOTTOM_TAB' });
+      dispatch({ 'type': 'CLEAR_EXPERIMENT_PRESELECT' });
     }
   }, [experimentPreselectPocketId, dispatch]);
 
@@ -549,11 +657,15 @@ export function ExperimentsPanel(): React.JSX.Element {
         const pocketId = row['pocketId'];
         return typeof pocketId === 'string' ? pocketId : null;
       });
-      const projected = ProjectionDrilldown.applyProjection(filtered, drilldownScope, 'experiments', experimentProjectionAccessors(analysis));
+      const windowed = applyDrilldownWindowedCells(filtered, windowedCells.cellIds, (row) => {
+        const pocketId = row['pocketId'];
+        return typeof pocketId === 'string' ? pockets.get(pocketId) : undefined;
+      });
+      const projected = ProjectionDrilldown.applyProjection(windowed, drilldownScope, 'experiments', experimentProjectionAccessors(analysis));
       map.set(analysis, projected);
     }
     return map;
-  }, [drilldownScope, latestByAnalysis, pockets]);
+  }, [drilldownScope, latestByAnalysis, pockets, windowedCells.cellIds]);
 
   function runAnalysisProjection(
     analysis: Protocol.ExperimentAnalysisType,
@@ -591,7 +703,7 @@ export function ExperimentsPanel(): React.JSX.Element {
     });
   }
 
-  function runExperiment(analysis: Protocol.ExperimentAnalysisType): void {
+  function refreshExperiment(analysis: Protocol.ExperimentAnalysisType): void {
     setDismissed(false);
     ProjectionDrilldown.runFilter({
       'config': drilldownConfig,
@@ -630,7 +742,7 @@ export function ExperimentsPanel(): React.JSX.Element {
 
   return (
     <BottomPanelLayout
-      header={<h2 className='type-section'>Experiments</h2>}
+      header={<h2 className='type-section'>Experiment Enrichments</h2>}
       utility={
         <div className='flex flex-col gap-2'>
           {ANALYSIS_ORDER.map((analysis) => {
@@ -641,10 +753,10 @@ export function ExperimentsPanel(): React.JSX.Element {
                 variant='outline'
                 size='sm'
                 disabled={experimentPending !== null}
-                onClick={() => { runExperiment(analysis); }}
+                onClick={() => { refreshExperiment(analysis); }}
                 className='h-auto w-full type-label px-2 py-1 rounded border border-[var(--border)] hover:!text-[var(--foreground)] disabled:opacity-40 transition-colors'
               >
-                Run {ExperimentAnalysisVocab.label(analysis)}
+                Refresh {ExperimentAnalysisVocab.label(analysis)}
               </Button>
             );
           })}
@@ -689,7 +801,7 @@ export function ExperimentsPanel(): React.JSX.Element {
           </div>
         ) : (
           <div className='flex items-center justify-center h-full text-[var(--foreground-muted)] text-[13px]'>
-            <p>Run an analysis from the left to see results.</p>
+            <p>Experiment enrichments appear here when data is ready.</p>
           </div>
         )
       }

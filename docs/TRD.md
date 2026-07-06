@@ -46,7 +46,7 @@ For implementation decisions, in order:
 3. `@studnicky/json-tology` for canonical schemas, validation, and coercion
 4. **quadrascope** `Geohash.encode` / `H3.encode` (ported) internals for pocket bucketing
 5. **shortslop** stimulus math (ported) for traffic-quality scoring
-6. **leftovers** drilldown modules for immediate left-rail controls and bottom-drawer grouped readouts
+6. **leftovers** drilldown modules for immediate left-rail controls and grouped readouts
 7. **squashage** induction for unknown-CSV schema proposal
 8. `TieredGraphStore` for join-edge storage (local `src/graph/` implementation; `@noocodec/bot-graph` is unpublished and not a dependency)
 9. **worldmonitor** for map-UI interaction patterns only (AGPL — visual reference,

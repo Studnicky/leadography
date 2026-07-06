@@ -1,8 +1,7 @@
 /**
  * ExperimentAnalysisVocab — canonical human-readable label for each
- * experiment analysis type, shared between ExperimentsPanel (its run
- * buttons) and MyrmPanel (its live-status line for an in-flight run) so
- * both name a run identically.
+ * experiment enrichment type, shared between ExperimentsPanel and MyrmPanel
+ * so status and refresh actions use the same names.
  *
  * @module
  */
@@ -25,7 +24,7 @@ const MAP: ReadonlyMap<Protocol.ExperimentAnalysisType, Omit<ExperimentAnalysisE
     'meaning': 'Find creative variants correlated with pocket quality.'
   }],
   ['holdout', {
-    'action': 'Run holdout test',
+    'action': 'Refresh holdout enrichment',
     'label': 'Holdout Suggestions',
     'meaning': 'Suggest pockets to pause or isolate for validation.'
   }],

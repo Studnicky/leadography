@@ -10,8 +10,8 @@
  *     enrich-chain → score-record. No RDF quad projection, no graph IO,
  *     no SPARQL. Zero graph writes on the hot path.
  *   - full (`graph: true`, default): adds project-quads, project-enrichment,
- *     graphio-chain for backward-compatible graph population (used by tests
- *     and the deferred graphio stage in Wave 2).
+ *     and graphio-chain for graph population in validation and deferred
+ *     graphio enrichment.
  *
  * Scatter-rows: both variants (load-only and full/graphio) use a reservoir-batched
  * scatter (capacity = batchSize, grouped by `type` field) with adaptive concurrency
@@ -411,8 +411,8 @@ export class IngestDag {
    * @param services - Resolved DagServices (geo, time, adapters, scoring, etc.)
    * @param opts.graph - When `false`, the normalize-record body skips RDF quad
    *   projection and the graphio chain — the load path is pure stream → enrich
-   *   → bounded fold with no graph writes or SPARQL. Defaults to `true` for
-   *   backward compatibility (used by tests and the Wave 2 graphio stage).
+   *   → bounded fold with no graph writes or SPARQL. The default full path also
+   *   builds graph state for validation and deferred graphio enrichment.
    * @param opts.stageConfig - Pre-resolved adaptive knobs (concurrency,
    *   batchSize, recordClamp). Derived from `StageConfig.resolve()` when absent.
    * @param opts.llmClient - Live LLM client for `ModelDetectClassifyNode`.

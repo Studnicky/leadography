@@ -170,6 +170,16 @@ class WorkerMsgToEvent {
     if (msg.type === 'myrm:context') {
       return { 'turns': msg.turns, 'type': 'MYRM_CONTEXT' };
     }
+    if (msg.type === 'persistence:status') {
+      return {
+        'expiresAt': msg.expiresAt,
+        'message': msg.message,
+        'savedAt': msg.savedAt,
+        'stateVersion': msg.stateVersion,
+        'status': msg.status,
+        'type': 'PERSISTENCE_STATUS'
+      };
+    }
     return null;
   }
 }
@@ -180,12 +190,16 @@ export class AppRuntime {
   private readonly _interpreter: EffectInterpreter<AppStateType, AppEventType, AppEffectType>;
   private readonly _queryClient: WorkerQueryClient;
   private readonly _worker: WorkerClient;
+  private _connectorTimer: ReturnType<typeof globalThis.setTimeout> | null;
+  private _connectorTimerSignature: string | null;
   private _drilldownSignature: string | null;
   private _stateUnsubscribe: (() => void) | null;
   private _started: boolean;
 
   constructor() {
     this._started = false;
+    this._connectorTimer = null;
+    this._connectorTimerSignature = null;
     this._drilldownSignature = null;
     this._stateUnsubscribe = null;
     const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
@@ -209,6 +223,7 @@ export class AppRuntime {
     this._started = true;
     this._interpreter.start();
     this._stateUnsubscribe = this._interpreter.subscribe((state) => {
+      this._syncConnectorSchedule(state);
       const nextSignature = AppRuntime.#drilldownSignature(state);
       if (this._drilldownSignature === null) {
         this._drilldownSignature = nextSignature;
@@ -285,6 +300,7 @@ export class AppRuntime {
       this._stateUnsubscribe();
       this._stateUnsubscribe = null;
     }
+    this._clearConnectorTimer();
     this._interpreter.stop();
     this._worker.terminate();
   }
@@ -306,6 +322,34 @@ export class AppRuntime {
 
   get queryClient(): WorkerQueryClient {
     return this._queryClient;
+  }
+
+  private _clearConnectorTimer(): void {
+    if (this._connectorTimer !== null) {
+      globalThis.clearTimeout(this._connectorTimer);
+      this._connectorTimer = null;
+    }
+    this._connectorTimerSignature = null;
+  }
+
+  private _syncConnectorSchedule(state: AppStateType): void {
+    const job = state.connectorRefresh;
+    if (!job.enabled || job.nextRunAt === null || job.status === 'running' || state.variant === 'ingesting') {
+      this._clearConnectorTimer();
+      return;
+    }
+    const signature = `${job.nextRunAt}:${job.intervalMs}:${job.status}`;
+    if (signature === this._connectorTimerSignature) {
+      return;
+    }
+    this._clearConnectorTimer();
+    this._connectorTimerSignature = signature;
+    const delayMs = Math.max(0, job.nextRunAt - Date.now());
+    this._connectorTimer = globalThis.setTimeout(() => {
+      this._connectorTimer = null;
+      this._connectorTimerSignature = null;
+      void this.dispatch({ 'type': 'RUN_CONNECTOR_REFRESH' });
+    }, delayMs);
   }
 
   private _makeHandlers(): EffectHandlerMapType<AppEffectType> {

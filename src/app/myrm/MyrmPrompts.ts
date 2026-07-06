@@ -22,6 +22,7 @@ import type { Protocol } from '../worker/protocol.js';
 import type { MyrmState } from './MyrmState.js';
 
 import { MyrmSkillIndex } from '../../myrm/MyrmSkillIndex.js';
+import { MyrmScopedPockets } from './MyrmScopedPockets.js';
 
 const DEFAULT_POCKET_LIMIT = 8;
 const DETAIL_POCKET_LIMIT = 16;
@@ -136,11 +137,11 @@ ${MyrmPrompts.fewShotExample()}`;
       },
       {
         'capabilities': ['show-insight'],
-        'text': 'Use show-insight for preset-style analytical rows; it opens the Insights panel and its chart automatically.'
+        'text': 'Use show-insight for preset-style analytical rows; it opens Enrichments and its chart automatically.'
       },
       {
         'capabilities': ['show-search'],
-        'text': 'Use show-search for semantic find/search questions; it opens the Insights panel and charts hit scores when chartable.'
+        'text': 'Use show-search for semantic find/search questions; it opens Enrichments and charts hit scores when chartable.'
       },
       {
         'capabilities': ['open-drilldown'],
@@ -180,11 +181,11 @@ ${MyrmPrompts.fewShotExample()}`;
       },
       {
         'capabilities': ['run-experiment'],
-        'text': 'Use run-experiment for holdout, creative, or landing-page analysis; it opens the Experiments panel and selects the analysis-specific chart.'
+        'text': 'Use run-experiment to refresh holdout, creative, or landing-page enrichment; it opens Enrichments and selects the analysis-specific chart.'
       },
       {
         'capabilities': ['set-bottom-tab'],
-        'text': 'Use set-bottom-tab for existing visual panels: anomalies, data-gaps, rejects, pockets, tuning.'
+        'text': 'Use set-bottom-tab for existing visual panels: anomalies, data-gaps, enrichments, rejects, pockets, tuning.'
       },
       {
         'capabilities': ['navigate', 'set-map-mode', 'toggle-trips'],
@@ -341,7 +342,7 @@ User question: {question}
       'instruction': instruction,
       'memory': MyrmPrompts.memoryBlock(state.memory),
       'pendingSection': pendingSection,
-      'pockets': MyrmPrompts.pocketSummary(state.pockets, state.skillClassification.capabilityNames),
+      'pockets': MyrmPrompts.pocketSummary(MyrmScopedPockets.list(state), state.skillClassification.capabilityNames),
       'question': state.question,
       'scratchpad': MyrmPrompts.scratchpadBlock(state.scratchpad),
       'visualizationPolicy': MyrmPrompts.visualizationPolicy(state.skillClassification.capabilityNames)

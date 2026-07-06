@@ -109,6 +109,7 @@ export class PocketGrouping {
       score += m.score * w;
     });
     return {
+      'campaignIds': PocketGrouping.joinCampaignIds(members),
       'count': totalCount,
       // No single member's country applies to a merged cluster of pockets —
       // same reasoning as the null daypart/device/source/offer fields below.
@@ -125,8 +126,20 @@ export class PocketGrouping {
       'sampleIris': [],
       'score': score / totalWeight,
       'source': null,
+      'sourceRows': [],
       'tier': PocketGrouping.dominantTier(members)
     };
+  }
+
+  private static joinCampaignIds(members: readonly PocketType[]): string[] {
+    const ids = new Set<string>();
+    for (const member of members) {
+      for (const campaignId of member.campaignIds) {
+        ids.add(campaignId);
+        if (ids.size >= 16) { return [...ids].sort(); }
+      }
+    }
+    return [...ids].sort();
   }
 
   /** Plurality tier by weighted (count) vote; ties break toward the worse tier. */

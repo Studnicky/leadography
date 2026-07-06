@@ -1,5 +1,11 @@
 import type { Protocol } from '../worker/protocol.js';
 
+import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+
+const OFFER_DIMENSION_CLASS = 'urn:leadography:dimension:offer';
+const PAGE_DIMENSION_CLASS = 'urn:leadography:dimension:page';
+const SOURCE_DIMENSION_CLASS = 'urn:leadography:dimension:source';
+
 type PocketNode = {
   'count': number;
   'iri': string;
@@ -48,6 +54,23 @@ export class GraphModel {
         'tier': p.tier
       };
       model.#nodes.set(p.pocketId, node);
+      model.#dimensionEdge(p.pocketId, p.source, SOURCE_DIMENSION_CLASS, 'source', LeadographyIris.platformPred, 'source');
+      model.#dimensionEdge(p.pocketId, p.offer, OFFER_DIMENSION_CLASS, 'offer', LeadographyIris.offerIdPred, 'offer');
+      model.#dimensionEdge(p.pocketId, p.page, PAGE_DIMENSION_CLASS, 'page', LeadographyIris.landingPageUrlPred, 'page');
+      for (const campaignId of p.campaignIds) {
+        const campaignIri = GraphModel.campaignIri(campaignId);
+        if (!model.#nodes.has(campaignIri)) {
+          model.#nodes.set(campaignIri, {
+            'class': LeadographyIris.CampaignClass,
+            'iri': campaignIri,
+            'label': campaignId,
+            'nodeType': 'entity',
+            'properties': { 'campaignId': campaignId },
+            'recordType': 'campaign_fact'
+          });
+        }
+        model.#edge(p.pocketId, campaignIri, LeadographyIris.campaignIdPred, 'campaign');
+      }
     }
     return model;
   }
@@ -66,9 +89,7 @@ export class GraphModel {
       this.#nodes.set(n.iri, node);
     }
     for (const e of subgraph.edges) {
-      const key = `${e.src}|${e.dst}|${e.predicate}`;
-      if (this.#edges.has(key)) {continue;}
-      this.#edges.set(key, { 'dst': e.dst, 'predicate': e.predicate, 'predicateLabel': e.predicateLabel, 'src': e.src });
+      this.#edge(e.src, e.dst, e.predicate, e.predicateLabel);
     }
   }
 
@@ -80,5 +101,38 @@ export class GraphModel {
   edges(): readonly GraphModelEdge[] {
     const result = Array.from(this.#edges.values());
     return result;
+  }
+
+  static campaignIri(campaignId: string): string {
+    const result = `${LeadographyIris.CampaignClass}:${encodeURIComponent(campaignId)}`;
+    return result;
+  }
+
+  #edge(src: string, dst: string, predicate: string, predicateLabel: string): void {
+    const key = `${src}|${dst}|${predicate}`;
+    if (this.#edges.has(key)) { return; }
+    this.#edges.set(key, { 'dst': dst, 'predicate': predicate, 'predicateLabel': predicateLabel, 'src': src });
+  }
+
+  #dimensionEdge(
+    pocketId: string,
+    value: string | null,
+    classIri: string,
+    dimension: string,
+    predicate: string,
+    predicateLabel: string
+  ): void {
+    if (value === null || value.length === 0) { return; }
+    const iri = `${classIri}:${encodeURIComponent(value)}`;
+    if (!this.#nodes.has(iri)) {
+      this.#nodes.set(iri, {
+        'class': classIri,
+        'iri': iri,
+        'label': value,
+        'nodeType': 'entity',
+        'properties': { [dimension]: value }
+      });
+    }
+    this.#edge(pocketId, iri, predicate, predicateLabel);
   }
 }

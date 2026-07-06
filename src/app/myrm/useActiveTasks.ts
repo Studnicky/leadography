@@ -79,7 +79,7 @@ export function useActiveTasks(): readonly ActiveTaskType[] {
   }
 
   if (state.experimentStatus.status === 'loading' && state.experimentPending !== null) {
-    tasks.push({ 'id': 'experiment', 'label': `Running ${ExperimentAnalysisVocab.label(state.experimentPending)}…` });
+    tasks.push({ 'id': 'experiment', 'label': `Refreshing ${ExperimentAnalysisVocab.label(state.experimentPending)}…` });
   }
 
   if (state.drilldownStatus.status === 'loading') { tasks.push({ 'id': 'drilldown', 'label': 'Loading drilldown tree…' }); }

@@ -22,11 +22,60 @@ const SIGNAL_REASONS: Record<DataGap.Type['signal'], string> = {
   'validity': 'lead count or quality total is zero'
 };
 
+/** Budget decision unlocked by closing each data gap. */
+const SIGNAL_DECISIONS: Record<DataGap.Type['signal'], string> = {
+  'cadence': 'separate steady human delivery from bot-like pacing before scaling',
+  'contamination': 'cut or isolate rejected and duplicate-heavy sources',
+  'delayedValue': 'rank pockets by approval speed and downstream cash timing',
+  'monetization': 'compare ROAS and CPL stability before moving budget',
+  'platformTruth': 'verify whether platform-reported conversions survive downstream',
+  'suppression': 'protect list quality by cutting unsubscribe or complaint-heavy traffic',
+  'validity': 'separate valid contacts from junk leads before scaling'
+};
+
+/** Relative value of resolving each missing signal for a budget decision. */
+const SIGNAL_VALUE_WEIGHT: Record<DataGap.Type['signal'], number> = {
+  'cadence': 0.35,
+  'contamination': 0.75,
+  'delayedValue': 0.45,
+  'monetization': 0.8,
+  'platformTruth': 0.9,
+  'suppression': 0.65,
+  'validity': 0.85
+};
+
 /** Ordered signal keys — must match DataGap.Type['signal'] enum. */
 const SIGNAL_KEYS: DataGap.Type['signal'][] = [
   'cadence', 'contamination', 'delayedValue',
   'monetization', 'platformTruth', 'suppression', 'validity'
 ];
+
+function nonNegative(value: number | null | undefined): number {
+  if (value === null || value === undefined || !Number.isFinite(value)) { return 0; }
+  return value > 0 ? value : 0;
+}
+
+function clamp01(value: number): number {
+  if (value < 0) { return 0; }
+  if (value > 1) { return 1; }
+  return value;
+}
+
+function gapEconomics(bucket: GeoSegmentMetrics.Type, signal: DataGap.Type['signal']): Pick<DataGap.Type, 'decisionUnlocked' | 'expectedValue' | 'spendAtRisk'> {
+  const spendAtRisk = nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
+  const exposedValue = Math.max(
+    spendAtRisk,
+    nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue),
+    nonNegative(bucket.counters.payout)
+  );
+  const confidenceGap = 1 - clamp01(bucket.metrics.confidence ?? 0);
+  const expectedValue = exposedValue * Math.max(0.1, confidenceGap) * SIGNAL_VALUE_WEIGHT[signal];
+  return {
+    'decisionUnlocked': SIGNAL_DECISIONS[signal],
+    'expectedValue': Number.isFinite(expectedValue) ? expectedValue : 0,
+    'spendAtRisk': spendAtRisk
+  };
+}
 
 export namespace ComputeDataGaps {
 
@@ -66,7 +115,12 @@ export namespace ComputeDataGaps {
       for (const signal of SIGNAL_KEYS) {
         const value: number | null = sigs === null ? null : sigs[signal];
         if (value === null) {
-          bucketGaps.push({ 'pocketId': pocketId, 'reason': SIGNAL_REASONS[signal], 'signal': signal });
+          bucketGaps.push({
+            ...gapEconomics(bucket, signal),
+            'pocketId': pocketId,
+            'reason': SIGNAL_REASONS[signal],
+            'signal': signal
+          });
         }
       }
 

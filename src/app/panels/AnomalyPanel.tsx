@@ -19,6 +19,7 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
+import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataGroup } from '../lib/DataGroup.js';
 import { DataSort } from '../lib/DataSort.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
@@ -180,6 +181,7 @@ export function AnomalyPanel(): React.JSX.Element {
   const dispatch = useDispatch();
   const currentSort = { 'direction': 'asc', 'key': 'severity' } as const;
   const currentGroup = groupBy.find(isGroupKey) ?? null;
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, 400);
 
   const anomalyFieldMap: SharedDataFilterFieldMapType<Anomaly.Type> = useMemo(() => { return {
     'country': (a) => { return pockets.get(a.pocketId)?.country ?? null; },
@@ -194,10 +196,11 @@ export function AnomalyPanel(): React.JSX.Element {
   // `severityFilter` — the badge counts and the severity-narrowed rows both
   // derive from the same drilldown-driven base.
   const scopeFiltered = useMemo(() => {
-    const result = DrilldownScope.apply(anomalies, drilldownScope, anomalyFieldMap, (a) => { const result = a.pocketId;
+    const scoped = DrilldownScope.apply(anomalies, drilldownScope, anomalyFieldMap, (a) => { const result = a.pocketId;
       return result; });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (anomaly) => { return pockets.get(anomaly.pocketId); });
     return result;
-  }, [anomalies, drilldownScope, anomalyFieldMap]);
+  }, [anomalies, drilldownScope, anomalyFieldMap, pockets, windowedCells.cellIds]);
 
   const baseFiltered = useMemo(() => {
     const result = ProjectionDrilldown.applyProjection(scopeFiltered, drilldownScope, 'anomalies', {
