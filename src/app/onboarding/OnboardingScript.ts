@@ -2,135 +2,111 @@
  * OnboardingScript — deterministic, ordered onboarding steps for the platform tour.
  *
  * Derived from the README onboarding guide. Each step carries:
- *   narration   — coaching message for this step.
- *   action      — factory returning AppEvents to dispatch on step entry, or null.
- *   waitForReady — when true, MyrmPanel delays "Next" until stage.phase === 'ready'.
+ *   title       — short checklist label
+ *   narration   — coaching message for this step
+ *   isSatisfied — completion predicate over live FSM state
+ *   waitForPhase— optional ingest milestone used for status copy
  *
- * Requires NO LLM. All narrations are deterministic strings. Actions dispatch
- * through the existing FSM so the UI reflects every step (data loads, tabs switch).
+ * Requires NO LLM. All narrations are deterministic strings. The tour never
+ * drives the app directly; normal app usage satisfies the same steps.
  *
  * Step sequence:
- *   0 — Goal statement (truth-layer thesis)
- *   1 — Load GOOD_SAMPLE demo data via generate-demo path (blocks until ready)
- *   2 — Map orientation + open Pockets tab
- *   3 — Drilldown controls and current readout
- *   4 — Anomalies tab
- *   5 — Data Gaps tab
- *   6 — Insights + tour-complete narration
+ *   0 — Load data
+ *   1 — Use the pockets readout
+ *   2 — Interact with drilldown
+ *   3 — Visit anomalies
+ *   4 — Visit data gaps
+ *   5 — Visit enrichments
  *
  * @module
  */
 
-import type { AppEventType } from '../machine/AppEvent.js';
+import type { AppStateType } from '../machine/AppStateType.js';
 import type { OnboardingStepType } from './OnboardingStepType.js';
 
-import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
+import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 
 // ── Script ────────────────────────────────────────────────────────────────────
 
+function hasUsableData(state: AppStateType): boolean {
+  return StagePhaseGate.canAdvanceFrom(state, StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN'));
+}
+
 const _steps: readonly OnboardingStepType[] = [
-
-  // Step 0 — Goal statement
   {
-    'action': null,
+    'id': 'load-data',
+    'isSatisfied': hasUsableData,
     'narration':
-      'Leadography is the platform truth layer: it shows where reported ad performance diverges from real downstream value by geography and local time. '
-      + 'Spend can look healthy, but certain geos, publishers, or dayparts quietly drain budget while delivering nothing. '
-      + 'This tour loads a demo dataset and walks through the full platform: map, drilldown, anomalies, data quality, enrichments, and tuning.',
-    'waitForReady': false
+      'Bring in data first. Upload your own export in the left rail or use Try it now to add sample data. '
+      + 'Leadography parses rows, reifies the graph, then updates the vector index. '
+      + 'The app unlocks progressively as those ingest phases complete.',
+    'title': 'Load data',
+    'waitForPhase': StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN')
   },
-
-  // Step 1 — Add GOOD_SAMPLE demo data
   {
-    'action': (): AppEventType[] => {
-      const good = GenConfigEntity.GOOD_SAMPLE;
-      return [
-        { 'genConfig': good, 'type': 'GEN_CONFIG_CHANGE' },
-        { 'type': 'GENERATE_INGEST' }
-      ];
-    },
+    'id': 'use-pockets',
+    'isSatisfied': (state) => { return hasUsableData(state) && state.mapReady && state.ui.visitedBottomTabs.pockets === true; },
     'narration':
-      'Adding a demo dataset now: Google Ads + Everflow, 5,000 records, seed 1337. '
-      + 'These two platforms combine an ad spend source (clicks, impressions, cost) with an affiliate postback network (leads, approvals, payouts). '
-      + 'That join is the core truth-layer claim: where reported click volume does not match approved downstream value. '
-      + 'It runs a lot better on high-end hardware, but this path uses your browser so we can keep this demo accessible and chip-costs low. '
-      + 'You will see this in three phases: Load (rows are parsed and normalized), Reify (graph entities are built), then Embedding (vector index is updated). '
-      + 'The map only becomes query-ready once all three finish. I\'ll keep you posted while it runs.',
-    'waitForReady': true
+      'Use the map and Pockets readout together. Each node is a traffic pocket and the Pockets tab ranks them by performance so you can scan what to scale, cut, or investigate.',
+    'title': 'Use pockets',
+    'waitForPhase': StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN')
   },
-
-  // Step 2 — Map orientation + Pockets tab
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+    'id': 'use-drilldown',
+    'isSatisfied': (state) => { return hasUsableData(state) && state.ui.drilldownInteracted; },
     'narration':
-      'The map is ready. Each node is a traffic pocket — a geo segment where signals cluster. '
-      + 'Color indicates tier: green (Scale) means this pocket is performing and you should increase spend; '
-      + 'red (Poison) means suppress it — real downstream value is not flowing through; '
-      + 'amber (Watchlist/Uncertain) means investigate before acting. '
-      + 'Node size reflects record volume. Opening Pockets now so you can explore the ranked list.',
-    'waitForReady': false
+      'Use the Drilldown controls in the left rail. Change filters, groups, or date scope, or select a pocket and inspect how the current slice changes across the map, graph, and readouts.',
+    'title': 'Use drilldown',
+    'waitForPhase': StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN')
   },
-
-  // Step 3 — Drilldown controls and current readout
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+    'id': 'visit-anomalies',
+    'isSatisfied': (state) => { return hasUsableData(state) && state.ui.visitedBottomTabs.anomalies === true; },
     'narration':
-      'The Drilldown sections in the left rail control how the app breaks a selected pocket down by dimension — scope filters, exact-value filters, and grouping order. '
-      + 'Click any pocket on the map or in Pockets to select it, then read the current drilldown in the left rail. '
-      + 'A pocket that looks amber overall may contain a single device or daypart that is fully poisoned, hiding in the average.',
-    'waitForReady': false
+      'Open Anomalies to inspect statistically extreme pockets. This is where fraud patterns, broken feeds, and unusually bad traffic often surface first.',
+    'title': 'Visit anomalies',
+    'waitForPhase': StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN')
   },
-
-  // Step 4 — Anomalies tab
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'anomalies', 'type': 'SET_BOTTOM_TAB' }];},
+    'id': 'visit-data-gaps',
+    'isSatisfied': (state) => { return hasUsableData(state) && state.ui.visitedBottomTabs['data-gaps'] === true; },
     'narration':
-      'The Anomalies tab surfaces statistical outliers — pockets where a dimension\'s behavior is extreme relative to the rest of the dataset. '
-      + 'Critical anomalies (red) often indicate fraud patterns, broken affiliate feeds, or a publisher sending fabricated traffic. '
-      + 'High anomalies (orange) warrant investigation before scaling. '
-      + 'Each entry shows the pocket, the dimension, and the z-score so you can triage quickly.',
-    'waitForReady': false
+      'Open Data Gaps to see where upstream feeds are missing geo, timestamp, or source signal. Missing signal lowers confidence and explains why some pockets remain uncertain.',
+    'title': 'Visit data gaps',
+    'waitForPhase': StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN')
   },
-
-  // Step 5 — Data Gaps tab
   {
-    'action': (): AppEventType[] => {return [{ 'tab': 'data-gaps', 'type': 'SET_BOTTOM_TAB' }];},
+    'id': 'visit-enrichments',
+    'isSatisfied': (state) => { return hasUsableData(state) && state.ui.visitedBottomTabs.enrichments === true; },
     'narration':
-      'Data Gaps shows which pockets are missing key signals — no geo, no timestamp, no source tag. '
-      + 'Missing signals degrade a pocket\'s score confidence. '
-      + 'A "poison" verdict on an under-signaled pocket is less reliable than on a fully-signaled one. '
-      + 'Fix your feed upstream, or use this tab to identify which vendors are sending incomplete data. '
-      + 'That helps you narrow the search space before testing fixes.',
-    'waitForReady': false
-  },
-
-  // Step 6 — Insights + tour complete
-  {
-    'action': (): AppEventType[] => {
-      return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];
-    },
-    'narration':
-      'Enrichments combine named analytical queries, semantic search, and experiment workflows in one readout. '
-      + 'Use them to inspect rotten publishers, top sources, funnel drop-off, spend-to-approval ratio, holdouts, creative lift, and landing-page shifts before taking action. '
-      + 'Tuning lets you refine scoring, model choice, and thresholds for your dataset. '
-      + 'Tour complete. Ask me anything: "What are the top scoring pockets?", "Show me rotten publishers.", '
-      + 'or "Why is this pocket poisoned?" — I\'m here to reason over your traffic data.',
-    'waitForReady': false
+      'Open Enrichments to review the automated insight and experiment output. This is where semantic search, named analyses, and experiment emissions turn loaded data into action.',
+    'title': 'Visit enrichments',
+    'waitForPhase': 'ready'
   }
-
 ];
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
 export namespace OnboardingScript {
 
+  export const INTRO =
+    'Leadography is the platform truth layer: it shows where reported ad performance diverges from real downstream value by geography and local time. '
+    + 'Spend can look healthy while certain geos, publishers, or dayparts quietly drain budget. '
+    + 'Use the app normally and I will mark these onboarding tasks complete as you go.';
+
   /** Ordered onboarding steps. Immutable. */
   export const steps: readonly OnboardingStepType[] = _steps;
 
-  /** Index of the step that triggers async demo-data generation. */
-  export const GENERATE_STEP_INDEX = 1;
-
-  /** Index of the final step. Advancing past this index completes onboarding. */
   export const LAST_STEP_INDEX = _steps.length - 1;
+
+  export function completedStepIds(state: AppStateType): readonly string[] {
+    return steps.filter((step) => { return step.isSatisfied(state); }).map((step) => { return step.id; });
+  }
+
+  export function firstIncompleteStepIndex(completedStepIds: readonly string[]): number {
+    const completed = new Set(completedStepIds);
+    const index = steps.findIndex((step) => { return !completed.has(step.id); });
+    return index === -1 ? LAST_STEP_INDEX : index;
+  }
 
 }

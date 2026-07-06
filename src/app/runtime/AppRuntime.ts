@@ -24,6 +24,7 @@ import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js'
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
 import { AppMachine } from '../machine/AppMachine.js';
+import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
 import { iridisEngine } from '../theme/iridisEngine.js';
@@ -235,7 +236,7 @@ export class AppRuntime {
       const nextTripsSignature = AppRuntime.#tripsSignature(state);
       const drilldownScope = state.drilldownScope ?? DrilldownScope.all();
       const hasLoadedData = state.recordCount > 0;
-      const stageReadyForProjection = state.stage.phase === 'reifying' || state.stage.phase === 'embedding' || state.stage.phase === 'ready';
+      const stageReadyForProjection = StagePhaseGate.isProjectionReady(state.stage.phase);
 
       const shouldAutoRunDrilldown = hasLoadedData
         && state.drilldownStatus.status !== 'loading'

@@ -78,7 +78,7 @@ export function UploadPanel({ disabled = false }: UploadPanelPropsType): React.J
         />
         <p className="text-[12px] text-[var(--foreground)] mb-0.5">
           {disabled
-            ? 'Uploading disabled while onboarding/ingestion is active'
+            ? 'Uploading disabled while ingestion is active'
             : isDragging ? 'Drop file' : 'Drop a vendor export or click to browse'}
         </p>
         <p className="type-label">CSV · JSON · NDJSON · .gz — repeated uploads accumulate</p>
