@@ -52,7 +52,7 @@ export type AppEventType =
   | { 'note'?: string | null; 'owner'?: string | null; 'pocketId': string; 'status': ProfitActionWorkflowStatusType; 'type': 'SET_PROFIT_ACTION_WORKFLOW'; 'updatedAt'?: number; }
   | { 'request': BudgetActivationManifest.Type; 'type': 'QUEUE_BUDGET_ACTIVATION'; }
   | { 'groupBy': string[]; 'queryId': string; 'type': 'SET_GROUP_BY'; }
-  | { 'drilldownConfig': DrillDownConfig.Type; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; }
+  | { 'drilldownConfig': DrillDownConfig.Type; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; 'force'?: boolean; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d' | 'graph'; 'type': 'SET_MAP_MODE'; }

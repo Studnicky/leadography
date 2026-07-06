@@ -33,6 +33,7 @@ import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
 import { WorkerQueryClient } from './WorkerQueryClient.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
 
@@ -192,7 +193,9 @@ export class AppRuntime {
   private readonly _worker: WorkerClient;
   private _connectorTimer: ReturnType<typeof globalThis.setTimeout> | null;
   private _connectorTimerSignature: string | null;
-  private _drilldownSignature: string | null;
+  private _drilldownDataSignature: string | null;
+  private _timelineSignature: string | null;
+  private _tripsSignature: string | null;
   private _stateUnsubscribe: (() => void) | null;
   private _started: boolean;
 
@@ -200,7 +203,9 @@ export class AppRuntime {
     this._started = false;
     this._connectorTimer = null;
     this._connectorTimerSignature = null;
-    this._drilldownSignature = null;
+    this._drilldownDataSignature = null;
+    this._timelineSignature = null;
+    this._tripsSignature = null;
     this._stateUnsubscribe = null;
     const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
     this._bus = new LoggingEventBus<AppBusTopicMapType>(logger);
@@ -224,21 +229,50 @@ export class AppRuntime {
     this._interpreter.start();
     this._stateUnsubscribe = this._interpreter.subscribe((state) => {
       this._syncConnectorSchedule(state);
-      const nextSignature = AppRuntime.#drilldownSignature(state);
-      if (this._drilldownSignature === null) {
-        this._drilldownSignature = nextSignature;
-        return;
-      }
-      if (nextSignature === this._drilldownSignature) {
-        return;
-      }
-      this._drilldownSignature = nextSignature;
 
-      if (state.timeline !== null || state.timelineStatus.status === 'loading') {
+      const nextDataSignature = AppRuntime.#drilldownDataSignature(state);
+      const nextTimelineSignature = AppRuntime.#timelineSignature(state);
+      const nextTripsSignature = AppRuntime.#tripsSignature(state);
+      const hasDrilldownContext = state.drilldownScope !== null;
+      const shouldAutoRunDrilldown = hasDrilldownContext
+        && state.recordCount > 0
+        && state.drilldownStatus.status !== 'loading'
+        && nextDataSignature !== this._drilldownDataSignature
+        && state.stage.phase === 'ready';
+      const shouldAutoRequestTimeline = hasDrilldownContext
+        && state.recordCount > 0
+        && state.drilldownStatus.status === 'ready'
+        && state.timelineStatus.status !== 'loading'
+        && nextTimelineSignature !== this._timelineSignature;
+      const shouldRequestTrips = state.tripsVisible
+        && !state.tripsPending
+        && nextTripsSignature !== this._tripsSignature;
+
+      if (shouldAutoRunDrilldown) {
+        void this.dispatch({
+          'drilldownConfig': state.drilldownConfig,
+          'force': true,
+          'queryId': `dd-enrich-${Date.now()}`,
+          'scope': state.drilldownScope ?? DrilldownScope.all(),
+          'type': 'RUN_DRILLDOWN'
+        });
+      }
+
+      if (shouldAutoRequestTimeline) {
+        this._timelineSignature = nextTimelineSignature;
         void this.dispatch({ 'queryId': `tl-${Date.now()}`, 'type': 'REQUEST_TIMELINE' });
       }
-      if (state.tripsVisible) {
+      if (shouldRequestTrips) {
+        this._tripsSignature = nextTripsSignature;
         void this.dispatch({ 'queryId': `trips-${Date.now()}`, 'type': 'REQUEST_TRIPS' });
+      }
+
+      this._drilldownDataSignature = nextDataSignature;
+      if (!shouldAutoRequestTimeline && this._timelineSignature === null) {
+        this._timelineSignature = nextTimelineSignature;
+      }
+      if (!shouldRequestTrips && this._tripsSignature === null) {
+        this._tripsSignature = nextTripsSignature;
       }
     });
 
@@ -497,10 +531,29 @@ export class AppRuntime {
     };
   }
 
-  static #drilldownSignature(state: AppStateType): string {
+  static #drilldownDataSignature(state: AppStateType): string {
     return JSON.stringify({
+      'loadedDateWindow': state.loadedDateWindow,
+      'phase': state.stage.phase,
+      'pocketBuckets': state.pockets.size,
+      'recordCount': state.recordCount
+    });
+  }
+
+  static #timelineSignature(state: AppStateType): string {
+    return JSON.stringify({
+      'dataSignature': AppRuntime.#drilldownDataSignature(state),
       'drilldownConfig': state.drilldownConfig,
       'drilldownScope': state.drilldownScope
+    });
+  }
+
+  static #tripsSignature(state: AppStateType): string {
+    return JSON.stringify({
+      'drilldownConfig': state.drilldownConfig,
+      'drilldownScope': state.drilldownScope,
+      'tripsVisible': state.tripsVisible,
+      'recordCount': state.recordCount
     });
   }
 

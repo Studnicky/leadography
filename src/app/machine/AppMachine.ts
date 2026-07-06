@@ -172,8 +172,15 @@ function withDateRange(config: DrillDownConfig.Type, property: string, start: nu
   };
 }
 
-function drilldownQueryStep(state: AppStateType, queryId: string, scope: Protocol.DrilldownScopeType, config: DrillDownConfig.Type): FsmStepType<AppStateType, AppEffectType> {
+function drilldownQueryStep(
+  state: AppStateType,
+  queryId: string,
+  scope: Protocol.DrilldownScopeType,
+  config: DrillDownConfig.Type,
+  force: boolean = false
+): FsmStepType<AppStateType, AppEffectType> {
   const shouldSkipDuplicate =
+    !force &&
     state.drilldownScope !== null
     && DrilldownScope.signature(state.drilldownScope) === DrilldownScope.signature(scope)
     && JSON.stringify(state.drilldownConfig) === JSON.stringify(config)
@@ -997,7 +1004,7 @@ const REDUCERS: ReducerMapType = {
   };},
 
   'RUN_DRILLDOWN': (state, event) => {
-    const result = drilldownQueryStep(state, event.queryId, event.scope, event.drilldownConfig);
+    const result = drilldownQueryStep(state, event.queryId, event.scope, event.drilldownConfig, event.force);
     return result;
   },
 
