@@ -104,7 +104,7 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
           ⏹
         </Button>
         <DualSlider
-          className='w-32'
+          className='w-32 sm:w-40'
           max={range.maxMs}
           min={range.minMs}
           onValueChange={(values) => {
@@ -118,7 +118,7 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
           thumbLabels={['Timeline playback position']}
           value={[playCursorMs]}
         />
-        <span className='type-value ml-1 whitespace-nowrap'>{dateLabel}</span>
+        <span className='type-value ml-1 min-w-[150px] whitespace-nowrap sm:min-w-[170px]'>{dateLabel}</span>
       </MapOverlayControl>
     </>
   );

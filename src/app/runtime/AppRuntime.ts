@@ -242,7 +242,7 @@ export class AppRuntime {
         && nextDataSignature !== this._drilldownDataSignature
         && stageReadyForProjection;
       const shouldAutoRequestTimeline = hasLoadedData
-        && state.drilldownStatus.status === 'ready'
+        && stageReadyForProjection
         && state.timelineStatus.status !== 'loading'
         && nextTimelineSignature !== this._timelineSignature;
       const shouldRequestTrips = state.tripsVisible
@@ -269,9 +269,6 @@ export class AppRuntime {
       }
 
       this._drilldownDataSignature = nextDataSignature;
-      if (!shouldAutoRequestTimeline && this._timelineSignature === null) {
-        this._timelineSignature = nextTimelineSignature;
-      }
       if (!shouldRequestTrips && this._tripsSignature === null) {
         this._tripsSignature = nextTripsSignature;
       }
