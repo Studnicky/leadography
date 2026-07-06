@@ -233,14 +233,15 @@ export class AppRuntime {
       const nextDataSignature = AppRuntime.#drilldownDataSignature(state);
       const nextTimelineSignature = AppRuntime.#timelineSignature(state);
       const nextTripsSignature = AppRuntime.#tripsSignature(state);
-      const hasDrilldownContext = state.drilldownScope !== null;
-      const shouldAutoRunDrilldown = hasDrilldownContext
-        && state.recordCount > 0
+      const drilldownScope = state.drilldownScope ?? DrilldownScope.all();
+      const hasLoadedData = state.recordCount > 0;
+      const stageReadyForProjection = state.stage.phase !== 'loading';
+
+      const shouldAutoRunDrilldown = hasLoadedData
         && state.drilldownStatus.status !== 'loading'
         && nextDataSignature !== this._drilldownDataSignature
-        && state.stage.phase === 'ready';
-      const shouldAutoRequestTimeline = hasDrilldownContext
-        && state.recordCount > 0
+        && stageReadyForProjection;
+      const shouldAutoRequestTimeline = hasLoadedData
         && state.drilldownStatus.status === 'ready'
         && state.timelineStatus.status !== 'loading'
         && nextTimelineSignature !== this._timelineSignature;
@@ -253,7 +254,7 @@ export class AppRuntime {
           'drilldownConfig': state.drilldownConfig,
           'force': true,
           'queryId': `dd-enrich-${Date.now()}`,
-          'scope': state.drilldownScope ?? DrilldownScope.all(),
+          'scope': drilldownScope,
           'type': 'RUN_DRILLDOWN'
         });
       }
@@ -534,7 +535,6 @@ export class AppRuntime {
   static #drilldownDataSignature(state: AppStateType): string {
     return JSON.stringify({
       'loadedDateWindow': state.loadedDateWindow,
-      'phase': state.stage.phase,
       'pocketBuckets': state.pockets.size,
       'recordCount': state.recordCount
     });

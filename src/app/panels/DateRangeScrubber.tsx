@@ -148,16 +148,16 @@ export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'
     });
   }
 
-  return (
-    <MapOverlayControl embedded className='w-full max-w-[min(560px,calc(100vw-17rem))] min-w-0'>
-      <span className='type-label'>Date range</span>
-      <span className='type-value min-w-[76px] shrink-0'>{DateWindowLabel.format(currentValue[0])}</span>
-      <DualSlider
-        className='min-w-[80px] flex-1'
-        disabled={disabled}
-        max={DateRange.boundsMs(currentProperty)?.end ?? currentValue[1]}
-        min={DateRange.boundsMs(currentProperty)?.start ?? currentValue[0]}
-        step={86_400_000}
+    return (
+      <MapOverlayControl embedded className='w-full max-w-[min(540px,calc(100vw-18rem))] min-w-0 gap-3'>
+        <span className='type-label'>Date range</span>
+        <span className='type-value min-w-[76px] shrink-0'>{DateWindowLabel.format(currentValue[0])}</span>
+        <DualSlider
+          className='min-w-[80px] flex-1'
+          disabled={disabled}
+          max={DateRange.boundsMs(currentProperty)?.end ?? currentValue[1]}
+          min={DateRange.boundsMs(currentProperty)?.start ?? currentValue[0]}
+          step={86_400_000}
         value={currentValue}
         thumbLabels={['Date range start', 'Date range end']}
         onValueChange={(next) => { setLocalValue([next[0] ?? currentValue[0], next[1] ?? currentValue[1]]); }}

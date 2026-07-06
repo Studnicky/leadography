@@ -19,14 +19,14 @@ import { TripsToggle } from '../panels/TripsToggle.js';
 
 export function MapBottomBar({ isLocked }: { readonly 'isLocked': boolean }): React.JSX.Element {
   return (
-    <div className={`absolute z-10 bottom-3 left-3 right-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 pointer-events-none lg:gap-3 ${isLocked ? 'opacity-60' : ''} max-[480px]:grid-cols-2 max-[480px]:gap-2`}>
+    <div className={`absolute z-10 bottom-3 left-3 right-3 grid grid-cols-[minmax(0,1fr)_minmax(17rem,max-content)_auto] items-center gap-2 pointer-events-none lg:gap-3 ${isLocked ? 'opacity-60' : ''} max-[480px]:grid-cols-2 max-[480px]:gap-2`}>
       <div className='min-w-0 pointer-events-auto max-[480px]:col-span-2'>
         <DateRangeScrubber disabled={isLocked} />
       </div>
-      <div className='relative min-w-0 max-w-[22rem] pointer-events-auto'>
+      <div className='relative min-w-0 pointer-events-auto'>
         <TimelinePanel disabled={isLocked} />
       </div>
-      <div className='min-w-0 w-max pointer-events-auto'>
+      <div className='min-w-0 w-max min-w-[8.5rem] pointer-events-auto'>
         <TripsToggle disabled={isLocked} />
       </div>
     </div>
