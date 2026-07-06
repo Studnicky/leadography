@@ -105,6 +105,55 @@ export class BackendMatrix {
     return BackendMatrix.pickBest(available, options) === null;
   }
 
+  static effectiveActiveId(
+    activeId: BackendAvailabilityType['id'] | 'none' | null,
+    available: readonly BackendAvailabilityType[]
+  ): BackendAvailabilityType['id'] | 'none' | null {
+    if (activeId !== null) {
+      return activeId;
+    }
+    const resolved = BackendMatrix.pickBest(available);
+    return resolved?.id ?? null;
+  }
+
+  static activeSummary(
+    activeId: BackendAvailabilityType['id'] | 'none' | null,
+    available: readonly BackendAvailabilityType[]
+  ): string {
+    if (activeId === 'none') {
+      return 'LLM disabled - Myrm will use fallback responses.';
+    }
+    if (activeId === null) {
+      const resolved = BackendMatrix.pickBest(available);
+      if (resolved === null) {
+        return 'Currently: no backend available.';
+      }
+      return resolved.resolvedModel !== undefined
+        ? `Currently: ${resolved.displayName} - ${resolved.resolvedModel}`
+        : `Currently: ${resolved.displayName}`;
+    }
+    const active = available.find((b) => { return b.id === activeId; });
+    if (active === undefined) {
+      return `Currently: ${activeId}`;
+    }
+    return active.resolvedModel !== undefined
+      ? `Currently: ${active.displayName} - ${active.resolvedModel}`
+      : `Currently: ${active.displayName}`;
+  }
+
+  static sortAvailable(backends: readonly BackendAvailabilityType[]): BackendAvailabilityType[] {
+    const ready = backends.filter((b) => { return b.runnable; }).toSorted((a, b) => { return a.displayName.localeCompare(b.displayName); });
+    const rest = backends.filter((b) => { return !b.runnable; }).toSorted((a, b) => { return a.displayName.localeCompare(b.displayName); });
+    return [...ready, ...rest];
+  }
+
+  static effectiveActiveBackendId(
+    activeId: BackendAvailabilityType['id'] | 'none' | null,
+    available: readonly BackendAvailabilityType[]
+  ): BackendAvailabilityType['id'] | 'none' | null {
+    return BackendMatrix.effectiveActiveId(activeId, available);
+  }
+
   static browserVisible(isMobile: boolean): readonly ProviderIdType[] {
     if (!isMobile) {return BROWSER_VISIBLE;}
     return BROWSER_VISIBLE.filter((id) => {return !(DESKTOP_ONLY as readonly string[]).includes(id);});

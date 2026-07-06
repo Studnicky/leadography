@@ -8,6 +8,22 @@
 
 ### Fixed
 
+## [1.1.4] - 2026-07-06
+
+### Added
+
+- Canonical-memory architecture documentation for the graph, semantic, and worker storage contract.
+
+### Changed
+
+- Graph view state now stays pointer-only during streaming, with the loading overlay driven by transient component state instead of replay payloads.
+- App FSM state no longer stores graph chunk payloads; graph progress is now handled as transient worker events.
+- The graph model keeps canonical pocket and entity stores separately so streamed entity labels can upsert without duplicating pocket state.
+
+### Fixed
+
+- Removed worker-side serialized graph/vector cache layers that duplicated canonical payloads without adding new behavior.
+
 ## [1.1.3] - 2026-07-06
 
 ### Added

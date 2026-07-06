@@ -44,17 +44,16 @@
  * @module
  */
 
-import type { QuadInterface } from '@studnicky/json-tology/interfaces';
-import type { Quad_Object } from '@rdfjs/types';
-
 import { DataFactory } from 'n3';
+import type { Quad_Object } from '@rdfjs/types';
 
 import type { Protocol } from '../app/worker/protocol.js';
 import type { GraphStoreAdapterInterface } from '../graph/types/GraphStoreAdapterInterface.js';
 
-import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
-import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
+import { GraphNodeCodec } from './GraphNodeCodec.js';
+import { GraphTopology } from './GraphTopology.js';
+import type { DiscoveredEdgeType, GraphRecordFilterType, HubSpecType } from './GraphTopology.js';
 
 // ── IRI constants ─────────────────────────────────────────────────────────────
 
@@ -63,26 +62,6 @@ const PROV_WAS_DERIVED_FROM = LeadographyIris.provWasDerivedFrom;
 
 /** Dimension class IRI for the synthesized offer hub. */
 const OFFER_DIMENSION_CLASS = 'urn:leadography:dimension:offer' as const;
-
-// ── Dimension-hub specifications (high-fan-out → hub-and-spoke) ────────────────
-
-/**
- * A dimension hub: a synthetic node minted per distinct join-key value so that
- * many records sharing the value converge on one node instead of forming an N²
- * record↔record mesh.
- */
-type HubSpecType = {
-  /** Ontology / dimension class IRI stamped on the synthesized hub node. */
-  'classIri': string;
-  /** IRI prefix; the hub IRI is `${iriPrefix}${value}`. */
-  'iriPrefix': string;
-  /** The join-key predicate IRI that feeds this hub. */
-  'predicate': string;
-  /** Human relation label for the record↔hub edge. */
-  'predicateLabel': string;
-  /** recordType discriminator stamped on the hub node; absent for pure dimensions. */
-  'recordType'?: string;
-};
 
 const DIMENSION_HUBS: readonly HubSpecType[] = [
   {
@@ -116,47 +95,7 @@ const IDENTITY_KEY_PREDICATES: ReadonlySet<string> = new Set([
   LeadographyIris.ttclidPred
 ]);
 
-// ── Predicate → human relation label dispatch map ────────────────────────────
-
-const PREDICATE_LABEL: ReadonlyMap<string, string> = new Map([
-  [LeadographyIris.campaignIdPred,    'campaign'],
-  [LeadographyIris.clickIdPred,       'click'],
-  [LeadographyIris.fbclidPred,        'fbclid'],
-  [LeadographyIris.gclidPred,         'gclid'],
-  [LeadographyIris.leadIdPred,        'lead'],
-  [LeadographyIris.msclkidPred,       'msclkid'],
-  [LeadographyIris.offerIdPred,       'offer'],
-  [LeadographyIris.transactionIdPred, 'transaction'],
-  [LeadographyIris.ttclidPred,        'ttclid'],
-  [OWL_SAME_AS,           'identity'],
-  [PROV_WAS_DERIVED_FROM, 'derivedFrom']
-]);
-
 // ── recordType → ontology class IRI dispatch map ──────────────────────────────
-
-const CLASS_BY_RECORD_TYPE: ReadonlyMap<string, string> = new Map([
-  ['campaign_fact', LeadographyIris.CampaignClass],
-  ['click_fact',    LeadographyIris.ClickClass],
-  ['lead_fact',     LeadographyIris.LeadClass],
-  ['postback_fact', LeadographyIris.PostbackClass],
-  ['quality_fact',  LeadographyIris.QualityClass],
-  ['spend_fact',    LeadographyIris.SpendClass]
-]);
-
-const RECORD_TYPE_PRED = DataFactory.namedNode(LeadographyIris.recordTypePred);
-
-// ── Internal types ────────────────────────────────────────────────────────────
-
-/** A discovered edge (subject → neighbor) with its predicate IRI. */
-type DiscoveredEdgeType = {
-  'dst': string;
-  'predicate': string;
-  'src': string;
-};
-
-type GraphRecordFilterType = {
-  'allowedRecordIris': ReadonlySet<string> | null;
-};
 
 type GraphQueryRequestType = Omit<Protocol.GraphQueryMsgType, 'drilldownConfig' | 'scope'> & Partial<Pick<Protocol.GraphQueryMsgType, 'drilldownConfig' | 'scope'>>;
 
@@ -175,104 +114,6 @@ const FULL_LOAD_BATCH_SIZE = 200;
 const BFS_BATCH_SIZE = 128;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-/** Extract the last `:` segment of an IRI as a fallback label. */
-function iriSuffix(iri: string): string {
-  const idx = iri.lastIndexOf(':');
-  return idx >= 0 ? iri.slice(idx + 1) : iri;
-}
-
-/** Match an IRI against the dimension-hub prefixes; null when it is not a hub. */
-function matchHub(iri: string): HubSpecType | null {
-  for (const spec of DIMENSION_HUBS) {
-    if (iri.startsWith(spec.iriPrefix)) { return spec; }
-  }
-  return null;
-}
-
-/** Builds human-readable labels for decoded graph nodes following the §5a strategy. */
-class Label {
-  static build(
-    recordType: string,
-    decoded: Record<string, unknown>,
-    entityIri: string
-  ): string {
-    const str = (v: unknown): string | null => {
-      if (typeof v === 'string' && v.length > 0) { return v; }
-      return null;
-    };
-
-    if (recordType === 'click_fact') {
-      return str(decoded['clickId']) ?? iriSuffix(entityIri);
-    }
-    if (recordType === 'lead_fact') {
-      return (
-        str(decoded['email']) ??
-        str(decoded['phone']) ??
-        str(decoded['leadId']) ??
-        iriSuffix(entityIri)
-      );
-    }
-    if (recordType === 'postback_fact') {
-      return str(decoded['transactionId']) ?? iriSuffix(entityIri);
-    }
-    if (recordType === 'spend_fact') {
-      return str(decoded['campaignId']) ?? iriSuffix(entityIri);
-    }
-    if (recordType === 'campaign_fact') {
-      return str(decoded['campaignId']) ?? iriSuffix(entityIri);
-    }
-    return iriSuffix(entityIri);
-  }
-}
-
-/** Builds a flat properties bag from a decoded record for the graph inspector. */
-class Properties {
-  static build(
-    decoded: Record<string, unknown>
-  ): Record<string, null | number | string> {
-    const out: Record<string, null | number | string> = {};
-    for (const [k, v] of Object.entries(decoded)) {
-      if (v === null || typeof v === 'string' || typeof v === 'number') {
-        out[k] = v;
-      }
-    }
-    return out;
-  }
-}
-
-/**
- * Check whether a predicate should be traversed given the edge filter.
- * When both `predicates` and `excludePredicates` are specified, `predicates`
- * acts as a whitelist and `excludePredicates` applies additionally.
- */
-function predicateAllowed(
-  predicate: string,
-  edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
-): boolean {
-  if (edgeFilter === undefined) { return true; }
-  const { excludePredicates, predicates } = edgeFilter;
-  if (predicates !== undefined && !predicates.includes(predicate)) { return false; }
-  if (excludePredicates?.includes(predicate) === true) { return false; }
-  return true;
-}
-
-function recordAllowed(iri: string, recordFilter: GraphRecordFilterType): boolean {
-  return recordFilter.allowedRecordIris === null || recordFilter.allowedRecordIris.has(iri);
-}
-
-function edgeWithinRecordFilter(edge: DiscoveredEdgeType, recordFilter: GraphRecordFilterType): boolean {
-  return matchHub(edge.dst) !== null || recordAllowed(edge.dst, recordFilter);
-}
-
-function edgesWithinReturnedNodes(
-  edges: readonly Protocol.GraphEdgeType[],
-  nodes: readonly Protocol.GraphNodeType[]
-): Protocol.GraphEdgeType[] {
-  const returned = new Set(nodes.map((node) => { const result = node.iri;
-    return result; }));
-  return edges.filter((edge) => { return returned.has(edge.src) && returned.has(edge.dst); });
-}
 
 /**
  * Typed subgraph BFS handler.
@@ -307,13 +148,14 @@ export class GraphQuery {
   static async handle(
     msg: GraphQueryRequestType,
     graphStore: GraphStoreAdapterInterface,
-    recordFilter: GraphRecordFilterType
+    recordFilter: GraphRecordFilterType,
+    onProgress?: (subgraph: Protocol.GraphSubgraphType) => void
   ): Promise<Protocol.GraphSubgraphType> {
     if (msg.entityIri === FULL_GRAPH_SENTINEL) {
-      return await GraphQuery._handleFull(graphStore, msg.edgeFilter, msg.nodeTypeFilter, recordFilter);
+      return await GraphQuery._handleFull(graphStore, msg.edgeFilter, msg.nodeTypeFilter, recordFilter, onProgress);
     }
 
-    if (matchHub(msg.entityIri) === null && !recordAllowed(msg.entityIri, recordFilter)) {
+    if (GraphTopology.matchHub(msg.entityIri) === null && !GraphTopology.recordAllowed(msg.entityIri, recordFilter)) {
       return {
         'depth': msg.depth,
         'edges': [],
@@ -348,7 +190,7 @@ export class GraphQuery {
 
         for (const discovered of discoveredBySrc) {
           for (const edge of discovered) {
-            if (!edgeWithinRecordFilter(edge, recordFilter)) { continue; }
+            if (!GraphTopology.edgeWithinRecordFilter(edge, recordFilter)) { continue; }
             // Bound the graph by `limit`: only admit a new neighbor when there is
             // budget. Edges to already-visited nodes are always recorded; edges to
             // unvisited nodes are dropped once the budget is exhausted so we never
@@ -365,7 +207,7 @@ export class GraphQuery {
               edges.push({
                 'dst':            edge.dst,
                 'predicate':      edge.predicate,
-                'predicateLabel': PREDICATE_LABEL.get(edge.predicate) ?? iriSuffix(edge.predicate),
+                'predicateLabel': GraphTopology.predicateLabel(edge.predicate),
                 'src':            edge.src
               });
             }
@@ -383,19 +225,25 @@ export class GraphQuery {
     const visitedArray = Array.from(visited);
     for (let i = 0; i < visitedArray.length; i += BFS_BATCH_SIZE) {
       const batch = visitedArray.slice(i, i + BFS_BATCH_SIZE);
-      const decodedBatch = await Promise.all(
-        batch.map((iri) => GraphQuery._decodeNode(iri, graphStore, typeFilter))
-      );
+      const decodedBatch = await Promise.all(batch.map((iri) => GraphNodeCodec.decode(iri, graphStore, typeFilter)));
       for (const node of decodedBatch) {
         if (node !== null) {
           nodes.push(node);
         }
       }
+      if (onProgress !== undefined && decodedBatch.some((node) => node !== null)) {
+        onProgress({
+          'depth':         depth,
+          'edges':         [],
+          'nodes':         decodedBatch.filter((node): node is Protocol.GraphNodeType => node !== null),
+          'nodesExplored': nodesExplored
+        });
+      }
     }
 
     return {
       'depth':         depth,
-      'edges':         edgesWithinReturnedNodes(edges, nodes),
+      'edges':         GraphTopology.edgesWithinReturnedNodes(edges, nodes),
       'nodes':         nodes,
       'nodesExplored': nodesExplored
     };
@@ -421,7 +269,8 @@ export class GraphQuery {
     graphStore: GraphStoreAdapterInterface,
     edgeFilter: Protocol.GraphQueryMsgType['edgeFilter'],
     nodeTypeFilter: Protocol.GraphQueryMsgType['nodeTypeFilter'],
-    recordFilter: GraphRecordFilterType
+    recordFilter: GraphRecordFilterType,
+    onProgress?: (subgraph: Protocol.GraphSubgraphType) => void
   ): Promise<Protocol.GraphSubgraphType> {
     const dataNode = DataFactory.namedNode(LeadographyIris.dataGraph);
     const recordTypeTriples = await graphStore.getTriples({
@@ -432,7 +281,7 @@ export class GraphQuery {
     const visited = new Set<string>();
     const knownRecordTypes = new Map<string, string>();
     for (const t of recordTypeTriples.data ?? []) {
-      if (t.subject.termType === 'NamedNode' && recordAllowed(t.subject.value, recordFilter)) {
+      if (t.subject.termType === 'NamedNode' && GraphTopology.recordAllowed(t.subject.value, recordFilter)) {
         visited.add(t.subject.value);
         if (t.object.termType === 'Literal') {
           knownRecordTypes.set(t.subject.value, t.object.value);
@@ -458,7 +307,7 @@ export class GraphQuery {
       );
       for (const discovered of batchResults) {
         for (const edge of discovered) {
-          if (!edgeWithinRecordFilter(edge, recordFilter)) { continue; }
+          if (!GraphTopology.edgeWithinRecordFilter(edge, recordFilter)) { continue; }
           visited.add(edge.dst);
 
           const edgeKey = `${edge.src}|${edge.dst}|${edge.predicate}`;
@@ -467,12 +316,13 @@ export class GraphQuery {
             edges.push({
               'dst':            edge.dst,
               'predicate':      edge.predicate,
-              'predicateLabel': PREDICATE_LABEL.get(edge.predicate) ?? iriSuffix(edge.predicate),
+              'predicateLabel': GraphTopology.predicateLabel(edge.predicate),
               'src':            edge.src
             });
           }
         }
       }
+
     }
 
     const typeFilter = nodeTypeFilter !== undefined ? new Set(nodeTypeFilter) : null;
@@ -481,23 +331,26 @@ export class GraphQuery {
     for (let i = 0; i < toDecode.length; i += FULL_LOAD_BATCH_SIZE) {
       const batch = toDecode.slice(i, i + FULL_LOAD_BATCH_SIZE);
       const decoded = await Promise.all(batch.map((iri) => {
-        return GraphQuery._decodeNode(
-          iri,
-          graphStore,
-          typeFilter,
-          knownRecordTypes.get(iri)
-        );
+        return GraphNodeCodec.decode(iri, graphStore, typeFilter, knownRecordTypes.get(iri));
       }));
       for (const node of decoded) {
         if (node !== null) {
           nodes.push(node);
         }
       }
+      if (onProgress !== undefined && decoded.some((node) => node !== null)) {
+        onProgress({
+          'depth':         1,
+          'edges':         [],
+          'nodes':         decoded.filter((node): node is Protocol.GraphNodeType => node !== null),
+          'nodesExplored': visited.size
+        });
+      }
     }
 
     return {
       'depth':         1,
-      'edges':         edgesWithinReturnedNodes(edges, nodes),
+      'edges':         GraphTopology.edgesWithinReturnedNodes(edges, nodes),
       'nodes':         nodes,
       'nodesExplored': visited.size
     };
@@ -518,7 +371,7 @@ export class GraphQuery {
     graphStore: GraphStoreAdapterInterface,
     edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
   ): Promise<DiscoveredEdgeType[]> {
-    const hub = matchHub(src);
+    const hub = GraphTopology.matchHub(src);
     if (hub !== null) {
       return await GraphQuery._findHubSpokes(src, hub, graphStore, edgeFilter);
     }
@@ -535,7 +388,7 @@ export class GraphQuery {
     graphStore: GraphStoreAdapterInterface,
     edgeFilter: Protocol.GraphQueryMsgType['edgeFilter']
   ): Promise<DiscoveredEdgeType[]> {
-    if (!predicateAllowed(hub.predicate, edgeFilter)) { return []; }
+    if (!GraphTopology.predicateAllowed(hub.predicate, edgeFilter)) { return []; }
 
     const value    = hubIri.slice(hub.iriPrefix.length);
     const dataNode = DataFactory.namedNode(LeadographyIris.dataGraph);
@@ -574,16 +427,16 @@ export class GraphQuery {
     const derivedPred = DataFactory.namedNode(PROV_WAS_DERIVED_FROM);
 
     const [identityFwd, identityBwd, provFwd, provBwd, srcTriplesResult] = await Promise.all([
-      predicateAllowed(OWL_SAME_AS, edgeFilter)
+      GraphTopology.predicateAllowed(OWL_SAME_AS, edgeFilter)
         ? graphStore.getTriples({ 'graph': identityNode, 'predicate': sameAsPred, 'subject': srcNode })
         : Promise.resolve({ 'data': [], 'success': true }),
-      predicateAllowed(OWL_SAME_AS, edgeFilter)
+      GraphTopology.predicateAllowed(OWL_SAME_AS, edgeFilter)
         ? graphStore.getTriples({ 'graph': identityNode, 'object': srcNode, 'predicate': sameAsPred })
         : Promise.resolve({ 'data': [], 'success': true }),
-      predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)
+      GraphTopology.predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)
         ? graphStore.getTriples({ 'graph': provNode, 'predicate': derivedPred, 'subject': srcNode })
         : Promise.resolve({ 'data': [], 'success': true }),
-      predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)
+      GraphTopology.predicateAllowed(PROV_WAS_DERIVED_FROM, edgeFilter)
         ? graphStore.getTriples({ 'graph': provNode, 'object': srcNode, 'predicate': derivedPred })
         : Promise.resolve({ 'data': [], 'success': true }),
       graphStore.getTriples({ 'graph': dataNode, 'subject': srcNode })
@@ -624,14 +477,14 @@ export class GraphQuery {
 
       const hubSpec = DIMENSION_HUB_BY_PREDICATE.get(predIri);
       if (hubSpec !== undefined) {
-        if (!predicateAllowed(predIri, edgeFilter)) { continue; }
+        if (!GraphTopology.predicateAllowed(predIri, edgeFilter)) { continue; }
         const hubIri = `${hubSpec.iriPrefix}${triple.object.value}`;
         results.push({ 'dst': hubIri, 'predicate': predIri, 'src': src });
         continue;
       }
 
       if (IDENTITY_KEY_PREDICATES.has(predIri)) {
-        if (!predicateAllowed(predIri, edgeFilter)) { continue; }
+        if (!GraphTopology.predicateAllowed(predIri, edgeFilter)) { continue; }
         const key = `${predIri}|${triple.object.value}`;
         if (!identitySearches.has(key)) {
           identitySearches.set(key, {
@@ -664,118 +517,6 @@ export class GraphQuery {
     }
 
     return results;
-  }
-
-  /**
-   * Resolve a visited IRI to a typed node.
-   *
-   * Synthetic dimension hubs are recognized by IRI prefix and returned directly
-   * (class + label + optional recordType, no properties) without a data-graph
-   * query. Data-graph records are fetched and decoded via the entity schemas.
-   */
-  private static async _decodeNode(
-    iri: string,
-    graphStore: GraphStoreAdapterInterface,
-    nodeTypeFilter: ReadonlySet<string> | null,
-    knownRecordType?: string
-  ): Promise<Protocol.GraphNodeType | null> {
-    const hub = matchHub(iri);
-    if (hub !== null) {
-      if (nodeTypeFilter !== null && !nodeTypeFilter.has(hub.classIri)) {
-        return null;
-      }
-      const value = iri.slice(hub.iriPrefix.length);
-      if (hub.recordType !== undefined) {
-        return { 'class': hub.classIri, 'iri': iri, 'label': value, 'recordType': hub.recordType };
-      }
-      return { 'class': hub.classIri, 'iri': iri, 'label': value };
-    }
-
-    const dataNode    = DataFactory.namedNode(LeadographyIris.dataGraph);
-    const subjectNode = DataFactory.namedNode(iri);
-
-    const recordType = knownRecordType ?? await GraphQuery.#resolveRecordType(graphStore, subjectNode);
-    if (recordType === null) {
-      return nodeTypeFilter === null ? { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) } : null;
-    }
-
-    const resolvedClass = CLASS_BY_RECORD_TYPE.get(recordType);
-    if (nodeTypeFilter !== null) {
-      if (resolvedClass === undefined) {
-        if (!nodeTypeFilter.has('unknown')) {
-          return null;
-        }
-      } else if (!nodeTypeFilter.has(resolvedClass)) {
-        return null;
-      }
-    }
-
-    const result = await graphStore.getTriples({ 'graph': dataNode, 'subject': subjectNode });
-    if (!result.success || result.data === null || result.data.length === 0) {
-      return nodeTypeFilter === null ? { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) } : null;
-    }
-
-    const quads = result.data as unknown as QuadInterface[];
-
-    // Fast-path: find recordType triple to avoid iterating all schemas.
-    if (resolvedClass !== undefined) {
-      const schema = EntitySchemaByType.map.get(recordType);
-      if (schema !== undefined) {
-        const instances = LeadographyRegistry.fromQuads(schema, quads) as unknown as Record<string, unknown>[];
-        if (instances.length > 0) {
-          const decoded = instances[0]!;
-          return {
-            'class':      resolvedClass,
-            'iri':        iri,
-            'label':      Label.build(recordType, decoded, iri),
-            'properties': Properties.build(decoded),
-            'recordType': recordType
-          };
-        }
-      }
-    }
-
-    // Fallback: try all schemas.
-    for (const [rt, schema] of EntitySchemaByType.map) {
-      const instances = LeadographyRegistry.fromQuads(schema, quads) as unknown as Record<string, unknown>[];
-      if (instances.length > 0) {
-        const decoded = instances[0]!;
-        const fallbackClass = CLASS_BY_RECORD_TYPE.get(rt);
-        if (nodeTypeFilter !== null && fallbackClass === undefined) {
-          return null;
-        }
-        if (nodeTypeFilter !== null && fallbackClass !== undefined && !nodeTypeFilter.has(fallbackClass)) {
-          return null;
-        }
-        return {
-          'class':      fallbackClass ?? 'unknown',
-          'iri':        iri,
-          'label':      Label.build(rt, decoded, iri),
-          'properties': Properties.build(decoded),
-          'recordType': rt
-        };
-      }
-    }
-
-    return nodeTypeFilter === null ? { 'class': 'unknown', 'iri': iri, 'label': iriSuffix(iri) } : null;
-  }
-
-  static async #resolveRecordType(
-    graphStore: GraphStoreAdapterInterface,
-    subjectNode: ReturnType<typeof DataFactory.namedNode>
-  ): Promise<string | null> {
-    const result = await graphStore.getTriples({
-      'graph': DataFactory.namedNode(LeadographyIris.dataGraph),
-      'subject': subjectNode,
-      'predicate': RECORD_TYPE_PRED
-    });
-
-    if (!result.success || result.data === null || result.data.length === 0) {
-      return null;
-    }
-
-    const first = result.data[0];
-    return first?.object.termType === 'Literal' ? first.object.value : null;
   }
 
 }

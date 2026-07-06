@@ -336,18 +336,6 @@ type DetachedGraphStoreCacheType = {
   readonly 'promise': Promise<TieredGraphStore | null>;
 };
 
-type GraphHotQuadsCacheType = {
-  readonly 'generation': IngestGeneration;
-  readonly 'graphVersion': number;
-  readonly 'quads': readonly Quad[];
-};
-
-type GraphNQuadsCacheType = {
-  readonly 'generation': IngestGeneration;
-  readonly 'graphNQuads': string;
-  readonly 'graphVersion': number;
-};
-
 type DetachedSemanticSnapshotCacheType = {
   readonly 'generation': IngestGeneration;
   readonly 'semanticVersion': number;
@@ -399,28 +387,14 @@ type KeywordIndexJsonCacheType = {
   readonly 'semanticVersion': number;
 };
 
-type VecStoreSnapshotCacheType = {
-  readonly 'semanticVersion': number;
-  readonly 'vecSnapshot': VecStoreSnapshotType;
-};
-
-type VecSnapshotJsonCacheType = {
-  readonly 'semanticVersion': number;
-  readonly 'vecJson': string;
-};
-
 type GraphRuntimeStateType = {
   'detachedGraphStoreCache': DetachedGraphStoreCacheType | null;
-  'graphHotQuadsCache': GraphHotQuadsCacheType | null;
-  'graphNQuadsCache': GraphNQuadsCacheType | null;
   'version': number;
 };
 
 type SemanticRuntimeStateType = {
   'detachedSemanticSnapshotCache': DetachedSemanticSnapshotCacheType | null;
   'keywordIndexJsonCache': KeywordIndexJsonCacheType | null;
-  'vecSnapshotJsonCache': VecSnapshotJsonCacheType | null;
-  'vecStoreSnapshotCache': VecStoreSnapshotCacheType | null;
   'version': number;
 };
 
@@ -439,8 +413,6 @@ type SemanticRuntimeCommitSnapshotType = {
 function createEmptyGraphRuntimeState(): GraphRuntimeStateType {
   return {
     'detachedGraphStoreCache': null,
-    'graphHotQuadsCache': null,
-    'graphNQuadsCache': null,
     'version': 0
   };
 }
@@ -449,8 +421,6 @@ function createEmptySemanticRuntimeState(): SemanticRuntimeStateType {
   return {
     'detachedSemanticSnapshotCache': null,
     'keywordIndexJsonCache': null,
-    'vecSnapshotJsonCache': null,
-    'vecStoreSnapshotCache': null,
     'version': 0
   };
 }
@@ -595,63 +565,28 @@ function captureSemanticRuntimeCommitSnapshot(): SemanticRuntimeCommitSnapshotTy
 }
 
 function captureGraphHotQuads(): readonly Quad[] | null {
-  const generation = ingestGeneration;
-  const graphVersion = activeGraphRuntimeState.version;
-  const cached = activeGraphRuntimeState.graphHotQuadsCache;
-  if (
-    cached !== null
-    && cached.generation === generation
-    && cached.graphVersion === graphVersion
-  ) {
-    return cached.quads;
-  }
   const container = activeContainer;
   const liveStore = container?.graphStoreInstance() ?? null;
   if (liveStore === null) {
     return null;
   }
-  const quads = liveStore.snapshotHotQuads();
-  if (ingestGeneration === generation && activeGraphRuntimeState.version === graphVersion) {
-    activeGraphRuntimeState.graphHotQuadsCache = { 'generation': generation, 'graphVersion': graphVersion, 'quads': quads };
-  }
-  return quads;
+  return liveStore.snapshotHotQuads();
 }
 
 async function captureGraphNQuads(): Promise<string | null> {
   const generation = ingestGeneration;
   const graphVersion = activeGraphRuntimeState.version;
-  const cached = activeGraphRuntimeState.graphNQuadsCache;
-  if (
-    cached !== null
-    && cached.generation === generation
-    && cached.graphVersion === graphVersion
-  ) {
-    return cached.graphNQuads;
-  }
   const detachedSnapshotCache = activeGraphRuntimeState.detachedGraphStoreCache;
-  if (
-    detachedSnapshotCache !== null
+  const detachedSnapshot = detachedSnapshotCache !== null
     && detachedSnapshotCache.generation === generation
     && detachedSnapshotCache.graphVersion === graphVersion
-  ) {
-    const detachedSnapshot = await detachedSnapshotCache.promise;
-    if (detachedSnapshot !== null) {
-      const graphNQuads = await TieredGraphStore.serializeQuadsToNQuads(detachedSnapshot.snapshotHotQuads());
-      if (ingestGeneration === generation && activeGraphRuntimeState.version === graphVersion) {
-        activeGraphRuntimeState.graphNQuadsCache = { 'generation': generation, 'graphNQuads': graphNQuads, 'graphVersion': graphVersion };
-      }
-      return graphNQuads;
-    }
-  }
-  const hotQuads = captureGraphHotQuads();
-  if (hotQuads === null) {
+    ? await detachedSnapshotCache.promise
+    : null;
+  const quads = detachedSnapshot !== null ? detachedSnapshot.snapshotHotQuads() : captureGraphHotQuads();
+  if (quads === null) {
     return null;
   }
-  const graphNQuads = await TieredGraphStore.serializeQuadsToNQuads(hotQuads);
-  if (ingestGeneration === generation && activeGraphRuntimeState.version === graphVersion) {
-    activeGraphRuntimeState.graphNQuadsCache = { 'generation': generation, 'graphNQuads': graphNQuads, 'graphVersion': graphVersion };
-  }
-  return graphNQuads;
+  return await TieredGraphStore.serializeQuadsToNQuads(quads);
 }
 
 async function captureQueryStateSnapshot(): Promise<QueryStateSnapshotType> {
@@ -734,10 +669,7 @@ async function captureDetachedGraphStore(): Promise<TieredGraphStore | null> {
   const graphVersion = activeGraphRuntimeState.version;
   const promise = (async () => {
     const quads = captureGraphHotQuads();
-    if (quads === null) {
-      return null;
-    }
-    return await TieredGraphStore.fromSnapshotQuads(quads, logger);
+    return quads === null ? null : await TieredGraphStore.fromSnapshotQuads(quads, logger);
   })();
   activeGraphRuntimeState.detachedGraphStoreCache = {
     'generation': generation,
@@ -824,41 +756,24 @@ function scheduleLiveSemanticSync(
 }
 
 async function captureVecStoreSnapshot(): Promise<VecStoreSnapshotType | null> {
-  const semanticVersion = activeSemanticRuntimeState.version;
-  const cached = activeSemanticRuntimeState.vecStoreSnapshotCache;
-  if (cached !== null && cached.semanticVersion === semanticVersion) {
-    return cached.vecSnapshot;
-  }
   const container = activeContainer;
   const liveVecStore = container?.vecStoreRuntimeInstance() ?? null;
   if (liveVecStore === null) {
     return null;
   }
   if (liveVecStore instanceof InMemoryVecStore) {
-    const vecSnapshot = liveVecStore.serialize();
-    if (activeSemanticRuntimeState.version === semanticVersion) {
-      activeSemanticRuntimeState.vecStoreSnapshotCache = { 'semanticVersion': semanticVersion, 'vecSnapshot': vecSnapshot };
-    }
-    return vecSnapshot;
+    return liveVecStore.serialize();
   }
   return await vectorMutationLock.run(async () => {
     if (liveVecStore instanceof SqliteVecStore) {
-      const vecSnapshot = await liveVecStore.serialize();
-      if (activeSemanticRuntimeState.version === semanticVersion) {
-        activeSemanticRuntimeState.vecStoreSnapshotCache = { 'semanticVersion': semanticVersion, 'vecSnapshot': vecSnapshot };
-      }
-      return vecSnapshot;
+      return await liveVecStore.serialize();
     }
     return null;
   });
 }
 
-async function captureVecSnapshotJson(): Promise<VecSnapshotJsonCacheType | null> {
+async function captureVecSnapshotJson(): Promise<{ readonly 'semanticVersion': number; readonly 'vecJson': string; } | null> {
   const semanticVersion = activeSemanticRuntimeState.version;
-  const cached = activeSemanticRuntimeState.vecSnapshotJsonCache;
-  if (cached !== null && cached.semanticVersion === semanticVersion) {
-    return cached;
-  }
   const detachedSnapshotCache = activeSemanticRuntimeState.detachedSemanticSnapshotCache;
   const detachedSnapshot = detachedSnapshotCache !== null
     && detachedSnapshotCache.generation === ingestGeneration
@@ -872,9 +787,6 @@ async function captureVecSnapshotJson(): Promise<VecSnapshotJsonCacheType | null
     return null;
   }
   const vecJson = JSON.stringify(vecSnapshot);
-  if (activeSemanticRuntimeState.version === semanticVersion) {
-    activeSemanticRuntimeState.vecSnapshotJsonCache = { 'semanticVersion': semanticVersion, 'vecJson': vecJson };
-  }
   return { 'semanticVersion': semanticVersion, 'vecJson': vecJson };
 }
 
@@ -1366,7 +1278,7 @@ class AppendOnlyVectorPublisher {
     return this.#nextDetachedSnapshotPromise ?? captureDetachedSemanticSnapshot();
   }
 
-  async captureDetachedVecSnapshotJson(semanticVersion: number): Promise<VecSnapshotJsonCacheType | null> {
+  async captureDetachedVecSnapshotJson(semanticVersion: number): Promise<{ readonly 'semanticVersion': number; readonly 'vecJson': string; } | null> {
     const detachedSnapshot = await this.captureDetachedSemanticSnapshotPromise();
     if (detachedSnapshot === null) {
       return null;
@@ -1784,8 +1696,6 @@ function bumpActiveSampleVersion(): void {
 function bumpActiveGraphVersion(): void {
   activeGraphRuntimeState.version += 1;
   activeGraphRuntimeState.detachedGraphStoreCache = null;
-  activeGraphRuntimeState.graphHotQuadsCache = null;
-  activeGraphRuntimeState.graphNQuadsCache = null;
 }
 
 function commitGraphRuntimeState(
@@ -1797,8 +1707,6 @@ function commitGraphRuntimeState(
     return null;
   }
   activeGraphRuntimeState.version += 1;
-  activeGraphRuntimeState.graphHotQuadsCache = null;
-  activeGraphRuntimeState.graphNQuadsCache = null;
   activeGraphRuntimeState.detachedGraphStoreCache = nextSnapshotPromise === null ? null : {
     'generation': snapshot.generation,
     'graphVersion': activeGraphRuntimeState.version,
@@ -1811,8 +1719,6 @@ function bumpActiveSemanticVersion(): void {
   activeSemanticRuntimeState.version += 1;
   activeSemanticRuntimeState.detachedSemanticSnapshotCache = null;
   activeSemanticRuntimeState.keywordIndexJsonCache = null;
-  activeSemanticRuntimeState.vecStoreSnapshotCache = null;
-  activeSemanticRuntimeState.vecSnapshotJsonCache = null;
 }
 
 function commitSemanticRuntimeState(
@@ -1828,8 +1734,6 @@ function commitSemanticRuntimeState(
   applyLiveMutation?.();
   activeSemanticRuntimeState.version += 1;
   activeSemanticRuntimeState.keywordIndexJsonCache = null;
-  activeSemanticRuntimeState.vecStoreSnapshotCache = null;
-  activeSemanticRuntimeState.vecSnapshotJsonCache = null;
   activeSemanticRuntimeState.detachedSemanticSnapshotCache = nextSnapshotPromise === null ? null : {
     'generation': snapshot.generation,
     'promise': nextSnapshotPromise,
@@ -1997,7 +1901,7 @@ type WorkerPersistenceSampleTicketType = {
 
 type WorkerPersistenceArtifactsType = {
   readonly 'graphNQuads': string;
-  readonly 'vecSnapshotJson': VecSnapshotJsonCacheType;
+  readonly 'vecSnapshotJson': { readonly 'semanticVersion': number; readonly 'vecJson': string; };
 };
 
 type WorkerPersistenceStateType = {
@@ -7688,7 +7592,13 @@ class GraphQueryHandler {
         if (services === null) {
           break;
         }
-        subgraph = await GraphQuery.handle(msg, graphStore, Query.graphRecordFilter(msg, services, snapshot));
+        subgraph = await GraphQuery.handle(msg, graphStore, Query.graphRecordFilter(msg, services, snapshot), (progress) => {
+          ctx.postMessage({
+            'queryId': msg.queryId,
+            'subgraph': progress,
+            'type': 'graph:progress'
+          } satisfies Protocol.GraphProgressMsgType);
+        });
         if (
           scopedFreshness !== null
             ? Query.isScopedFreshnessCurrent(scopedFreshness)

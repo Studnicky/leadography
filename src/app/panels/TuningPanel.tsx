@@ -52,6 +52,7 @@ import { Humanize } from '../vocab/Humanize.js';
 import { AccordionSection } from './AccordionSection.js';
 import { DurationField } from './DurationField.js';
 import { IngestLoadState } from './IngestLoadState.js';
+import { TuningConfig } from './TuningConfig.js';
 
 // Debounce window for high-frequency numeric drag controls — long enough to
 // collapse a drag gesture into one commit, short enough that a deliberate
@@ -109,10 +110,6 @@ const FIELD_HELP_OVERRIDES: Record<string, string> = {
   'sourceEval.spikeContaminationSlope': 'How quickly the penalty grows as a spike gets more severe.'
 };
 
-// Fields whose UX role is a rate/threshold/sensitivity control even though their
-// numeric ceiling exceeds 1 — control-type follows role, not raw bounds.
-const RATE_FIELD_PATHS = new Set<string>(['sourceEval.driftSigma']);
-
 const OPS_ACTION_ORDER: readonly Protocol.ProfitActionKindType[] = ['cut', 'scale', 'test', 'investigate', 'negotiate'];
 const POCKET_FIELD_MAP = {
   'country': (pocket: Protocol.GeoSegmentMetricsType) => { const result = pocket.country;
@@ -153,91 +150,6 @@ function _humanizeGroupKey(key: string): string {
   return `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 }
 
-function _getConfigValue(config: ConfigEntity.Type, path: string): boolean | number | string {
-  const segments = path.split('.');
-  let curr: unknown = config;
-  for (const seg of segments) {
-    if (curr === null || typeof curr !== 'object') { return ''; }
-    curr = (curr as Record<string, unknown>)[seg];
-  }
-  if (typeof curr === 'number' || typeof curr === 'boolean' || typeof curr === 'string') {
-    return curr;
-  }
-  return '';
-}
-
-function _patchSignal(
-  signals: ConfigEntity.Type['signals'],
-  signalKey: keyof ConfigEntity.Type['signals'],
-  subKey: 'enabled' | 'weight',
-  value: boolean | number
-): ConfigEntity.Type['signals'] {
-  const current = signals[signalKey];
-  const updated = subKey === 'enabled'
-    ? { 'enabled': value as boolean, 'weight': current.weight }
-    : { 'enabled': current.enabled, 'weight': value as number };
-  const result: ConfigEntity.Type['signals'] = { ...signals };
-  result[signalKey] = updated;
-  return result;
-}
-
-function _buildSetConfig(
-  path: string,
-  value: boolean | number | string,
-  currentConfig: ConfigEntity.Type
-): Extract<AppEventType, { 'type': 'SET_CONFIG' }> {
-  const segments = path.split('.');
-
-  if (segments.length === 3) {
-    const signalKey = segments[1] as keyof ConfigEntity.Type['signals'];
-    const subKey = segments[2] as 'enabled' | 'weight';
-    return {
-      'config': { 'signals': _patchSignal(currentConfig.signals, signalKey, subKey, value as boolean | number) },
-      'type': 'SET_CONFIG'
-    };
-  }
-
-  if (segments.length === 1) {
-    return { 'config': { 'vectorCollection': value as string }, 'type': 'SET_CONFIG' };
-  }
-
-  const groupKey = segments[0] ?? '';
-  const fieldKey = segments[1] ?? '';
-  const fieldPatch: Record<string, boolean | number | string> = {};
-  fieldPatch[fieldKey] = value;
-  const configPatch: Record<string, Record<string, boolean | number | string>> = {};
-  configPatch[groupKey] = fieldPatch;
-  return {
-    'config': configPatch,
-    'type': 'SET_CONFIG'
-  };
-}
-
-function _buildDualSetConfig(
-  groupKey: string,
-  minFieldKey: string,
-  maxFieldKey: string,
-  minValue: number,
-  maxValue: number
-): Extract<AppEventType, { 'type': 'SET_CONFIG' }> {
-  const fieldPatch: Record<string, number> = {};
-  fieldPatch[minFieldKey] = minValue;
-  fieldPatch[maxFieldKey] = maxValue;
-  const configPatch: Record<string, Record<string, number>> = {};
-  configPatch[groupKey] = fieldPatch;
-  return { 'config': configPatch, 'type': 'SET_CONFIG' };
-}
-
-function _numStep(ctrl: Extract<SchemaIntrospect.ControlType, { 'type': 'number' }>): number {
-  if (ctrl.step !== undefined) { return ctrl.step; }
-  return ctrl.max !== undefined && ctrl.max <= 1 ? 0.01 : 1;
-}
-
-function _isRateField(path: string, ctrl: Extract<SchemaIntrospect.ControlType, { 'type': 'number' }>): boolean {
-  if (RATE_FIELD_PATHS.has(path)) { return true; }
-  return ctrl.max !== undefined && ctrl.max <= 1;
-}
-
 // ── Field rendering ───────────────────────────────────────────────────────────
 
 type TuningFieldPropsType = {
@@ -248,12 +160,12 @@ type TuningFieldPropsType = {
 };
 
 function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsType): React.JSX.Element {
-  const value = _getConfigValue(config, field.path);
+  const value = TuningConfig.read(config, field.path);
   const ctrl = field.control;
   const help = FIELD_HELP_OVERRIDES[field.path] ?? field.description;
 
   const commit = useCallback((next: number) => {
-    dispatch(_buildSetConfig(field.path, next, configRef.current));
+    dispatch(TuningConfig.set(field.path, next, configRef.current));
   }, [configRef, dispatch, field.path]);
   const [localNumber, setLocalNumber] = useDebouncedControl(
     typeof value === 'number' ? value : 0,
@@ -264,18 +176,18 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
   if (ctrl.type === 'boolean') {
     return (
       <div className="flex items-center gap-2 py-0.5" title={help}>
-        <Checkbox
-          checked={value as boolean}
-          onCheckedChange={(checked) => { dispatch(_buildSetConfig(field.path, checked === true, configRef.current)); }}
-        />
+          <Checkbox
+            checked={value as boolean}
+            onCheckedChange={(checked) => { dispatch(TuningConfig.set(field.path, checked === true, configRef.current)); }}
+          />
         <Label className="type-label">{field.label}</Label>
       </div>
     );
   }
 
   if (ctrl.type === 'number') {
-    const step = _numStep(ctrl);
-    const isRate = _isRateField(field.path, ctrl);
+    const step = TuningConfig.numStep(ctrl);
+    const isRate = TuningConfig.isRateField(field.path, ctrl);
     const isDuration = field.path === 'sourceEval.bucketMs';
 
     if (isDuration) {
@@ -340,7 +252,7 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
     return (
       <div className="space-y-0.5 py-0.5" title={help}>
         <Label className="type-label">{field.label}</Label>
-        <Select value={value as string} onValueChange={(v) => { dispatch(_buildSetConfig(field.path, v, configRef.current)); }}>
+        <Select value={value as string} onValueChange={(v) => { dispatch(TuningConfig.set(field.path, v, configRef.current)); }}>
           <SelectTrigger size='sm' className='w-full type-label'>
             <SelectValue />
           </SelectTrigger>
@@ -360,7 +272,7 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
         type='text'
         value={value as string}
         className="w-full h-7 type-label"
-        onChange={(e) => { dispatch(_buildSetConfig(field.path, e.target.value, configRef.current)); }}
+        onChange={(e) => { dispatch(TuningConfig.set(field.path, e.target.value, configRef.current)); }}
       />
     </div>
   );
@@ -409,15 +321,15 @@ function _TuningDualSlider({ config, dispatch, groupKey, maxField, minField, sec
   const maxCtrl = maxField.control;
   const minBound = minCtrl.type === 'number' ? (minCtrl.min ?? 0) : 0;
   const maxBound = maxCtrl.type === 'number' ? (maxCtrl.max ?? 1) : 1;
-  const step = minCtrl.type === 'number' ? _numStep(minCtrl) : 1;
-  const minValue = _getConfigValue(config, minField.path) as number;
-  const maxValue = _getConfigValue(config, maxField.path) as number;
+  const step = minCtrl.type === 'number' ? TuningConfig.numStep(minCtrl) : 1;
+  const minValue = TuningConfig.read(config, minField.path) as number;
+  const maxValue = TuningConfig.read(config, maxField.path) as number;
   const minKey = minField.path.split('.').at(-1) ?? '';
   const maxKey = maxField.path.split('.').at(-1) ?? '';
   const format = (v: number): string => { return step < 1 ? v.toFixed(2) : v.toLocaleString(); };
 
   const commit = useCallback(([nextMin, nextMax]: readonly [number, number]) => {
-    dispatch(_buildDualSetConfig(groupKey, minKey, maxKey, nextMin, nextMax));
+    dispatch(TuningConfig.setDual(groupKey, minKey, maxKey, nextMin, nextMax));
   }, [dispatch, groupKey, maxKey, minKey]);
   // Stable tuple reference (changes only when the underlying numbers do) —
   // useDebouncedControl's resync effect compares externalValue by identity,

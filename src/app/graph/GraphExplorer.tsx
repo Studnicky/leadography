@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { GraphCameraType } from '../../interfaces/GraphCameraType.js';
 import type { ModelPointMetaType } from '../../interfaces/ModelPointMetaType.js';
@@ -13,6 +13,7 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { GraphViewCache } from '../stage/GraphViewCache.js';
 import { useStageController } from '../stage/useStageController.js';
+import { AppRuntimeContext } from '../react/AppRuntimeContext.js';
 import { CosmosController } from './CosmosController.js';
 import { GraphInspector } from './GraphInspector.js';
 import { GraphLegend } from './GraphLegend.js';
@@ -88,13 +89,18 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   graphDrilldownScopeRef.current = graphDrilldownScope;
   const groupByRef = useRef(groupBy);
   groupByRef.current = groupBy;
+  const runtime = useContext(AppRuntimeContext);
   const stageController = useStageController();
   const isLockedRef = useRef(false);
   isLockedRef.current = isLocked;
 
   const [version, setVersion] = useState(0);
+  const [graphLoadState, setGraphLoadState] = useState<{ 'batches': number; 'phase': 'idle' | 'settling' | 'streaming'; 'queryId': string | null }>({
+    'batches': 0,
+    'phase': 'idle',
+    'queryId': null
+  });
   const modelRef = useRef<GraphModel>(GraphModel.fromPockets([]));
-  const accumulatedSubgraphs = useRef<Protocol.GraphSubgraphType[]>([]);
   const expandedIris = useRef<Set<string>>(new Set());
   const fullGraphLoadedRef = useRef(false);
   const graphFilterSignatureRef = useRef(graphFilterSignature);
@@ -112,11 +118,6 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   // fixed at mount, before `cosmosState` is non-null — can still read the
   // live camera at cleanup time via `.current.current`.
   const cameraRefHolderRef = useRef<React.RefObject<GraphCameraType | null> | null>(null);
-  // F-U-1: the full-fidelity query below is decode-bound and can take several
-  // seconds with no other indication of progress — surfaced here so a user
-  // sees "Loading full graph…" instead of a silent blank canvas that reads as
-  // a failure. Full lifecycle/spinner parity across every panel is F-U-8.
-  const [isFullGraphLoading, setIsFullGraphLoading] = useState(false);
 
   // The graph consumes the same drilldown scope as the map; pocket nodes are
   // the source of truth for which graph edges can render.
@@ -144,9 +145,9 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   useEffect(() => {
     if (graphFilterSignatureRef.current === graphFilterSignature) { return; }
     graphFilterSignatureRef.current = graphFilterSignature;
-    accumulatedSubgraphs.current = [];
     expandedIris.current = new Set();
     fullGraphLoadedRef.current = false;
+    setGraphLoadState({ 'batches': 0, 'phase': 'idle', 'queryId': null });
     pendingSelectionRestoreRef.current = null;
     setSelectedNode(null);
     modelRef.current = GraphModel.fromPockets(pockets);
@@ -154,14 +155,44 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
     GraphViewCache.invalidate();
   }, [graphFilterSignature, pockets]);
 
-  // Rebuild model whenever pockets change, replaying all accumulated expansions
+  // Rebuild model whenever pockets change, replaying the current logical graph state
   useEffect(() => {
     pocketsMapRef.current = new Map(pockets.map((p) => {return [p.pocketId, p];}));
     const newModel = GraphModel.fromPockets(pockets);
-    for (const sg of accumulatedSubgraphs.current) { newModel.merge(sg); }
     modelRef.current = newModel;
     setVersion((v) => {return v + 1;});
   }, [pockets]);
+
+  useEffect(() => {
+    if (runtime === null) {
+      return;
+    }
+    return runtime.onWorkerMessage((msg) => {
+      if (msg.type === 'graph:progress') {
+        setGraphLoadState((current) => {
+          if (current.queryId !== null && current.queryId !== msg.queryId) {
+            return current;
+          }
+          modelRef.current.merge(msg.subgraph);
+          setVersion((v) => {return v + 1;});
+          return {
+            'batches': current.queryId === msg.queryId ? current.batches + 1 : 1,
+            'phase': 'streaming',
+            'queryId': msg.queryId
+          };
+        });
+        return;
+      }
+      if (msg.type === 'graph:result') {
+        setGraphLoadState((current) => {
+          if (current.queryId !== msg.queryId) {
+            return current;
+          }
+          return { 'batches': current.batches, 'phase': 'settling', 'queryId': msg.queryId };
+        });
+      }
+    });
+  }, [runtime]);
 
   // Rehydrate the graph's LOGICAL view state (F-T-6 step 4): re-query the
   // CURRENT graph store for whichever IRIs were expanded the last time this
@@ -181,18 +212,13 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
 
     if (cached.fullGraphLoaded) {
       fullGraphLoadedRef.current = true;
-      setIsFullGraphLoading(true);
       queryClientRef.current.graph(graphArgs(GraphQuery.FULL_GRAPH_SENTINEL, 1))
         .then((result) => {
-          accumulatedSubgraphs.current.push(result.subgraph);
           modelRef.current.merge(result.subgraph);
           setVersion((v) => {return v + 1;});
         })
         .catch(() => {
           fullGraphLoadedRef.current = false;
-        })
-        .finally(() => {
-          setIsFullGraphLoading(false);
         });
     }
 
@@ -200,7 +226,6 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
       expandedIris.current.add(iri);
       queryClientRef.current.graph(graphArgs(iri, 5))
         .then((result) => {
-          accumulatedSubgraphs.current.push(result.subgraph);
           modelRef.current.merge(result.subgraph);
           setVersion((v) => {return v + 1;});
         })
@@ -239,19 +264,13 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
     if (stagePhase === 'idle') { fullGraphLoadedRef.current = false; GraphViewCache.invalidate(); return; }
     if (stagePhase !== 'ready' || fullGraphLoadedRef.current) { return; }
     fullGraphLoadedRef.current = true;
-    setIsFullGraphLoading(true);
-
     queryClientRef.current.graph(graphArgs(GraphQuery.FULL_GRAPH_SENTINEL, 1))
       .then((result) => {
-        accumulatedSubgraphs.current.push(result.subgraph);
         modelRef.current.merge(result.subgraph);
         setVersion((v) => {return v + 1;});
       })
       .catch(() => {
         fullGraphLoadedRef.current = false;
-      })
-      .finally(() => {
-        setIsFullGraphLoading(false);
       });
   }, [graphFilterSignature, stagePhase]);
 
@@ -311,7 +330,6 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
 
         queryClientRef.current.graph(graphArgs(seed, 5))
           .then((result) => {
-            accumulatedSubgraphs.current.push(result.subgraph);
             modelRef.current.merge(result.subgraph);
             setVersion((v) => {return v + 1;});
           })
@@ -358,8 +376,12 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   return (
     <div style={CONTAINER_STYLE}>
       <div ref={containerRef} style={INNER_STYLE} />
-      {isFullGraphLoading && (
-        <div style={LOADING_OVERLAY_STYLE}>Loading full graph…</div>
+      {graphLoadState.phase !== 'idle' && (
+        <div style={LOADING_OVERLAY_STYLE}>
+          {graphLoadState.phase === 'settling'
+            ? 'Settling graph…'
+            : `Loading graph… ${graphLoadState.batches.toLocaleString()} batches`}
+        </div>
       )}
       <GraphLegend palette={paletteRgba} tierSelection={DrilldownScope.tierSelection(drilldownScope)} />
       {selectedNode !== null && (

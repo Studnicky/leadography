@@ -259,3 +259,34 @@ search · MapLibre/deck.gl 2D map + deck.gl `_GlobeView` globe + panels · sampl
 
 These are additive against the canonical model and the DAG/adapter seams; none
 requires reworking the core.
+
+## 10. Canonical memory model
+
+The current app state already treats the graph explorer as a pointer-only view:
+graph payloads no longer live in the FSM, graph loading state is transient in the
+component tree, and the extra serialized graph/vector caches have been removed.
+The remaining memory boundary is the worker’s detached snapshot handoff.
+
+Target storage contract:
+
+- Live graph/vector stores remain the canonical owners of payload data.
+- UI state keeps only logical pointers, selection keys, and phase metadata.
+- Worker publish/persist flows acquire a version-pinned read session or
+  immutable-page handle instead of cloning a detached store.
+- Serialization reads from that pinned view and releases it immediately after
+  commit.
+- Long-lived memoized serialized payloads are not reintroduced.
+
+Implementation sequence:
+
+1. Add version-pinned read-session APIs to graph and semantic stores.
+2. Switch worker publishers to consume read sessions instead of detached clones.
+3. Remove detached snapshot caches once the new contract is stable.
+4. Validate graph streaming, remount rehydration, and persistence replay.
+
+Release-prep checks for this area:
+
+- App state never stores graph/vector payload arrays.
+- Graph view rehydrates from IDs and version markers, not payload snapshots.
+- Worker serialization still produces correct persistence artifacts.
+- Typecheck and runtime smoke tests cover the graph and semantic paths.

@@ -854,6 +854,13 @@ export namespace Protocol {
     'nodesExplored': number;
   };
 
+  /** Streaming graph payload emitted while a `graph:query` is still loading. */
+  export type GraphProgressMsgType = {
+    'queryId': string;
+    'subgraph': GraphSubgraphType;
+    'type': 'graph:progress';
+  };
+
   /**
    * UI→Worker: retrieve a typed subgraph around a root entity IRI via BFS over
    * identity, provenance, and join-key edges. The worker responds with a
