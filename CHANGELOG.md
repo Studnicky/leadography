@@ -8,6 +8,24 @@
 
 ### Fixed
 
+## [1.1.2] - 2026-07-06
+
+### Added
+
+- Browser-side dry-run budget activation execution from Ops Handoff, including newest-first activation run history and workflow audit advancement for approved queue items.
+- `leadography.server-job-manifest.v2` export coverage for local activation execution history so server and operator handoffs retain queue results alongside queued requests.
+- Verified implementation status coverage in `docs/PRODUCT-ANALYSIS.md`, including the current browser-side profit-ops surface and the remaining connector/server gaps.
+
+### Changed
+
+- Onboarding now aligns with live app usage so the user can operate the app immediately while step completion tracks the same real workflow state.
+- Ops Handoff now exposes queued activation review, local run execution, latest run summaries, and updated server-manifest metadata from the current drilldown-scoped state.
+- Profit-ops release documentation and handoff language now reflect local execution plus exported run history instead of queue-only browser handoff.
+
+### Fixed
+
+- Approved budget activations no longer stop at queue-only browser state; they can now be processed locally, marked done, and exported with execution context.
+
 ## [1.1.0] - 2026-07-05
 
 ### Added

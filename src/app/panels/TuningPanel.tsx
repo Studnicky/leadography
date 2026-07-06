@@ -17,7 +17,12 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import type { AppEventType } from '../machine/AppEvent.js';
-import type { BudgetActivationQueueEntryType, ConnectorRefreshJobType, WorkerPersistenceStatusType } from '../machine/AppStateType.js';
+import type {
+  BudgetActivationQueueEntryType,
+  BudgetActivationRunType,
+  ConnectorRefreshJobType,
+  WorkerPersistenceStatusType
+} from '../machine/AppStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { StageConfig } from '../../orchestration/StageConfig.js';
@@ -508,6 +513,7 @@ type OpsHandoffSectionPropsType = {
   readonly 'pocketCount': number;
   readonly 'profitActionCounts': Record<Protocol.ProfitActionKindType, number>;
   readonly 'queuedActivations': readonly BudgetActivationQueueEntryType[];
+  readonly 'recentActivationRuns': readonly BudgetActivationRunType[];
   readonly 'recordCount': number;
   readonly 'rejectCount': number;
   readonly 'vectorCollection': string;
@@ -524,12 +530,14 @@ function _OpsHandoffSection({
   pocketCount,
   profitActionCounts,
   queuedActivations,
+  recentActivationRuns,
   recordCount,
   rejectCount,
   vectorCollection
 }: OpsHandoffSectionPropsType): React.JSX.Element {
   const scheduleLabel = connectorRefresh.enabled ? 'Pause schedule' : 'Schedule refresh';
   const queuedActivationCount = queuedActivations.length;
+  const latestActivationRun = recentActivationRuns[0] ?? null;
   return (
     <AccordionSection
       label="Ops Handoff"
@@ -593,6 +601,17 @@ function _OpsHandoffSection({
               return `${action} ${profitActionCounts[action].toLocaleString()}`;
             }).join(' · ')}
           </p>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={queuedActivationCount === 0}
+              onClick={() => { dispatch({ 'type': 'RUN_BUDGET_ACTIVATIONS' }); }}
+            >
+              Run queued
+            </Button>
+          </div>
           {queuedActivations.length > 0 && (
             <ul className="mt-1 divide-y divide-[var(--border-subtle)]">
               {queuedActivations.slice(0, 5).map((entry) => {
@@ -610,6 +629,33 @@ function _OpsHandoffSection({
                 );
               })}
             </ul>
+          )}
+          {latestActivationRun !== null && (
+            <div className="mt-2 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="type-section">Latest run</span>
+                <span className="type-value">{_formatTime(latestActivationRun.executedAt)}</span>
+              </div>
+              <p className="type-hint">
+                {latestActivationRun.succeeded.toLocaleString()} executed · {latestActivationRun.failed.toLocaleString()} failed · {latestActivationRun.skipped.toLocaleString()} skipped · {_formatCurrency(latestActivationRun.expectedImpact)} expected impact
+              </p>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {latestActivationRun.entries.slice(0, 5).map((entry) => {
+                  return (
+                    <li key={entry.idempotencyKey} className="py-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="type-label">{Humanize.label(entry.action)} · {entry.pocketId}</span>
+                        <span className="type-value">{entry.status}</span>
+                      </div>
+                      <p className="type-hint">
+                        {entry.source ?? 'Unknown source'} · delta {_formatCurrency(entry.recommendedBudgetDelta)} · expected {_formatCurrency(entry.expectedImpact)}
+                      </p>
+                      <p className="type-hint">{entry.message}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
         </div>
       </div>
@@ -733,9 +779,10 @@ function _ConfigGroupSection({ cap, config, configRef, dispatch, group, recordCo
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function TuningPanel(): React.JSX.Element {
-  const { budgetActivationQueue, cap, config, connectorRefresh, drilldownConfig, drilldownScope, loadedDateWindow, persistenceStatus, phase, pockets, recordCount, rejectCount } = useAppSelector(
+  const { budgetActivationQueue, budgetActivationRuns, cap, config, connectorRefresh, drilldownConfig, drilldownScope, loadedDateWindow, persistenceStatus, phase, pockets, recordCount, rejectCount } = useAppSelector(
     (s) => {return {
       'budgetActivationQueue': s.budgetActivationQueue,
+      'budgetActivationRuns': s.budgetActivationRuns,
       'cap': s.cap,
       'config': s.config,
       'connectorRefresh': s.connectorRefresh,
@@ -791,6 +838,7 @@ export function TuningPanel(): React.JSX.Element {
             pocketCount={scopedPockets.length}
             profitActionCounts={profitActionCounts}
             queuedActivations={budgetActivationQueue}
+            recentActivationRuns={budgetActivationRuns}
             recordCount={recordCount}
             rejectCount={rejectCount}
             vectorCollection={config.vectorCollection}
