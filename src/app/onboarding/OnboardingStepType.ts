@@ -4,19 +4,20 @@
  * @module
  */
 
-import type { AppEventType } from '../machine/AppEvent.js';
+import type { AppStateType } from '../machine/AppStateType.js';
+import type { StagePhaseType } from '../machine/StagePhaseType.js';
 
 export type OnboardingStepType = {
-  /**
-   * Factory returning one or more AppEvents to dispatch when this step is entered.
-   * null when the step only narrates without triggering a UI change.
-   */
-  'action': (() => AppEventType[]) | null;
+  /** Stable persisted id for this step. */
+  'id': string;
+  /** Short task label for the onboarding checklist. */
+  'title': string;
   /** Guided-tour coaching text for this step. */
   'narration': string;
+  /** True when normal app usage has satisfied this step. */
+  'isSatisfied': (state: AppStateType) => boolean;
   /**
-   * When true, the "Next" control is disabled until state.stage.phase === 'ready'.
-   * Used for the generate step so the user cannot advance before data loads.
+   * Optional phase barrier for status copy while this step is underway.
    */
-  'waitForReady': boolean;
+  'waitForPhase'?: StagePhaseType;
 };
