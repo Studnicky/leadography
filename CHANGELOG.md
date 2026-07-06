@@ -8,6 +8,22 @@
 
 ### Fixed
 
+## [1.1.5] - 2026-07-06
+
+### Added
+
+- App-wide canonical-memory audit coverage for graph, worker, and runtime state boundaries.
+
+### Changed
+
+- Graph view rendering now reads canonical pocket state from the app instead of a graph-local pocket copy.
+- Graph buffering and inspection now receive pocket data by reference so the graph model does not double-store pocket payloads.
+- Sample runtime state now derives record IDs from canonical records instead of storing a second id set.
+
+### Fixed
+
+- Removed duplicate pocket and sample-record ownership from the graph and worker state paths while preserving existing behavior.
+
 ## [1.1.4] - 2026-07-06
 
 ### Added

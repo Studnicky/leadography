@@ -33,8 +33,12 @@ function latToY(lat: number): number { return (1 - (lat + 90) / 180) * SPACE_SIZ
 type ResolvedPaletteType = Record<string, [number, number, number, number]>;
 
 export class GraphBuffers {
-  static buildFromModel(model: GraphModel, palette: ResolvedPaletteType | null = null): ModelBuildResult {
-    const allNodes = model.nodes();
+  static buildFromModel(
+    model: GraphModel,
+    pockets: readonly Protocol.GeoSegmentMetricsType[],
+    palette: ResolvedPaletteType | null = null
+  ): ModelBuildResult {
+    const allNodes = model.nodes(pockets);
     const n = allNodes.length;
     const positions = new Float32Array(n * 2);
     const colors = new Float32Array(n * 4);

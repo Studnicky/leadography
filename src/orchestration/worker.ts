@@ -2917,7 +2917,6 @@ type ProfitDiscoveryNeighborType = {
 };
 
 type SampleRuntimeStateType = {
-  'recordIds': Set<string>;
   'recordIriIndex': Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>;
   'recordPocketIriIndex': Map<string, Set<string>>;
   'recordPocketRecordsIndex': Map<string, GeoSegmentMetrics.SampleRecordsType>;
@@ -3118,7 +3117,6 @@ function classifyTouchedFinalizeFreshness(
 
 function createEmptySampleRuntimeState(): SampleRuntimeStateType {
   return {
-    'recordIds': new Set<string>(),
     'recordIriIndex': new Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>(),
     'recordPocketIriIndex': new Map<string, Set<string>>(),
     'recordPocketRecordsIndex': new Map<string, GeoSegmentMetrics.SampleRecordsType>(),
@@ -3151,7 +3149,6 @@ async function restoreSampleRuntimeState(
   const derived = derivedState.response;
   commitSampleRuntimeState(
     [...derived.sampleRecordCommitPlan.nextSampleRecords],
-    new Set(derived.sampleRecordCommitPlan.nextSampleRecordIds),
     derived.sampleRecordIndexCommitPlan.nextSampleRecordIriIndex,
     derived.sampleRecordIndexCommitPlan.nextSampleRecordPocketIriIndex,
     derived.sampleRecordIndexCommitPlan.nextSampleRecordPocketRecordsIndex
@@ -3473,7 +3470,7 @@ function prepareTouchSampleState(generation: IngestGeneration): PreparedTouchSam
   }
   return {
     'sampleRecordIriIndexSnapshot': activeSampleRuntimeState.recordIriIndex,
-    'sampleRecordIdsSnapshot': activeSampleRuntimeState.recordIds,
+    'sampleRecordIdsSnapshot': buildSampleRecordIdSet(activeSampleRuntimeState.records),
     'sampleRecordPocketIriIndexSnapshot': activeSampleRuntimeState.recordPocketIriIndex,
     'sampleRecordPocketRecordsIndexSnapshot': activeSampleRuntimeState.recordPocketRecordsIndex,
     'sampleRecordsSnapshot': activeSampleRuntimeState.records,
@@ -3967,13 +3964,11 @@ function commitPocketRuntimeState(
 
 function commitSampleRuntimeState(
   nextRecords: GeoSegmentMetrics.SampleRecordsType,
-  nextRecordIds: Set<string>,
   nextRecordIriIndex: Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>,
   nextRecordPocketIriIndex: Map<string, Set<string>>,
   nextRecordPocketRecordsIndex: Map<string, GeoSegmentMetrics.SampleRecordsType>
 ): void {
   activeSampleRuntimeState.records = nextRecords;
-  activeSampleRuntimeState.recordIds = nextRecordIds;
   activeSampleRuntimeState.recordIriIndex = nextRecordIriIndex;
   activeSampleRuntimeState.recordPocketIriIndex = nextRecordPocketIriIndex;
   activeSampleRuntimeState.recordPocketRecordsIndex = nextRecordPocketRecordsIndex;
@@ -4780,7 +4775,6 @@ class IngestAndPost {
               }
               commitSampleRuntimeState(
                 touchSampleState.sampleCommitPayload.nextRecords,
-                touchSampleState.sampleCommitPayload.nextRecordIds,
                 touchSampleState.sampleCommitPayload.nextRecordIriIndex,
                 touchSampleState.sampleCommitPayload.nextRecordPocketIriIndex,
                 touchSampleState.sampleCommitPayload.nextRecordPocketRecordsIndex
@@ -6789,7 +6783,6 @@ class SetCap {
         registry.setCap(newClamp);
         commitSampleRuntimeState(
           prepared.nextSampleRecords,
-          prepared.nextSampleRecordIds,
           derivedStateResponse.sampleRecordIndexCommitPlan.nextSampleRecordIriIndex,
           derivedStateResponse.sampleRecordIndexCommitPlan.nextSampleRecordPocketIriIndex,
           derivedStateResponse.sampleRecordIndexCommitPlan.nextSampleRecordPocketRecordsIndex

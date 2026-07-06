@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { GraphCameraType } from '../../interfaces/GraphCameraType.js';
 import type { ModelPointMetaType } from '../../interfaces/ModelPointMetaType.js';
+import type { Protocol } from '../worker/protocol.js';
 import type { GraphModel } from './GraphModel.js';
 
 import { GraphBuffers } from './GraphBuffers.js';
@@ -36,6 +37,7 @@ function zoomCameraOf(transform: unknown): GraphCameraType | null {
 export function useCosmosGraph(
   containerRef: React.RefObject<HTMLDivElement | null>,
   model: GraphModel,
+  pockets: readonly Protocol.GeoSegmentMetricsType[],
   version: number,
   opts: { 'initialCamera'?: GraphCameraType | null; 'paletteRgba'?: ResolvedPaletteType | null } = {}
 ): CosmosGraphState | null {
@@ -107,7 +109,7 @@ export function useCosmosGraph(
     const graph = graphRef.current;
     if (graph === null) {return;}
 
-    const buffers = GraphBuffers.buildFromModel(modelRef.current, paletteRgba);
+    const buffers = GraphBuffers.buildFromModel(modelRef.current, pockets, paletteRgba);
     const newNodeCount = buffers.positions.length / 2;
     const isStructural = nodeCountRef.current !== newNodeCount || version === 0;
 
@@ -130,7 +132,7 @@ export function useCosmosGraph(
 
     nodeCountRef.current = newNodeCount;
     setState((prev) => {return prev === null ? null : { 'cameraRef': prev.cameraRef, 'graph': prev.graph, 'meta': buffers.meta };});
-  }, [version, paletteRgba]);
+  }, [pockets, version, paletteRgba]);
 
   return state;
 }

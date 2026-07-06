@@ -36,7 +36,6 @@ type GraphModelEdge = {
 };
 
 export class GraphModel {
-  #pockets: Map<string, PocketNode> = new Map();
   #entities: Map<string, EntityNode> = new Map();
   #edges: Map<string, GraphModelEdge> = new Map();
 
@@ -44,17 +43,6 @@ export class GraphModel {
     const model = new GraphModel();
     for (const p of pockets) {
       if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || p.geoType === 'none') { continue; }
-      const node: PocketNode = {
-        'count': p.count,
-        'iri': p.pocketId,
-        'label': `${p.tier} · ${p.h3Cell.slice(0, 6)}`,
-        'lat': p.lat,
-        'lng': p.lng,
-        'nodeType': 'pocket',
-        'pocketId': p.pocketId,
-        'tier': p.tier
-      };
-      model.#pockets.set(p.pocketId, node);
       model.#dimensionEdge(p.pocketId, p.source, SOURCE_DIMENSION_CLASS, 'source', LeadographyIris.platformPred, 'source');
       model.#dimensionEdge(p.pocketId, p.offer, OFFER_DIMENSION_CLASS, 'offer', LeadographyIris.offerIdPred, 'offer');
       model.#dimensionEdge(p.pocketId, p.page, PAGE_DIMENSION_CLASS, 'page', LeadographyIris.landingPageUrlPred, 'page');
@@ -93,8 +81,22 @@ export class GraphModel {
     }
   }
 
-  nodes(): readonly GraphModelNode[] {
-    return [...this.#pockets.values(), ...this.#entities.values()];
+  nodes(pockets: readonly Protocol.GeoSegmentMetricsType[]): readonly GraphModelNode[] {
+    const pocketNodes: PocketNode[] = [];
+    for (const p of pockets) {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || p.geoType === 'none') { continue; }
+      pocketNodes.push({
+        'count': p.count,
+        'iri': p.pocketId,
+        'label': `${p.tier} · ${p.h3Cell.slice(0, 6)}`,
+        'lat': p.lat,
+        'lng': p.lng,
+        'nodeType': 'pocket',
+        'pocketId': p.pocketId,
+        'tier': p.tier
+      });
+    }
+    return [...pocketNodes, ...this.#entities.values()];
   }
 
   edges(): readonly GraphModelEdge[] {

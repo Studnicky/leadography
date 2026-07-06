@@ -274,7 +274,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
       });
   }, [graphFilterSignature, stagePhase]);
 
-  const cosmosState = useCosmosGraph(containerRef, modelRef.current, version, {
+  const cosmosState = useCosmosGraph(containerRef, modelRef.current, pockets, version, {
     'initialCamera': initialCameraRef.current,
     'paletteRgba': paletteRgba
   });
@@ -388,6 +388,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
         <GraphInspector
           node={selectedNode}
           model={modelRef.current}
+          pockets={pockets}
           onClose={() => { const result = setSelectedNode(null); return result; }}
         />
       )}
