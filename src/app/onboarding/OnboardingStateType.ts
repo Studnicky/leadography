@@ -1,12 +1,14 @@
 /**
  * OnboardingStateType — persisted onboarding state shape.
  *
- * `{ complete: boolean, step: number }` stored in localStorage via PersistedStore.
+ * Stores one-time onboarding dismissal plus the set of completed guidance
+ * steps derived from normal app usage.
  *
  * @module
  */
 
 export type OnboardingStateType = {
+  'completedStepIds': string[];
   'complete': boolean;
-  'step': number;
+  'introShown': boolean;
 };

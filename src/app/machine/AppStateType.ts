@@ -103,6 +103,10 @@ export type AppUiStateType = {
    * until the shell renders a reducer-backed control for them.
    */
   'bottomTab': BottomTabType;
+  /** Sticky session evidence that the operator used the drilldown controls. */
+  'drilldownInteracted': boolean;
+  /** Sticky session evidence that a bottom drawer tab has been opened. */
+  'visitedBottomTabs': Partial<Record<BottomTabType, true>>;
 };
 
 export type ProfitActionWorkflowStatusType = 'approved' | 'done' | 'queued' | 'rejected';
