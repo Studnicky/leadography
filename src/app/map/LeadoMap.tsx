@@ -11,6 +11,7 @@ import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
 import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
 import { DeckMapController } from '../dpad/DeckMapController.js';
+import { Dpad } from '../dpad/Dpad.js';
 import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -59,8 +60,8 @@ function pointerOnHoverCursor({ isDragging, isHovering }: { 'isDragging': boolea
   if (isDragging) { return 'grabbing'; }
   return isHovering ? 'pointer' : 'grab';
 }
-// Stacked below the map legend toggle (topPx 12, height 36) — matches the
-// "12 + 36 + 8 = 56" stacking rhythm MapOverlayControl's doc already documents.
+// Stacked below the top chrome row using the shared "12 + 36 + 8 = 56"
+// vertical rhythm MapOverlayControl documents.
 const RECORD_LOD_CHIP_TOP_PX = 56;
 
 type RecordCacheStatsType = {
@@ -632,7 +633,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         ...prev,
         'latitude': target.lat,
         'longitude': target.lng,
-        'transitionDuration': 1500,
+        'transitionDuration': target.transitionDurationMs ?? 1500,
         'transitionInterpolator': new FlyToInterpolator(),
         'zoom': target.zoom
       };
@@ -1150,8 +1151,8 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
           viewState={viewState}
         />
       )}
-      <MapLegend arcSummary={associationSummary} disabled={isLocked} />
       <MapStatRail />
+      {isLocked ? null : <Dpad legendControl={<MapLegend arcSummary={associationSummary} disabled={isLocked} embedded={true} />} />}
       {viewportRecordsInfo !== null && viewportRecordsInfo.returned < viewportRecordsInfo.total && (
         <MapOverlayControl position='left' topPx={RECORD_LOD_CHIP_TOP_PX}>
           <span className='type-hint whitespace-nowrap'>

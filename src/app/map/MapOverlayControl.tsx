@@ -1,7 +1,7 @@
 /**
  * MapOverlayControl — shared pill chrome for every floating control on the
- * map stage (date-range scrubber, timeline transport trigger, trips toggle, map
- * legend toggle).
+ * map stage (stat rail, record-LOD chip, date-range scrubber, timeline
+ * transport trigger, trips toggle).
  *
  * One surface treatment (opaque token background, blur, border, radius,
  * shadow), one fixed height, and one placement rhythm (equal margin off the
@@ -21,9 +21,9 @@ type MapOverlayControlPosition = 'center' | 'left' | 'right';
 // transport row's play/pause/stop buttons set the floor for the whole family.
 const CONTROL_HEIGHT_PX = 36;
 
-// Default margin off the map edge. Callers stacking a second control above
-// this one (e.g. the map legend toggle above the date-range scrubber) pass a
-// larger `bottomPx` — 12 + 36 + 8 = 56.
+// Default margin off the map edge. Callers stacking a second control above or
+// below the shared top/bottom chrome row pass a larger offset such as
+// 12 + 36 + 8 = 56.
 const DEFAULT_BOTTOM_PX = 12;
 
 const POSITION_CLASS: Record<MapOverlayControlPosition, string> = {
@@ -51,7 +51,7 @@ type MapOverlayControlPositionedProps = MapOverlayControlSharedProps & {
   readonly 'bottomPx'?: number;
   readonly 'embedded'?: false;
   readonly 'position': MapOverlayControlPosition;
-  /** Distance from the map's top edge in px — anchors from the top instead of the bottom (e.g. stacking below the D-pad/mode-switcher cluster). */
+  /** Distance from the map's top edge in px — anchors from the top instead of the bottom. */
   readonly 'topPx'?: number;
 };
 

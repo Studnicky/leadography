@@ -8,6 +8,24 @@
 
 ### Fixed
 
+## [1.1.9] - 2026-07-07
+
+### Added
+
+- D-pad layer triggers share the same chrome source as the camera controls across map and graph surfaces.
+
+### Changed
+
+- Left rail data entry now renders upload and sample-data generation before all drilldown readout and configuration controls.
+- Map HUD controls align on a shared top edge, with the mode selector top-left, the stat rail top-center, and the D-pad top-right.
+- Map and graph layer legends open from the final D-pad cell instead of a separate floating layers control.
+- Timeline playback camera targeting follows active bucket centroids with record-LOD-safe zoom and fits the map again after playback completes.
+
+### Fixed
+
+- Timeline playback no longer flies to a hard-coded low zoom that can sit below record-level data fidelity.
+- Timeline playback retargeting uses weighted bucket centroid geometry instead of only the largest centroid.
+
 ## [1.1.8] - 2026-07-07
 
 ### Added

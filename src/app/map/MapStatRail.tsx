@@ -24,10 +24,8 @@ import { Button } from '../ui/button.js';
 import { GeoFilter } from './GeoFilter.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
 
-// Same top offset as MapLegend's toggle — equal visual weight, opposite
-// corner family (top-center, the map stage's only unoccupied top slot: MapLegend
-// + the record-LOD chip own top-left, the mode-switcher/D-pad/Experiments
-// launcher own top-right).
+// Shares the top-edge rhythm with StageModeControl and the D-pad; each chrome
+// family starts at the same y-position.
 const STAT_RAIL_TOP_PX = 12;
 
 type StatsType = {

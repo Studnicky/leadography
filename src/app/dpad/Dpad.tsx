@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 
+import { DpadButtonChrome } from './DpadButtonChrome.js';
 import { useStageController } from '../stage/useStageController.js';
 import { Button } from '../ui/button.js';
 import { Tooltip } from '../ui/Tooltip.js';
@@ -19,27 +20,9 @@ const CONTAINER_STYLE: React.CSSProperties = {
   'gridTemplateRows': 'repeat(3, 32px)',
   'position': 'absolute',
   'right': '12px',
-  'top': '96px',
+  'top': '12px',
   'zIndex': 20
 };
-
-const BTN_STYLE: React.CSSProperties = {
-  'alignItems': 'center',
-  'background': 'color-mix(in srgb, var(--background) 85%, transparent)',
-  'border': '1px solid var(--border)',
-  'borderRadius': '4px',
-  'color': 'var(--foreground)',
-  'cursor': 'pointer',
-  'display': 'flex',
-  'fontSize': '14px',
-  'justifyContent': 'center',
-  'lineHeight': 1
-};
-
-// Each D-pad button's appearance comes entirely from BTN_STYLE above; this
-// class only strips Button's own height/padding/hover-background defaults so
-// the specialized 32×32 grid-cell layout survives the swap.
-const _DPAD_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
 
 /**
  * One D-pad grid cell: a themed Button wrapped in the shared Tooltip
@@ -56,7 +39,7 @@ function DpadButton({ children, label, onClick }: {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button aria-label={label} className={_DPAD_BUTTON_CLASS} onClick={onClick} style={BTN_STYLE} type='button' variant='ghost'>
+        <Button aria-label={label} className={DpadButtonChrome.className} onClick={onClick} style={DpadButtonChrome.style} type='button' variant='ghost'>
           {children}
         </Button>
       </TooltipTrigger>
@@ -65,7 +48,11 @@ function DpadButton({ children, label, onClick }: {
   );
 }
 
-export function Dpad(): React.JSX.Element {
+type DpadPropsType = {
+  readonly 'legendControl'?: React.ReactNode;
+};
+
+export function Dpad({ legendControl }: DpadPropsType): React.JSX.Element {
   const stageController = useStageController();
 
   const call = useCallback(
@@ -84,9 +71,9 @@ export function Dpad(): React.JSX.Element {
       <DpadButton label='Pan left' onClick={() => { call((c) => { c.pan(-PAN_STEP, 0); }); }}>←</DpadButton>
       <DpadButton label='Center on data' onClick={() => { call((c) => { c.center(); }); }}>⊙</DpadButton>
       <DpadButton label='Pan right' onClick={() => { call((c) => { c.pan(PAN_STEP, 0); }); }}>→</DpadButton>
-      <div />
-      <DpadButton label='Pan down' onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }}>↓</DpadButton>
       <DpadButton label='Fit all data' onClick={() => { call((c) => { c.fit(); }); }}>⊞</DpadButton>
+      <DpadButton label='Pan down' onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }}>↓</DpadButton>
+      {legendControl ?? <div />}
     </div>
   );
 }

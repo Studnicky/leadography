@@ -68,7 +68,7 @@ export type AppEventType =
   /** Sets one cross-panel filter dimension's allow-list explicitly (`values: null` clears it — shows everything for that dimension). */
   | { 'dimension': 'country' | 'device' | 'geo' | 'source'; 'queryId': string; 'type': 'SET_SHARED_FILTER'; 'values': ReadonlySet<string> | null; }
   | { 'type': 'MAP_READY' }
-  | { 'lat': number; 'lng': number; 'type': 'FLY_TO'; 'zoom': number; }
+  | { 'lat': number; 'lng': number; 'transitionDurationMs'?: number; 'type': 'FLY_TO'; 'zoom': number; }
   // ── Camera control ──────────────────────────────────────────────────────
   | { 'action': CameraControlActionType; 'type': 'CAMERA_CONTROL'; }
   // ── Graph focus ─────────────────────────────────────────────────────────

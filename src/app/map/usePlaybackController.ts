@@ -8,9 +8,12 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { PlaybackFrameGate } from './PlaybackFrameGate.js';
+import { RecordLodGate } from './RecordLodGate.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
 const SEEK_THROTTLE_MS = 200;
+const PLAYBACK_FLY_DURATION_MS = 350;
+const PLAYBACK_LOD_ZOOM = RecordLodGate.ENTER_ZOOM + 0.05;
 
 export function usePlaybackController(): { 'animTimeMs': number } {
   const { playCursorMs, playState, timeline } = useAppSelector(
@@ -55,6 +58,22 @@ export function usePlaybackController(): { 'animTimeMs': number } {
     const rateDataMsPerRealMs = spanMs / 25_000;
 
     let prevRealMs = Date.now();
+    animTimeMsRef.current = playCursorMs;
+    lastBucketIdxRef.current = -1;
+
+    const flyToBucket = (bucketIdx: number): void => {
+      const bucket = buckets[bucketIdx];
+      if (bucket === undefined) { return; }
+      const target = TimelineHelpers.bucketCameraTarget(bucket, PLAYBACK_LOD_ZOOM);
+      if (target === undefined) { return; }
+      dispatchRef.current({
+        'lat': target.lat,
+        'lng': target.lng,
+        'transitionDurationMs': PLAYBACK_FLY_DURATION_MS,
+        'type': 'FLY_TO',
+        'zoom': target.zoom
+      });
+    };
 
     const tick = (): void => {
       const nowRealMs = Date.now();
@@ -66,7 +85,9 @@ export function usePlaybackController(): { 'animTimeMs': number } {
       if (animTimeMsRef.current >= range.maxMs) {
         animTimeMsRef.current = range.maxMs;
         setAnimTimeMs(animTimeMsRef.current);
+        dispatchRef.current({ 'cursorMs': Math.round(animTimeMsRef.current), 'type': 'SEEK' });
         dispatchRef.current({ 'type': 'STOP_PLAYBACK' });
+        dispatchRef.current({ 'action': 'fit', 'type': 'CAMERA_CONTROL' });
         rafRef.current = null;
         return;
       }
@@ -82,17 +103,12 @@ export function usePlaybackController(): { 'animTimeMs': number } {
         dispatchRef.current({ 'cursorMs': Math.round(animTimeMsRef.current), 'type': 'SEEK' });
       }
 
-      // Bucket crossing → FLY_TO largest centroid
+      // Bucket crossing → FLY_TO the active bucket's weighted centroid at a
+      // zoom level that keeps record-level data eligible.
       const newIdx = TimelineHelpers.bucketIndexAtCursor(buckets, animTimeMsRef.current);
       if (newIdx !== lastBucketIdxRef.current) {
         lastBucketIdxRef.current = newIdx;
-        const bucket = buckets[newIdx];
-        if (bucket !== undefined) {
-          const centroid = TimelineHelpers.largestCentroid(bucket);
-          if (centroid !== undefined) {
-            dispatchRef.current({ 'lat': centroid.lat, 'lng': centroid.lng, 'type': 'FLY_TO', 'zoom': 5 });
-          }
-        }
+        flyToBucket(newIdx);
       }
 
       rafRef.current = requestAnimationFrame(tick);
@@ -100,7 +116,7 @@ export function usePlaybackController(): { 'animTimeMs': number } {
 
     rafRef.current = requestAnimationFrame(tick);
     return cancelLoop;
-  }, [playState, timeline]);
+  }, [playCursorMs, playState, timeline]);
 
   return { 'animTimeMs': animTimeMs };
 }
