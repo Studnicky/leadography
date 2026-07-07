@@ -21,28 +21,7 @@ import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Tiktok {
 
-  const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-
-  const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const stripped = raw.replace(NUMERIC_STRIP_PATTERN, '');
-    if (stripped === '' || stripped === '-') {
-      return null;
-    }
-    const n = parseFloat(stripped);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    return raw;
-  };
+  const field = CanonicalFieldParser.scalarNormalizers;
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['Ad group ID', LeadographyIris.adsetIdPred],
@@ -70,7 +49,7 @@ export namespace Tiktok {
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Date missing or unparseable' };
       }
-      const spend = numFrom({ 'raw': row['Cost'] });
+      const spend = field.number(row['Cost']);
       if (spend === null) {
         return { 'ok': false, 'reason': 'Cost missing or unparseable' };
       }
@@ -79,21 +58,21 @@ export namespace Tiktok {
         'recordType': 'spend_fact',
         'value': {
           'accountId': null,
-          'adId': strFrom({ 'raw': row['Ad ID'] }),
-          'adName': strFrom({ 'raw': row['Ad name'] }),
-          'adsetId': strFrom({ 'raw': row['Ad group ID'] }),
-          'adsetName': strFrom({ 'raw': row['Ad group name'] }),
-          'campaignId': strFrom({ 'raw': row['Campaign ID'] }),
-          'campaignName': strFrom({ 'raw': row['Campaign name'] }),
-          'city': strFrom({ 'raw': row['City'] }),
+          'adId': field.nullableString(row['Ad ID']),
+          'adName': field.nullableString(row['Ad name']),
+          'adsetId': field.nullableString(row['Ad group ID']),
+          'adsetName': field.nullableString(row['Ad group name']),
+          'campaignId': field.nullableString(row['Campaign ID']),
+          'campaignName': field.nullableString(row['Campaign name']),
+          'city': field.nullableString(row['City']),
           'clickId': null,
-          'clicks': numFrom({ 'raw': row['Clicks'] }),
-          'country': strFrom({ 'raw': row['Country'] }),
+          'clicks': field.number(row['Clicks']),
+          'country': field.nullableString(row['Country']),
           'currency': null,
-          'device': strFrom({ 'raw': row['Device'] }),
+          'device': field.nullableString(row['Device']),
           'fbclid': null,
           'gclid': null,
-          'impressions': numFrom({ 'raw': row['Impressions'] }),
+          'impressions': field.number(row['Impressions']),
           'landingPageUrl': null,
           'latitude': null,
           'leadId': null,
@@ -104,13 +83,13 @@ export namespace Tiktok {
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
           'offerId': null,
-          'placement': strFrom({ 'raw': row['Placement type'] }),
+          'placement': field.nullableString(row['Placement type']),
           'platform': 'tiktok',
           'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
-          'region': strFrom({ 'raw': row['Region'] }),
-          'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
+          'region': field.nullableString(row['Region']),
+          'reportedConversions': field.number(row['Conversions']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,

@@ -163,3 +163,69 @@ test('adapter decode normalizes timestamp fields at ingest', () => {
     assert.equal(outcome.value.occurredAtUtc, testCase.expected, `${testCase.id} must emit occurredAtUtc during decode`);
   }
 });
+
+test('adapter decode normalizes scalar fields through schema-selected normalizers', () => {
+  const google = AdapterRegistry.byId({ 'id': 'google' });
+  assert.ok(google);
+  const googleOutcome = google.decode({
+    'row': {
+      'Conv. value': '$2,345.67',
+      'Cost': '$1,234.56',
+      'Currency code': 'usd',
+      'Day': '2024-05-01',
+      'Device': 'Mobile'
+    }
+  });
+  assert.equal(googleOutcome.ok, true);
+  if (googleOutcome.ok === true) {
+    assert.equal(googleOutcome.value.currency, 'USD');
+    assert.equal(googleOutcome.value.device, 'mobile');
+    assert.equal(googleOutcome.value.saleValue, 2345.67);
+    assert.equal(googleOutcome.value.spend, 1234.56);
+  }
+
+  const highlevel = AdapterRegistry.byId({ 'id': 'highlevel' });
+  assert.ok(highlevel);
+  const highlevelOutcome = highlevel.decode({
+    'row': {
+      'Contact Id': ' contact-3 ',
+      'Created': '2024-05-01T12:34:56Z',
+      'DND': 'false',
+      'Email Valid': 'yes',
+      'Latitude': ' 38.8977 ',
+      'Lead Value': '$1,234.50',
+      'Longitude': ' -77.0365 ',
+      'Phone Valid': '0',
+      'Pipeline Stage': 'Qualified'
+    }
+  });
+  assert.equal(highlevelOutcome.ok, true);
+  if (highlevelOutcome.ok === true) {
+    assert.equal(highlevelOutcome.value.emailValid, true);
+    assert.equal(highlevelOutcome.value.latitude, 38.8977);
+    assert.equal(highlevelOutcome.value.leadId, 'contact-3');
+    assert.equal(highlevelOutcome.value.longitude, -77.0365);
+    assert.equal(highlevelOutcome.value.phoneValid, false);
+    assert.equal(highlevelOutcome.value.saleValue, 1234.5);
+  }
+
+  const everflow = AdapterRegistry.byId({ 'id': 'everflow' });
+  assert.ok(everflow);
+  const everflowOutcome = everflow.decode({
+    'row': {
+      'Click Date': '2024-05-01T12:34:56Z',
+      'Conversion Date': '2024-05-01T12:35:56Z',
+      'Conversion ID': 'conversion-2',
+      'Payout': '$10.25',
+      'Revenue': '$20.50',
+      'Status': 'Declined',
+      'Transaction ID': 'transaction-2'
+    }
+  });
+  assert.equal(everflowOutcome.ok, true);
+  if (everflowOutcome.ok === true) {
+    assert.equal(everflowOutcome.value.payout, 10.25);
+    assert.equal(everflowOutcome.value.revenue, 20.5);
+    assert.equal(everflowOutcome.value.status, 'rejected');
+  }
+});

@@ -33,41 +33,7 @@ const STATUS_STAGE: Readonly<Record<string, string>> = {
   'unknown': 'New Lead'
 };
 
-// Module-internal field coercion helpers grouped by output type.
-const field = {
-  'bool': (value: string | undefined): boolean | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const v = value.trim().toLowerCase();
-    if (v === 'true' || v === 'yes' || v === '1') { return true; }
-    if (v === 'false' || v === 'no' || v === '0') { return false; }
-    return null;
-  },
-  /** Parse a WGS-84 coordinate (latitude or longitude); allows negative values. */
-  'coord': (value: string | undefined): number | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const parsed = Number(value.trim());
-    return Number.isFinite(parsed) ? parsed : null;
-  },
-  'flag': (value: unknown): string => {
-    if (value === true) { return 'true'; }
-    if (value === false) { return 'false'; }
-    return '';
-  },
-  'num': (value: string | undefined): number | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const cleaned = value.trim().replace(/[$,]/g, '');
-    const parsed = Number(cleaned);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-  },
-  'numStr': (value: unknown): string => {
-    if (value !== null && value !== undefined) { return String(value); }
-    return '';
-  },
-  'str': (value: string | undefined): string | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    return value.trim();
-  }
-};
+const field = CanonicalFieldParser.scalarNormalizers;
 
 export namespace Highlevel {
 
@@ -83,18 +49,18 @@ export namespace Highlevel {
         'recordType': 'lead_fact',
         'value': {
           'campaignId': null,
-          'city': field.str(row['City']),
+          'city': field.trimmedString(row['City']),
           'clickId': null,
-          'country': field.str(row['Country']),
+          'country': field.trimmedString(row['Country']),
           'crmStatus': null,
           'duplicateFlag': null,
-          'email': field.str(row['Email']),
-          'emailValid': field.bool(row['Email Valid']),
+          'email': field.trimmedString(row['Email']),
+          'emailValid': field.commonBool(row['Email Valid']),
           'fbclid': null,
           'gclid': null,
           'landingPageUrl': null,
           'latitude': field.coord(row['Latitude']),
-          'leadId': field.str(row['Contact Id']),
+          'leadId': field.trimmedString(row['Contact Id']),
           'localHour': null,
           'localWeekday': null,
           'longitude': field.coord(row['Longitude']),
@@ -102,14 +68,14 @@ export namespace Highlevel {
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
           'offerId': null,
-          'phone': field.str(row['Phone']),
-          'phoneValid': field.bool(row['Phone Valid']),
+          'phone': field.trimmedString(row['Phone']),
+          'phoneValid': field.commonBool(row['Phone Valid']),
           'platform': 'highlevel',
-          'postalCode': field.str(row['Postal Code']),
+          'postalCode': field.trimmedString(row['Postal Code']),
           'qualityStatus': null,
           'recordType': 'lead_fact',
-          'region': field.str(row['State']),
-          'saleValue': field.num(row['Lead Value']),
+          'region': field.trimmedString(row['State']),
+          'saleValue': field.nonNegativeNumber(row['Lead Value']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': 'highlevel',
@@ -141,12 +107,12 @@ export namespace Highlevel {
         'Created': String(r['occurredAt'] ?? ''),
         'DND': 'false',
         'Email': String(r['email'] ?? ''),
-        'Email Valid': field.flag(r['emailValid']),
-        'Latitude': field.numStr(r['latitude']),
-        'Lead Value': field.numStr(r['saleValue']),
-        'Longitude': field.numStr(r['longitude']),
+        'Email Valid': field.truthFlag(r['emailValid']),
+        'Latitude': field.numericString(r['latitude']),
+        'Lead Value': field.numericString(r['saleValue']),
+        'Longitude': field.numericString(r['longitude']),
         'Phone': String(r['phone'] ?? ''),
-        'Phone Valid': field.flag(r['phoneValid']),
+        'Phone Valid': field.truthFlag(r['phoneValid']),
         'Pipeline Stage': STATUS_STAGE[String(r['status'] ?? '')] ?? 'New Lead',
         'Postal Code': String(r['postalCode'] ?? ''),
         'State': String(r['region'] ?? '')

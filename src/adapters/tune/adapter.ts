@@ -42,6 +42,8 @@ const STATUS_ENCODE = new Map<string, string>([
   ['rejected', 'rejected']
 ]);
 
+const field = CanonicalFieldParser.scalarNormalizers;
+
 // ── Detection schema ─────────────────────────────────────────────────────────
 
 const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
@@ -68,7 +70,7 @@ export namespace Adapter {
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'TUNE: Stat.datetime is missing or unparseable' };
       }
-      const payout = CanonicalFieldParser.amount(row['Stat.payout']);
+      const payout = field.amount(row['Stat.payout']);
       if (payout === null) {
         return { 'ok': false, 'reason': 'TUNE: Stat.payout is missing or unparseable' };
       }
@@ -77,43 +79,43 @@ export namespace Adapter {
         'ok': true,
         'recordType': 'postback_fact',
         'value': {
-          'affiliateId': CanonicalFieldParser.nullable(row['Stat.affiliate_id']),
+          'affiliateId': field.nullableString(row['Stat.affiliate_id']),
           'approvedAt': approvedAt,
-          'campaignId': CanonicalFieldParser.nullable(row['Stat.advertiser_sub']),
-          'city': CanonicalFieldParser.nullable(row['Stat.city']),
-          'clickId': CanonicalFieldParser.nullable(row['Stat.aff_sub']),
+          'campaignId': field.nullableString(row['Stat.advertiser_sub']),
+          'city': field.nullableString(row['Stat.city']),
+          'clickId': field.nullableString(row['Stat.aff_sub']),
           'conversionId': null,
-          'country': CanonicalFieldParser.nullable(row['Stat.country_code']),
-          'currency': CanonicalFieldParser.nullable(row['Stat.currency']),
-          'device': CanonicalFieldParser.nullable(row['Stat.device']),
+          'country': field.nullableString(row['Stat.country_code']),
+          'currency': field.nullableString(row['Stat.currency']),
+          'device': field.nullableString(row['Stat.device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': CanonicalFieldParser.nullable(row['Stat.ip']),
-          'latitude': CanonicalFieldParser.coord(row['Stat.latitude']),
+          'ip': field.nullableString(row['Stat.ip']),
+          'latitude': field.coord(row['Stat.latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': CanonicalFieldParser.coord(row['Stat.longitude']),
+          'longitude': field.coord(row['Stat.longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': CanonicalFieldParser.nullable(row['Stat.offer_id']),
+          'offerId': field.nullableString(row['Stat.offer_id']),
           'payout': payout,
           'platform': 'tune',
           'postalCode': null,
           'recordType': 'postback_fact',
-          'region': CanonicalFieldParser.nullable(row['Stat.region']),
+          'region': field.nullableString(row['Stat.region']),
           'rejectedAt': null,
-          'revenue': CanonicalFieldParser.amount(row['Stat.revenue']),
+          'revenue': field.amount(row['Stat.revenue']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,
-          'status': CanonicalFieldParser.status(row['Stat.conversion_status']),
-          'subid': CanonicalFieldParser.nullable(row['Stat.aff_sub2']),
+          'status': field.status(row['Stat.conversion_status']),
+          'subid': field.nullableString(row['Stat.aff_sub2']),
           'timezone': null,
-          'transactionId': CanonicalFieldParser.nullable(row['Stat.affiliate_info1']),
+          'transactionId': field.nullableString(row['Stat.affiliate_info1']),
           'ttclid': null
         }
       };
