@@ -1,6 +1,6 @@
 # Dependency Graph: leadography
 > Import relationships, reverse dependencies, and cycle analysis
-> Generated: 2026-07-07T03:42:26.297Z | SHA: 534f127 | Source: src
+> Generated: 2026-07-07T06:21:12.833Z | SHA: 04ff12b | Source: src
 ---
 
 ## Cycles
@@ -21,7 +21,7 @@
 
 ## src/adapters/CanonicalFieldParser.ts
 - **imports:** (none)
-- **imported-by:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/redtrack/adapter.ts, src/adapters/tune/adapter.ts
+- **imported-by:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/google/google.ts, src/adapters/highlevel/highlevel.ts, src/adapters/hubspot/hubspot.ts, src/adapters/klaviyo/klaviyo.ts, src/adapters/mailchimp/mailchimp.ts, src/adapters/meta/meta.ts, src/adapters/redtrack/adapter.ts, src/adapters/taboola/taboola.ts, src/adapters/tiktok/tiktok.ts, src/adapters/tune/adapter.ts, src/nodes/score/ScoreRecordNode.ts
 - **external:** (none)
 
 ## src/adapters/cake/adapter.ts
@@ -35,32 +35,32 @@
 - **external:** (none)
 
 ## src/adapters/google/google.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/highlevel/highlevel.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/hubspot/hubspot.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/klaviyo/klaviyo.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/mailchimp/mailchimp.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/meta/meta.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
@@ -70,12 +70,12 @@
 - **external:** (none)
 
 ## src/adapters/taboola/taboola.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/tiktok/tiktok.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
@@ -136,4 +136,4 @@
 
 ## src/app/drilldown/DrilldownScope.ts
 - **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/modules/DrillDown.ts, src/drilldown/schema/DrillDownConfig.ts
-… [truncated: showing ~1775 of 63548 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1925 of 63708 estimated tokens; raise --max-tokens to see more]

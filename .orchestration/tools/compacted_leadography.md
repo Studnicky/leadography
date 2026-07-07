@@ -1,15 +1,15 @@
 # Project Compaction: leadography
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-07T03:42:07.922Z | SHA: 534f127 | Source: src
+> Generated: 2026-07-07T06:21:12.725Z | SHA: 04ff12b | Source: src
 ---
 
 ## Stats
 | Metric | Count |
 | --- | --- |
 | Files | 816 |
-| Functions | 4463 |
-| Types | 1481 |
-| Classes | 434 |
+| Functions | 4500 |
+| Types | 1486 |
+| Classes | 435 |
 
 ## Entry Points
 - src/alerts/index.ts
@@ -172,7 +172,13 @@
 
 ### Functions
 - <arrow>(a)
+- <arrow>()
+- <arrow>(field)
+- <arrow>()
+- <arrow>()
 - <arrow>(a)
+- candidateIdsFor(record: Record<string, unknown>): readonly string[]
+- schemasFor(ids: readonly string[]): Record<string, JsonSchemaType>
 - all(): readonly AdapterModule.Type[]
 - byId(args: { 'id': string }): AdapterModule.Type | undefined
 - classify(args: { 'record': Record<string, unknown> }): {
@@ -180,6 +186,9 @@
     'model': string;
     'passCount': number;
   }
+
+### Types
+- type-alias DetectionSchemaType { 0 members }
 
 ### Exports
 - export variable AdapterRegistry
@@ -193,76 +202,27 @@
 
 ### Functions
 - static amount(raw: string | number | null | undefined): number | null
+- static epochMs(raw: unknown): number | null
 - static status(raw: string | undefined): string | null
-- static timestamp(raw: string | null | undefined): string | null
+- static timestamp(raw: unknown): string | null
 - static nullable(raw: string | undefined): string | null
 - static coord(raw: number | string | null | undefined): number | null
-
-### Types
-- class CanonicalFieldParser { 5 members }
-
-### Exports
-- export class CanonicalFieldParser
-
----
-
-## src/adapters/cake/adapter.ts
-
-### Imports
-- ../../ontology/LeadographyIris.js
-- ../CanonicalFieldParser.js
-- ../types/AdapterModule.js
-
-### Functions
-- <arrow>(input)
-- <arrow>(input)
-
-### Exports
-- export variable Adapter
-
----
-
-## src/adapters/everflow/adapter.ts
-
-### Imports
-- ../../ontology/LeadographyIris.js
-- ../CanonicalFieldParser.js
-- ../types/AdapterModule.js
-
-### Functions
-- <arrow>(input)
-- <arrow>(input)
-
-### Exports
-- export variable Adapter
-
----
-
-## src/adapters/google/google.ts
-
-### Imports
-- ../../ontology/LeadographyIris.js
-- ../types/AdapterModule.js
-
-### Functions
-- <arrow>(input: { readonly 'raw': string | undefined }): number | null
-- <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input: { readonly 'raw': string | undefined }): string | null
-- <arrow>(input)
-- <arrow>(input)
-
-### Exports
-- export variable Google
-
----
-
-## src/adapters/highlevel/highlevel.ts
-
-### Imports
-- ../../ontology/LeadographyIris.js
-- ../types/AdapterModule.js
-
-### Functions
-… [truncated: showing ~1989 of 123241 estimated tokens; raise --max-tokens to see more]
+- <arrow>(_value, index)
+- <arrow>(_value, index)
+- normalizeAmount(raw: string | number | null | undefined): number | null
+- normalizeCommonBool(raw: string | undefined): boolean | null
+- normalizeCoord(raw: number | string | null | undefined): number | null
+- normalizeGoogleDevice(raw: string | undefined): string | null
+- normalizeIsoCurrency(raw: string | undefined): string | null
+- normalizeNullableString(raw: string | undefined): string | null
+- normalizeNonNegativeNumber(raw: string | undefined): number | null
+- normalizeNumericString(raw: unknown): string
+- normalizeNumber(raw: string | undefined): number | null
+- normalizeStatus(raw: string | undefined): string | null
+- normalizeTruthFlag(raw: unknown): string
+- normalizeTrimmedString(raw: string | undefined): string | null
+- normalizeEpochMs(raw: unknown): number | null
+- normalizeAdaptiveTimestamp(raw: unknown): string | null
+- normalizeAdDateTimestamp(raw: unknown): string | null
+- normalizeAffiliateMixedTimestamp(raw: unknown): string | null
+… [truncated: showing ~1996 of 123823 estimated tokens; raise --max-tokens to see more]

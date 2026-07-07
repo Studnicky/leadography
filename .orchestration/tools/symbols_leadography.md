@@ -1,9 +1,9 @@
 # Symbol Index: leadography
 > Searchable symbol lookup — definitions, locations, visibility
-> Generated: 2026-07-07T03:42:17.274Z | SHA: 534f127 | Source: src
+> Generated: 2026-07-07T06:21:12.680Z | SHA: 04ff12b | Source: src
 ---
 
-## Functions (4463)
+## Functions (4500)
 | Name | File | Line | Visibility | Export |
 | --- | --- | --- | --- | --- |
 | _Advanced | src/app/panels/DemoDataPanel.tsx | 56 | public | none |
@@ -115,4 +115,4 @@
 | <arrow> | src/schemas/SchemaIntrospect.ts | 213 | public | none |
 | <arrow> | src/schemas/Status.ts | 3 | public | none |
 | <arrow> | src/schemas/config/ConfigEntity.ts | 24 | public | none |
-… [truncated: showing ~1984 of 114161 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1984 of 115134 estimated tokens; raise --max-tokens to see more]
