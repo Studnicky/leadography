@@ -50,6 +50,12 @@ function llmStepCount(transcript: readonly { 'kind': string }[]): number {
   return result;
 }
 
+const MYRM_RUN_STATE = {
+  'dataGaps': new Map(),
+  'profitActionWorkflow': new Map(),
+  'profitActionWorkflowAudit': []
+} as const;
+
 /**
  * Drives a real drilldown query through the actual FSM dispatch path — the
  * F-S-10 staleness guard requires RUN_DRILLDOWN to be dispatched first (it
@@ -327,6 +333,7 @@ for (const scenario of SCENARIOS) {
         // 5. Feed real insight result into FSM via INSIGHT_RESULT
         state = machine.reduce(state, {
           'columns': insightRes.columns,
+          'preset': firstPreset.id,
           'queryId': 'q-ins-1',
           'ready': insightRes.ready,
           'rows': insightRes.rows,
@@ -344,12 +351,15 @@ for (const scenario of SCENARIOS) {
         'anomalies': [],
         'config': ConfigEntity.CONFIG_DEFAULTS,
         'conversation': [],
+        'dataGaps': MYRM_RUN_STATE.dataGaps,
         'drilldownConfig': state.drilldownConfig,
         'drilldownScope': state.drilldownScope,
         'groupBy': state.groupBy,
         'pendingSchemaMapping': new Map(),
         'pendingSourceConfirm': new Map(),
         'pockets': [...state.pockets.values()],
+        'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+        'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
         'question': scenario.question
       });
 
@@ -501,12 +511,15 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
       'drilldownConfig': state.drilldownConfig,
       'drilldownScope': state.drilldownScope,
       'groupBy': state.groupBy,
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': pockets42,
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
       'question': 'Give me a time-based breakdown of the loaded data.'
     });
 
@@ -652,6 +665,7 @@ test(
 
       state = machine.reduce(state, {
         'columns': insightRes.columns,
+        'preset': preset.id,
         'queryId': insightQid,
         'ready': insightRes.ready,
         'rows': insightRes.rows,
@@ -700,12 +714,15 @@ test(
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
       'drilldownConfig': state.drilldownConfig,
       'drilldownScope': state.drilldownScope,
       'groupBy': state.groupBy,
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': pockets9999,
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
       'question': 'Compare the top two insight presets and tell me which pocket needs the most attention.'
     });
 

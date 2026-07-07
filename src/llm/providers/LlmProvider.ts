@@ -18,14 +18,17 @@ import { BackendMatrix } from './BackendMatrix.js';
 import { PreferredModels } from './PreferredModels.js';
 import { ProviderInstantiator } from './ProviderInstantiator.js';
 
+type StatusOptionsType = {
+  readonly 'force'?: boolean;
+};
+
 export class LlmProvider {
   static async resolve(): Promise<LlmClientInterface | null> {
+    const activeId = ActiveBackend.load();
+    if (activeId === 'none') { return null; }
     const keys = ApiKeyStore.load();
     const preferredModels = PreferredModels.load();
     const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredModels': preferredModels });
-    const activeId = ActiveBackend.load();
-
-    if (activeId === 'none') { return null; }
 
     if (activeId !== null) {
       const active = backends.find((b) => {return b.id === activeId;});
@@ -55,12 +58,11 @@ export class LlmProvider {
    * over the worker protocol boundary instead.
    */
   static async resolveConfig(): Promise<LlmWorkerConfigType | null> {
+    const activeId = ActiveBackend.load();
+    if (activeId === 'none') { return null; }
     const keys = ApiKeyStore.load();
     const preferredModels = PreferredModels.load();
     const backends = await BackendMatrix.detect({ 'apiKeys': keys, 'preferredModels': preferredModels });
-    const activeId = ActiveBackend.load();
-
-    if (activeId === 'none') { return null; }
 
     if (activeId !== null) {
       const active = backends.find((b) => {return b.id === activeId;});
@@ -79,7 +81,10 @@ export class LlmProvider {
       : { 'apiKeys': keys, 'providerId': best.id };
   }
 
-  static async status(): Promise<readonly BackendAvailabilityType[]> {
+  static async status(options: StatusOptionsType = {}): Promise<readonly BackendAvailabilityType[]> {
+    if (ActiveBackend.load() === 'none' && options.force !== true) {
+      return BackendMatrix.disabled();
+    }
     const keys = ApiKeyStore.load();
     const preferredModels = PreferredModels.load();
     return await BackendMatrix.detect({ 'apiKeys': keys, 'preferredModels': preferredModels });

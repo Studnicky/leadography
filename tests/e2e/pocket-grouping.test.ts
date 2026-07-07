@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { PocketGrouping } from '../../src/app/map/PocketGrouping.js';
+import { RecordLodGate } from '../../src/app/map/RecordLodGate.js';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
@@ -63,6 +64,15 @@ test('precisionForZoom: holds the previous precision across the hysteresis band 
   assert.equal(PocketGrouping.precisionForZoom(4.9, 2), 2);
   assert.equal(PocketGrouping.precisionForZoom(5.1, 2), 2);
   assert.equal(PocketGrouping.precisionForZoom(5.3, 2), null);
+});
+
+test('RecordLodGate: enters above the upper zoom band and exits below the lower zoom band', () => {
+  assert.equal(RecordLodGate.enabledForZoom(8.0, false), false);
+  assert.equal(RecordLodGate.enabledForZoom(8.14, false), false);
+  assert.equal(RecordLodGate.enabledForZoom(8.15, false), true);
+  assert.equal(RecordLodGate.enabledForZoom(8.0, true), true);
+  assert.equal(RecordLodGate.enabledForZoom(7.85, true), true);
+  assert.equal(RecordLodGate.enabledForZoom(7.84, true), false);
 });
 
 // ── group(): singleton passthrough ──────────────────────────────────────────

@@ -34,7 +34,7 @@ type LoggerType = {
 };
 
 type TimelineRecordFilterType = { readonly 'allowedRecordIris': ReadonlySet<string> | null };
-type ValidRowType = { 'lat': number; 'lng': number; 'record': string; 'tsIso': string };
+type ValidRowType = { 'lat': number; 'lng': number; 'record': string; 'tsMs': number };
 type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
 
 export class TimelineQuery {
@@ -60,10 +60,11 @@ export class TimelineQuery {
       if (recordFilter.allowedRecordIris !== null && !recordFilter.allowedRecordIris.has(recordVal.value)) { continue; }
       const lat = Number(latVal.value);
       const lng = Number(lngVal.value);
-      if (typeof tsVal.value !== 'string' || tsVal.value.length === 0 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      const tsMs = Number(tsVal.value);
+      if (!Number.isFinite(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
         continue;
       }
-      yield { 'lat': lat, 'lng': lng, 'record': recordVal.value, 'tsIso': tsVal.value };
+      yield { 'lat': lat, 'lng': lng, 'record': recordVal.value, 'tsMs': Math.trunc(tsMs) };
     }
   }
 
@@ -94,7 +95,7 @@ export class TimelineQuery {
     const sparql = `SELECT ?record ?lat ?lng ?ts
 WHERE {
   GRAPH <${LeadographyIris.dataGraph}> {
-    ?record <${LeadographyIris.occurredAtUtcPred}> ?ts .
+    ?record <${LeadographyIris.occurredAtEpochMsPred}> ?ts .
     ?record <${LeadographyIris.latitudePred}> ?lat .
     ?record <${LeadographyIris.longitudePred}> ?lng .
   }
@@ -111,31 +112,27 @@ WHERE {
 
     const data = result.data;
 
-    // Pass 1: establish the absolute occurredAt range via canonical UTC strings.
-    let minIso: string | undefined;
-    let maxIso: string | undefined;
+    // Pass 1: establish the absolute occurredAt range via canonical epochs.
+    let minMs: number | undefined;
+    let maxMs: number | undefined;
     for (const row of TimelineQuery.rows(data, recordFilter)) {
-      if (minIso === undefined || row.tsIso < minIso) {
-        minIso = row.tsIso;
+      if (minMs === undefined || row.tsMs < minMs) {
+        minMs = row.tsMs;
       }
-      if (maxIso === undefined || row.tsIso > maxIso) {
-        maxIso = row.tsIso;
+      if (maxMs === undefined || row.tsMs > maxMs) {
+        maxMs = row.tsMs;
       }
     }
 
-    if (minIso === undefined || maxIso === undefined) {
+    if (minMs === undefined || maxMs === undefined) {
       return empty;
     }
 
     // Avoid division by zero when all records share the same timestamp.
-    if (minIso === maxIso) {
-      const singleMs = new Date(minIso).getTime();
-      const nextMs = Number.isFinite(singleMs) ? singleMs + 1 : Date.now() + 1;
-      maxIso = new Date(nextMs).toISOString();
+    if (minMs === maxMs) {
+      maxMs = minMs + 1;
     }
 
-    const minMs = new Date(minIso).getTime();
-    const maxMs = new Date(maxIso).getTime();
     const span = maxMs - minMs;
 
     // Pass 2: stream-fold all records into time-bucket centroid accumulators.
@@ -145,10 +142,7 @@ WHERE {
 
     for (const row of TimelineQuery.rows(data, recordFilter)) {
       recordCount += 1;
-      const rowMs = new Date(row.tsIso).getTime();
-      const bucketIdx = Number.isFinite(rowMs)
-        ? Math.min(BUCKET_COUNT - 1, Math.floor(((rowMs - minMs) / span) * BUCKET_COUNT))
-        : 0;
+      const bucketIdx = Math.min(BUCKET_COUNT - 1, Math.floor(((row.tsMs - minMs) / span) * BUCKET_COUNT));
       const gh4 = Geohash.encode(row.lat, row.lng, 4);
 
       let cellMap = bucketCells.get(bucketIdx);

@@ -133,3 +133,21 @@ All effects are CSS/SVG components from uiverse.io (MIT), adapted and recolored.
 fast-vampirebat-53), `Nawsome` (cowardly-squid-50), `dexter-st` (wicked-elephant-4),
 `elijahgummer` (polite-earwig-72), `bociKond` (green-mayfly-76), `20essentials`
 (modern-termite-44, tough-zebra-63), `JaydipPrajapati1910` (bright-fox-47).
+
+## 7. Deterministic map diagnostics
+
+Myrm exposes `map-diagnostics` as a read-only query capability over current
+`AppState` snapshots. The capability reports renderer mode and readiness,
+record count, active Drilldown scope, grouping, selected pocket, layer toggles,
+trip visibility, geohash LOD overlays, scoped tier counts, and the top scoped
+pockets. It routes through the Myrm capability registry, no-LLM intent router,
+and capability executor; it does not dispatch FSM events or read stale chat
+history.
+
+## 8. Map and Drilldown command routing
+
+Myrm map and Drilldown commands use the same FSM event path as visual controls.
+`MyrmActions.toEvents` maps command capabilities to `AppEventType` entries, and
+`MyrmCapabilityExecutor` queues those events for `MyrmPanel` to dispatch
+through the runtime. Myrm does not mutate map renderers, Drilldown state, panel
+state, or worker state directly.

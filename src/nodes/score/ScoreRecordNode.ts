@@ -24,7 +24,6 @@ import type { DagServices } from '../../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
-import { CanonicalFieldParser } from '../../adapters/CanonicalFieldParser.js';
 import { Geohash } from '../../dimensions/geohash.js';
 import { ScoreContribution } from './ScoreContribution.js';
 
@@ -229,8 +228,8 @@ export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
     // postback_fact monetary fields
     const rawRevenue = canonicalRecord['revenue'];
     const rawPayout = canonicalRecord['payout'];
-    const rawApprovedAt = canonicalRecord['approvedAt'];
-    const rawOccurredAtUtc = canonicalRecord['occurredAtUtc'];
+    const rawApprovedAtEpochMs = canonicalRecord['approvedAtEpochMs'];
+    const rawOccurredAtEpochMs = canonicalRecord['occurredAtEpochMs'];
 
     // quality_fact and spend_fact monetary fields
     const rawSaleValue = canonicalRecord['saleValue'];
@@ -296,10 +295,12 @@ export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
     const unsubscribeDelta = isQualityFact && rawUnsubscribe === true ? 1 : 0;
     const complaintDelta = isQualityFact && rawComplaint === true ? 1 : 0;
 
-    // Approval latency compares canonical UTC timestamps emitted by adapter
-    // decode. Raw vendor timestamps do not reach this stage.
-    const occurredAtMs = CanonicalFieldParser.epochMs(rawOccurredAtUtc);
-    const approvedAtMs = CanonicalFieldParser.epochMs(rawApprovedAt);
+    const occurredAtMs = typeof rawOccurredAtEpochMs === 'number' && Number.isFinite(rawOccurredAtEpochMs)
+      ? Math.trunc(rawOccurredAtEpochMs)
+      : null;
+    const approvedAtMs = typeof rawApprovedAtEpochMs === 'number' && Number.isFinite(rawApprovedAtEpochMs)
+      ? Math.trunc(rawApprovedAtEpochMs)
+      : null;
     const latencyMs = isPostbackFact
       && occurredAtMs !== null
       && approvedAtMs !== null

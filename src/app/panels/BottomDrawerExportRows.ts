@@ -92,9 +92,10 @@ function windowedRows<T>(
   if (context.windowedCellIds === null) {
     return [...rows];
   }
+  const windowedCellIds = context.windowedCellIds;
   const result = rows.filter((row) => {
     const pocket = pocketOf(row);
-    return pocket !== undefined && context.windowedCellIds.has(pocket.h3Cell);
+    return pocket !== undefined && windowedCellIds.has(pocket.h3Cell);
   });
   return result;
 }

@@ -67,6 +67,7 @@ import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
 import { MyrmSkillIndex } from '../myrm/MyrmSkillIndex.js';
+import { CanonicalDateField } from '../interfaces/CanonicalDateField.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
@@ -82,17 +83,18 @@ import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
 import type { VecStoreSnapshotType } from '../semantic/types/VecStoreSnapshotType.js';
 import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
 import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
+import { ArcAssociationIndex } from './ArcAssociationIndex.js';
 import { ComposeSparqlHandler } from './ComposeSparqlHandler.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
 import { CorefStage } from './CorefStage.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
 import { EmbedStage } from './EmbedStage.js';
-import { GeohashLodQuery } from './geohashLodQuery.js';
 import { GraphQuery } from './GraphQuery.js';
 import { InducedAdapter } from './InducedAdapter.js';
 import { InductionPass } from './inductionPass.js';
 import { LineageQuery } from './lineageQuery.js';
 import { Log } from './Log.js';
+import { MapQueryIndex } from './MapQueryIndex.js';
 import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
 import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore.js';
 import { ParallelCampaignCommitPlanner } from './ParallelCampaignCommitPlanner.js';
@@ -110,7 +112,6 @@ import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
 import { StageConfig } from './StageConfig.js';
 import { TimelineQuery } from './timelineQuery.js';
-import { ViewportRecordsCap } from './ViewportRecordsCap.js';
 import { WindowedPocketsQuery } from './windowedPocketsQuery.js';
 
 // ── Worker global type (no dom lib; declare minimal surface used here) ───────
@@ -330,6 +331,54 @@ let activeCampaignRuntimeState: CampaignRuntimeStateType = createEmptyCampaignRu
  */
 let activeSampleRuntimeState: SampleRuntimeStateType = createEmptySampleRuntimeState();
 let activeLoadedDateWindow: LoadedDateWindowType = null;
+
+type MapQueryIndexCacheType = {
+  readonly 'generation': IngestGeneration;
+  readonly 'index': MapQueryIndex;
+  readonly 'metricsVersion': number;
+  readonly 'sampleVersion': number;
+};
+
+let mapQueryIndexCache: MapQueryIndexCacheType | null = null;
+
+type ArcAssociationCacheType = {
+  readonly 'campaignVersionKey': string;
+  readonly 'generation': IngestGeneration;
+  readonly 'result': Pick<Protocol.ArcAssociationsResultMsgType, 'associations' | 'summary'>;
+};
+
+let arcAssociationCache: ArcAssociationCacheType | null = null;
+
+function currentMapQueryIndex(): MapQueryIndex {
+  const cached = mapQueryIndexCache;
+  if (
+    cached !== null
+    && cached.generation === ingestGeneration
+    && cached.metricsVersion === activePocketRuntimeState.metricsVersion
+    && cached.sampleVersion === activeSampleRuntimeState.version
+  ) {
+    return cached.index;
+  }
+
+  const index = MapQueryIndex.build({
+    'projections': activePocketRuntimeState.projections,
+    'sampleRecordsByPocket': activeSampleRuntimeState.recordPocketRecordsIndex
+  });
+  mapQueryIndexCache = {
+    'generation': ingestGeneration,
+    'index': index,
+    'metricsVersion': activePocketRuntimeState.metricsVersion,
+    'sampleVersion': activeSampleRuntimeState.version
+  };
+  return index;
+}
+
+function campaignVersionKey(): string {
+  return [...activeCampaignRuntimeState.versions.entries()]
+    .sort(([left], [right]) => { return left.localeCompare(right); })
+    .map(([campaignId, version]) => { return `${campaignId}:${version}`; })
+    .join('|');
+}
 type DetachedGraphStoreCacheType = {
   readonly 'generation': IngestGeneration;
   readonly 'graphVersion': number;
@@ -1999,18 +2048,6 @@ function captureWorkerPersistenceTicket(): WorkerPersistenceTicketType {
   };
 }
 
-function captureWorkerPersistenceStateTicket(): WorkerPersistenceStateTicketType {
-  return {
-    'stateVersion': activePocketRuntimeState.metricsVersion
-  };
-}
-
-function captureWorkerPersistenceSampleTicket(): WorkerPersistenceSampleTicketType {
-  return {
-    'sampleVersion': activeSampleRuntimeState.version
-  };
-}
-
 function captureMetricsDiagnosticsTicket(minBaselineSamples: number): MetricsDiagnosticsTicketType {
   return {
     'generation': ingestGeneration,
@@ -2110,110 +2147,118 @@ async function prepareWorkerPersistenceArtifacts(
   };
 }
 
-function scheduleWorkerPersistence(
-  container: ServiceContainer,
+function scheduleCurrentWorkerPersistence(
   ctx: typeof workerContext,
-  generation: IngestGeneration,
-  uploadId: string,
-  ticket: WorkerPersistenceTicketType,
-  preparedArtifactsPromise?: Promise<WorkerPersistenceArtifactsType | null>,
-  preparedStatePromise?: Promise<WorkerPersistenceStateType | null>,
-  preparedSamplePromise?: Promise<WorkerPersistenceSampleType | null>,
-  preparedKeywordPromise?: Promise<WorkerPersistenceKeywordType | null>,
-  stateReadyPromise?: Promise<void>
+  label: string
 ): void {
   if (persistenceStore === null) {
+    postPersistenceStatus(ctx, 'error', null, 'Persistence store is unavailable.');
     return;
   }
   enqueuePersistence(async () => {
+    const store = persistenceStore;
+    if (store === null) {
+      postPersistenceStatus(ctx, 'error', null, 'Persistence store is unavailable.');
+      return;
+    }
     const persistenceStats = createWorkerPersistenceStats();
-    if (!isCurrentGeneration(generation) || activeContainer !== container || persistenceStore === null) {
-      return;
-    }
-    if (
-      activeGraphRuntimeState.version !== ticket.graphVersion
-      || activeSampleRuntimeState.version !== ticket.sampleVersion
-      || activeSemanticRuntimeState.version !== ticket.semanticVersion
-      || activePocketRuntimeState.metricsVersion !== ticket.stateVersion
-    ) {
-      return;
-    }
+    const ticket = captureWorkerPersistenceTicket();
+
     const metricsJsonStartMs = monotonicNowMs();
-    const metricsSnapshot = preparedStatePromise !== undefined
-      ? await preparedStatePromise
-      : prepareWorkerPersistenceState({ 'stateVersion': ticket.stateVersion });
+    const metricsSnapshot = prepareWorkerPersistenceState({ 'stateVersion': ticket.stateVersion });
     persistenceStats.metricsJsonMs += monotonicNowMs() - metricsJsonStartMs;
-    let resolvedMetricsSnapshot = metricsSnapshot;
-    if (resolvedMetricsSnapshot === null && stateReadyPromise !== undefined) {
-      await stateReadyPromise;
-      const retryMetricsJsonStartMs = monotonicNowMs();
-      resolvedMetricsSnapshot = prepareWorkerPersistenceState({ 'stateVersion': ticket.stateVersion });
-      persistenceStats.metricsJsonMs += monotonicNowMs() - retryMetricsJsonStartMs;
-    }
-    if (resolvedMetricsSnapshot === null) {
-      return;
-    }
-    const sampleJsonStartMs = monotonicNowMs();
-    const sampleSnapshot = preparedSamplePromise !== undefined
-      ? await preparedSamplePromise
-      : prepareWorkerPersistenceSample({ 'sampleVersion': ticket.sampleVersion });
-    persistenceStats.metricsJsonMs += monotonicNowMs() - sampleJsonStartMs;
-    if (sampleSnapshot === null) {
-      return;
-    }
-    const keywordJsonStartMs = monotonicNowMs();
-    const keywordSnapshot = preparedKeywordPromise !== undefined
-      ? await preparedKeywordPromise
-      : prepareWorkerPersistenceKeyword(ticket.semanticVersion);
-    persistenceStats.keywordJsonMs += monotonicNowMs() - keywordJsonStartMs;
-    if (keywordSnapshot === null) {
-      return;
-    }
-    if (
-      resolvedMetricsSnapshot.stateVersion !== ticket.stateVersion
-      || sampleSnapshot.sampleVersion !== ticket.sampleVersion
-      || keywordSnapshot.semanticVersion !== ticket.semanticVersion
-      || activeGraphRuntimeState.version !== ticket.graphVersion
-    ) {
-      return;
-    }
-    const artifactWaitStartMs = monotonicNowMs();
-    const preparedArtifacts = preparedArtifactsPromise !== undefined
-      ? await preparedArtifactsPromise
-      : await prepareWorkerPersistenceArtifacts({
-        'graphVersion': ticket.graphVersion,
-        'semanticVersion': ticket.semanticVersion
-      });
-    persistenceStats.artifactWaitMs += monotonicNowMs() - artifactWaitStartMs;
-    if (preparedArtifacts === null) {
+    if (metricsSnapshot === null) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'label': label, 'stateVersion': ticket.stateVersion },
+        'message': `persist current-state skipped label=${label} reason=metrics-snapshot`,
+        'operation': 'persist-current-skip'
+      }));
       return;
     }
 
-    if (!isCurrentGeneration(generation) || activeContainer !== container || persistenceStore === null) {
+    const sampleJsonStartMs = monotonicNowMs();
+    const sampleSnapshot = prepareWorkerPersistenceSample({ 'sampleVersion': ticket.sampleVersion });
+    persistenceStats.metricsJsonMs += monotonicNowMs() - sampleJsonStartMs;
+    if (sampleSnapshot === null) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'label': label, 'sampleVersion': ticket.sampleVersion },
+        'message': `persist current-state skipped label=${label} reason=sample-snapshot`,
+        'operation': 'persist-current-skip'
+      }));
       return;
     }
+
+    const keywordJsonStartMs = monotonicNowMs();
+    const keywordSnapshot = prepareWorkerPersistenceKeyword(ticket.semanticVersion);
+    persistenceStats.keywordJsonMs += monotonicNowMs() - keywordJsonStartMs;
+    if (keywordSnapshot === null) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': { 'label': label, 'semanticVersion': ticket.semanticVersion },
+        'message': `persist current-state skipped label=${label} reason=keyword-snapshot`,
+        'operation': 'persist-current-skip'
+      }));
+      return;
+    }
+
+    const artifactWaitStartMs = monotonicNowMs();
+    const preparedArtifacts = await prepareWorkerPersistenceArtifacts({
+      'graphVersion': ticket.graphVersion,
+      'semanticVersion': ticket.semanticVersion
+    });
+    persistenceStats.artifactWaitMs += monotonicNowMs() - artifactWaitStartMs;
+    if (preparedArtifacts === null) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': {
+          'graphVersion': ticket.graphVersion,
+          'label': label,
+          'semanticVersion': ticket.semanticVersion
+        },
+        'message': `persist current-state skipped label=${label} reason=artifacts`,
+        'operation': 'persist-current-skip'
+      }));
+      return;
+    }
+
     if (
       activeGraphRuntimeState.version !== ticket.graphVersion
       || activeSampleRuntimeState.version !== ticket.sampleVersion
       || activeSemanticRuntimeState.version !== ticket.semanticVersion
       || activePocketRuntimeState.metricsVersion !== ticket.stateVersion
+      || preparedArtifacts.vecSnapshotJson.semanticVersion !== ticket.semanticVersion
     ) {
-      return;
-    }
-    if (preparedArtifacts.vecSnapshotJson.semanticVersion !== ticket.semanticVersion) {
+      logger.warn(Log.entry({
+        'component': 'worker',
+        'context': {
+          'activeGraphVersion': activeGraphRuntimeState.version,
+          'activeMetricsVersion': activePocketRuntimeState.metricsVersion,
+          'activeSampleVersion': activeSampleRuntimeState.version,
+          'activeSemanticVersion': activeSemanticRuntimeState.version,
+          'graphVersion': ticket.graphVersion,
+          'label': label,
+          'sampleVersion': ticket.sampleVersion,
+          'semanticVersion': ticket.semanticVersion,
+          'stateVersion': ticket.stateVersion
+        },
+        'message': `persist current-state skipped label=${label} reason=version-shift`,
+        'operation': 'persist-current-skip'
+      }));
       return;
     }
 
     const persistWriteStartMs = monotonicNowMs();
-    await WorkerPersistence.persistSnapshot(persistenceStore, {
+    await WorkerPersistence.persistSnapshot(store, {
       'graphNQuads': preparedArtifacts.graphNQuads,
       'keywordJson': keywordSnapshot.keywordJson,
       'loadedDateWindowJson': JSON.stringify(activeLoadedDateWindow),
-      'metricsJson': resolvedMetricsSnapshot.metricsJson,
+      'metricsJson': metricsSnapshot.metricsJson,
       'sampleJson': sampleSnapshot.sampleJson,
       'vecJson': preparedArtifacts.vecSnapshotJson.vecJson
     }, { 'stateVersion': ticket.stateVersion });
-    const metadata = await WorkerPersistence.metadata(persistenceStore);
+    const metadata = await WorkerPersistence.metadata(store);
     postPersistenceStatus(ctx, 'persisted', metadata, null);
     persistenceStats.persistWriteMs += monotonicNowMs() - persistWriteStartMs;
     logger.debug(Log.entry({
@@ -2228,7 +2273,7 @@ function scheduleWorkerPersistence(
       'message': `persist-stage after stateVersion=${String(ticket.stateVersion)}`,
       'operation': 'persist-after'
     }));
-  }, `persist-${uploadId}`);
+  }, `persist-${label}`);
 }
 
 /** N3 store for Myrm conversation turns — persists for the worker lifetime. */
@@ -2639,6 +2684,13 @@ function buildProfitDiscoveryForPocket(
 
 let profitDiscoveryVersion = -1;
 let pocketSemanticIndexVersion = -1;
+const POCKET_SEMANTIC_EMBED_BATCH_SIZE = 32;
+
+async function yieldToWorkerEventLoop(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    globalThis.setTimeout(resolve, 0);
+  });
+}
 
 function refreshProfitDiscovery(): void {
   if (profitDiscoveryVersion === activePocketRuntimeState.metricsVersion) { return; }
@@ -2755,26 +2807,30 @@ async function indexPocketSemanticDocuments(
   if (!ready) {
     return 0;
   }
-  const texts = pockets.map(pocketSemanticText);
-  const vectors = await services.embedder.embedBatch(texts);
   const items: EmbeddedItemType[] = [];
-  for (let i = 0; i < pockets.length; i++) {
-    const pocket = pockets[i];
-    const text = texts[i];
-    const vector = vectors[i];
-    if (pocket === undefined || text === undefined || vector === undefined) {
-      continue;
+  for (let offset = 0; offset < pockets.length; offset += POCKET_SEMANTIC_EMBED_BATCH_SIZE) {
+    await yieldToWorkerEventLoop();
+    const pocketBatch = pockets.slice(offset, offset + POCKET_SEMANTIC_EMBED_BATCH_SIZE);
+    const texts = pocketBatch.map(pocketSemanticText);
+    const vectors = await services.embedder.embedBatch(texts);
+    for (let i = 0; i < pocketBatch.length; i++) {
+      const pocket = pocketBatch[i];
+      const text = texts[i];
+      const vector = vectors[i];
+      if (pocket === undefined || text === undefined || vector === undefined) {
+        continue;
+      }
+      items.push({
+        'id': `pocket:${pocket.pocketId}`,
+        'metadata': {
+          'pocketCount': pocket.count,
+          'pocketId': pocket.pocketId,
+          'semanticKind': 'pocket'
+        },
+        'text': text,
+        'vector': new Float32Array(vector)
+      });
     }
-    items.push({
-      'id': `pocket:${pocket.pocketId}`,
-      'metadata': {
-        'pocketCount': pocket.count,
-        'pocketId': pocket.pocketId,
-        'semanticKind': 'pocket'
-      },
-      'text': text,
-      'vector': new Float32Array(vector)
-    });
   }
   if (items.length === 0) {
     return 0;
@@ -4135,12 +4191,6 @@ function schedulePostFinalizeTail(
     reifyResult,
     uploadId
   } = args;
-  const persistenceStatePromise = Promise.resolve(
-    prepareWorkerPersistenceState(captureWorkerPersistenceStateTicket())
-  );
-  const persistenceSamplePromise = Promise.resolve(
-    prepareWorkerPersistenceSample(captureWorkerPersistenceSampleTicket())
-  );
   startPostFinalize(async () => {
     logger.debug(Log.entry({
       'component': 'worker',
@@ -4161,27 +4211,15 @@ function schedulePostFinalizeTail(
       'operation': 'coref-after'
     }));
 
+    scheduleCurrentWorkerPersistence(ctx, `${uploadId}-base`);
     const pocketVectorCount = await refreshPocketSemanticDocuments(
       container.services(),
       undefined,
       `uploadId=${uploadId}`
     );
-    const persistenceTicket = captureWorkerPersistenceTicket();
-
     ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount + pocketVectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
-    scheduleWorkerPersistence(
-      container,
-      ctx,
-      generation,
-      uploadId,
-      persistenceTicket,
-      undefined,
-      persistenceStatePromise,
-      persistenceSamplePromise,
-      undefined,
-      deferredReattributionPromise
-    );
+    scheduleCurrentWorkerPersistence(ctx, uploadId);
   }, uploadId, (error) => {
     postIngestError(ctx, uploadId, 'embed', error.message);
   }, 'embed');
@@ -5629,6 +5667,7 @@ class RejectMapping {
 type DecodedRecordType = { 'iri': string; 'record': Record<string, unknown> };
 
 const VIEWPORT_RECORD_DECODE_BATCH_SIZE = 96;
+const VIEWPORT_RECORD_REQUEST_CACHE_MAX = 64;
 const VIEWPORT_RECORD_REQUEST_TTL_MS = 8_000;
 
 type ViewportRecordsPayloadType = {
@@ -7058,13 +7097,13 @@ WHERE {
     ?click <urn:leadography:predicate:clickId> ?clickId .
     ?click <urn:leadography:predicate:latitude> ?clickLat .
     ?click <urn:leadography:predicate:longitude> ?clickLng .
-    ?click <urn:leadography:predicate:occurredAt> ?clickTime .
+    ?click <${LeadographyIris.occurredAtEpochMsPred}> ?clickTime .
 
     ?lead <urn:leadography:predicate:recordType> "lead_fact" .
     ?lead <urn:leadography:predicate:clickId> ?clickId .
     ?lead <urn:leadography:predicate:latitude> ?leadLat .
     ?lead <urn:leadography:predicate:longitude> ?leadLng .
-    ?lead <urn:leadography:predicate:occurredAt> ?leadTime .
+    ?lead <${LeadographyIris.occurredAtEpochMsPred}> ?leadTime .
   }
 }
 LIMIT 500
@@ -7103,11 +7142,11 @@ LIMIT 500
         const fromLng = Number(clickLngV.value);
         const toLat = Number(leadLatV.value);
         const toLng = Number(leadLngV.value);
-        const startMs = new Date(clickTimeV.value).getTime();
-        const endMs = new Date(leadTimeV.value).getTime();
+        const startMs = Number(clickTimeV.value);
+        const endMs = Number(leadTimeV.value);
         if (!Number.isFinite(fromLat) || !Number.isFinite(fromLng) ||
             !Number.isFinite(toLat) || !Number.isFinite(toLng) ||
-            Number.isNaN(startMs) || Number.isNaN(endMs)) {
+            !Number.isFinite(startMs) || !Number.isFinite(endMs)) {
           continue;
         }
         if (Math.abs(fromLat - toLat) < COORD_EPSILON && Math.abs(fromLng - toLng) < COORD_EPSILON) {
@@ -7231,15 +7270,17 @@ class WindowedPocketsQueryHandler {
       msg.context,
       async () => {
         const decoded = await recordsForPocketIds(graphStore, msg.pocketIds);
-        const rows: Array<{ 'lat': number; 'lng': number; 'tsIso': string }> = [];
+        const rows: Array<{ 'lat': number; 'lng': number; 'tsMs': number }> = [];
         for (const { record } of decoded) {
           const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
           const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
-          const tsIso = typeof record['occurredAtUtc'] === 'string' ? record['occurredAtUtc'] : null;
-          if (lat === null || lng === null || tsIso === null) {
+          const tsMs = typeof record['occurredAtEpochMs'] === 'number' && Number.isFinite(record['occurredAtEpochMs'])
+            ? Math.trunc(record['occurredAtEpochMs'])
+            : null;
+          if (lat === null || lng === null || tsMs === null) {
             continue;
           }
-          rows.push({ 'lat': lat, 'lng': lng, 'tsIso': tsIso });
+          rows.push({ 'lat': lat, 'lng': lng, 'tsMs': tsMs });
         }
         return rows;
       }
@@ -7252,10 +7293,9 @@ class WindowedPocketsQueryHandler {
 }
 
 class GeohashLodQueryHandler {
-  static async handle(msg: Protocol.GeohashLodQueryMsgType, ctx: WorkerContextType): Promise<void> {
-    const guard = captureGraphReplayGuard();
-    const graphStore = await captureDetachedGraphStore();
-    if (graphStore === null || msg.pocketIds.length === 0) {
+  static handle(msg: Protocol.GeohashLodQueryMsgType, ctx: WorkerContextType): void {
+    const guard = captureProjectionReplayGuard();
+    if (msg.pocketIds.length === 0) {
       ctx.postMessage({
         'context': msg.context,
         'cells': [],
@@ -7264,28 +7304,26 @@ class GeohashLodQueryHandler {
       } satisfies Protocol.GeohashLodResultMsgType);
       return;
     }
-    const result = await GeohashLodQuery.handle(
-      graphStore,
-      logger,
-      msg.queryId,
-      msg.precision,
-      msg.viewport,
-      msg.context,
-      async () => {
-        const decoded = await recordsForPocketIds(graphStore, msg.pocketIds);
-        const rows: Array<{ 'lat': number; 'lng': number }> = [];
-        for (const { record } of decoded) {
-          const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
-          const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
-          if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-            continue;
-          }
-          rows.push({ 'lat': lat, 'lng': lng });
-        }
-        return rows;
-      }
-    );
-    if (!isGraphReplayGuardCurrent(guard)) {
+    const pocketIds = new Set(msg.pocketIds);
+    const queryIndex = MapQueryIndex.build({
+      'pocketIds': pocketIds,
+      'projections': activePocketRuntimeState.projections,
+      'sampleRecordsByPocket': activeSampleRuntimeState.recordPocketRecordsIndex
+    });
+    const result = queryIndex.geohashLod({
+      'context': msg.context,
+      'pocketIds': [...pocketIds],
+      'precision': msg.precision,
+      'queryId': msg.queryId,
+      'viewport': msg.viewport
+    });
+    if (!isProjectionReplayGuardCurrent(guard)) {
+      ctx.postMessage({
+        'message': 'geohash LOD query context is stale',
+        'projection': 'timeline',
+        'queryId': msg.queryId,
+        'type': 'query:error'
+      } satisfies Protocol.QueryErrorMsgType);
       return;
     }
     ctx.postMessage(result satisfies Protocol.GeohashLodResultMsgType);
@@ -7692,108 +7730,78 @@ class GraphQueryHandler {
 
 // ── Record-level LOD tier — individual records for the visible viewport ──────
 
+const VIEWPORT_RECORD_DATE_FIELD: Readonly<Record<string, string>> = {
+  'approvedAtEpochMs': 'approvedAtEpochMs',
+  'occurredAtEpochMs': 'occurredAtEpochMs',
+  'rejectedAtEpochMs': 'rejectedAtEpochMs'
+};
+
+function viewportRecordDateField(property: string | null | undefined): string | null {
+  const field = property === null || property === undefined ? CanonicalDateField.primary : CanonicalDateField.resolve(property);
+  return field === null ? null : VIEWPORT_RECORD_DATE_FIELD[field] ?? null;
+}
+
 class ViewportRecordsHandler {
   static readonly #inFlight = new Map<string, Promise<ViewportRecordsPayloadType>>();
   static readonly #cache = new Map<string, { 'expiresAtMs': number; 'payload': ViewportRecordsPayloadType }>();
 
-  static #sortedPocketIds(
-    msg: Protocol.ViewportRecordsQueryMsgType
-  ): readonly string[] {
-    return [...new Set(msg.pocketIds)].sort();
+  static #trimCache(now: number): void {
+    for (const [key, value] of ViewportRecordsHandler.#cache) {
+      if (value.expiresAtMs <= now) {
+        ViewportRecordsHandler.#cache.delete(key);
+      }
+    }
+    while (ViewportRecordsHandler.#cache.size > VIEWPORT_RECORD_REQUEST_CACHE_MAX) {
+      const oldest = ViewportRecordsHandler.#cache.keys().next();
+      if (oldest.done) { break; }
+      ViewportRecordsHandler.#cache.delete(oldest.value);
+    }
+  }
+
+  static #scopeKey(scope: Protocol.DrilldownScopeType): string {
+    return JSON.stringify(scope);
   }
 
   static #requestKey(
     msg: Protocol.ViewportRecordsQueryMsgType,
-    sortedPocketIds: readonly string[],
-    pocketVersionSnapshot: ReadonlyMap<string, number>
+    scopeKey: string
   ): string {
-    const versionKey = sortedPocketIds.map((pocketId) => {
-      return `${pocketId}:${pocketVersionSnapshot.get(pocketId) ?? 0}`;
-    }).join(',');
     return [
       msg.context.datasetGeneration,
       msg.context.dateWindowKey,
       msg.context.filterKey,
       msg.context.mapMode,
       msg.context.viewportKey,
-      versionKey
+      activeConfigVersion,
+      activePocketRuntimeState.metricsVersion,
+      activeSampleRuntimeState.version,
+      scopeKey
     ].join('|');
   }
 
-  static async #computePayload(
+  static #computePayload(
     msg: Protocol.ViewportRecordsQueryMsgType,
-    services: DagServices.Interface
-  ): Promise<ViewportRecordsPayloadType> {
-    const seenIris = new Set<string>();
-    const byPocketJobs = msg.pocketIds.map((pocketId) => {
-      const bucket = activePocketRuntimeState.metrics[pocketId];
-      if (bucket === undefined) {
-        return null;
-      }
-      const tier = bucket.metrics.tier ?? 'uncertain';
-      return { 'tier': tier, 'result': GraphRecordFetch.forDimensionKey(bucket.dimensionKey, services.graphStore) };
-    }).filter((job): job is { 'tier': Protocol.LeadTierType; 'result': Promise<DecodedRecordType[]> } => job !== null);
-
-    const points: Protocol.RecordPointType[] = [];
-    if (byPocketJobs.length === 0) {
-      return { 'points': points, 'returned': 0, 'total': 0 };
-    }
-
-    const dateWindow = msg.dateWindow;
-    const windowStartIso = dateWindow?.start === null || dateWindow?.start === undefined
-      ? null
-      : new Date(dateWindow.start).toISOString();
-    const windowEndIso = dateWindow?.end === null || dateWindow?.end === undefined
-      ? null
-      : new Date(dateWindow.end).toISOString();
-    const shouldFilterByWindow = windowStartIso !== null || windowEndIso !== null;
-
-    const settled = await Promise.allSettled(byPocketJobs.map((job) => { return job.result; }));
-    settled.forEach((result, index) => {
-      if (result.status !== 'fulfilled') { return; }
-      const tier = byPocketJobs[index]?.tier;
-      if (tier === undefined) { return; }
-      for (const { iri, record } of result.value) {
-        if (seenIris.has(iri)) { continue; }
-        const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
-        const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
-        if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) { continue; }
-        if (shouldFilterByWindow) {
-          const occurredAtUtc = typeof record['occurredAtUtc'] === 'string' ? record['occurredAtUtc'] : null;
-          if (occurredAtUtc === null) {
-            continue;
-          }
-          if (windowStartIso !== null && occurredAtUtc < windowStartIso) {
-            continue;
-          }
-          if (windowEndIso !== null && occurredAtUtc > windowEndIso) {
-            continue;
-          }
-        }
-        seenIris.add(iri);
-        points.push({
-          'campaign': typeof record['campaignId'] === 'string' ? record['campaignId'] : null,
-          'id': iri,
-          'lat': lat,
-          'lng': lng,
-          'occurredAtUtc': typeof record['occurredAtUtc'] === 'string' ? record['occurredAtUtc'] : null,
-          'source': typeof record['platform'] === 'string' ? record['platform'] : null,
-          'tier': tier
-        });
-      }
+    scopedPocketIds: ReadonlySet<string>
+  ): ViewportRecordsPayloadType {
+    return currentMapQueryIndex().viewportRecords({
+      'dateField': viewportRecordDateField(msg.dateWindow?.property),
+      'dateWindow': msg.dateWindow,
+      'pocketIds': [...scopedPocketIds],
+      'viewport': msg.viewport
     });
-
-    const windowed = ViewportRecordsCap.apply(points);
-    return {
-      'points': windowed.points,
-      'returned': windowed.returned,
-      'total': windowed.total
-    };
   }
 
   static async handle(msg: Protocol.ViewportRecordsQueryMsgType, ctx: WorkerContextType): Promise<void> {
-    const services = ActiveServices.get();
-    if (services === null) {
+    try {
+      await ViewportRecordsHandler.#handleCurrent(msg, ctx);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(Log.entry({
+        'component': 'worker',
+        'context': { 'error': error.message, 'queryId': msg.queryId },
+        'message': `viewport records query failed for queryId=${msg.queryId}: ${error.message}`,
+        'operation': 'viewport-records-error'
+      }));
       ctx.postMessage({
         'context': msg.context,
         'points': [],
@@ -7802,20 +7810,21 @@ class ViewportRecordsHandler {
         'total': 0,
         'type': 'records:viewport:result'
       } satisfies Protocol.ViewportRecordsResultMsgType);
-      return;
     }
+  }
 
-    const sortedPocketIds = ViewportRecordsHandler.#sortedPocketIds(msg);
-    const requestedPocketIds = new Set(sortedPocketIds);
+  static async #handleCurrent(msg: Protocol.ViewportRecordsQueryMsgType, ctx: WorkerContextType): Promise<void> {
+    const scopeKey = ViewportRecordsHandler.#scopeKey(msg.scope);
     let lastPayload: ViewportRecordsPayloadType | null = null;
     for (let attempt = 0; attempt < DIRECT_QUERY_SNAPSHOT_RETRY_LIMIT; attempt += 1) {
-      const pocketVersionSnapshot = captureScopedVersions(requestedPocketIds, activePocketRuntimeState.versions);
-      const requestKey = ViewportRecordsHandler.#requestKey(msg, sortedPocketIds, pocketVersionSnapshot);
+      const scopedFreshness = Query.captureScopedFreshnessForScope(msg.scope);
+      if (scopedFreshness === null) { break; }
+      const requestKey = ViewportRecordsHandler.#requestKey(msg, scopeKey);
       const now = Date.now();
       const cached = ViewportRecordsHandler.#cache.get(requestKey);
       if (cached !== undefined && cached.expiresAtMs > now) {
         lastPayload = cached.payload;
-        if (!areScopedVersionsCurrent(pocketVersionSnapshot, activePocketRuntimeState.versions)) {
+        if (!Query.isScopedFreshnessCurrent(scopedFreshness)) {
           continue;
         }
         ctx.postMessage({
@@ -7831,12 +7840,14 @@ class ViewportRecordsHandler {
 
       let inFlight = ViewportRecordsHandler.#inFlight.get(requestKey);
       if (inFlight === undefined) {
-        inFlight = ViewportRecordsHandler.#computePayload(msg, services)
+        inFlight = Promise.resolve()
+          .then(() => { return ViewportRecordsHandler.#computePayload(msg, scopedFreshness.scopedPocketIds); })
           .then((payload) => {
             ViewportRecordsHandler.#cache.set(requestKey, {
               'expiresAtMs': now + VIEWPORT_RECORD_REQUEST_TTL_MS,
               'payload': payload
             });
+            ViewportRecordsHandler.#trimCache(Date.now());
             return payload;
           })
           .finally(() => { ViewportRecordsHandler.#inFlight.delete(requestKey); });
@@ -7850,7 +7861,7 @@ class ViewportRecordsHandler {
         payload = { 'points': [], 'returned': 0, 'total': 0 };
       }
       lastPayload = payload;
-      if (!areScopedVersionsCurrent(pocketVersionSnapshot, activePocketRuntimeState.versions)) {
+      if (!Query.isScopedFreshnessCurrent(scopedFreshness)) {
         continue;
       }
       ctx.postMessage({
@@ -7881,7 +7892,29 @@ class ViewportRecordsHandler {
 
 class ArcAssociationsHandler {
   static readonly #maxPocketsPerCampaign = 64;
+  static readonly #maxPairsPerCampaign = 512;
   static readonly #maxAssociations = 4_096;
+
+  static #result(): Pick<Protocol.ArcAssociationsResultMsgType, 'associations' | 'summary'> {
+    const versionKey = campaignVersionKey();
+    const cached = arcAssociationCache;
+    if (cached !== null && cached.generation === ingestGeneration && cached.campaignVersionKey === versionKey) {
+      return cached.result;
+    }
+    const result = ArcAssociationIndex.build({
+      'campaignAcc': activeCampaignRuntimeState.state.campaignAcc,
+      'maxAssociations': ArcAssociationsHandler.#maxAssociations,
+      'maxPairsPerCampaign': ArcAssociationsHandler.#maxPairsPerCampaign,
+      'maxPocketsPerCampaign': ArcAssociationsHandler.#maxPocketsPerCampaign
+    });
+    arcAssociationCache = {
+      'campaignVersionKey': versionKey,
+      'generation': ingestGeneration,
+      'result': result
+    };
+    return result;
+  }
+
   /**
    * Builds pocket-pair association arcs from `activeCampaignRuntimeState.state.campaignAcc.campaignCellClicks`
    * — the cross-upload accumulator that already maps each pocket (bucket key)
@@ -7893,59 +7926,27 @@ class ArcAssociationsHandler {
    * no new graph traversal.
    */
   static handle(msg: Protocol.ArcAssociationsQueryMsgType, ctx: WorkerContextType): void {
-    let associations: Protocol.ArcAssociationType[] = [];
+    let result: Pick<Protocol.ArcAssociationsResultMsgType, 'associations' | 'summary'> = {
+      'associations': [],
+      'summary': {
+        'candidateCount': 0,
+        'maxAssociations': ArcAssociationsHandler.#maxAssociations,
+        'maxPairsPerCampaign': ArcAssociationsHandler.#maxPairsPerCampaign,
+        'maxPocketsPerCampaign': ArcAssociationsHandler.#maxPocketsPerCampaign,
+        'omittedCandidateCount': 0,
+        'returned': 0,
+        'truncatedCampaignCount': 0
+      }
+    };
     try {
-      const pocketClicksByCampaign = new Map<string, Map<string, number>>();
-      for (const [pocketId, clicksByCampaign] of Object.entries(activeCampaignRuntimeState.state.campaignAcc.campaignCellClicks)) {
-        for (const [campaignId, clicks] of Object.entries(clicksByCampaign)) {
-          if (clicks <= 0) { continue; }
-          let pocketClicks = pocketClicksByCampaign.get(campaignId);
-          if (pocketClicks === undefined) {
-            pocketClicks = new Map<string, number>();
-            pocketClicksByCampaign.set(campaignId, pocketClicks);
-          }
-          pocketClicks.set(pocketId, clicks);
-        }
-      }
-
-      const weightByPair = new Map<string, { 'aPocketId': string; 'bPocketId': string; 'weight': number }>();
-      for (const pocketClicks of pocketClicksByCampaign.values()) {
-        const entries = [...pocketClicks.entries()]
-          .sort((left, right) => { return right[1] - left[1]; })
-          .slice(0, ArcAssociationsHandler.#maxPocketsPerCampaign);
-        for (let i = 0; i < entries.length; i++) {
-          for (let j = i + 1; j < entries.length; j++) {
-            const a = entries[i];
-            const b = entries[j];
-            if (a === undefined || b === undefined) { continue; }
-            const [aPocketId, aClicks] = a;
-            const [bPocketId, bClicks] = b;
-            const pairKey = aPocketId < bPocketId ? `${aPocketId}\u0000${bPocketId}` : `${bPocketId}\u0000${aPocketId}`;
-            const orderedA = aPocketId < bPocketId ? aPocketId : bPocketId;
-            const orderedB = aPocketId < bPocketId ? bPocketId : aPocketId;
-            const addedWeight = Math.min(aClicks, bClicks);
-            const existing = weightByPair.get(pairKey);
-            if (existing === undefined) {
-              weightByPair.set(pairKey, { 'aPocketId': orderedA, 'bPocketId': orderedB, 'weight': addedWeight });
-            } else {
-              existing.weight += addedWeight;
-            }
-          }
-        }
-      }
-
-      const weightedAssociations = [...weightByPair.values()];
-      associations = weightedAssociations.length <= ArcAssociationsHandler.#maxAssociations
-        ? weightedAssociations
-        : weightedAssociations
-          .sort((left, right) => { return right.weight - left.weight; })
-          .slice(0, ArcAssociationsHandler.#maxAssociations);
+      result = ArcAssociationsHandler.#result();
     } catch { /* default [] */ }
 
     ctx.postMessage({
-      'associations': associations,
+      'associations': result.associations,
       'context': msg.context,
       'queryId': msg.queryId,
+      'summary': result.summary,
       'type': 'arcs:associations:result'
     } satisfies Protocol.ArcAssociationsResultMsgType);
   }

@@ -90,6 +90,7 @@ function mkBucket(overrides: {
     },
     'platforms': [],
     'sampleIris': [],
+    'sourceRows': [],
     'updatedAt': 0
   };
 }

@@ -9,6 +9,9 @@ import type { SourceDetectionType } from '../../src/app/machine/SourceDetectionT
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
+import type { GeohashLodVisibilityType } from '../../src/app/machine/GeohashLodVisibilityType.js';
+import type { MapLayerVisibilityType } from '../../src/app/machine/MapLayerVisibilityType.js';
+import type { MapModeType } from '../../src/app/machine/MapModeType.js';
 import { MyrmCapabilityExecutor } from '../../src/app/myrm/MyrmCapabilityExecutor.js';
 import { MyrmState } from '../../src/app/myrm/MyrmState.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
@@ -16,6 +19,7 @@ import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 10,
     'country': 'US',
     'daypart': null,
@@ -30,6 +34,7 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protoco
     'sampleIris': ['urn:leadography:record:click:abc123'],
     'score': 0.9,
     'source': null,
+    'sourceRows': [],
     'tier': 'scale',
     ...overrides
   };
@@ -40,9 +45,16 @@ function makeState(
   overrides?: {
     'drilldownConfig'?: DrillDownConfig.Type;
     'drilldownScope'?: Protocol.DrilldownScopeType | null;
+    'geohashLod'?: GeohashLodVisibilityType;
     'groupBy'?: readonly string[];
+    'layerVisibility'?: MapLayerVisibilityType;
+    'mapMode'?: MapModeType;
+    'mapReady'?: boolean;
     'pendingSchemaMapping'?: Map<string, SchemaMappingProposalType>;
     'pendingSourceConfirm'?: Map<string, SourceDetectionType>;
+    'recordCount'?: number;
+    'selectedPocketId'?: string | null;
+    'tripsVisible'?: boolean;
   }
 ): MyrmState {
   return MyrmState.create({
@@ -51,11 +63,18 @@ function makeState(
     'conversation': [],
     'drilldownConfig': overrides?.drilldownConfig ?? DrillDownConfig.DEFAULT,
     'drilldownScope': overrides?.drilldownScope ?? DrilldownScope.all(),
+    ...(overrides?.geohashLod !== undefined ? { 'geohashLod': overrides.geohashLod } : {}),
     'groupBy': overrides?.groupBy ?? [],
+    ...(overrides?.layerVisibility !== undefined ? { 'layerVisibility': overrides.layerVisibility } : {}),
+    ...(overrides?.mapMode !== undefined ? { 'mapMode': overrides.mapMode } : {}),
+    ...(overrides?.mapReady !== undefined ? { 'mapReady': overrides.mapReady } : {}),
     'pendingSchemaMapping': overrides?.pendingSchemaMapping ?? new Map(),
     'pendingSourceConfirm': overrides?.pendingSourceConfirm ?? new Map(),
     'pockets': pockets,
-    'question': 'test question'
+    'question': 'test question',
+    ...(overrides?.recordCount !== undefined ? { 'recordCount': overrides.recordCount } : {}),
+    ...(overrides?.selectedPocketId !== undefined ? { 'selectedPocketId': overrides.selectedPocketId } : {}),
+    ...(overrides?.tripsVisible !== undefined ? { 'tripsVisible': overrides.tripsVisible } : {})
   });
 }
 
@@ -69,6 +88,7 @@ type ComposeSparqlCallType = Omit<Protocol.ComposeSparqlQueryMsgType, 'queryId' 
 function makeDeps(overrides?: {
   'composeSparqlResult'?: Protocol.ComposeSparqlResultMsgType;
   'lineageResult'?: Protocol.LineageResultMsgType;
+  'lookup'?: (pocketId: string) => { 'lat': number; 'lng': number } | null;
   'onComposeSparql'?: (args: ComposeSparqlCallType) => void;
   'onLineage'?: (args: LineageCallType) => void;
   'onQuery'?: (args: QueryCallType) => void;
@@ -77,7 +97,7 @@ function makeDeps(overrides?: {
   'queryResult'?: Protocol.QueryResultMsgType;
 }): {
   'llm': { 'chat': () => Promise<never> };
-  'lookup': () => null;
+  'lookup': (pocketId: string) => { 'lat': number; 'lng': number } | null;
   'makeQueryId': () => string;
   'queryClient': {
     'composeSparql': (args: ComposeSparqlCallType) => Promise<Protocol.ComposeSparqlResultMsgType>;
@@ -116,7 +136,7 @@ function makeDeps(overrides?: {
   };
   return {
     'llm': { 'chat': () => { return Promise.reject(new Error('not implemented')); } },
-    'lookup': () => { return null; },
+    'lookup': overrides?.lookup ?? (() => { return null; }),
     'makeQueryId': () => { return 'q1'; },
     'queryClient': {
       'composeSparql': (args: ComposeSparqlCallType) => {
@@ -143,6 +163,84 @@ function makeDeps(overrides?: {
     }
   };
 }
+
+describe('MyrmCapabilityExecutor map diagnostics', () => {
+  it('returns deterministic map diagnostics without query calls or emitted events', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([
+      makePocket({ 'count': 42, 'pocketId': 'geo:us:tx:dallas', 'score': 0.95, 'tier': 'scale' }),
+      makePocket({ 'count': 11, 'pocketId': 'geo:us:ca:los-angeles', 'score': 0.12, 'tier': 'poison' })
+    ], {
+      'geohashLod': { 'coarse': true, 'fine': false },
+      'layerVisibility': { 'arcs': false, 'drilldownScope': true, 'heatmap': true },
+      'mapMode': '3d',
+      'mapReady': true,
+      'recordCount': 53,
+      'selectedPocketId': 'geo:us:tx:dallas',
+      'tripsVisible': true
+    });
+    const result = await executor.execute('map-diagnostics', {}, state, makeDeps());
+
+    assert.match(result, /map-diagnostics:/);
+    assert.match(result, /mode=3d ready=true records=53/);
+    assert.match(result, /selected=.*geo:us:tx:dallas/);
+    assert.match(result, /layers heatmap=on arcs=off drilldownScope=on trips=on/);
+    assert.match(result, /geohashLod coarse=on fine=off/);
+    assert.match(result, /tiers scale=1 watchlist=0 uncertain=0 poison=1/);
+    assert.deepStrictEqual(state.emittedEvents, []);
+  });
+});
+
+describe('MyrmCapabilityExecutor map/drilldown command routing', () => {
+  it('queues open-drilldown through existing FSM events only', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([makePocket({ 'pocketId': 'geo:us:tx:dallas' })], { 'groupBy': ['source'] });
+    const deps = makeDeps();
+
+    const result = await executor.execute(
+      'open-drilldown',
+      { 'pocketId': 'geo:us:tx:dallas', 'view': '3d' },
+      state,
+      deps
+    );
+
+    assert.strictEqual(result, 'queued 3 app event(s): SELECT_POCKET, RUN_DRILLDOWN, SET_MAP_MODE');
+    assert.deepStrictEqual(state.emittedEvents.map((event) => { return event.type; }), ['SELECT_POCKET', 'RUN_DRILLDOWN', 'SET_MAP_MODE']);
+    const drilldown = state.emittedEvents[1];
+    assert.equal(drilldown?.type, 'RUN_DRILLDOWN');
+    if (drilldown?.type !== 'RUN_DRILLDOWN') { assert.fail('events[1] must be RUN_DRILLDOWN'); }
+    assert.deepStrictEqual(drilldown.scope, DrilldownScope.pocket('geo:us:tx:dallas', {
+      'projection': { 'field': 'pocketId', 'panel': 'pockets', 'values': ['geo:us:tx:dallas'] }
+    }));
+    assert.deepStrictEqual(drilldown.drilldownConfig, DrilldownScope.configForGrouping(['source'], DrillDownConfig.DEFAULT));
+    const mapMode = state.emittedEvents[2];
+    assert.equal(mapMode?.type, 'SET_MAP_MODE');
+    if (mapMode?.type !== 'SET_MAP_MODE') { assert.fail('events[2] must be SET_MAP_MODE'); }
+    assert.equal(mapMode.mode, '3d');
+  });
+
+  it('queues map navigation through selection, drilldown, and camera FSM events', async () => {
+    const executor = new MyrmCapabilityExecutor();
+    const state = makeState([makePocket({ 'pocketId': 'geo:us:tx:dallas' })]);
+    const deps = makeDeps({
+      'lookup': (pocketId) => {
+        if (pocketId !== 'geo:us:tx:dallas') { return null; }
+        return { 'lat': 32.7767, 'lng': -96.797 };
+      }
+    });
+
+    const result = await executor.execute('navigate', { 'pocketId': 'geo:us:tx:dallas' }, state, deps);
+
+    assert.strictEqual(result, 'queued 3 app event(s): SELECT_POCKET, RUN_DRILLDOWN, FLY_TO');
+    assert.deepStrictEqual(state.emittedEvents.map((event) => { return event.type; }), ['SELECT_POCKET', 'RUN_DRILLDOWN', 'FLY_TO']);
+    const flyTo = state.emittedEvents[2];
+    assert.equal(flyTo?.type, 'FLY_TO');
+    if (flyTo?.type !== 'FLY_TO') { assert.fail('events[2] must be FLY_TO'); }
+    assert.equal(flyTo.lat, 32.7767);
+    assert.equal(flyTo.lng, -96.797);
+    assert.equal(flyTo.zoom, 6);
+  });
+});
 
 describe('MyrmCapabilityExecutor trace-lineage', () => {
   it('resolves entityIri from pocketId via sampleIris[0]', async () => {
@@ -254,15 +352,39 @@ describe('MyrmCapabilityExecutor provenance', () => {
     const executor = new MyrmCapabilityExecutor();
     const state = makeState([]);
     const payload: Protocol.EvidencePayloadType = {
+      'campaignIds': [],
       'confidence': 0.876,
       'duplicateCount': 0,
       'inputs': { 'platform': 'everflow, google' },
       'lat': 32.7767,
       'lng': -96.797,
       'pocketId': 'geo:us:tx:dallas',
+      'profitAction': null,
+      'profitDiscovery': null,
+      'profitMetrics': null,
+      'sampleIris': [],
       'sampleSize': 42,
+      'sourceRows': [],
       'thresholdCrossed': '0.75',
-      'tier': 'scale'
+      'tier': 'scale',
+      'truthDelta': {
+        'approvedPostbacks': 0,
+        'clicks': 0,
+        'complaints': 0,
+        'crmDuplicates': 0,
+        'crmValidContacts': 0,
+        'leads': 0,
+        'margin': null,
+        'netRevenue': 0,
+        'payout': 0,
+        'platformReportedConversions': 0,
+        'postbacks': 0,
+        'rejectedPostbacks': 0,
+        'spend': 0,
+        'truthGap': 0,
+        'truthGapRate': 0,
+        'unsubscribes': 0
+      }
     };
     const deps = makeDeps({
       'queryResult': { 'payload': payload, 'queryId': 'q1', 'type': 'query:result' }

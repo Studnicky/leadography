@@ -16,6 +16,7 @@ import { CurrencyPrimitive } from './CurrencyPrimitive.js';
 import { DatePrimitive } from './DatePrimitive.js';
 import { DevicePrimitive } from './DevicePrimitive.js';
 import { EmailPrimitive } from './EmailPrimitive.js';
+import { EpochMsPrimitive } from './EpochMsPrimitive.js';
 import { EventNamePrimitive } from './EventNamePrimitive.js';
 import { FbclidPrimitive } from './FbclidPrimitive.js';
 import { GclidPrimitive } from './GclidPrimitive.js';
@@ -80,6 +81,7 @@ export const AllPrimitives = [
   // Temporal
   TimestampPrimitive,
   UtcTimestampPrimitive,
+  EpochMsPrimitive,
   DatePrimitive,
   LocalHourPrimitive,
   WeekdayPrimitive,

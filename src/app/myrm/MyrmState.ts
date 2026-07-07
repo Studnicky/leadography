@@ -17,6 +17,9 @@ import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js'
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { GeohashLodVisibilityType } from '../machine/GeohashLodVisibilityType.js';
+import type { MapLayerVisibilityType } from '../machine/MapLayerVisibilityType.js';
+import type { MapModeType } from '../machine/MapModeType.js';
 import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
@@ -34,19 +37,26 @@ type InitType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
-  readonly 'dataGaps': ReadonlyMap<string, readonly DataGap.Type[]>;
+  readonly 'dataGaps'?: ReadonlyMap<string, readonly DataGap.Type[]>;
   readonly 'drilldownConfig': DrillDownConfig.Type;
   readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
   readonly 'groupBy': readonly string[];
+  readonly 'geohashLod'?: GeohashLodVisibilityType;
+  readonly 'layerVisibility'?: MapLayerVisibilityType;
+  readonly 'mapMode'?: MapModeType;
+  readonly 'mapReady'?: boolean;
   /** Step budget for this run; defaults to DEFAULT_MAX_STEPS when omitted. */
   readonly 'maxSteps'?: number;
   readonly 'memory'?: MyrmMemoryType;
   readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
   readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
-  readonly 'profitActionWorkflow': ReadonlyMap<string, ProfitActionWorkflowEntryType>;
-  readonly 'profitActionWorkflowAudit': readonly ProfitActionWorkflowAuditEntryType[];
+  readonly 'profitActionWorkflow'?: ReadonlyMap<string, ProfitActionWorkflowEntryType>;
+  readonly 'profitActionWorkflowAudit'?: readonly ProfitActionWorkflowAuditEntryType[];
   readonly 'question': string;
+  readonly 'recordCount'?: number;
+  readonly 'selectedPocketId'?: string | null;
+  readonly 'tripsVisible'?: boolean;
 };
 
 export class MyrmState extends NodeStateBase {
@@ -70,6 +80,20 @@ export class MyrmState extends NodeStateBase {
   drilldownScope: Protocol.DrilldownScopeType | null = null;
   /** Active drilldown grouping for stateful deterministic navigation. */
   groupBy: readonly string[] = [];
+  /** Current main-stage map mode from the FSM. */
+  mapMode: MapModeType = '2d';
+  /** Whether the active map renderer reported ready. */
+  mapReady = false;
+  /** Current map layer visibility from the FSM legend contract. */
+  layerVisibility: MapLayerVisibilityType = { 'arcs': true, 'drilldownScope': true, 'heatmap': true };
+  /** Current geohash LOD overlay visibility from the FSM legend contract. */
+  geohashLod: GeohashLodVisibilityType = { 'coarse': false, 'fine': false };
+  /** Whether trip playback paths are visible. */
+  tripsVisible = false;
+  /** Current selected pocket id from the FSM. */
+  selectedPocketId: string | null = null;
+  /** Current canonical record count from the FSM. */
+  recordCount = 0;
   /** Current anomaly list from ANOMALIES_DETECTED — empty until anomaly detection runs. */
   anomalies: readonly Anomaly.Type[] = [];
   /** Pending source detections awaiting confirmation, keyed by uploadId — snapshot for confirm-source default resolution. */
@@ -96,11 +120,8 @@ export class MyrmState extends NodeStateBase {
   /**
    * Produce a fresh MyrmState from the request inputs.
    *
-   * Falls back to empty collections for anomalies/conversation/pockets/the two
-   * pending maps when a caller omits them — `InitType` marks them required for
-   * well-typed callers, but this stays defensive against a caller that skips
-   * type-checking (e.g. a test fixture) and passes `undefined` at runtime,
-   * which would otherwise crash the first prompt-building read of that field.
+   * Falls back to empty collections for optional state surfaces so callers can
+   * provide only the evidence domains available for the current run.
    */
   static create(init: InitType): MyrmState {
     const state = new MyrmState();
@@ -110,7 +131,11 @@ export class MyrmState extends NodeStateBase {
     state.dataGaps = init.dataGaps ?? new Map();
     state.drilldownConfig = init.drilldownConfig ?? DrillDownConfig.DEFAULT;
     state.drilldownScope = init.drilldownScope ?? null;
+    state.geohashLod = init.geohashLod ?? { 'coarse': false, 'fine': false };
     state.groupBy = init.groupBy ?? [];
+    state.layerVisibility = init.layerVisibility ?? { 'arcs': true, 'drilldownScope': true, 'heatmap': true };
+    state.mapMode = init.mapMode ?? '2d';
+    state.mapReady = init.mapReady ?? false;
     state.maxSteps = init.maxSteps ?? DEFAULT_MAX_STEPS;
     state.memory = MyrmMemory.normalize(init.memory);
     state.pendingSourceConfirm = init.pendingSourceConfirm ?? new Map();
@@ -119,10 +144,13 @@ export class MyrmState extends NodeStateBase {
     state.profitActionWorkflow = init.profitActionWorkflow ?? new Map();
     state.profitActionWorkflowAudit = init.profitActionWorkflowAudit ?? [];
     state.question = init.question;
+    state.recordCount = init.recordCount ?? 0;
+    state.selectedPocketId = init.selectedPocketId ?? null;
     state.skillClassification = MyrmSkillIndex.emptyClassification({
       'pendingSchemaMapping': state.pendingSchemaMapping.size > 0,
       'pendingSourceConfirm': state.pendingSourceConfirm.size > 0
     });
+    state.tripsVisible = init.tripsVisible ?? false;
     return state;
   }
 }

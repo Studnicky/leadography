@@ -41,6 +41,12 @@ export class WorkerQueryClient {
       };
 
       const handler = (m: Protocol.WorkerToUiMsgType): void => {
+        const requestQueryId = 'queryId' in msg && typeof msg.queryId === 'string' ? msg.queryId : null;
+        if (requestQueryId !== null && m.type === 'query:error' && m.queryId === requestQueryId) {
+          cleanup();
+          reject(new Error(`WorkerQueryClient: ${m.projection} query failed: ${m.message}`));
+          return;
+        }
         if (!matches(m)) {return;}
         cleanup();
         resolve(m);

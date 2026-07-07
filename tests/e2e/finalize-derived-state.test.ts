@@ -50,6 +50,7 @@ function buildBucket(
     },
     'platforms': [],
     'sampleIris': sampleIris,
+    'sourceRows': [],
     'updatedAt': 0
   };
 }

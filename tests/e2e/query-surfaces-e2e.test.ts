@@ -9,10 +9,10 @@
  *   canonical record). Each scenario runs:
  *     Generators.generateBundle → runIngest (graph: false) → ReifyStage → TimelineQuery
  *   Assertions verify TimelineQuery returns NON-EMPTY, well-formed results,
- *   proving that the normalization fix (DecodeEdgeGuardNode.setOccurredAtUtc)
- *   populates occurredAtUtcPred for every successfully-decoded record with a
- *   parseable event time. No manual graphStore.addTriples seeding of
- *   occurredAtUtcPred is used in the TimelineQuery scenarios.
+ *   proving that DecodeEdgeGuardNode populates occurredAtEpochMsPred for every
+ *   successfully-decoded record with a parseable event time. No manual
+ *   graphStore.addTriples seeding of occurredAtEpochMsPred is used in the
+ *   TimelineQuery scenarios.
  *
  * LineageQuery — real graph + seeded identity/provenance topologies:
  *   The generator does not produce owl:sameAs or prov:wasDerivedFrom links;
@@ -100,8 +100,8 @@ const silentLogger = { 'info': (_entry: unknown) => {} };
 // All scenarios include at least one geo-capable platform (hubspot, highlevel,
 // mailchimp) — the only adapters that write non-null latitude/longitude into
 // the canonical record. ReifyStage emits latitudePred + longitudePred quads
-// for these records; DecodeEdgeGuardNode now populates occurredAtUtc before
-// any downstream node runs, so ReifyStage also emits occurredAtUtcPred quads.
+// for these records; DecodeEdgeGuardNode populates occurredAtEpochMs before
+// any downstream node runs, so ReifyStage also emits occurredAtEpochMsPred quads.
 // TimelineQuery requires all three predicates per record.
 //
 // Behavioural invariants asserted per scenario (6 per scenario):
@@ -201,13 +201,13 @@ for (let si = 0; si < INGEST_SCENARIOS.length; si++) {
       assert.equal(result.type, 'timeline:result');
     });
 
-    it('returns non-empty buckets (proves occurredAtUtc is populated via normalization fix)', async () => {
+    it('returns non-empty buckets from canonical epoch timestamps', async () => {
       const { graphStore } = await fixture;
       const result = await TimelineQuery.handle(graphStore, silentLogger, 'q-buckets');
       assert.ok(
         result.buckets.length > 0,
         `expected at least one bucket over real ingest graph [${scenario.description}] — ` +
-        'zero buckets means occurredAtUtcPred was not written to the graph'
+        'zero buckets means occurredAtEpochMsPred was not written to the graph'
       );
     });
 
@@ -553,4 +553,3 @@ describe('LineageQuery — real reified graph, unknown entity', () => {
     assert.equal(entries.length, 0,   'nonexistent entity must yield zero lineage entries');
   });
 });
-

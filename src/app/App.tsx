@@ -17,7 +17,6 @@ import { StagePhaseGate } from './machine/StagePhaseGate.js';
 const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
 const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
 const BOTTOM_DRAWER = { 'default': 320, 'maxRatio': 0.68, 'min': 220 } as const;
-const BOTTOM_GUTTER_HEIGHT = 40;
 const TABLET_BREAKPOINT_PX = 900;
 const TABLET_LEFT_RAIL_DEFAULT = 270;
 const TABLET_RIGHT_RAIL_DEFAULT = 270;

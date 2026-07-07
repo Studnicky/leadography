@@ -26,6 +26,9 @@ import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js'
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { GeohashLodVisibilityType } from '../machine/GeohashLodVisibilityType.js';
+import type { MapLayerVisibilityType } from '../machine/MapLayerVisibilityType.js';
+import type { MapModeType } from '../machine/MapModeType.js';
 import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
@@ -49,19 +52,26 @@ type RunInputType = {
   readonly 'anomalies': readonly Anomaly.Type[];
   readonly 'config': ConfigEntity.Type;
   readonly 'conversation': readonly MyrmTurnType[];
-  readonly 'dataGaps': ReadonlyMap<string, readonly DataGap.Type[]>;
+  readonly 'dataGaps'?: ReadonlyMap<string, readonly DataGap.Type[]>;
   readonly 'drilldownConfig': DrillDownConfig.Type;
   readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
+  readonly 'geohashLod'?: GeohashLodVisibilityType;
   readonly 'groupBy': readonly string[];
+  readonly 'layerVisibility'?: MapLayerVisibilityType;
+  readonly 'mapMode'?: MapModeType;
+  readonly 'mapReady'?: boolean;
   /** Step budget for this run; defaults to MyrmState's DEFAULT_MAX_STEPS (6) when omitted — a safety bound, not a per-run tunable most callers need to set. */
   readonly 'maxSteps'?: number;
   readonly 'memory'?: MyrmMemoryType;
   readonly 'pendingSchemaMapping': ReadonlyMap<string, SchemaMappingProposalType>;
   readonly 'pendingSourceConfirm': ReadonlyMap<string, SourceDetectionType>;
   readonly 'pockets': readonly Protocol.GeoSegmentMetricsType[];
-  readonly 'profitActionWorkflow': ReadonlyMap<string, ProfitActionWorkflowEntryType>;
-  readonly 'profitActionWorkflowAudit': readonly ProfitActionWorkflowAuditEntryType[];
+  readonly 'profitActionWorkflow'?: ReadonlyMap<string, ProfitActionWorkflowEntryType>;
+  readonly 'profitActionWorkflowAudit'?: readonly ProfitActionWorkflowAuditEntryType[];
   readonly 'question': string;
+  readonly 'recordCount'?: number;
+  readonly 'selectedPocketId'?: string | null;
+  readonly 'tripsVisible'?: boolean;
 };
 
 type RunOutputType = {
@@ -105,6 +115,22 @@ function successfulConfigActionAnswer(events: readonly AppEventType[]): string |
   return null;
 }
 
+function noLlmLocalAnswer(state: MyrmState, pockets: readonly Protocol.GeoSegmentMetricsType[]): string | null {
+  if (!/(pocket|pockets)/iu.test(state.question) || !/(best|highest|rank|score|scoring|top)/iu.test(state.question)) {
+    return null;
+  }
+  const topPockets = [...pockets]
+    .toSorted((left, right) => { return right.score - left.score; })
+    .slice(0, 5);
+  if (topPockets.length === 0) {
+    return null;
+  }
+  const lines = topPockets.map((pocket, index) => {
+    return `${(index + 1).toString()}. ${PocketLabel.format(pocket)} — score ${pocket.score.toFixed(2)}, ${pocket.count.toLocaleString()} records`;
+  });
+  return `Top scoring pockets:\n${lines.join('\n')}\n\nConfigure an LLM backend in the Config tab to chat more deeply about the reasons behind the ranking.`;
+}
+
 /**
  * Fallback answer used when the ReAct loop ends without a usable final step —
  * always true when no LLM backend is configured, since there is no model to
@@ -140,6 +166,12 @@ async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClie
   const routed = await MyrmIntentRouter.route(state, queryClient);
   if (routed !== null) {
     return routed;
+  }
+  if (llm instanceof NoopLlmClient) {
+    const localAnswer = noLlmLocalAnswer(state, scopedPockets);
+    if (localAnswer !== null) {
+      return localAnswer;
+    }
   }
 
   let hits: readonly Protocol.SemanticHitType[];
@@ -222,14 +254,47 @@ function recordMemoryTrace(state: MyrmState): void {
   });
 }
 
+function hasStepTrace(transcript: readonly MyrmTranscriptEntryType[]): boolean {
+  return transcript.some((entry) => { return entry.kind === 'step'; });
+}
+
+function recordFallbackStep(state: MyrmState, answer: string): void {
+  state.transcript.push({
+    'kind': 'step',
+    'observation': null,
+    'step': {
+      'step': { 'answer': answer, 'type': 'final' },
+      'thought': 'MYRM answered from deterministic app state because the ReAct engine returned no executable step.'
+    }
+  });
+}
+
+function recordDeterministicAnswerStep(state: MyrmState, answer: string): void {
+  state.transcript.push({
+    'kind': 'step',
+    'observation': null,
+    'step': {
+      'step': { 'answer': answer, 'type': 'final' },
+      'thought': 'MYRM answers this request directly from deterministic app state.'
+    }
+  });
+}
+
 export class MyrmAgent {
   readonly #engine: Dagonizer<MyrmState>;
   readonly #fallback: (state: MyrmState) => Promise<string>;
+  readonly #llm: LlmClientInterface;
   readonly #queryClient: WorkerQueryClient;
 
-  private constructor(engine: Dagonizer<MyrmState>, fallback: (state: MyrmState) => Promise<string>, queryClient: WorkerQueryClient) {
+  private constructor(
+    engine: Dagonizer<MyrmState>,
+    fallback: (state: MyrmState) => Promise<string>,
+    llm: LlmClientInterface,
+    queryClient: WorkerQueryClient
+  ) {
     this.#engine = engine;
     this.#fallback = fallback;
+    this.#llm = llm;
     this.#queryClient = queryClient;
   }
 
@@ -266,18 +331,25 @@ export class MyrmAgent {
         'dataGaps': new Map(),
         'drilldownConfig': DrillDownConfig.DEFAULT,
         'drilldownScope': null,
+        'geohashLod': { 'coarse': false, 'fine': false },
         'groupBy': [],
+        'layerVisibility': { 'arcs': true, 'drilldownScope': true, 'heatmap': true },
+        'mapMode': '2d',
+        'mapReady': false,
         'pendingSchemaMapping': new Map(),
         'pendingSourceConfirm': new Map(),
         'pockets': [],
         'profitActionWorkflow': new Map(),
         'profitActionWorkflowAudit': [],
-        'question': ''
+        'question': '',
+        'recordCount': 0,
+        'selectedPocketId': null,
+        'tripsVisible': false
       });
       return result;
     });
 
-    return new MyrmAgent(engine, fallback, deps.queryClient);
+    return new MyrmAgent(engine, fallback, deps.llm, deps.queryClient);
   }
 
   /**
@@ -292,9 +364,24 @@ export class MyrmAgent {
     await classifySkills(state, this.#queryClient);
     recordMemoryTrace(state);
     recordIntentTrace(state);
+    if (this.#llm instanceof NoopLlmClient) {
+      const localAnswer = noLlmLocalAnswer(state, MyrmScopedPockets.list(state));
+      if (localAnswer !== null) {
+        recordDeterministicAnswerStep(state, localAnswer);
+        return {
+          'answer': localAnswer,
+          'events': state.emittedEvents,
+          'scratchpad': state.scratchpad,
+          'transcript': state.transcript
+        };
+      }
+    }
     const result = await this.#engine.execute('myrm', state);
     const finalState = result.state;
     const answer = finalState.finalAnswer ?? await this.#fallback(finalState);
+    if (!hasStepTrace(finalState.transcript)) {
+      recordFallbackStep(finalState, answer);
+    }
 
     return {
       'answer': answer,

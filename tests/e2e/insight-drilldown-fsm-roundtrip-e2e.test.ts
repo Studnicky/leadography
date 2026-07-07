@@ -133,6 +133,7 @@ async function runInsightThroughFsm(
 
   const finalState = machine.reduce(pendingState, {
     'columns': resultMsg.columns,
+    'preset': preset,
     'queryId': queryId,
     'ready': resultMsg.ready,
     'rows': resultMsg.rows,
@@ -276,7 +277,7 @@ test('insight FSM round trip: a double-dispatch race resolves to the second quer
   const firstResp = responses.get(firstQueryId);
   assert.ok(firstResp !== undefined);
   state = machine.reduce(state, {
-    'columns': firstResp.columns, 'queryId': firstQueryId, 'ready': firstResp.ready, 'rows': firstResp.rows, 'type': 'INSIGHT_RESULT'
+    'columns': firstResp.columns, 'preset': preset.id, 'queryId': firstQueryId, 'ready': firstResp.ready, 'rows': firstResp.rows, 'type': 'INSIGHT_RESULT'
   }).state;
 
   assert.equal(state.insightResult, null, 'the stale (first) response must NOT populate insightResult — insightStatus.queryId points at the second dispatch');
@@ -286,7 +287,7 @@ test('insight FSM round trip: a double-dispatch race resolves to the second quer
   const secondResp = responses.get(secondQueryId);
   assert.ok(secondResp !== undefined);
   state = machine.reduce(state, {
-    'columns': secondResp.columns, 'queryId': secondQueryId, 'ready': secondResp.ready, 'rows': secondResp.rows, 'type': 'INSIGHT_RESULT'
+    'columns': secondResp.columns, 'preset': preset.id, 'queryId': secondQueryId, 'ready': secondResp.ready, 'rows': secondResp.rows, 'type': 'INSIGHT_RESULT'
   }).state;
 
   assert.ok(state.insightResult !== null, 'the second (current) response must populate insightResult');

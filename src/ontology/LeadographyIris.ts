@@ -80,11 +80,14 @@ export namespace LeadographyIris {
   // Temporal
   export const occurredAtPred = 'urn:leadography:predicate:occurredAt' as const;
   export const occurredAtUtcPred = 'urn:leadography:predicate:occurredAtUtc' as const;
+  export const occurredAtEpochMsPred = 'urn:leadography:predicate:occurredAtEpochMs' as const;
   export const localHourPred = 'urn:leadography:predicate:localHour' as const;
   export const localWeekdayPred = 'urn:leadography:predicate:localWeekday' as const;
   export const timezonePred = 'urn:leadography:predicate:timezone' as const;
   export const approvedAtPred = 'urn:leadography:predicate:approvedAt' as const;
+  export const approvedAtEpochMsPred = 'urn:leadography:predicate:approvedAtEpochMs' as const;
   export const rejectedAtPred = 'urn:leadography:predicate:rejectedAt' as const;
+  export const rejectedAtEpochMsPred = 'urn:leadography:predicate:rejectedAtEpochMs' as const;
 
   // Campaign / ad hierarchy
   export const accountIdPred = 'urn:leadography:predicate:accountId' as const;

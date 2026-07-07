@@ -1,18 +1,38 @@
 import type { DateGranularityValueType, DateGroupValueType } from '../../types/index.js';
 
+import { CanonicalDate } from '../../../time/CanonicalDate.js';
+
 type DatePeriodKeyFn = (dateStr: string, year: number, month: number, day: number) => string;
 type DatePeriodRangeFn = (key: string, yearStr: string, monthStr: string, dayStr: string) => DateGroupValueType;
 
-class UtcDate {
-  static format(date: Date): string {
-    const result = `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1, 2)}-${pad(date.getUTCDate(), 2)}`;
-    return result;
-  }
-}
+const DAY_MS = 86_400_000;
 
 function pad(value: number, digits: number): string {
   const result = String(value).padStart(digits, '0');
   return result;
+}
+
+function epochMsOf(year: number, monthIndex: number, day: number): number {
+  return daysFromCivil(year, monthIndex + 1, day) * DAY_MS;
+}
+
+function dateKeyOf(epochMs: number): string {
+  return CanonicalDate.isoFromEpochMs(epochMs)?.slice(0, 10) ?? '1970-01-01';
+}
+
+function dayOfWeekOf(epochMs: number): number {
+  const day = Math.floor(epochMs / DAY_MS);
+  return ((day + 4) % 7 + 7) % 7;
+}
+
+function daysFromCivil(year: number, month: number, day: number): number {
+  const adjustedYear = year - (month <= 2 ? 1 : 0);
+  const era = Math.floor(adjustedYear / 400);
+  const yearOfEra = adjustedYear - era * 400;
+  const monthPrime = month + (month > 2 ? -3 : 9);
+  const dayOfYear = Math.floor((153 * monthPrime + 2) / 5) + day - 1;
+  const dayOfEra = yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  return era * 146_097 + dayOfEra - 719_468;
 }
 
 const datePeriodKeyDispatch: Record<DateGranularityValueType, DatePeriodKeyFn> = {
@@ -20,25 +40,22 @@ const datePeriodKeyDispatch: Record<DateGranularityValueType, DatePeriodKeyFn> =
   'month': (_, year, month) => { const result = `${year}-${pad(month + 1, 2)}`; return result; },
   'quarter': (_, year, month) => { const result = `${year}-Q${Math.floor(month / 3) + 1}`; return result; },
   'week': (_, year, month, day) => {
-    const date = new Date(Date.UTC(year, month, day));
-    const dayOfWeek = date.getUTCDay();
-    const weekStart = new Date(Date.UTC(year, month, day - dayOfWeek));
-
-    return UtcDate.format(weekStart);
+    const epochMs = epochMsOf(year, month, day);
+    const weekStart = epochMs - dayOfWeekOf(epochMs) * DAY_MS;
+    return dateKeyOf(weekStart);
   },
   'year': (_, year) => { const result = `${year}`; return result; }
 };
 
 const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeFn> = {
-  'day': (key, yearStr, monthStr, dayStr) => {
+  'day': (_key, yearStr, monthStr, dayStr) => {
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10) - 1;
     const day = parseInt(dayStr, 10);
-    const nextDay = new Date(Date.UTC(year, month, day + 1));
 
     return {
-      'after': key,
-      'before': UtcDate.format(nextDay),
+      'after': epochMsOf(year, month, day),
+      'before': epochMsOf(year, month, day + 1),
       'type': 'date'
     };
   },
@@ -47,8 +64,8 @@ const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeF
     const month = parseInt(monthStr, 10) - 1;
 
     return {
-      'after': `${year}-${pad(month + 1, 2)}-01`,
-      'before': month === 11 ? `${year + 1}-01-01` : `${year}-${pad(month + 2, 2)}-01`,
+      'after': epochMsOf(year, month, 1),
+      'before': month === 11 ? epochMsOf(year + 1, 0, 1) : epochMsOf(year, month + 1, 1),
       'type': 'date'
     };
   },
@@ -59,20 +76,19 @@ const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeF
     const startMonth = (quarter - 1) * 3;
 
     return {
-      'after': `${year}-${pad(startMonth + 1, 2)}-01`,
-      'before': quarter === 4 ? `${year + 1}-01-01` : `${year}-${pad(startMonth + 4, 2)}-01`,
+      'after': epochMsOf(year, startMonth, 1),
+      'before': quarter === 4 ? epochMsOf(year + 1, 0, 1) : epochMsOf(year, startMonth + 3, 1),
       'type': 'date'
     };
   },
-  'week': (key, yearStr, monthStr, dayStr) => {
+  'week': (_key, yearStr, monthStr, dayStr) => {
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10) - 1;
     const day = parseInt(dayStr, 10);
-    const weekEnd = new Date(Date.UTC(year, month, day + 7));
 
     return {
-      'after': key,
-      'before': UtcDate.format(weekEnd),
+      'after': epochMsOf(year, month, day),
+      'before': epochMsOf(year, month, day + 7),
       'type': 'date'
     };
   },
@@ -80,8 +96,8 @@ const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeF
     const year = parseInt(key, 10);
 
     return {
-      'after': `${year}-01-01`,
-      'before': `${year + 1}-01-01`,
+      'after': epochMsOf(year, 0, 1),
+      'before': epochMsOf(year + 1, 0, 1),
       'type': 'date'
     };
   }

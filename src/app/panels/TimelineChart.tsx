@@ -36,6 +36,14 @@ const TOOLTIP_STYLE: React.CSSProperties = {
   'color': 'var(--popover-foreground)',
   'fontSize': 11
 };
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  'day': 'numeric',
+  'hour': 'numeric',
+  'minute': '2-digit',
+  'month': 'numeric',
+  'second': '2-digit',
+  'year': 'numeric'
+});
 
 type PropsType = {
   'buckets': readonly Protocol.TimelineBucketType[];
@@ -77,7 +85,7 @@ export function TimelineChart({ buckets, onSeek, playCursorMs }: PropsType): Rea
             }}
             labelFormatter={(label) => {
               const n = typeof label === 'number' ? label : Number(label);
-              return Number.isFinite(n) ? new Date(n).toLocaleString() : '';
+              return Number.isFinite(n) ? DATE_TIME_FORMAT.format(n) : '';
             }}
           />
           <ReferenceLine stroke="var(--primary)" strokeWidth={2} x={playCursorMs} />

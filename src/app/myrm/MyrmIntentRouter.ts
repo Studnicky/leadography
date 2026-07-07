@@ -28,6 +28,7 @@ import { Humanize } from '../vocab/Humanize.js';
 import { TierVocab } from '../vocab/TierVocab.js';
 import { AnomalyList } from './AnomalyList.js';
 import { BadDataReport } from './BadDataReport.js';
+import { MapDiagnostics } from './MapDiagnostics.js';
 import { PocketNav } from './PocketNav.js';
 import { MyrmScopedPockets } from './MyrmScopedPockets.js';
 
@@ -396,6 +397,15 @@ const DIMENSION_NAME: Record<DimensionType, string> = {
 };
 
 const PATTERNS: readonly PatternType[] = [
+
+  {
+    'handle': (state): Promise<string> => {
+      return Promise.resolve(MapDiagnostics.format(state));
+    },
+    'test': (state): boolean => {
+      return hasCapability(state, 'map-diagnostics');
+    }
+  },
 
   // Profit action queue.
   {

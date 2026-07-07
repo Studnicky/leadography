@@ -32,6 +32,7 @@ import { CountryName } from '../vocab/CountryName.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { AnomalyList } from './AnomalyList.js';
 import { BadDataReport } from './BadDataReport.js';
+import { MapDiagnostics } from './MapDiagnostics.js';
 import { MyrmPrompts } from './MyrmPrompts.js';
 import { MyrmScopedPockets } from './MyrmScopedPockets.js';
 import { PocketNav } from './PocketNav.js';
@@ -683,6 +684,11 @@ const queryHandlers: Record<string, HandlerFnType> = {
 
   'list-pockets': (_args, state, _deps): Promise<string> => {
     const result = Promise.resolve(MyrmPrompts.pocketSummary(scopedPockets(state)));
+    return result;
+  },
+
+  'map-diagnostics': (_args, state, _deps): Promise<string> => {
+    const result = Promise.resolve(MapDiagnostics.format(state));
     return result;
   },
 

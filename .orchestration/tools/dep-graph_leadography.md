@@ -1,6 +1,6 @@
 # Dependency Graph: leadography
 > Import relationships, reverse dependencies, and cycle analysis
-> Generated: 2026-07-07T06:21:12.833Z | SHA: 04ff12b | Source: src
+> Generated: 2026-07-07T13:14:05.029Z | SHA: 18e95567 | Source: src
 ---
 
 ## Cycles
@@ -15,13 +15,13 @@
 ---
 
 ## src/adapters/AdapterRegistry.ts
-- **imports:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/google/google.ts, src/adapters/highlevel/highlevel.ts, src/adapters/hubspot/hubspot.ts, src/adapters/klaviyo/klaviyo.ts, src/adapters/mailchimp/mailchimp.ts, src/adapters/meta/meta.ts, src/adapters/redtrack/adapter.ts, src/adapters/taboola/taboola.ts, src/adapters/tiktok/tiktok.ts, src/adapters/tune/adapter.ts, src/adapters/types/AdapterModule.ts, src/coinsort/types/JsonSchemaInterface.ts, src/coinsort/validators/SchemaValidator.ts
+- **imports:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/google/google.ts, src/adapters/highlevel/highlevel.ts, src/adapters/hubspot/hubspot.ts, src/adapters/klaviyo/klaviyo.ts, src/adapters/mailchimp/mailchimp.ts, src/adapters/meta/meta.ts, src/adapters/redtrack/adapter.ts, src/adapters/taboola/taboola.ts, src/adapters/tiktok/tiktok.ts, src/adapters/tune/adapter.ts, src/adapters/types/AdapterModule.ts
 - **imported-by:** src/orchestration/ServiceContainer.ts, src/orchestration/Services.ts
 - **external:** (none)
 
 ## src/adapters/CanonicalFieldParser.ts
-- **imports:** (none)
-- **imported-by:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/google/google.ts, src/adapters/highlevel/highlevel.ts, src/adapters/hubspot/hubspot.ts, src/adapters/klaviyo/klaviyo.ts, src/adapters/mailchimp/mailchimp.ts, src/adapters/meta/meta.ts, src/adapters/redtrack/adapter.ts, src/adapters/taboola/taboola.ts, src/adapters/tiktok/tiktok.ts, src/adapters/tune/adapter.ts, src/nodes/score/ScoreRecordNode.ts
+- **imports:** src/time/CanonicalDate.ts
+- **imported-by:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/google/google.ts, src/adapters/highlevel/highlevel.ts, src/adapters/hubspot/hubspot.ts, src/adapters/klaviyo/klaviyo.ts, src/adapters/mailchimp/mailchimp.ts, src/adapters/meta/meta.ts, src/adapters/redtrack/adapter.ts, src/adapters/taboola/taboola.ts, src/adapters/tiktok/tiktok.ts, src/adapters/tune/adapter.ts, src/nodes/normalize/DecodeEdgeGuardNode.ts
 - **external:** (none)
 
 ## src/adapters/cake/adapter.ts
@@ -115,7 +115,7 @@
 - **external:** lucide-react, react
 
 ## src/app/dpad/DeckGlobeController.ts
-- **imports:** src/app/dpad/MajorityFit.ts, src/interfaces/ViewControllerInterface.ts
+- **imports:** src/app/dpad/GlobePanGeometry.ts, src/app/dpad/MajorityFit.ts, src/interfaces/MapViewportGeometry.ts, src/interfaces/ViewControllerInterface.ts
 - **imported-by:** src/app/map/LeadoMap.tsx
 - **external:** @deck.gl/core
 
@@ -129,11 +129,20 @@
 - **imported-by:** src/app/stage/MainStage.tsx
 - **external:** react
 
+## src/app/dpad/GlobePanGeometry.ts
+- **imports:** src/interfaces/MapViewportGeometry.ts
+- **imported-by:** src/app/dpad/DeckGlobeController.ts
+- **external:** (none)
+
 ## src/app/dpad/MajorityFit.ts
 - **imports:** (none)
 - **imported-by:** src/app/dpad/DeckGlobeController.ts
 - **external:** (none)
 
+## src/app/drilldown/DrilldownDateWindow.ts
+- **imports:** src/drilldown/schema/DrillDownConfig.ts, src/interfaces/CanonicalDateField.ts
+- **imported-by:** src/app/drilldown/useDrilldownWindowedCells.ts, src/app/map/MapDrilldownScope.ts
+- **external:** (none)
+
 ## src/app/drilldown/DrilldownScope.ts
-- **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/modules/DrillDown.ts, src/drilldown/schema/DrillDownConfig.ts
-… [truncated: showing ~1925 of 63708 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1965 of 64729 estimated tokens; raise --max-tokens to see more]

@@ -13,7 +13,9 @@ import type { Protocol } from '../worker/protocol.js';
 import { AccessibleMapGraphColor } from '../theme/AccessibleMapGraphColor.js';
 import { CountryGeoIndex } from './CountryGeoIndex.js';
 import { EarthHueRotateExtension } from './EarthHueRotateExtension.js';
+import { GeohashLodLayerOrder } from './GeohashLodLayerOrder.js';
 import { MapPaletteRoles } from './MapPaletteRoles.js';
+import { MapRenderPerformancePolicy } from './MapRenderPerformancePolicy.js';
 import { PocketGrouping } from './PocketGrouping.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
@@ -33,6 +35,13 @@ type ArcDatumType = {
 };
 
 type PocketType = Protocol.GeoSegmentMetricsType;
+
+type GeohashLodLevelType = 'coarse' | 'fine';
+
+type GeohashLodLayerPairType = {
+  readonly 'fill': Layer;
+  readonly 'label': Layer;
+};
 
 /** Timeline centroid burst-fade datum shape — the caller pre-shapes this once from `Protocol.TimelineBucketType[]` and reuses it across every animation frame (only `animTimeMs` changes per frame, not this array). */
 type TimelineCentroidDatumType = {
@@ -92,8 +101,6 @@ const GEOHASH_LOD_FINE_RADIUS_METERS_PER_LOG = 4_000;
 const GEOHASH_LOD_FINE_MIN_PIXELS = 4;
 const GEOHASH_LOD_FINE_MAX_PIXELS = 36;
 const GEOHASH_LOD_LABEL_SIZE_PX = 12;
-const HEATMAP_3D_COARSEN_THRESHOLD = 1_500;
-const HEATMAP_3D_COARSEN_PRECISION = 2;
 
 // Record-level LOD tier (F-map-lod-1) — individual record points render smaller
 // than pocket-aggregate nodes so the two tiers are visually distinct even when
@@ -178,6 +185,7 @@ const EARTH_TEXTURE_BOUNDS: [number, number, number, number] = [-180, -90, 180, 
 // representative value, not a tight measurement — documented honestly rather
 // than implying more precision than a real Earth photo has.
 const EARTH_TEXTURE_BASELINE_HUE_DEG = 59.5;
+const EARTH_HUE_ROTATE_EXTENSION = new EarthHueRotateExtension();
 
 /** Extract the R, G, B components from a Color, defaulting to 0 if undefined. */
 function rgbOf(c: Color): readonly [number, number, number] {
@@ -328,16 +336,22 @@ export class LeadoLayerFactory {
   ): Layer[] {
     const landLineColor = MapPaletteRoles.landLine(palette);
     const hueRotateDeg = MapPaletteRoles.hueRotateDegTo(MapPaletteRoles.land(palette), EARTH_TEXTURE_BASELINE_HUE_DEG);
-    const layers: Layer[] = [
-      new BitmapLayer<{ 'hueRotateDeg': number }>({
+    const earthTextureLayer = MapRenderPerformancePolicy.usesEarthTintShader(hueRotateDeg)
+      ? new BitmapLayer<{ 'hueRotateDeg': number }>({
         'bounds': EARTH_TEXTURE_BOUNDS,
-        'extensions': [new EarthHueRotateExtension()],
+        'extensions': [EARTH_HUE_ROTATE_EXTENSION],
         'hueRotateDeg': hueRotateDeg,
         'id': 'basemap-earth-texture',
         'image': EARTH_TEXTURE_URL,
         'pickable': false
       })
-    ];
+      : new BitmapLayer({
+        'bounds': EARTH_TEXTURE_BOUNDS,
+        'id': 'basemap-earth-texture',
+        'image': EARTH_TEXTURE_URL,
+        'pickable': false
+      });
+    const layers: Layer[] = [earthTextureLayer];
     if (countryMesh !== null) {
       layers.push(new GeoJsonLayer<Feature<MultiLineString>>({
         'data': countryMesh,
@@ -447,10 +461,10 @@ export class LeadoLayerFactory {
     const scalePockets = pockets.filter((p) => { return p.tier !== 'poison'; });
     const poisonPockets = pockets.filter((p) => { return p.tier === 'poison'; });
     const coarsen = (source: PocketType[]): PocketType[] => {
-      if (!is3D || source.length < HEATMAP_3D_COARSEN_THRESHOLD) {
+      if (!is3D || source.length < MapRenderPerformancePolicy.heatmap3dCoarsenThreshold) {
         return source;
       }
-      return PocketGrouping.group(source, HEATMAP_3D_COARSEN_PRECISION);
+      return PocketGrouping.group(source, MapRenderPerformancePolicy.heatmap3dCoarsenPrecision);
     };
     const layers: Layer[] = [];
     const scaledHeatmapPockets = coarsen(scalePockets);
@@ -715,8 +729,8 @@ export class LeadoLayerFactory {
 
   /**
    * Record-level LOD tier (F-map-lod-1) — individual record points, rendered
-   * in place of pocket-aggregate nodes once the map zooms past the
-   * record-LOD threshold (`RECORD_LOD_ZOOM_THRESHOLD` in `LeadoMap.tsx`).
+   * in place of pocket-aggregate nodes once `RecordLodGate` enters its zoom
+   * band in `LeadoMap.tsx`.
    * Smaller radius than pocket nodes so the two tiers are visually distinct;
    * colored by the owning pocket's tier (a record has no tier of its own).
    * Non-pickable — clicking a record is a no-op, not a full record inspector.
@@ -771,11 +785,11 @@ export class LeadoLayerFactory {
    * deliberately looks different from the tier-scored orb layer so it never
    * reads as real scoring, the same convention densityNodes() follows.
    */
-  static geohashLodCells(
+  static geohashLodCellLayers(
     cells: Protocol.GeohashLodCellType[],
-    level: 'coarse' | 'fine',
+    level: GeohashLodLevelType,
     palette: PaletteArtifactType['rgba'] | null
-  ): Layer[] {
+  ): GeohashLodLayerPairType {
     const fillColor = level === 'coarse' ? MapPaletteRoles.geohashCoarse(palette) : MapPaletteRoles.geohashFine(palette);
     const radiusMetersPerLog = level === 'coarse' ? GEOHASH_LOD_COARSE_RADIUS_METERS_PER_LOG : GEOHASH_LOD_FINE_RADIUS_METERS_PER_LOG;
     const radiusMinPixels = level === 'coarse' ? GEOHASH_LOD_COARSE_MIN_PIXELS : GEOHASH_LOD_FINE_MIN_PIXELS;
@@ -785,7 +799,7 @@ export class LeadoLayerFactory {
       'getFillColor': (): Color => { const result = fillColor; return result; },
       'getPosition': (d: Protocol.GeohashLodCellType) => { return [d.lng, d.lat, 0]; },
       'getRadius': (d: Protocol.GeohashLodCellType) => { const result = Math.log1p(d.count) * radiusMetersPerLog; return result; },
-      'id': `geohash-lod-${level}`,
+      'id': GeohashLodLayerOrder.layerId({ 'level': level, 'role': 'fill' }),
       'pickable': false,
       'radiusMaxPixels': radiusMaxPixels,
       'radiusMinPixels': radiusMinPixels,
@@ -798,9 +812,29 @@ export class LeadoLayerFactory {
       'getPosition': (d: Protocol.GeohashLodCellType) => { return [d.lng, d.lat, 0]; },
       'getSize': GEOHASH_LOD_LABEL_SIZE_PX,
       'getText': (d: Protocol.GeohashLodCellType) => { const result = String(d.count); return result; },
-      'id': `geohash-lod-${level}-label`,
+      'id': GeohashLodLayerOrder.layerId({ 'level': level, 'role': 'label' }),
       'pickable': false
     };
-    return [new ScatterplotLayer(scatterProps), new TextLayer(textProps)];
+    return {
+      'fill': new ScatterplotLayer(scatterProps),
+      'label': new TextLayer(textProps)
+    };
+  }
+
+  static geohashLodOverlayLayers(
+    coarseCells: Protocol.GeohashLodCellType[],
+    fineCells: Protocol.GeohashLodCellType[],
+    palette: PaletteArtifactType['rgba'] | null
+  ): Layer[] {
+    const coarse = coarseCells.length > 0 ? LeadoLayerFactory.geohashLodCellLayers(coarseCells, 'coarse', palette) : null;
+    const fine = fineCells.length > 0 ? LeadoLayerFactory.geohashLodCellLayers(fineCells, 'fine', palette) : null;
+    const layers: Layer[] = [];
+    for (const entry of GeohashLodLayerOrder.resolve(coarseCells.length, fineCells.length)) {
+      const pair = entry.level === 'coarse' ? coarse : fine;
+      if (pair !== null) {
+        layers.push(pair[entry.role]);
+      }
+    }
+    return layers;
   }
 }

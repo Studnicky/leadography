@@ -443,28 +443,28 @@ const CONFIG_TABLE: readonly ConfigEntryType[] = [
     'label': 'numericGrouping hint + localHour → RangeGroupValue'
   },
 
-  // ── date grouping on occurredAt, granularity month → DateGroupValue ───────
-  // occurredAt is required on every canonical record and is ISO 8601 format,
-  // so the engine always produces DateGroupValueType buckets here.
+  // ── date grouping on occurredAtEpochMs, granularity month → DateGroupValue ─
+  // occurredAtEpochMs is normalized at ingest, so the engine produces
+  // DateGroupValueType buckets without reparsing raw date strings.
   {
     'checkMinDepth': false,
     'config': {
       'granularity': { 'date': 'month' },
-      'propertyPriority': ['occurredAt']
+      'propertyPriority': ['occurredAtEpochMs']
     },
-    'groupedPropForDateBuckets': 'occurredAt',
-    'label': 'date-grouping occurredAt granularity=month → DateGroupValue'
+    'groupedPropForDateBuckets': 'occurredAtEpochMs',
+    'label': 'date-grouping occurredAtEpochMs granularity=month → DateGroupValue'
   },
 
-  // ── date grouping on occurredAt, granularity year ─────────────────────────
+  // ── date grouping on occurredAtEpochMs, granularity year ──────────────────
   {
     'checkMinDepth': false,
     'config': {
       'granularity': { 'date': 'year' },
-      'propertyPriority': ['occurredAt']
+      'propertyPriority': ['occurredAtEpochMs']
     },
-    'groupedPropForDateBuckets': 'occurredAt',
-    'label': 'date-grouping occurredAt granularity=year → DateGroupValue'
+    'groupedPropForDateBuckets': 'occurredAtEpochMs',
+    'label': 'date-grouping occurredAtEpochMs granularity=year → DateGroupValue'
   },
 
   // ── filter: value include (platform subset) ───────────────────────────────
@@ -685,8 +685,8 @@ describe('DrillDown.group() — (scenario × config) cross-product invariants', 
           }
 
           // ── Invariant 6: date property → DateRangeType bucket values ──────
-          // occurredAt is required on every record so the engine must produce
-          // at least one grouped node when grouping on it.
+          // occurredAtEpochMs is required on every canonical temporal record so
+          // the engine must produce grouped nodes when grouping on it.
           if (entry.groupedPropForDateBuckets !== undefined) {
             const prop = entry.groupedPropForDateBuckets;
             const propNodes = collectGroupedByProperty(root, prop);

@@ -27,9 +27,6 @@ class ValueComparer {
     if (typeof firstVal === 'number' && typeof secondVal === 'number') {
       result = firstVal - secondVal;
     }
-    else if (firstVal instanceof Date && secondVal instanceof Date) {
-      result = firstVal.getTime() - secondVal.getTime();
-    }
     else {
       const handler = findNodeValueHandler(firstVal);
 

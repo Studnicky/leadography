@@ -14,6 +14,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { GlobePanGeometry } from '../../src/app/dpad/GlobePanGeometry.js';
 import { MajorityFit } from '../../src/app/dpad/MajorityFit.js';
 
 test('compute: returns null for an empty input (caller supplies its own fallback)', () => {
@@ -109,4 +110,67 @@ test('compute: antimeridian-spanning points center near the wrapped longitude, n
   ]);
   assert.ok(result !== null);
   assert.ok(Math.abs(result.lng) >= 170, `expected wrapped longitude near the antimeridian, got ${result.lng}`);
+});
+
+test('globe pan: scales by visible viewport longitude span', () => {
+  const wide = GlobePanGeometry.pan(
+    { 'latitude': 0, 'longitude': 0 },
+    {
+      'height': 500,
+      'key': 'wide',
+      'latMax': 60,
+      'latMin': -60,
+      'lngIntervals': [{ 'maxLng': 180, 'minLng': -180 }],
+      'mode': '3d',
+      'normalizedCenterLng': 0,
+      'strategy': 'globe-visible-region',
+      'width': 1000
+    },
+    100,
+    0
+  );
+  const narrow = GlobePanGeometry.pan(
+    { 'latitude': 0, 'longitude': 0 },
+    {
+      'height': 500,
+      'key': 'narrow',
+      'latMax': 10,
+      'latMin': -10,
+      'lngIntervals': [{ 'maxLng': 30, 'minLng': -30 }],
+      'mode': '3d',
+      'normalizedCenterLng': 0,
+      'strategy': 'globe-visible-region',
+      'width': 1000
+    },
+    100,
+    0
+  );
+
+  assert.ok(wide.longitude > narrow.longitude, `expected wide viewport pan ${wide.longitude} to exceed narrow ${narrow.longitude}`);
+  assert.equal(wide.longitude, 36);
+  assert.equal(narrow.longitude, 6);
+});
+
+test('globe pan: preserves antimeridian wrapping across split visible longitude intervals', () => {
+  const result = GlobePanGeometry.pan(
+    { 'latitude': 0, 'longitude': 179 },
+    {
+      'height': 500,
+      'key': 'split',
+      'latMax': 20,
+      'latMin': -20,
+      'lngIntervals': [
+        { 'maxLng': 180, 'minLng': 170 },
+        { 'maxLng': -170, 'minLng': -180 }
+      ],
+      'mode': '3d',
+      'normalizedCenterLng': 179,
+      'strategy': 'globe-visible-region',
+      'width': 1000
+    },
+    100,
+    0
+  );
+
+  assert.equal(result.longitude, -179);
 });

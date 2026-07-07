@@ -49,19 +49,19 @@ export namespace DrillDownConfig {
         'type': 'array'
       },
       'filter': {
-        'description': 'Filter rules applied to records before grouping. Multiple rules are ANDed. Three variants are available, discriminated by the type field: date (ISO 8601 range), numeric (min/max range), and value (exact include/exclude list).',
+        'description': 'Filter rules applied to records before grouping. Multiple rules are ANDed. Three variants are available, discriminated by the type field: date (UTC epoch-ms range), numeric (min/max range), and value (exact include/exclude list).',
         'items': {
           'oneOf': [
             {
               'additionalProperties': false,
               'properties': {
                 'max': {
-                  'description': 'ISO 8601 upper bound (inclusive).',
-                  'type': 'string'
+                  'description': 'UTC epoch-ms upper bound (inclusive).',
+                  'type': 'number'
                 },
                 'min': {
-                  'description': 'ISO 8601 lower bound (inclusive).',
-                  'type': 'string'
+                  'description': 'UTC epoch-ms lower bound (inclusive).',
+                  'type': 'number'
                 },
                 'property': {
                   'description': 'Record property name.',

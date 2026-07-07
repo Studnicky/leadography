@@ -48,6 +48,35 @@ test('AdapterRegistry.classify uses known shape dispatch and preserves ambiguity
   assert.deepEqual(ambiguous.matchedIds.sort(), ['google', 'meta']);
 });
 
+test('AdapterRegistry stream classifier preserves fall-through semantics while reordering confirmed hits', () => {
+  const classifier = AdapterRegistry.createClassifier();
+
+  for (let index = 0; index < 64; index += 1) {
+    const google = classifier.classify({ 'record': GOOGLE_REQUIRED });
+    assert.equal(google.model, 'google');
+    assert.equal(google.passCount, 1);
+  }
+
+  const ambiguous = classifier.classify({
+    'record': {
+      ...META_REQUIRED,
+      ...GOOGLE_REQUIRED
+    }
+  });
+  assert.equal(ambiguous.model, 'ambiguous');
+  assert.equal(ambiguous.passCount, 2);
+  assert.deepEqual(ambiguous.matchedIds.sort(), ['google', 'meta']);
+
+  const unknown = classifier.classify({ 'record': { 'Avg. CPC': 42, 'Conv. value': 31, 'Impr.': 100 } });
+  assert.equal(unknown.model, 'unknown');
+  assert.equal(unknown.passCount, 0);
+  assert.deepEqual(unknown.matchedIds, []);
+
+  const meta = classifier.classify({ 'record': META_REQUIRED });
+  assert.equal(meta.model, 'meta');
+  assert.equal(meta.passCount, 1);
+});
+
 test('SampleDetect.detect dispatches through CSV, NDJSON, and JSON parsers', async () => {
   const adapters = AdapterRegistry;
   const csv = [

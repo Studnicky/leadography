@@ -14,8 +14,8 @@ const CONTAINER_STYLE: React.CSSProperties = {
   'overflow': 'hidden',
   'position': 'absolute',
   'right': '12px',
-  'top': '12px',
-  'zIndex': 10
+  'top': '52px',
+  'zIndex': 20
 };
 
 // Segment sizing (height/font-size/weight/padding) comes from Button's own

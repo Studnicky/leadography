@@ -129,18 +129,18 @@ export type DateMatcherType = {
  * Filter rule matching records by date range.
  */
 export type DateRangeFilterRuleType = {
-  'max'?: string
-  'min'?: string
+  'max'?: number
+  'min'?: number
   'property': string
   'type': 'date'
 };
 
 /**
- * Date/time range with ISO 8601 boundaries.
+ * Date/time range with UTC epoch millisecond boundaries.
  */
 export type DateRangeType = {
-  'after': string
-  'before': string
+  'after': number
+  'before': number
 };
 
 /**
@@ -370,7 +370,7 @@ export type ProcessOptionsType = {
  */
 export type PropertyBoundsType =
   | { 'max': number; 'min': number; 'type': 'number' }
-  | { 'max': string; 'min': string; 'type': 'date' };
+  | { 'max': number; 'min': number; 'type': 'date' };
 
 /**
  * Statistical profile of a single property across all records.

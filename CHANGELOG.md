@@ -8,6 +8,23 @@
 
 ### Fixed
 
+## [1.1.8] - 2026-07-07
+
+### Added
+
+- Production browser acceptance covers the 2D map, 3D globe, graph transition, side rails, bottom drawer tabs, theme toggle, cross-surface focus, and Myrm chat submit/response path.
+- Focused map artifacts record browser frame budgets, reload hydration, viewport record-cache delivery, targeted geohash behavior, payload bounds, and operator-surface coverage.
+
+### Changed
+
+- No-LLM pocket-ranking prompts answer directly from deterministic pocket state while campaign, source, anomaly, experiment, and map diagnostic prompts continue through the deterministic Myrm router.
+- Map parity documentation describes the accepted 2D/3D/FSM contracts, performance gates, shared-memory constraints, and current validation posture in present tense.
+
+### Fixed
+
+- Full repo typechecks pass by removing unused worker persistence ticket helpers.
+- Myrm no-LLM ranking fallback no longer intercepts campaign/source ranking questions that have more specific deterministic routes.
+
 ## [1.1.7] - 2026-07-07
 
 ### Changed

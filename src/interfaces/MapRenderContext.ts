@@ -1,6 +1,5 @@
 import type { StagePhaseType } from '../app/machine/StagePhaseType.js';
-
-import { MapViewportGeometry } from './MapViewportGeometry.js';
+import type { MapViewportGeometry } from './MapViewportGeometry.js';
 
 type MapDateWindowType = {
   readonly 'end': number | null;
@@ -90,6 +89,15 @@ export class MapRenderContext {
       'requestSeq': requestSeq,
       'viewportKey': renderContext.viewport.key
     };
+  }
+
+  static sameQueryContext(first: MapQueryContextType, second: MapQueryContextType): boolean {
+    return first.datasetGeneration === second.datasetGeneration
+      && first.dateWindowKey === second.dateWindowKey
+      && first.filterKey === second.filterKey
+      && first.mapMode === second.mapMode
+      && first.requestSeq === second.requestSeq
+      && first.viewportKey === second.viewportKey;
   }
 
 }

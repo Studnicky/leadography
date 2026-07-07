@@ -29,6 +29,8 @@ import { test } from 'node:test';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
+import { ArcAssociationIndex } from '../../src/orchestration/ArcAssociationIndex.js';
+import { MapQueryIndex } from '../../src/orchestration/MapQueryIndex.js';
 import { ViewportRecordsCap } from '../../src/orchestration/ViewportRecordsCap.js';
 import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
 
@@ -39,6 +41,18 @@ const LOD_CONTEXT: Protocol.MapQueryContextType = {
   'mapMode': '2d',
   'requestSeq': 1,
   'viewportKey': 'test'
+};
+
+const LOD_VIEWPORT: Protocol.MapViewportGeometryType = {
+  'height': 1000,
+  'key': '2d|1400|1000|-90.000000|90.000000|0.000000|-180.000000:180.000000',
+  'latMax': 90,
+  'latMin': -90,
+  'lngIntervals': [{ 'maxLng': 180, 'minLng': -180 }],
+  'mode': '2d',
+  'normalizedCenterLng': 0,
+  'strategy': 'mercator-bbox',
+  'width': 1400
 };
 
 // ── ViewportRecordsCap — cap-honesty contract, pure, no ingest needed ────────
@@ -52,6 +66,39 @@ function makeSyntheticPoint(id: string): Protocol.RecordPointType {
     'occurredAtUtc': null,
     'source': null,
     'tier': 'uncertain'
+  };
+}
+
+function makePocket(pocketId: string): Protocol.GeoSegmentMetricsType {
+  return {
+    'campaignIds': [],
+    'count': 2,
+    'country': 'US',
+    'daypart': null,
+    'device': null,
+    'geoType': 'derived',
+    'h3Cell': 'dr5',
+    'lat': 40,
+    'lng': -74,
+    'offer': null,
+    'page': null,
+    'pocketId': pocketId,
+    'sampleIris': [],
+    'score': 0.5,
+    'source': null,
+    'sourceRows': [],
+    'tier': 'watchlist'
+  };
+}
+
+function makeRecord(id: number, lat: number, lng: number): Record<string, unknown> {
+  return {
+    'latitude': lat,
+    'longitude': lng,
+    'occurredAtEpochMs': 1_714_521_600_000,
+    'occurredAtUtc': '2024-05-01T00:00:00.000Z',
+    'sourceFileId': 'fixture',
+    'sourceRowNumber': id
   };
 }
 
@@ -72,6 +119,34 @@ test('ViewportRecordsCap.apply windows to the cap and reports the full total hon
   assert.equal(windowed.points.length, 5_000);
 });
 
+test('MapQueryIndex.viewportRecords filters scoped records by viewport geometry', () => {
+  const pocket = makePocket('geo:fixture');
+  const index = MapQueryIndex.build({
+    'projections': new Map([[pocket.pocketId, pocket]]),
+    'sampleRecordsByPocket': new Map([[pocket.pocketId, [
+      makeRecord(1, 40.1, -74.1),
+      makeRecord(2, 51.5, -0.1)
+    ]]])
+  });
+  const result = index.viewportRecords({
+    'dateField': 'occurredAtEpochMs',
+    'dateWindow': null,
+    'pocketIds': [pocket.pocketId],
+    'viewport': {
+      ...LOD_VIEWPORT,
+      'key': 'us-northeast',
+      'latMax': 45,
+      'latMin': 35,
+      'lngIntervals': [{ 'maxLng': -70, 'minLng': -80 }]
+    }
+  });
+
+  assert.equal(result.total, 1);
+  assert.equal(result.returned, 1);
+  assert.equal(result.points[0]?.lat, 40.1);
+  assert.equal(result.points[0]?.lng, -74.1);
+});
+
 // ── records:viewport — real ingest → real graph decode ───────────────────────
 
 test('records:viewport returns the individual records for a real geohash pocket, uncapped and honest', async () => {
@@ -87,7 +162,11 @@ test('records:viewport returns the individual records for a real geohash pocket,
   const result = await queryClient.viewportRecords({
     'context': LOD_CONTEXT,
     'dateWindow': null,
-    'pocketIds': [pocket.pocketId]
+    'scope': {
+      'kind': 'pocket',
+      'pocketId': pocket.pocketId
+    },
+    'viewport': LOD_VIEWPORT
   });
 
   assert.ok(result.total > 0, 'a non-empty pocket must reconstruct at least one individual record from the graph');
@@ -113,7 +192,11 @@ test('records:viewport for an unknown pocketId returns an honest empty result, n
   const result = await queryClient.viewportRecords({
     'context': LOD_CONTEXT,
     'dateWindow': null,
-    'pocketIds': ['not-a-real-pocket-id']
+    'scope': {
+      'kind': 'pocket',
+      'pocketId': 'not-a-real-pocket-id'
+    },
+    'viewport': LOD_VIEWPORT
   });
   assert.equal(result.total, 0);
   assert.equal(result.returned, 0);
@@ -140,6 +223,9 @@ test('arcs:associations returns pocket-pair arcs consistent with generated campa
     result.associations.length > 0,
     'the everflow+meta shared-campaign fixture must produce at least one real association arc'
   );
+  assert.equal(result.summary.returned, result.associations.length);
+  assert.ok(result.summary.candidateCount >= result.summary.returned);
+  assert.ok(result.summary.omittedCandidateCount >= 0);
 
   const seenPairs = new Set<string>();
   for (const assoc of result.associations) {
@@ -162,6 +248,32 @@ test('arcs:associations renders empty (not a fabricated proximity fallback) with
 
   const result = await queryClient.arcAssociations({ 'context': LOD_CONTEXT });
   assert.deepEqual(result.associations, [], 'a freshly-cleared session with no data must report zero associations, never a fabricated link');
+  assert.equal(result.summary.returned, 0);
+  assert.equal(result.summary.candidateCount, 0);
+  assert.equal(result.summary.omittedCandidateCount, 0);
+});
+
+test('ArcAssociationIndex bounds high-fanout campaigns and reports omitted candidates', () => {
+  const campaignCellClicks: Record<string, Record<string, number>> = {};
+  for (let index = 0; index < 2_000; index += 1) {
+    campaignCellClicks[`pocket-${index.toString().padStart(4, '0')}`] = { 'campaign-hot': 2_000 - index };
+  }
+
+  const result = ArcAssociationIndex.build({
+    'campaignAcc': { 'campaignCellClicks': campaignCellClicks, 'campaignSpend': {} },
+    'maxAssociations': 128,
+    'maxPairsPerCampaign': 256,
+    'maxPocketsPerCampaign': 64
+  });
+
+  assert.equal(result.associations.length, 128);
+  assert.equal(result.summary.returned, 128);
+  assert.equal(result.summary.maxAssociations, 128);
+  assert.equal(result.summary.maxPairsPerCampaign, 256);
+  assert.equal(result.summary.maxPocketsPerCampaign, 64);
+  assert.equal(result.summary.truncatedCampaignCount, 1);
+  assert.ok(result.summary.candidateCount > result.summary.returned);
+  assert.ok(result.summary.omittedCandidateCount > 0);
 });
 
 test('map query budgets stay bounded on a larger fixture', async () => {
@@ -194,10 +306,6 @@ test('map query budgets stay bounded on a larger fixture', async () => {
   const geohashStart = performance.now();
   const geohashResult = await queryClient.geohashLod({
     'context': queryContext,
-    'maxLat': viewport.latMax,
-    'maxLng': viewport.lngIntervals[viewport.lngIntervals.length - 1]?.maxLng ?? 180,
-    'minLat': viewport.latMin,
-    'minLng': viewport.lngIntervals[0]?.minLng ?? -180,
     'pocketIds': pocketIds,
     'precision': 2,
     'viewport': viewport
@@ -208,7 +316,17 @@ test('map query budgets stay bounded on a larger fixture', async () => {
   const viewportResult = await queryClient.viewportRecords({
     'context': queryContext,
     'dateWindow': null,
-    'pocketIds': pocketIds
+    'scope': {
+      'country': null,
+      'device': null,
+      'geo': null,
+      'kind': 'pockets',
+      'pocketIds': pocketIds,
+      'projection': null,
+      'source': null,
+      'tier': null
+    },
+    'viewport': viewport
   });
   const viewportElapsedMs = performance.now() - viewportStart;
 
@@ -219,6 +337,7 @@ test('map query budgets stay bounded on a larger fixture', async () => {
   assert.ok(geohashResult.cells.length > 0, 'large fixture still returns geohash cells');
   assert.ok(viewportResult.total > 0, 'large fixture still returns viewport records');
   assert.ok(arcsResult.associations.length > 0, 'large fixture still returns associations');
+  assert.equal(arcsResult.summary.returned, arcsResult.associations.length);
   assert.ok(geohashElapsedMs < 12_000, `geohash LOD query stayed within budget (${geohashElapsedMs.toFixed(1)} ms)`);
   assert.ok(viewportElapsedMs < 12_000, `viewport record query stayed within budget (${viewportElapsedMs.toFixed(1)} ms)`);
   assert.ok(arcsElapsedMs < 12_000, `arc association query stayed within budget (${arcsElapsedMs.toFixed(1)} ms)`);

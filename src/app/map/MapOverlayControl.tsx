@@ -81,7 +81,7 @@ export const MapOverlayControl = forwardRef<HTMLDivElement, MapOverlayControlPro
       : { 'bottom': `${bottomPx ?? DEFAULT_BOTTOM_PX}px` };
     return (
       <div
-        className={`absolute z-10 ${CHROME_CLASS} ${POSITION_CLASS[position]} ${className ?? ''}`}
+        className={`absolute z-20 ${CHROME_CLASS} ${POSITION_CLASS[position]} ${className ?? ''}`}
         ref={ref}
         style={{ ...verticalStyle, 'height': `${CONTROL_HEIGHT_PX}px` }}
       >

@@ -1,15 +1,15 @@
 # Project Compaction: leadography
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-07T06:21:12.725Z | SHA: 04ff12b | Source: src
+> Generated: 2026-07-07T17:40:57.801Z | SHA: 48ed1890 | Source: src
 ---
 
 ## Stats
 | Metric | Count |
 | --- | --- |
-| Files | 816 |
-| Functions | 4500 |
-| Types | 1486 |
-| Classes | 435 |
+| Files | 828 |
+| Functions | 4595 |
+| Types | 1520 |
+| Classes | 449 |
 
 ## Entry Points
 - src/alerts/index.ts
@@ -18,7 +18,6 @@
 - src/app/lib/SharedDataFilter.ts
 - src/app/main.tsx
 - src/app/map/BboxQuantizer.ts
-- src/app/map/LeadoMap.tsx
 - src/app/map/plottablePockets.ts
 - src/app/map/worldAtlas.d.ts
 - src/app/panels/DrilldownPanel.tsx
@@ -110,6 +109,7 @@
 - src/coinsort/types/AjvInstance.ts
 - src/coinsort/types/index.ts
 - src/dimensions/h3.ts
+- src/dimensions/time.ts
 - src/drilldown/config/patterns.ts
 - src/drilldown/modules/rules/partitionEngine.ts
 - src/drilldown/modules/rules/ruleGenerator.ts
@@ -154,8 +154,6 @@
 ## src/adapters/AdapterRegistry.ts
 
 ### Imports
-- ../coinsort/types/JsonSchemaInterface.js
-- ../coinsort/validators/SchemaValidator.js
 - ./cake/adapter.js
 - ./everflow/adapter.js
 - ./google/google.js
@@ -176,9 +174,21 @@
 - <arrow>(field)
 - <arrow>()
 - <arrow>()
-- <arrow>(a)
-- candidateIdsFor(record: Record<string, unknown>): readonly string[]
-- schemasFor(ids: readonly string[]): Record<string, JsonSchemaType>
+- <arrow>()
+- <arrow>(adapter, index)
+- shapeMaskFor(record: Record<string, unknown>): bigint
+- candidateBitsFor(shapeMask: bigint): number
+- requiredValuesMatch(entry: ShapeEntryType, record: Record<string, unknown>): boolean
+- unknownResult(): ClassificationResultType
+- singleResult(id: string): ClassificationResultType
+- ambiguousResult(matchedIds: string[]): ClassificationResultType
+- adapterByIndex(index: number): ShapeEntryType | undefined
+- constructor()
+- <arrow>(entry)
+- all(): readonly AdapterModule.Type[]
+- byId(args: { 'id': string }): AdapterModule.Type | undefined
+- classify(args: { 'record': Record<string, unknown> }): ClassificationResultType
+- <method>(index: number): void
 - all(): readonly AdapterModule.Type[]
 - byId(args: { 'id': string }): AdapterModule.Type | undefined
 - classify(args: { 'record': Record<string, unknown> }): {
@@ -186,9 +196,14 @@
     'model': string;
     'passCount': number;
   }
+- createClassifier(): AdapterClassifierType
 
 ### Types
 - type-alias DetectionSchemaType { 0 members }
+- type-alias ClassificationResultType { 0 members }
+- type-alias ShapeEntryType { 0 members }
+- type-alias AdapterClassifierType { 0 members }
+- class AdapterClassifier { 9 members }
 
 ### Exports
 - export variable AdapterRegistry
@@ -198,7 +213,7 @@
 ## src/adapters/CanonicalFieldParser.ts
 
 ### Imports
-(none)
+- ../time/CanonicalDate.js
 
 ### Functions
 - static amount(raw: string | number | null | undefined): number | null
@@ -207,8 +222,6 @@
 - static timestamp(raw: unknown): string | null
 - static nullable(raw: string | undefined): string | null
 - static coord(raw: number | string | null | undefined): number | null
-- <arrow>(_value, index)
-- <arrow>(_value, index)
 - normalizeAmount(raw: string | number | null | undefined): number | null
 - normalizeCommonBool(raw: string | undefined): boolean | null
 - normalizeCoord(raw: number | string | null | undefined): number | null
@@ -225,4 +238,145 @@
 - normalizeAdaptiveTimestamp(raw: unknown): string | null
 - normalizeAdDateTimestamp(raw: unknown): string | null
 - normalizeAffiliateMixedTimestamp(raw: unknown): string | null
-… [truncated: showing ~1996 of 123823 estimated tokens; raise --max-tokens to see more]
+- normalizeHighlevelCreatedTimestamp(raw: unknown): string | null
+- normalizeHubspotCreateDateTimestamp(raw: unknown): string | null
+- normalizeIsoDateTimestamp(raw: unknown): string | null
+- normalizeIsoInstantTimestamp(raw: unknown): string | null
+- normalizeRedtrackDateTimeTimestamp(raw: unknown): string | null
+- normalizeSqlDateTimeTimestamp(raw: unknown): string | null
+- normalizeTuneDateTimeTimestamp(raw: unknown): string | null
+- normalizeUsSlashDateTimestamp(raw: unknown): string | null
+- constructor(entries: readonly TimestampParserEntry[])
+- <arrow>(entry)
+- normalize(raw: unknown): string | null
+- constructor(entries: readonly TimestampParserEntry[], windowSize: number)
+- <arrow>(entry)
+- <arrow>(_entry, index)
+- normalize(raw: unknown): string | null
+- <method>(index: number): void
+- normalizeTimestamp(raw: unknown, parse: TimestampParser): string | null
+- parseIsoDate(text: string): string | null
+- parseIsoInstant(text: string): string | null
+- parseSqlDateTime(text: string): string | null
+- parseUsSlashDate(text: string): string | null
+- hasIsoDateShape(text: string): boolean
+- hasIsoDatePrefix(text: string): boolean
+- isDigitAt(text: string, index: number): boolean
+- digitAt(text: string, index: number): number
+- readFixedNumber(text: string, start: number, end: number): number
+- read2(text: string, start: number): number
+- read4(text: string, start: number): number
+- hasValidDateParts(year: number, month: number, day: number): boolean
+- daysInMonth(year: number, month: number): number
+- isLeapYear(year: number): boolean
+- padSlashPart(value: string): string
+
+### Types
+- class CanonicalFieldParser { 8 members }
+- type-alias TimestampParser { 0 members }
+- type-alias TimestampParserEntry { 0 members }
+- class TimestampNormalizerChain { 3 members }
+- class TimestampNormalizerLoop { 8 members }
+
+### Exports
+- export class CanonicalFieldParser
+
+---
+
+## src/adapters/cake/adapter.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
+- ../types/AdapterModule.js
+
+### Functions
+- <arrow>(input)
+- <arrow>(input)
+
+### Exports
+- export variable Adapter
+
+---
+
+## src/adapters/everflow/adapter.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
+- ../types/AdapterModule.js
+
+### Functions
+- <arrow>(input)
+- <arrow>(input)
+
+### Exports
+- export variable Adapter
+
+---
+
+## src/adapters/google/google.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
+- ../types/AdapterModule.js
+
+### Functions
+- <arrow>(input)
+- <arrow>(input)
+
+### Exports
+- export variable Google
+
+---
+
+## src/adapters/highlevel/highlevel.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
+- ../types/AdapterModule.js
+
+### Functions
+- <arrow>(<unknown>)
+- <arrow>(<unknown>)
+
+### Exports
+- export variable Highlevel
+
+---
+
+## src/adapters/hubspot/hubspot.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
+- ../types/AdapterModule.js
+
+### Functions
+- <arrow>(<unknown>)
+- <arrow>(<unknown>)
+
+### Exports
+- export variable Hubspot
+
+---
+
+## src/adapters/klaviyo/klaviyo.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
+- ../types/AdapterModule.js
+
+### Functions
+- <arrow>(<unknown>)
+- <arrow>(<unknown>)
+
+### Exports
+- export variable Klaviyo
+
+---
+
+… [truncated: showing ~2992 of 126406 estimated tokens; raise --max-tokens to see more]

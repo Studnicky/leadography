@@ -51,7 +51,7 @@ export const leadographyRoleSchema: RoleSchemaInterfaceType = {
     { 'algorithm': 'wcag21', 'background': 'severity-critical', 'foreground': 'destructive-foreground', 'minRatio': 7.0 },
     // Geohash-LOD cell count labels render as TextLayer glyphs directly on
     // the map-geohash-coarse/map-geohash-fine badge fills (LeadoLayerFactory
-    // .geohashLodCells) — a dedicated label role (not the chrome `foreground`)
+    // .geohashLodOverlayLayers) — a dedicated label role (not the chrome `foreground`)
     // so nudging it to clear these two badge fills can never perturb the
     // app-wide text/background guarantee declared above. Both badge fills
     // sit at a deliberately mid lightness (accent chips, not near-black/

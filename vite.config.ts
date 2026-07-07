@@ -59,6 +59,14 @@ export default defineConfig({
   base: './',
   build: {
     chunkSizeWarningLimit: 4096,
+    modulePreload: {
+      resolveDependencies(filename, deps) {
+        if (filename.includes('LeadoMap-') || filename.includes('GraphExplorer-')) {
+          return deps.filter((dep) => dep.includes('maplibre') || dep.includes('deck-map-rendering') || dep.includes('graph-rendering'))
+        }
+        return deps
+      },
+    },
     outDir: 'dist',
     rollupOptions: {
       output: {

@@ -11,6 +11,7 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrillDown } from '../../drilldown/modules/DrillDown.js';
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
 import { CountryName } from '../vocab/CountryName.js';
 
 const TIER_ORDER: readonly Protocol.LeadTierType[] = ['poison', 'scale', 'uncertain', 'watchlist'];
@@ -223,10 +224,14 @@ export class DrilldownScope {
     if (rule === null) {
       return { 'end': null, 'property': null, 'start': null };
     }
+    const property = CanonicalDateField.resolve(rule.property);
+    if (property === null) {
+      return { 'end': null, 'property': null, 'start': null };
+    }
     return {
-      'property': rule.property === 'occurredAt' ? 'occurredAtUtc' : rule.property,
-      'end': rule.max === undefined ? null : new Date(rule.max).getTime(),
-      'start': rule.min === undefined ? null : new Date(rule.min).getTime()
+      'property': property,
+      'end': rule.max === undefined ? null : rule.max,
+      'start': rule.min === undefined ? null : rule.min
     };
   }
 

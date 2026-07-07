@@ -462,6 +462,17 @@ export namespace Protocol {
     'weight': number;
   };
 
+  /** Bounded arc-query disclosure for rendered, omitted, and capped association candidates. */
+  export type ArcAssociationSummaryType = {
+    'candidateCount': number;
+    'maxAssociations': number;
+    'maxPairsPerCampaign': number;
+    'maxPocketsPerCampaign': number;
+    'omittedCandidateCount': number;
+    'returned': number;
+    'truncatedCampaignCount': number;
+  };
+
   // ── Worker → UI messages ──────────────────────────────────────────────────
 
   export type IngestProgressMsgType = {
@@ -983,6 +994,7 @@ export namespace Protocol {
     'associations': ArcAssociationType[];
     'context': MapQueryContextType;
     'queryId': string;
+    'summary': ArcAssociationSummaryType;
     'type': 'arcs:associations:result';
   };
 
@@ -1004,6 +1016,7 @@ export namespace Protocol {
     | ArcAssociationsResultMsgType
     | ClearedMsgType
     | ComposeSparqlResultMsgType
+    | GraphProgressMsgType
     | GraphResultMsgType
     | DataGapsMsgType
     | DrilldownMapResultMsgType
@@ -1308,18 +1321,13 @@ export namespace Protocol {
   };
 
   /**
-   * UI→Worker: request geohash cells at `precision` within a viewport bounding
-   * box (F-map-geohash-lod). Unlike `pockets:windowed`, this has no time
-   * dimension — it aggregates ALL records into cells at the given precision,
-   * then returns only cells whose centroid falls inside [minLat,maxLat] x
-   * [minLng,maxLng].
+   * UI→Worker: request geohash cells at `precision` within viewport geometry
+   * (F-map-geohash-lod). Unlike `pockets:windowed`, this has no time dimension.
+   * The worker answers from the generation-keyed map query index and returns
+   * only cells whose centroid falls inside the provided viewport geometry.
    */
   export type GeohashLodQueryMsgType = {
     'context': MapQueryContextType;
-    'maxLat': number;
-    'maxLng': number;
-    'minLat': number;
-    'minLng': number;
     'pocketIds': readonly string[];
     'precision': number;
     'viewport': MapViewportGeometryType;
@@ -1383,27 +1391,18 @@ export namespace Protocol {
   };
 
   /**
-   * UI→Worker: fetch individual records for the pockets currently visible in
-   * the viewport at the record-level LOD zoom (F-map-lod-1). `pocketIds` are
-   * real (non-synthetic, non-grouped) pocket ids already narrowed by the
-   * caller's own tier/daypart display filters and viewport bounds — the
-   * worker looks each one up in the fold accumulator and pushes the fetch
-   * down to that pocket's exact geohash + dimension key (the same
-   * `DrilldownQuery`-style narrowing the drilldown query uses), rather than a
-   * raw geohash-only match that could pull in a different, filtered-out
-   * bucket sharing the same geohash cell.
+   * UI→Worker: fetch individual records for the active drilldown scope inside
+   * the current viewport at the record-level LOD zoom (F-map-lod-1).
    */
   export type ViewportRecordsQueryMsgType = {
     /**
-     * Absolute epoch-ms [start,end] filter over each record's own
-     * `occurredAtUtc`. Absent or `null` means unfiltered — every matching
-     * record is returned regardless of date, same as today. Optional so
-     * existing callers built before the date-range slider (a later wave)
-     * keep compiling unchanged.
+     * Absolute epoch-ms [start,end] filter over the selected canonical epoch-ms
+     * date property. Absent or `null` means unfiltered.
      */
     'context': MapQueryContextType;
     'dateWindow': { 'end': number | null; 'property': string | null; 'start': number | null; } | null;
-    'pocketIds': string[];
+    'scope': DrilldownScopeType;
+    'viewport': MapViewportGeometryType;
     'queryId': string;
     'type': 'records:viewport';
   };

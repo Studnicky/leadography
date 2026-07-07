@@ -2,9 +2,7 @@ import { LruCache } from '@studnicky/cache';
 
 import type { RangeIndicesType } from '../types/index.js';
 
-import {
-  datePattern, leadingVPattern
-} from '../config/index.js';
+import { leadingVPattern } from '../config/index.js';
 import { maxPathCacheSize } from '../constants/index.js';
 
 type NumericGroupType = {
@@ -183,9 +181,6 @@ export class Utils {
     if (Array.isArray(value)) {
       return 'array';
     }
-    if (value instanceof Date) {
-      return 'date';
-    }
     if (typeof value === 'object') {
       return 'object';
     }
@@ -200,9 +195,6 @@ export class Utils {
 
       if (trimmed === '') {
         return 'string';
-      }
-      if (datePattern.test(trimmed)) {
-        return 'date';
       }
       if (!isNaN(Number(trimmed))) {
         return 'number';

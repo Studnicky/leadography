@@ -2,7 +2,7 @@
  * EnrichLocalTimeNode — local hour-of-day and weekday derivation (REQ-ENR-1).
  *
  * Reads the IANA timezone from `row.enrichment.timezone` (set by EnrichGeoNode)
- * and the canonical UTC event epoch from `canonicalRecord.occurredAtUtc`, then
+ * and the canonical UTC event epoch from `canonicalRecord.occurredAtEpochMs`, then
  * derives local hour [0–23] and weekday [0 Sun – 6 Sat] via
  * `DagServices.time.deriveLocal`. Tags both values `derived`.
  *
@@ -37,7 +37,7 @@ function tzOffsetMinutes(timezone: string, epochMs: number): number | null {
     const parts = new Intl.DateTimeFormat('en-US', {
       'timeZone': timezone,
       'timeZoneName': 'longOffset'
-    }).formatToParts(new Date(epochMs));
+    }).formatToParts(epochMs);
     tzName = parts.find((p) => {return p.type === 'timeZoneName';})?.value;
   } catch {
     return null;
@@ -83,18 +83,12 @@ function minutesToIsoOffset(offsetMins: number): string {
 
 /**
  * Extract UTC epoch milliseconds from the canonical record.
- * Returns null when the canonical UTC timestamp is missing or invalid.
+ * Returns null when the canonical epoch timestamp is missing or invalid.
  */
 function epochFromRecord(record: Record<string, unknown>): number | null {
-  const v = record['occurredAtUtc'];
-  if (typeof v === 'string' && v.length > 0) {
-    const ms = new Date(v).getTime();
-    if (Number.isFinite(ms)) {
-      return ms;
-    }
-  }
+  const v = record['occurredAtEpochMs'];
   if (typeof v === 'number' && Number.isFinite(v)) {
-    return v;
+    return Math.trunc(v);
   }
   return null;
 }

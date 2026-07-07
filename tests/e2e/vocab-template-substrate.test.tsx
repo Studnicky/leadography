@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import React from 'react';
 
 import { VendorVocabulary } from '../../src/app/panels/VendorVocabulary.js';
 import { TaxonomyBadge } from '../../src/app/templates/vocab/TaxonomyBadge.js';
@@ -37,7 +37,7 @@ test('vendor vocabulary normalizes unknown and detected source states', () => {
 });
 
 test('vocabulary templates render badges and legend rows with selected and disabled state', () => {
-  const badge = renderToStaticMarkup(<TaxonomyBadge label='Scale' className={TierVocab.get('scale').badgeClassName} selected />);
+  const badge = renderToStaticMarkup(React.createElement(TaxonomyBadge, { 'className': TierVocab.get('scale').badgeClassName, 'label': 'Scale', 'selected': true }));
   const row = renderToStaticMarkup(
     <TaxonomyLegendRow
       label='Critical'
