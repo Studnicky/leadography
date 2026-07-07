@@ -6,82 +6,8 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
-
-// ── Private helper classes ───────────────────────────────────────────────────
-
-class Amount {
-  static parse(s: string | undefined): number | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    const n = Number(s.replace(/[$,\s]/g, ''));
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  }
-}
-
-class Status {
-  static normalize(s: string | undefined): string | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    const lower = s.toLowerCase();
-    if (lower === 'approved') {
-      return 'approved';
-    }
-    if (lower === 'rejected' || lower === 'declined') {
-      return 'rejected';
-    }
-    if (lower === 'pending') {
-      return 'pending';
-    }
-    return 'unknown';
-  }
-}
-
-class Timestamp {
-  static parse(s: string | undefined): string | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    let d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      return d.toISOString();
-    }
-    const withT = s.replace(' ', 'T');
-    d = new Date(withT);
-    if (!Number.isNaN(d.getTime())) {
-      return d.toISOString();
-    }
-    const parts = s.split('/');
-    if (parts.length === 3) {
-      const [mm, dd, yyyy] = parts;
-      if (mm !== undefined && dd !== undefined && yyyy !== undefined) {
-        d = new Date(`${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`);
-        if (!Number.isNaN(d.getTime())) {
-          return d.toISOString();
-        }
-      }
-    }
-    return null;
-  }
-}
-
-const orNull = (s: string | undefined): string | null => {
-  if (s === undefined || s === '') {
-    return null;
-  }
-  return s;
-};
-
-class Coord {
-  /** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
-  static parse(v: number | string | null | undefined): number | null {
-    if (v === undefined || v === null || v === '') { return null; }
-    const n = typeof v === 'number' ? v : Number(String(v).trim());
-    return Number.isFinite(n) ? n : null;
-  }
-}
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -113,6 +39,8 @@ const STATUS_ENCODE = new Map<string, string>([
   ['rejected', 'DECLINED']
 ]);
 
+const field = CanonicalFieldParser.scalarNormalizers;
+
 // ── Detection schema ─────────────────────────────────────────────────────────
 
 const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
@@ -138,54 +66,54 @@ export namespace Adapter {
       const rawType = row['type'];
       const isClick = rawType === 'click';
       const recordType = isClick ? 'click_fact' : 'postback_fact';
-      const occurredAt = Timestamp.parse(row['datetime']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.redtrackDateTime(row['datetime']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'RedTrack: datetime is missing or unparseable' };
       }
-      const payout = isClick ? null : Amount.parse(row['payout']);
+      const payout = isClick ? null : field.amount(row['payout']);
       if (!isClick && payout === null) {
         return { 'ok': false, 'reason': 'RedTrack: payout is missing or unparseable for conversion row' };
       }
-      const approvedAt = isClick ? null : Timestamp.parse(row['approved_at']);
+      const approvedAt = isClick ? null : CanonicalFieldParser.timestampNormalizers.redtrackDateTime(row['approved_at']);
       return {
         'ok': true,
         'recordType': recordType,
         'value': {
           'affiliateId': null,
           'approvedAt': approvedAt,
-          'campaignId': orNull(row['campaign_id']),
-          'city': orNull(row['city']),
-          'clickId': orNull(row['clickid']),
+          'campaignId': field.nullableString(row['campaign_id']),
+          'city': field.nullableString(row['city']),
+          'clickId': field.nullableString(row['clickid']),
           'conversionId': null,
-          'country': orNull(row['country']),
+          'country': field.nullableString(row['country']),
           'currency': null,
-          'device': orNull(row['device']),
+          'device': field.nullableString(row['device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': orNull(row['ip']),
-          'latitude': Coord.parse(row['latitude']),
+          'ip': field.nullableString(row['ip']),
+          'latitude': field.coord(row['latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': Coord.parse(row['longitude']),
+          'longitude': field.coord(row['longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
-          'offerId': orNull(row['offer_id']),
+          'occurredAtUtc': occurredAt,
+          'offerId': field.nullableString(row['offer_id']),
           'payout': payout,
           'platform': 'redtrack',
-          'postalCode': orNull(row['postal']),
+          'postalCode': field.nullableString(row['postal']),
           'recordType': recordType,
-          'region': orNull(row['region']),
+          'region': field.nullableString(row['region']),
           'rejectedAt': null,
-          'revenue': isClick ? null : Amount.parse(row['revenue']),
+          'revenue': isClick ? null : field.amount(row['revenue']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,
-          'status': isClick ? null : Status.normalize(row['status']),
-          'subid': orNull(row['source']),
+          'status': isClick ? null : field.status(row['status']),
+          'subid': field.nullableString(row['source']),
           'timezone': null,
           'transactionId': null,
           'ttclid': null

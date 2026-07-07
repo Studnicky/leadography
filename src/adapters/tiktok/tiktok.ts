@@ -16,55 +16,12 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Tiktok {
 
-  const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-  const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-  const US_SLASH_PATTERN = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-
-  const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const stripped = raw.replace(NUMERIC_STRIP_PATTERN, '');
-    if (stripped === '' || stripped === '-') {
-      return null;
-    }
-    const n = parseFloat(stripped);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const dateFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    if (ISO_DATE_PATTERN.test(t)) {
-      return `${t}T00:00:00.000Z`;
-    }
-    const m = US_SLASH_PATTERN.exec(t);
-    if (m !== null) {
-      const mo = m[1];
-      const dy = m[2];
-      const yr = m[3];
-      if (mo !== undefined && dy !== undefined && yr !== undefined) {
-        return `${yr}-${mo.padStart(2, '0')}-${dy.padStart(2, '0')}T00:00:00.000Z`;
-      }
-    }
-    return null;
-  };
-
-  const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    return raw;
-  };
+  const field = CanonicalFieldParser.scalarNormalizers;
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['Ad group ID', LeadographyIris.adsetIdPred],
@@ -88,11 +45,11 @@ export namespace Tiktok {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = dateFrom({ 'raw': row['Date'] });
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.adDate(row['Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Date missing or unparseable' };
       }
-      const spend = numFrom({ 'raw': row['Cost'] });
+      const spend = field.number(row['Cost']);
       if (spend === null) {
         return { 'ok': false, 'reason': 'Cost missing or unparseable' };
       }
@@ -101,21 +58,21 @@ export namespace Tiktok {
         'recordType': 'spend_fact',
         'value': {
           'accountId': null,
-          'adId': strFrom({ 'raw': row['Ad ID'] }),
-          'adName': strFrom({ 'raw': row['Ad name'] }),
-          'adsetId': strFrom({ 'raw': row['Ad group ID'] }),
-          'adsetName': strFrom({ 'raw': row['Ad group name'] }),
-          'campaignId': strFrom({ 'raw': row['Campaign ID'] }),
-          'campaignName': strFrom({ 'raw': row['Campaign name'] }),
-          'city': strFrom({ 'raw': row['City'] }),
+          'adId': field.nullableString(row['Ad ID']),
+          'adName': field.nullableString(row['Ad name']),
+          'adsetId': field.nullableString(row['Ad group ID']),
+          'adsetName': field.nullableString(row['Ad group name']),
+          'campaignId': field.nullableString(row['Campaign ID']),
+          'campaignName': field.nullableString(row['Campaign name']),
+          'city': field.nullableString(row['City']),
           'clickId': null,
-          'clicks': numFrom({ 'raw': row['Clicks'] }),
-          'country': strFrom({ 'raw': row['Country'] }),
+          'clicks': field.number(row['Clicks']),
+          'country': field.nullableString(row['Country']),
           'currency': null,
-          'device': strFrom({ 'raw': row['Device'] }),
+          'device': field.nullableString(row['Device']),
           'fbclid': null,
           'gclid': null,
-          'impressions': numFrom({ 'raw': row['Impressions'] }),
+          'impressions': field.number(row['Impressions']),
           'landingPageUrl': null,
           'latitude': null,
           'leadId': null,
@@ -124,15 +81,15 @@ export namespace Tiktok {
           'longitude': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
-          'placement': strFrom({ 'raw': row['Placement type'] }),
+          'placement': field.nullableString(row['Placement type']),
           'platform': 'tiktok',
           'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
-          'region': strFrom({ 'raw': row['Region'] }),
-          'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
+          'region': field.nullableString(row['Region']),
+          'reportedConversions': field.number(row['Conversions']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,

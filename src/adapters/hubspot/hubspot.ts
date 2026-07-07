@@ -12,6 +12,7 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 const LEAD_QUALITY_STATUS: Readonly<Record<string, string>> = {
@@ -38,47 +39,13 @@ const STATUS_ENCODE: Readonly<Record<string, string>> = {
   'unknown': 'OPEN'
 };
 
-// Module-internal field coercion helpers grouped by output type.
-const field = {
-  'bool': (value: string | undefined): boolean | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const v = value.trim().toLowerCase();
-    if (v === 'true' || v === 'yes' || v === '1') { return true; }
-    if (v === 'false' || v === 'no' || v === '0') { return false; }
-    return null;
-  },
-  /** Parse a WGS-84 coordinate (latitude or longitude); allows negative values. */
-  'coord': (value: string | undefined): number | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const parsed = Number(value.trim());
-    return Number.isFinite(parsed) ? parsed : null;
-  },
-  'flag': (value: unknown): string => {
-    if (value === true) { return 'true'; }
-    if (value === false) { return 'false'; }
-    return '';
-  },
-  'num': (value: string | undefined): number | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const cleaned = value.trim().replace(/[$,]/g, '');
-    const parsed = Number(cleaned);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-  },
-  'numStr': (value: unknown): string => {
-    if (value !== null && value !== undefined) { return String(value); }
-    return '';
-  },
-  'str': (value: string | undefined): string | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    return value.trim();
-  }
-};
+const field = CanonicalFieldParser.scalarNormalizers;
 
 export namespace Hubspot {
 
   export const adapter: AdapterModule.Type = {
     'decode': ({ row }) => {
-      const occurredAt = field.str(row['Create Date']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.hubspotCreateDate(row['Create Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'HubSpot row missing Create Date' };
       }
@@ -89,33 +56,33 @@ export namespace Hubspot {
         'recordType': 'lead_fact',
         'value': {
           'campaignId': null,
-          'city': field.str(row['City']),
+          'city': field.trimmedString(row['City']),
           'clickId': null,
-          'country': field.str(row['Country/Region']),
-          'crmStatus': field.str(row['Lifecycle Stage']),
-          'duplicateFlag': field.bool(row['Duplicate Contact']),
-          'email': field.str(row['Email']),
-          'emailValid': field.bool(row['Email Validation Status']),
-          'fbclid': field.str(row['fbclid']),
-          'gclid': field.str(row['gclid']),
+          'country': field.trimmedString(row['Country/Region']),
+          'crmStatus': field.trimmedString(row['Lifecycle Stage']),
+          'duplicateFlag': field.commonBool(row['Duplicate Contact']),
+          'email': field.trimmedString(row['Email']),
+          'emailValid': field.commonBool(row['Email Validation Status']),
+          'fbclid': field.trimmedString(row['fbclid']),
+          'gclid': field.trimmedString(row['gclid']),
           'landingPageUrl': null,
           'latitude': field.coord(row['Latitude']),
-          'leadId': field.str(row['Record ID']),
+          'leadId': field.trimmedString(row['Record ID']),
           'localHour': null,
           'localWeekday': null,
           'longitude': field.coord(row['Longitude']),
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
-          'phone': field.str(row['Phone Number']),
-          'phoneValid': field.bool(row['Phone Validation Status']),
+          'phone': field.trimmedString(row['Phone Number']),
+          'phoneValid': field.commonBool(row['Phone Validation Status']),
           'platform': 'hubspot',
-          'postalCode': field.str(row['Postal Code']),
+          'postalCode': field.trimmedString(row['Postal Code']),
           'qualityStatus': LEAD_QUALITY_STATUS[leadQualityKey] ?? null,
           'recordType': 'lead_fact',
-          'region': field.str(row['State/Region']),
-          'saleValue': field.num(row['Deal Value']),
+          'region': field.trimmedString(row['State/Region']),
+          'saleValue': field.nonNegativeNumber(row['Deal Value']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': 'hubspot',
@@ -144,18 +111,18 @@ export namespace Hubspot {
         'City': String(r['city'] ?? ''),
         'Country/Region': String(r['country'] ?? ''),
         'Create Date': String(r['occurredAt'] ?? ''),
-        'Deal Value': field.numStr(r['saleValue']),
-        'Duplicate Contact': field.flag(r['duplicateFlag']),
+        'Deal Value': field.numericString(r['saleValue']),
+        'Duplicate Contact': field.truthFlag(r['duplicateFlag']),
         'Email': String(r['email'] ?? ''),
-        'Email Validation Status': field.flag(r['emailValid']),
+        'Email Validation Status': field.truthFlag(r['emailValid']),
         'fbclid': String(r['fbclid'] ?? ''),
         'gclid': String(r['gclid'] ?? ''),
-        'Latitude': field.numStr(r['latitude']),
+        'Latitude': field.numericString(r['latitude']),
         'Lead Status': STATUS_ENCODE[String(r['status'] ?? '')] ?? 'OPEN',
         'Lifecycle Stage': String(r['crmStatus'] ?? ''),
-        'Longitude': field.numStr(r['longitude']),
+        'Longitude': field.numericString(r['longitude']),
         'Phone Number': String(r['phone'] ?? ''),
-        'Phone Validation Status': field.flag(r['phoneValid']),
+        'Phone Validation Status': field.truthFlag(r['phoneValid']),
         'Postal Code': String(r['postalCode'] ?? ''),
         'Record ID': String(r['leadId'] ?? ''),
         'State/Region': String(r['region'] ?? '')

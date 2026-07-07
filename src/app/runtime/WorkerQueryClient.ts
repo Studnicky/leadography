@@ -230,9 +230,12 @@ export class WorkerQueryClient {
   }
 
   /** Fetch the current session's pocket-pair campaign-association arcs. */
-  arcAssociations(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Protocol.ArcAssociationsResultMsgType> {
+  arcAssociations(
+    args: Omit<Protocol.ArcAssociationsQueryMsgType, 'queryId' | 'type'>,
+    timeoutMs = DEFAULT_TIMEOUT_MS
+  ): Promise<Protocol.ArcAssociationsResultMsgType> {
     const queryId = this._makeQueryId();
-    const msg: Protocol.ArcAssociationsQueryMsgType = { 'queryId': queryId, 'type': 'arcs:associations' };
+    const msg: Protocol.ArcAssociationsQueryMsgType = { ...args, 'queryId': queryId, 'type': 'arcs:associations' };
     return this._request(
       msg,
       (m): m is Protocol.ArcAssociationsResultMsgType =>

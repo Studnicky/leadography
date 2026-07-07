@@ -12,10 +12,12 @@
 import { RefreshCwIcon } from 'lucide-react';
 import React from 'react';
 
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { Humanize } from '../vocab/Humanize.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
@@ -38,6 +40,32 @@ const TAB_TRIGGER_CLASS = 'type-section min-w-0 overflow-hidden text-ellipsis wh
 
 const TAB_CONTENT_CLASS = 'h-full m-0';
 
+function filterChip(label: string, value: string | null): React.JSX.Element | null {
+  if (value === null || value.length === 0) {
+    return null;
+  }
+  return (
+    <span
+      className='inline-flex max-w-full items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--foreground-muted)]'
+      style={{ 'background': 'rgb(255 255 255 / 0.04)' }}
+    >
+      <span className='truncate'>
+        {label}: {value}
+      </span>
+    </span>
+  );
+}
+
+function activeGroupingLabel(groupBy: readonly string[]): string | null {
+  if (groupBy.length === 0) {
+    return null;
+  }
+  if (groupBy.length === 1) {
+    return Humanize.label(groupBy[0] ?? '');
+  }
+  return `${groupBy.slice(0, 2).map((name) => { return Humanize.label(name); }).join(' · ')}${groupBy.length > 2 ? ` +${groupBy.length - 2}` : ''}`;
+}
+
 function EnrichmentsPanel(): React.JSX.Element {
   return (
     <div className='grid min-h-full grid-cols-1 divide-y divide-[var(--border)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0'>
@@ -56,10 +84,12 @@ type BottomTabBarPropsType = {
 };
 
 export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React.JSX.Element {
-  const { drilldownConfig, tabsValue } = useAppSelector((s) => {
+  const { drilldownConfig, drilldownScope, groupBy, tabsValue } = useAppSelector((s) => {
     const tab = s.ui.bottomTab;
     return {
       'drilldownConfig': s.drilldownConfig,
+      'drilldownScope': s.drilldownScope,
+      'groupBy': s.groupBy,
       'tabsValue': ReadoutTab.isValue(tab) ? tab : 'pockets'
     };
   });
@@ -69,6 +99,9 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
     return result;
   });
   const dispatch = useDispatch();
+  const sharedFilter = DrilldownScope.sharedFilter(drilldownScope);
+  const scopeLabel = drilldownScope === null ? 'All records' : DrilldownScope.label(drilldownScope);
+  const groupingLabel = activeGroupingLabel(groupBy);
 
   const handleReadoutChange = (value: string): void => {
     if (disabled) {
@@ -81,6 +114,38 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
 
   return (
     <Tabs value={tabsValue} onValueChange={handleReadoutChange} className='flex flex-col flex-1 overflow-hidden gap-0'>
+      <div className='min-w-0 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 shrink-0'>
+        <div className='flex min-w-0 flex-wrap items-center gap-2'>
+          <span className='type-section shrink-0'>Active drilldown</span>
+          <span className='max-w-full truncate type-value'>{scopeLabel}</span>
+          {groupingLabel !== null && (
+            <span
+              className='inline-flex max-w-full items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--foreground-muted)]'
+              style={{ 'background': 'rgb(255 255 255 / 0.04)' }}
+            >
+              Grouping: {groupingLabel}
+            </span>
+          )}
+          {filterChip('Country', sharedFilter.country === null ? null : [...sharedFilter.country].join(', '))}
+          {filterChip('Device', sharedFilter.device === null ? null : [...sharedFilter.device].join(', '))}
+          {filterChip('Geo', sharedFilter.geo === null ? null : [...sharedFilter.geo].join(', '))}
+          {filterChip('Source', sharedFilter.source === null ? null : [...sharedFilter.source].join(', '))}
+          <div className='ml-auto flex items-center gap-1'>
+            <Button
+              type='button'
+              variant='outline'
+              size='compact'
+              className='gap-1.5'
+              disabled={disabled}
+              onClick={() => { dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' }); }}
+            >
+              <RefreshCwIcon className='size-3.5' />
+              Reset
+            </Button>
+            <DataExportButton disabled={disabled} rows={exportSpec.rows} columns={exportSpec.columns} filenameBase={exportSpec.filenameBase} />
+          </div>
+        </div>
+      </div>
       <nav className='flex items-center border-b border-[var(--border)] bg-[var(--surface)] pr-2 shrink-0 h-9'>
         <TabsList className='h-full min-w-0 flex-1 overflow-x-auto rounded-none bg-transparent p-0 justify-start gap-0'>
           {ReadoutTab.ORDERED.map((tab) => {return (
@@ -89,20 +154,6 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
             </TabsTrigger>
           );})}
         </TabsList>
-        <div className='ml-auto flex h-full shrink-0 items-center gap-1 border-l border-[var(--border-subtle)] pl-2'>
-          <Button
-            type='button'
-            variant='outline'
-            size='compact'
-            className='gap-1.5'
-            disabled={disabled}
-            onClick={() => { dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' }); }}
-          >
-            <RefreshCwIcon className='size-3.5' />
-            Reset
-          </Button>
-          <DataExportButton disabled={disabled} rows={exportSpec.rows} columns={exportSpec.columns} filenameBase={exportSpec.filenameBase} />
-        </div>
       </nav>
       <div className='flex-1 overflow-y-auto p-0'>
         <TabsContent className={TAB_CONTENT_CLASS} value='pockets'><PocketsPanel /></TabsContent>

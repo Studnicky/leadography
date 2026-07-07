@@ -6,7 +6,61 @@
 
 ### Changed
 
+- Adapter decode paths select shared schema-normalization functions for scalar and timestamp fields during ingest.
+- Canonical timestamp normalization uses fail-fast parser shapes and arithmetic UTC conversion without `Date` construction on the ingest normalization path.
+- Scalar normalization keeps measured fast paths for tiny mapped domains, membership checks, and exact vendor-shape values.
+
 ### Fixed
+
+- Adapter scalar fields normalize consistently during decode, including currency, device, amount, boolean, coordinate, status, and nullable-string values.
+- Downstream map and query consumers receive canonical ingest-normalized timestamp fields instead of parsing raw vendor date shapes.
+
+## [1.1.6] - 2026-07-06
+
+### Changed
+
+- Left-panel drilldown controls stay in the existing readout, group, and config cards, with the active drilldown header fixed in the bottom drawer across all tabs.
+- The sample-data button changes to an add-more-data prompt once records already exist.
+- Default FSM retention caps increase for rejects, insight history, experiment history, workflow audit, and budget activation runs.
+- Map bottom controls keep the date-range scrubber, playback transport, and click-lead toggle in a centered width split, with the timeline chart matching the transport bar width.
+
+### Fixed
+
+- Sidebar and bottom-drawer control handles sit in the vertical and horizontal middles of their gutters.
+- Toasts cap active count and stack in a denser viewport to avoid overwhelming the user.
+- Graph legend server-rendered tests avoid browser layout-effect warnings while preserving browser-side viewport measurement.
+
+## [1.1.5] - 2026-07-06
+
+### Added
+
+- App-wide canonical-memory audit coverage for graph, worker, and runtime state boundaries.
+
+### Changed
+
+- Graph view rendering now reads canonical pocket state from the app instead of a graph-local pocket copy.
+- Graph buffering and inspection now receive pocket data by reference so the graph model does not double-store pocket payloads.
+- Sample runtime state now derives record IDs from canonical records instead of storing a second id set.
+
+### Fixed
+
+- Removed duplicate pocket and sample-record ownership from the graph and worker state paths while preserving existing behavior.
+
+## [1.1.4] - 2026-07-06
+
+### Added
+
+- Canonical-memory architecture documentation for the graph, semantic, and worker storage contract.
+
+### Changed
+
+- Graph view state now stays pointer-only during streaming, with the loading overlay driven by transient component state instead of replay payloads.
+- App FSM state no longer stores graph chunk payloads; graph progress is now handled as transient worker events.
+- The graph model keeps canonical pocket and entity stores separately so streamed entity labels can upsert without duplicating pocket state.
+
+### Fixed
+
+- Removed worker-side serialized graph/vector cache layers that duplicated canonical payloads without adding new behavior.
 
 ## [1.1.3] - 2026-07-06
 

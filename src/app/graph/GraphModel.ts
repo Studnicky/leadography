@@ -36,31 +36,20 @@ type GraphModelEdge = {
 };
 
 export class GraphModel {
-  #nodes: Map<string, GraphModelNode> = new Map();
+  #entities: Map<string, EntityNode> = new Map();
   #edges: Map<string, GraphModelEdge> = new Map();
 
   static fromPockets(pockets: readonly Protocol.GeoSegmentMetricsType[]): GraphModel {
     const model = new GraphModel();
     for (const p of pockets) {
-      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || p.geoType === 'none') {continue;}
-      const node: PocketNode = {
-        'count': p.count,
-        'iri': p.pocketId,
-        'label': `${p.tier} · ${p.h3Cell.slice(0, 6)}`,
-        'lat': p.lat,
-        'lng': p.lng,
-        'nodeType': 'pocket',
-        'pocketId': p.pocketId,
-        'tier': p.tier
-      };
-      model.#nodes.set(p.pocketId, node);
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || p.geoType === 'none') { continue; }
       model.#dimensionEdge(p.pocketId, p.source, SOURCE_DIMENSION_CLASS, 'source', LeadographyIris.platformPred, 'source');
       model.#dimensionEdge(p.pocketId, p.offer, OFFER_DIMENSION_CLASS, 'offer', LeadographyIris.offerIdPred, 'offer');
       model.#dimensionEdge(p.pocketId, p.page, PAGE_DIMENSION_CLASS, 'page', LeadographyIris.landingPageUrlPred, 'page');
       for (const campaignId of p.campaignIds) {
         const campaignIri = GraphModel.campaignIri(campaignId);
-        if (!model.#nodes.has(campaignIri)) {
-          model.#nodes.set(campaignIri, {
+        if (!model.#entities.has(campaignIri)) {
+          model.#entities.set(campaignIri, {
             'class': LeadographyIris.CampaignClass,
             'iri': campaignIri,
             'label': campaignId,
@@ -77,7 +66,6 @@ export class GraphModel {
 
   merge(subgraph: Protocol.GraphSubgraphType): void {
     for (const n of subgraph.nodes) {
-      if (this.#nodes.has(n.iri)) {continue;}
       const node: EntityNode = {
         'class': n.class,
         'iri': n.iri,
@@ -86,26 +74,37 @@ export class GraphModel {
         ...(n.recordType !== undefined ? { 'recordType': n.recordType } : {}),
         ...(n.properties !== undefined ? { 'properties': n.properties } : {})
       };
-      this.#nodes.set(n.iri, node);
+      this.#entities.set(n.iri, node);
     }
     for (const e of subgraph.edges) {
       this.#edge(e.src, e.dst, e.predicate, e.predicateLabel);
     }
   }
 
-  nodes(): readonly GraphModelNode[] {
-    const result = Array.from(this.#nodes.values());
-    return result;
+  nodes(pockets: readonly Protocol.GeoSegmentMetricsType[]): readonly GraphModelNode[] {
+    const pocketNodes: PocketNode[] = [];
+    for (const p of pockets) {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || p.geoType === 'none') { continue; }
+      pocketNodes.push({
+        'count': p.count,
+        'iri': p.pocketId,
+        'label': `${p.tier} · ${p.h3Cell.slice(0, 6)}`,
+        'lat': p.lat,
+        'lng': p.lng,
+        'nodeType': 'pocket',
+        'pocketId': p.pocketId,
+        'tier': p.tier
+      });
+    }
+    return [...pocketNodes, ...this.#entities.values()];
   }
 
   edges(): readonly GraphModelEdge[] {
-    const result = Array.from(this.#edges.values());
-    return result;
+    return Array.from(this.#edges.values());
   }
 
   static campaignIri(campaignId: string): string {
-    const result = `${LeadographyIris.CampaignClass}:${encodeURIComponent(campaignId)}`;
-    return result;
+    return `${LeadographyIris.CampaignClass}:${encodeURIComponent(campaignId)}`;
   }
 
   #edge(src: string, dst: string, predicate: string, predicateLabel: string): void {
@@ -124,8 +123,8 @@ export class GraphModel {
   ): void {
     if (value === null || value.length === 0) { return; }
     const iri = `${classIri}:${encodeURIComponent(value)}`;
-    if (!this.#nodes.has(iri)) {
-      this.#nodes.set(iri, {
+    if (!this.#entities.has(iri)) {
+      this.#entities.set(iri, {
         'class': classIri,
         'iri': iri,
         'label': value,

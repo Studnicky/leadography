@@ -34,11 +34,16 @@ test('UI ownership taxonomy names every supported persistence bucket', () => {
   ]);
 });
 
-test('initial AppState.ui contains only reducer-backed shell navigation', () => {
+test('initial AppState.ui contains reducer-backed shell navigation and drilldown readout state', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  assert.deepEqual(initial.ui, { 'bottomTab': 'pockets' });
+  assert.deepEqual(initial.ui, {
+    'bottomTab': 'pockets',
+    'drilldownInteracted': false,
+    'leftRailFocus': null,
+    'visitedBottomTabs': { 'pockets': true }
+  });
   assert.equal('sidebarOpen' in initial.ui, false);
   assert.equal('commandOpen' in initial.ui, false);
   assert.equal('legendOpen' in initial.ui, false);
@@ -48,10 +53,11 @@ test('SET_BOTTOM_TAB is the reducer-backed bottom drawer route', () => {
   const machine = new AppMachine();
   const initial = machine.getInitialState();
 
-  const { state } = machine.reduce(initial, { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' });
+  const { state } = machine.reduce(initial, { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' });
 
-  assert.equal(state.ui.bottomTab, 'insights');
-  assert.deepEqual(Object.keys(state.ui), ['bottomTab']);
+  assert.equal(state.ui.bottomTab, 'enrichments');
+  assert.deepEqual(Object.keys(state.ui), ['bottomTab', 'drilldownInteracted', 'leftRailFocus', 'visitedBottomTabs']);
+  assert.equal(state.ui.visitedBottomTabs.enrichments, true);
 });
 
 test('TABLE_VIEW_CHANGED creates a remount-stable table view from defaults', () => {

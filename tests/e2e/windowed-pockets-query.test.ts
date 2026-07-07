@@ -58,7 +58,7 @@ describe('WindowedPocketsQuery.handle', () => {
       row('2024-01-25T00:00:00.000Z', 40.0, -74.0)  // after window
     ];
 
-    const result = await WindowedPocketsQuery.handle(stubStore(data), silentLogger, 'q-1', start, end);
+    const result = await WindowedPocketsQuery.handle(stubStore(data), silentLogger, 'q-1', 'occurredAtUtc', start, end);
 
     assert.equal(result.type, 'pockets:windowed:result');
     assert.equal(result.queryId, 'q-1');
@@ -85,12 +85,12 @@ describe('WindowedPocketsQuery.handle', () => {
       row('2024-01-12T00:00:00.000Z', far.lat, far.lng)
     ];
 
-    const result = await WindowedPocketsQuery.handle(stubStore(data), silentLogger, 'q-2', start, end);
+    const result = await WindowedPocketsQuery.handle(stubStore(data), silentLogger, 'q-2', 'occurredAtUtc', start, end);
 
     assert.equal(result.densities.length, 2);
 
-    const nearCell = result.densities.find((d) => { return d.pocketId === expectedNearCell; });
-    const farCell = result.densities.find((d) => { return d.pocketId === expectedFarCell; });
+    const nearCell = result.densities.find((d) => { return d.cellId === expectedNearCell; });
+    const farCell = result.densities.find((d) => { return d.cellId === expectedFarCell; });
 
     assert.ok(nearCell !== undefined, 'the merged near-cell must be present');
     assert.ok(farCell !== undefined, 'the far cell must be present');
@@ -117,16 +117,16 @@ describe('WindowedPocketsQuery.handle', () => {
       row('2024-02-15T00:00:00.000Z', 41.0, -73.0)
     ];
 
-    const result = await WindowedPocketsQuery.handle(stubStore(data), silentLogger, 'q-3', start, end);
+    const result = await WindowedPocketsQuery.handle(stubStore(data), silentLogger, 'q-3', 'occurredAtUtc', start, end);
 
     assert.deepEqual(result.densities, []);
   });
 
   it('returns an empty densities array when the graph store returns no data', async () => {
-    const result = await WindowedPocketsQuery.handle(stubStore(null, true), silentLogger, 'q-4', 0, 1);
+    const result = await WindowedPocketsQuery.handle(stubStore(null, true), silentLogger, 'q-4', 'occurredAtUtc', 0, 1);
     assert.deepEqual(result.densities, []);
 
-    const resultFailure = await WindowedPocketsQuery.handle(stubStore([], false), silentLogger, 'q-5', 0, 1);
+    const resultFailure = await WindowedPocketsQuery.handle(stubStore([], false), silentLogger, 'q-5', 'occurredAtUtc', 0, 1);
     assert.deepEqual(resultFailure.densities, []);
   });
 });

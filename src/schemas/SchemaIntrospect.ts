@@ -19,125 +19,127 @@ const _primitiveMap = new Map<string, Record<string, unknown>>(
   })
 );
 
-// ── Module-scope helpers (unexported) ────────────────────────────────────────
+// ── Module-scope domain helpers (unexported) ─────────────────────────────────
 
-function _asRecord(val: unknown): Record<string, unknown> | undefined {
-  if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
-    return val as Record<string, unknown>;
-  }
-  return undefined;
-}
-
-function _asString(val: unknown): string | undefined {
-  if (typeof val === 'string') { return val; }
-  return undefined;
-}
-
-function _asNumber(val: unknown): number | undefined {
-  if (typeof val === 'number') { return val; }
-  return undefined;
-}
-
-function _asArray(val: unknown): readonly unknown[] | undefined {
-  if (Array.isArray(val)) { return val as unknown[]; }
-  return undefined;
-}
-
-function _humanizeKey(key: string): string {
-  const parts = key.split(/(?=[A-Z])/);
-  const joined = parts.join(' ').toLowerCase();
-  if (joined.length === 0) { return joined; }
-  return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`;
-}
-
-function _deriveControl(node: Record<string, unknown>): SchemaIntrospect.ControlType {
-  const enumArr = _asArray(node['enum']);
-  if (enumArr !== undefined) {
-    const options: string[] = [];
-    enumArr.forEach((item: unknown): void => {
-      const s = _asString(item);
-      if (s !== undefined) { options.push(s); }
-    });
-    return { 'options': options, 'type': 'enum' };
-  }
-  const typeStr = _asString(node['type']);
-  if (typeStr === 'boolean') { return { 'type': 'boolean' }; }
-  if (typeStr === 'number' || typeStr === 'integer') {
-    const ctrl: { 'max'?: number; 'min'?: number; 'type': 'number' } = { 'type': 'number' };
-    const maxVal = _asNumber(node['maximum']);
-    const minVal = _asNumber(node['minimum']);
-    if (minVal !== undefined) { ctrl.min = minVal; }
-    if (maxVal !== undefined) { ctrl.max = maxVal; }
-    return ctrl;
-  }
-  return { 'type': 'string' };
-}
-
-function _resolvePropertyControl(propDef: unknown): SchemaIntrospect.ControlType {
-  const rec = _asRecord(propDef);
-  if (rec === undefined) { return { 'type': 'string' }; }
-  const ref = _asString(rec['$ref']);
-  if (ref !== undefined) {
-    const prim = _primitiveMap.get(ref);
-    if (prim !== undefined) { return _deriveControl(prim); }
-  }
-  const anyOf = _asArray(rec['anyOf']);
-  if (anyOf !== undefined) {
-    let found: SchemaIntrospect.ControlType | undefined;
-    anyOf.forEach((arm: unknown): void => {
-      if (found !== undefined) { return; }
-      const armRec = _asRecord(arm);
-      if (armRec === undefined) { return; }
-      if (_asString(armRec['type']) === 'null') { return; }
-      found = _resolvePropertyControl(arm);
-    });
-    if (found !== undefined) { return found; }
-  }
-  return _deriveControl(rec);
-}
-
-function _collectMergedProps(schema: SchemaIntrospect.SchemaLikeInterface): Record<string, unknown> {
-  const merged: Record<string, unknown> = {};
-  if (schema.properties !== undefined) {
-    Object.entries(schema.properties).forEach(([key, val]: [string, unknown]): void => {
-      merged[key] = val;
-    });
-  }
-  if (schema.allOf !== undefined) {
-    schema.allOf.forEach((item: unknown): void => {
-      const itemRec = _asRecord(item);
-      if (itemRec === undefined) { return; }
-      const itemProps = _asRecord(itemRec['properties']);
-      if (itemProps === undefined) { return; }
-      Object.entries(itemProps).forEach(([key, val]: [string, unknown]): void => {
-        merged[key] = val;
-      });
-    });
-  }
-  return merged;
-}
-
-function _buildFieldDescriptor(
-  key: string,
-  propDef: unknown
-): SchemaIntrospect.FieldDescriptorType | undefined {
-  const propRec = _asRecord(propDef);
-  if (
-    propRec !== undefined
-    && _asRecord(propRec['properties']) !== undefined
-    && _asString(propRec['type']) === 'object'
-  ) {
+class SchemaNode {
+  static asRecord(val: unknown): Record<string, unknown> | undefined {
+    if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
+      return val as Record<string, unknown>;
+    }
     return undefined;
   }
-  const description = _asString(propRec?.['description']) ?? '';
-  const titleVal = propRec !== undefined ? _asString(propRec['title']) : undefined;
-  const label = titleVal ?? _humanizeKey(key);
-  return {
-    'control': _resolvePropertyControl(propDef),
-    'description': description,
-    'label': label,
-    'path': key
-  };
+
+  static asString(val: unknown): string | undefined {
+    if (typeof val === 'string') { return val; }
+    return undefined;
+  }
+
+  static asNumber(val: unknown): number | undefined {
+    if (typeof val === 'number') { return val; }
+    return undefined;
+  }
+
+  static asArray(val: unknown): readonly unknown[] | undefined {
+    if (Array.isArray(val)) { return val as unknown[]; }
+    return undefined;
+  }
+
+  static humanizeKey(key: string): string {
+    const parts = key.split(/(?=[A-Z])/);
+    const joined = parts.join(' ').toLowerCase();
+    if (joined.length === 0) { return joined; }
+    return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`;
+  }
+
+  static deriveControl(node: Record<string, unknown>): SchemaIntrospect.ControlType {
+    const enumArr = SchemaNode.asArray(node['enum']);
+    if (enumArr !== undefined) {
+      const options: string[] = [];
+      enumArr.forEach((item: unknown): void => {
+        const s = SchemaNode.asString(item);
+        if (s !== undefined) { options.push(s); }
+      });
+      return { 'options': options, 'type': 'enum' };
+    }
+    const typeStr = SchemaNode.asString(node['type']);
+    if (typeStr === 'boolean') { return { 'type': 'boolean' }; }
+    if (typeStr === 'number' || typeStr === 'integer') {
+      const ctrl: { 'max'?: number; 'min'?: number; 'type': 'number' } = { 'type': 'number' };
+      const maxVal = SchemaNode.asNumber(node['maximum']);
+      const minVal = SchemaNode.asNumber(node['minimum']);
+      if (minVal !== undefined) { ctrl.min = minVal; }
+      if (maxVal !== undefined) { ctrl.max = maxVal; }
+      return ctrl;
+    }
+    return { 'type': 'string' };
+  }
+
+  static resolvePropertyControl(propDef: unknown): SchemaIntrospect.ControlType {
+    const rec = SchemaNode.asRecord(propDef);
+    if (rec === undefined) { return { 'type': 'string' }; }
+    const ref = SchemaNode.asString(rec['$ref']);
+    if (ref !== undefined) {
+      const prim = _primitiveMap.get(ref);
+      if (prim !== undefined) { return SchemaNode.deriveControl(prim); }
+    }
+    const anyOf = SchemaNode.asArray(rec['anyOf']);
+    if (anyOf !== undefined) {
+      let found: SchemaIntrospect.ControlType | undefined;
+      anyOf.forEach((arm: unknown): void => {
+        if (found !== undefined) { return; }
+        const armRec = SchemaNode.asRecord(arm);
+        if (armRec === undefined) { return; }
+        if (SchemaNode.asString(armRec['type']) === 'null') { return; }
+        found = SchemaNode.resolvePropertyControl(arm);
+      });
+      if (found !== undefined) { return found; }
+    }
+    return SchemaNode.deriveControl(rec);
+  }
+
+  static collectMergedProps(schema: SchemaIntrospect.SchemaLikeInterface): Record<string, unknown> {
+    const merged: Record<string, unknown> = {};
+    if (schema.properties !== undefined) {
+      Object.entries(schema.properties).forEach(([key, val]: [string, unknown]): void => {
+        merged[key] = val;
+      });
+    }
+    if (schema.allOf !== undefined) {
+      schema.allOf.forEach((item: unknown): void => {
+        const itemRec = SchemaNode.asRecord(item);
+        if (itemRec === undefined) { return; }
+        const itemProps = SchemaNode.asRecord(itemRec['properties']);
+        if (itemProps === undefined) { return; }
+        Object.entries(itemProps).forEach(([key, val]: [string, unknown]): void => {
+          merged[key] = val;
+        });
+      });
+    }
+    return merged;
+  }
+
+  static buildFieldDescriptor(
+    key: string,
+    propDef: unknown
+  ): SchemaIntrospect.FieldDescriptorType | undefined {
+    const propRec = SchemaNode.asRecord(propDef);
+    if (
+      propRec !== undefined
+      && SchemaNode.asRecord(propRec['properties']) !== undefined
+      && SchemaNode.asString(propRec['type']) === 'object'
+    ) {
+      return undefined;
+    }
+    const description = SchemaNode.asString(propRec?.['description']) ?? '';
+    const titleVal = propRec !== undefined ? SchemaNode.asString(propRec['title']) : undefined;
+    const label = titleVal ?? SchemaNode.humanizeKey(key);
+    return {
+      'control': SchemaNode.resolvePropertyControl(propDef),
+      'description': description,
+      'label': label,
+      'path': key
+    };
+  }
 }
 
 // ── Public namespace ─────────────────────────────────────────────────────────
@@ -175,55 +177,55 @@ export namespace SchemaIntrospect {
   };
 
   export function fields(opts: { 'schema': SchemaLikeInterface }): FieldDescriptorType[] {
-    const merged = _collectMergedProps(opts.schema);
+    const merged = SchemaNode.collectMergedProps(opts.schema);
     const result: FieldDescriptorType[] = [];
     Object.entries(merged).forEach(([key, propDef]: [string, unknown]): void => {
-      const descriptor = _buildFieldDescriptor(key, propDef);
+      const descriptor = SchemaNode.buildFieldDescriptor(key, propDef);
       if (descriptor !== undefined) { result.push(descriptor); }
     });
     return result;
   }
 
   export function examples(opts: { 'schema': SchemaLikeInterface }): readonly unknown[] {
-    return _asArray(opts.schema.examples) ?? [];
+    return SchemaNode.asArray(opts.schema.examples) ?? [];
   }
 
   export function configFields(): GroupedFieldsType[] {
     const groups: GroupedFieldsType[] = [];
     Object.entries(ConfigEntity.Schema.properties).forEach(([groupKey, groupDef]: [string, unknown]): void => {
-      const groupRec = _asRecord(groupDef);
+      const groupRec = SchemaNode.asRecord(groupDef);
       if (groupRec === undefined) { return; }
-      const groupDesc = _asString(groupRec['description']) ?? '';
-      const nestedProps = _asRecord(groupRec['properties']);
+      const groupDesc = SchemaNode.asString(groupRec['description']) ?? '';
+      const nestedProps = SchemaNode.asRecord(groupRec['properties']);
 
       if (nestedProps !== undefined) {
         const groupFields: FieldDescriptorType[] = [];
         Object.entries(nestedProps).forEach(([fieldKey, fieldDef]: [string, unknown]): void => {
-          const fieldRec = _asRecord(fieldDef);
+          const fieldRec = SchemaNode.asRecord(fieldDef);
           // Two-level nesting: when the field itself is an object with sub-properties
           // (e.g. signals.validity → { enabled, weight }), iterate one level deeper.
           if (
             fieldRec !== undefined
-            && _asRecord(fieldRec['properties']) !== undefined
-            && _asString(fieldRec['type']) === 'object'
+            && SchemaNode.asRecord(fieldRec['properties']) !== undefined
+            && SchemaNode.asString(fieldRec['type']) === 'object'
           ) {
-            const subProps = _asRecord(fieldRec['properties'])!;
+            const subProps = SchemaNode.asRecord(fieldRec['properties'])!;
             Object.entries(subProps).forEach(([subKey, subDef]: [string, unknown]): void => {
-              const subRec = _asRecord(subDef);
-              const description = _asString(subRec?.['description']) ?? '';
+              const subRec = SchemaNode.asRecord(subDef);
+              const description = SchemaNode.asString(subRec?.['description']) ?? '';
               groupFields.push({
-                'control': _resolvePropertyControl(subDef),
+                'control': SchemaNode.resolvePropertyControl(subDef),
                 'description': description,
-                'label': _humanizeKey(`${fieldKey} ${subKey}`),
+                'label': SchemaNode.humanizeKey(`${fieldKey} ${subKey}`),
                 'path': `${groupKey}.${fieldKey}.${subKey}`
               });
             });
           } else {
-            const description = _asString(fieldRec?.['description']) ?? '';
+            const description = SchemaNode.asString(fieldRec?.['description']) ?? '';
             groupFields.push({
-              'control': _resolvePropertyControl(fieldDef),
+              'control': SchemaNode.resolvePropertyControl(fieldDef),
               'description': description,
-              'label': _humanizeKey(fieldKey),
+              'label': SchemaNode.humanizeKey(fieldKey),
               'path': `${groupKey}.${fieldKey}`
             });
           }
@@ -232,9 +234,9 @@ export namespace SchemaIntrospect {
       } else {
         groups.push({
           'fields': [{
-            'control': _resolvePropertyControl(groupDef),
+            'control': SchemaNode.resolvePropertyControl(groupDef),
             'description': groupDesc,
-            'label': _humanizeKey(groupKey),
+            'label': SchemaNode.humanizeKey(groupKey),
             'path': groupKey
           }],
           'group': groupKey,

@@ -776,7 +776,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'show-insight',
     'args': { 'preset': 'rotten-publishers' },
-    'label': 'show-insight without params → RUN_INSIGHT + opens Insights',
+    'label': 'show-insight without params -> RUN_INSIGHT + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 2);
@@ -790,13 +790,13 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[1] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e1.tab, 'insights');
+      assert.equal(e1.tab, 'enrichments');
     }
   },
   {
     'capability': 'show-insight',
     'args': { 'params': { 'minLeads': 100 }, 'preset': 'top-sources' },
-    'label': 'show-insight with params → RUN_INSIGHT + opens Insights',
+    'label': 'show-insight with params -> RUN_INSIGHT + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 2);
@@ -810,7 +810,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[1] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e1.tab, 'insights');
+      assert.equal(e1.tab, 'enrichments');
     }
   },
   {
@@ -826,7 +826,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'show-search',
     'args': { 'queryText': 'roofing leads with high approval rate' },
-    'label': 'show-search without topK → ASK_SEMANTIC + opens Insights',
+    'label': 'show-search without topK -> ASK_SEMANTIC + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 2);
@@ -840,13 +840,13 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[1] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e1.tab, 'insights');
+      assert.equal(e1.tab, 'enrichments');
     }
   },
   {
     'capability': 'show-search',
     'args': { 'queryText': 'mobile sources in Texas', 'topK': 20 },
-    'label': 'show-search with topK → ASK_SEMANTIC + opens Insights',
+    'label': 'show-search with topK -> ASK_SEMANTIC + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 2);
@@ -860,7 +860,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e1 === undefined || e1.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[1] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e1.tab, 'insights');
+      assert.equal(e1.tab, 'enrichments');
     }
   },
   {
@@ -935,7 +935,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   {
     'capability': 'run-experiment',
     'args': { 'analysis': 'holdout' },
-    'label': 'run-experiment holdout without params → RUN_DRILLDOWN + RUN_EXPERIMENT + opens Experiments',
+    'label': 'run-experiment holdout without params -> RUN_DRILLDOWN + RUN_EXPERIMENT + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 3);
@@ -957,7 +957,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e2 === undefined || e2.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[2] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e2.tab, 'experiments');
+      assert.equal(e2.tab, 'enrichments');
     }
   },
   {
@@ -966,7 +966,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       'analysis': 'creative',
       'params': { 'dimensionField': 'platform', 'signal': 'approvedLeadRate' }
     },
-    'label': 'run-experiment creative with dimensionField + signal → RUN_DRILLDOWN + RUN_EXPERIMENT + opens Experiments',
+    'label': 'run-experiment creative with dimensionField + signal -> RUN_DRILLDOWN + RUN_EXPERIMENT + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 3);
@@ -988,13 +988,13 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e2 === undefined || e2.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[2] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e2.tab, 'experiments');
+      assert.equal(e2.tab, 'enrichments');
     }
   },
   {
     'capability': 'run-experiment',
     'args': { 'analysis': 'landing' },
-    'label': 'run-experiment landing without params → RUN_DRILLDOWN + RUN_EXPERIMENT + opens Experiments',
+    'label': 'run-experiment landing without params -> RUN_DRILLDOWN + RUN_EXPERIMENT + opens Enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 3);
@@ -1016,7 +1016,7 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e2 === undefined || e2.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[2] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e2.tab, 'experiments');
+      assert.equal(e2.tab, 'enrichments');
     }
   },
   {
@@ -1045,8 +1045,8 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
   },
   {
     'capability': 'set-bottom-tab',
-    'args': { 'tab': 'insights' },
-    'label': 'set-bottom-tab insights → SET_BOTTOM_TAB with tab=insights',
+    'args': { 'tab': 'enrichments' },
+    'label': 'set-bottom-tab enrichments -> SET_BOTTOM_TAB with tab=enrichments',
     'lookup': noCoordLookup,
     'verify': (events) => {
       assert.equal(events.length, 1);
@@ -1054,21 +1054,16 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e0 === undefined || e0.type !== 'SET_BOTTOM_TAB') {
         assert.fail('events[0] must be SET_BOTTOM_TAB');
       }
-      assert.equal(e0.tab, 'insights');
+      assert.equal(e0.tab, 'enrichments');
     }
   },
   {
     'capability': 'set-bottom-tab',
     'args': { 'tab': 'drilldown' },
-    'label': 'set-bottom-tab drilldown → SET_BOTTOM_TAB with tab=drilldown',
+    'label': 'set-bottom-tab drilldown -> [] (invalid removed tab rejected)',
     'lookup': noCoordLookup,
     'verify': (events) => {
-      assert.equal(events.length, 1);
-      const e0 = events[0];
-      if (e0 === undefined || e0.type !== 'SET_BOTTOM_TAB') {
-        assert.fail('events[0] must be SET_BOTTOM_TAB');
-      }
-      assert.equal(e0.tab, 'drilldown');
+      assert.equal(events.length, 0);
     }
   },
   {

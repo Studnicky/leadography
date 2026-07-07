@@ -16,6 +16,7 @@ import type { Protocol } from '../../src/app/worker/protocol.js';
 
 function pocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 1,
     'country': 'US',
     'daypart': null,
@@ -30,6 +31,7 @@ function pocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.Ge
     'sampleIris': [],
     'score': 0,
     'source': null,
+    'sourceRows': [],
     'tier': 'scale',
     ...overrides
   };
@@ -50,6 +52,17 @@ test('precisionForZoom: regional zoom groups at precision 2', () => {
 test('precisionForZoom: zoom past the native geohash-3 detail level ungroups (null)', () => {
   assert.equal(PocketGrouping.precisionForZoom(5), null);
   assert.equal(PocketGrouping.precisionForZoom(22), null);
+});
+
+test('precisionForZoom: holds the previous precision across the hysteresis band at the lower breakpoint', () => {
+  assert.equal(PocketGrouping.precisionForZoom(2.1, 1), 1);
+  assert.equal(PocketGrouping.precisionForZoom(1.9, 2), 2);
+});
+
+test('precisionForZoom: holds the previous precision across the hysteresis band at the upper breakpoint', () => {
+  assert.equal(PocketGrouping.precisionForZoom(4.9, 2), 2);
+  assert.equal(PocketGrouping.precisionForZoom(5.1, 2), 2);
+  assert.equal(PocketGrouping.precisionForZoom(5.3, 2), null);
 });
 
 // ── group(): singleton passthrough ──────────────────────────────────────────

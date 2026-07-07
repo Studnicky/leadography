@@ -74,6 +74,7 @@ import { TabsTrigger } from '../ui/TabsTrigger.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
 import { VendorVocabulary } from './VendorVocabulary.js';
+import { MyrmPanelModel } from './MyrmPanelModel.js';
 
 // ── Module-level constants ────────────────────────────────────────────────────
 
@@ -121,91 +122,6 @@ type ChatEntryType = {
 
 // ── Capability → stepType mapping ────────────────────────────────────────────
 
-type StepTypeType = 'generating' | 'hits' | 'querying' | 'speaking' | 'thinking' | null;
-
-function _isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Per-capability arg summarizers for the Reasoning tab — capabilities not listed fall back to a generic key=value dump. */
-const ARG_FORMATTERS: Readonly<Record<string, (args: Record<string, unknown>) => string>> = {
-  'compose-sparql': () => { const result = 'queried the graph directly';
-    return result; },
-  'query-graph': (args) => {
-    const entityType = typeof args['entityType'] === 'string' ? Humanize.label(args['entityType']) : 'records';
-    const rawFilters = args['filters'];
-    const filterParts = (Array.isArray(rawFilters) ? rawFilters : [])
-      .filter(_isRecord)
-      .map((f) => {
-        const predicate = typeof f['predicate'] === 'string' ? Humanize.predicateLabel(f['predicate']) : '?';
-        const value = typeof f['value'] === 'string' ? f['value'] : JSON.stringify(f['value']);
-        return `${predicate}=${value}`;
-      });
-    const rawGroupBy = args['groupBy'];
-    const groupBy = typeof rawGroupBy === 'string' ? Humanize.predicateLabel(rawGroupBy) : null;
-    const parts = [entityType];
-    if (filterParts.length > 0) { parts.push(`filtered by ${filterParts.join(', ')}`); }
-    if (groupBy !== null) { parts.push(`grouped by ${groupBy}`); }
-    return parts.join(' — ');
-  }
-};
-
-/** Format capability args as a human-readable summary for the Reasoning tab — not a raw JSON dump. */
-function _formatArgs(capability: string, args: Record<string, unknown>): string {
-  const formatter = ARG_FORMATTERS[capability];
-  if (formatter !== undefined) { return formatter(args); }
-  const entries = Object.entries(args);
-  if (entries.length === 0) { return '(no args)'; }
-  return entries.map(([k, v]) => { const result = `${k}=${JSON.stringify(v)}`; return result; }).join(', ');
-}
-
-/** Acronym words within a humanized capability label that have a real Glossary entry worth hinting. */
-const HINTABLE_ACRONYMS: ReadonlySet<string> = new Set(['LLM', 'SPARQL']);
-
-/** Renders a humanized capability label, wrapping any glossary-backed acronym word (e.g. "SPARQL") in a TermHint — same convention this file already uses for "LLM" elsewhere. */
-function _renderCapabilityLabel(capability: string): React.ReactNode[] {
-  const words = Humanize.label(capability).split(' ');
-  const nodes: React.ReactNode[] = [];
-  words.forEach((word, i) => {
-    if (i > 0) { nodes.push(' '); }
-    nodes.push(HINTABLE_ACRONYMS.has(word) ? <TermHint key={i} term={word.toLowerCase()}>{word}</TermHint> : word);
-  });
-  return nodes;
-}
-
-function _capabilityToStepType(capability: string): StepTypeType {
-  const queryMap: Record<string, StepTypeType> = {
-    'drilldown':       'querying',
-    'evidence':        'querying',
-    'explain-pocket':  'querying',
-    'insight-rows':    'querying',
-    'list-anomalies':  'querying',
-    'list-insights':   'querying',
-    'list-pockets':    'querying',
-    'provenance':      'querying',
-    'semantic-search': 'querying',
-    'trace-lineage':   'querying'
-  };
-  return queryMap[capability] ?? 'thinking';
-}
-
-// ── Pipeline narration ────────────────────────────────────────────────────────
-
-function _phaseNarration(from: StagePhaseType, to: StagePhaseType, embedTotal?: number): string | null {
-  if (to === 'error') { return 'Ingest hit an error — check the Rejects tab or console for details.'; }
-  if (to === 'idle' && from !== 'idle') { return 'All data cleared.'; }
-  if (from === 'idle' && to === 'loading') {
-    return 'Receiving data… This runs a lot better on high-end hardware, but we are using your browser right now because the chips that make this snappy are expensive.';
-  }
-  if (from === 'loading' && to === 'reifying') { return 'Parsing complete. Building the knowledge graph…'; }
-  if (from === 'reifying' && to === 'embedding') {
-    const suffix = embedTotal !== undefined && embedTotal > 0 ? ` (${embedTotal.toLocaleString()} ${Pluralize.word(embedTotal, 'vector')})` : '';
-    return `Graph built. Indexing for semantic search${suffix}…`;
-  }
-  if (from === 'embedding' && to === 'ready') { return 'Index ready. Ask me anything about your traffic data.'; }
-  return null;
-}
-
 type IngestProgressEntry = Protocol.IngestProgressType & { 'name': string };
 
 const INGEST_PHASE_HELP: Record<StagePhaseType, string> = {
@@ -216,12 +132,6 @@ const INGEST_PHASE_HELP: Record<StagePhaseType, string> = {
   'ready': 'Ingestion complete. Use the panels to explore results.',
   'error': 'Ingest failed. Resolve any source or schema issue.'
 };
-
-function _toPercent(processed: number, total: number | undefined): number {
-  if (!Number.isFinite(total) || total <= 0) { return 0; }
-  const ratio = Math.max(0, Math.min(1, processed / total));
-  return Math.round(ratio * 100);
-}
 
 function _ProgressBar({ label, pct, value, total, hint }: {
   'hint': string;
@@ -269,47 +179,7 @@ function _StatusIcon({ backend }: { 'backend': BackendAvailabilityType }): React
   );
 }
 
-function _byDisplayName(a: BackendAvailabilityType, b: BackendAvailabilityType): number {
-  const result = a.displayName.localeCompare(b.displayName);
-  return result;
-}
-
 /** Ready/available backends first, then the rest — alpha-sorted by display name within each group. */
-function _sortBackends(backends: readonly BackendAvailabilityType[]): BackendAvailabilityType[] {
-  const ready = backends
-    .filter((b) => { const result = b.runnable; return result; })
-    .toSorted(_byDisplayName);
-  const rest = backends
-    .filter((b) => { return !b.runnable; })
-    .toSorted(_byDisplayName);
-  return [...ready, ...rest];
-}
-
-function _effectiveActiveBackendId(
-  activeId: ProviderIdType | 'none' | null,
-  sortedBackends: readonly BackendAvailabilityType[]
-): ProviderIdType | 'none' | null {
-  if (activeId !== null) { return activeId; }
-  const resolved = BackendMatrix.pickBest(sortedBackends);
-  return resolved?.id ?? null;
-}
-
-function _activeSummary(activeId: ProviderIdType | 'none' | null, sortedBackends: readonly BackendAvailabilityType[]): string {
-  if (activeId === 'none') { return 'LLM disabled — Myrm will use fallback responses.'; }
-  if (activeId === null) {
-    const resolved = BackendMatrix.pickBest(sortedBackends);
-    if (resolved === null) { return 'Currently: no backend available.'; }
-    return resolved.resolvedModel !== undefined
-      ? `Currently: ${resolved.displayName} — ${resolved.resolvedModel}`
-      : `Currently: ${resolved.displayName}`;
-  }
-  const active = sortedBackends.find((b) => { return b.id === activeId; });
-  if (active === undefined) { return `Currently: ${activeId}`; }
-  return active.resolvedModel !== undefined
-    ? `Currently: ${active.displayName} — ${active.resolvedModel}`
-    : `Currently: ${active.displayName}`;
-}
-
 // ── ThemeTab ──────────────────────────────────────────────────────────────────
 
 const THEME_UI_SCHEMA = 'leadography';
@@ -426,7 +296,7 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
       handleActiveChange(id);
       return;
     }
-    const effectiveId = _effectiveActiveBackendId(activeId, _sortBackends(backends));
+    const effectiveId = BackendMatrix.effectiveActiveBackendId(activeId, BackendMatrix.sortAvailable(backends));
     handleActiveChange(effectiveId === id ? 'none' : 'auto');
   }
 
@@ -474,8 +344,8 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
     handleKeyBlur();
   }
 
-  const sortedBackends = _sortBackends(backends);
-  const effectiveActiveId = _effectiveActiveBackendId(activeId, sortedBackends);
+  const sortedBackends = BackendMatrix.sortAvailable(backends);
+  const effectiveActiveId = BackendMatrix.effectiveActiveBackendId(activeId, sortedBackends);
 
   return (
     <div className='flex flex-col'>
@@ -509,7 +379,7 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
             onCheckedChange={handleNoLlmToggle}
           />
         </div>
-        <span className='type-hint'>{_activeSummary(activeId, sortedBackends)}</span>
+        <span className='type-hint'>{BackendMatrix.activeSummary(activeId, sortedBackends)}</span>
         <div className='flex items-center gap-2 px-0.5'>
           <Label htmlFor='myrm-memory-toggle' className='type-label flex-1'>
             Durable memory
@@ -765,7 +635,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     if (phase === prevPhase) { return; }
     prevPhaseRef.current = phase;
     const embedTotal = state.stage.embedProgress?.total;
-    const text = _phaseNarration(prevPhase, phase, embedTotal);
+    const text = MyrmPanelModel.phaseNarration(prevPhase, phase, embedTotal);
     const toAppend: ChatEntryType[] = [];
     if (text !== null) { toAppend.push(_narrTurn(text)); }
 
@@ -1202,7 +1072,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
       // Derive stepType from the last action in the transcript
       const lastActionEntry = [...result.transcript].reverse().find((e) => {return e.kind === 'step' && e.step.step.type === 'action';});
       if (lastActionEntry?.kind === 'step' && lastActionEntry.step.step.type === 'action') {
-        setStepType(_capabilityToStepType(lastActionEntry.step.step.capability));
+        setStepType(MyrmPanelModel.capabilityToStepType(lastActionEntry.step.step.capability));
       }
 
       for (const event of result.events) {
@@ -1313,7 +1183,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
                 <_ProgressBar
                   hint='Rows loaded into the stage buffer.'
                   label='Load'
-                  pct={_toPercent(loadProgress.processed, loadProgress.total)}
+                  pct={MyrmPanelModel.toPercent(loadProgress.processed, loadProgress.total)}
                   total={loadProgress.total ?? loadProgress.processed}
                   value={loadProgress.processed}
                 />
@@ -1322,7 +1192,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
                 <_ProgressBar
                   hint='Graph entities projected from sample rows.'
                   label='Reify'
-                  pct={_toPercent(reifyProgress.processed, reifyProgress.total)}
+                  pct={MyrmPanelModel.toPercent(reifyProgress.processed, reifyProgress.total)}
                   total={reifyProgress.total ?? reifyProgress.processed}
                   value={reifyProgress.processed}
                 />
@@ -1331,7 +1201,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
                 <_ProgressBar
                   hint='Embeddings generated for semantic search.'
                   label='Embedding'
-                  pct={_toPercent(embedProgress.processed, embedProgress.total)}
+                  pct={MyrmPanelModel.toPercent(embedProgress.processed, embedProgress.total)}
                   total={embedProgress.total ?? embedProgress.processed}
                   value={embedProgress.processed}
                 />
@@ -1512,8 +1382,8 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
                     <p>{step.thought}</p>
                     {step.step.type === 'action' && (
                       <>
-                        <p className='type-hint'>{'→ '}{_renderCapabilityLabel(step.step.capability)}</p>
-                        <p className='type-hint pl-3'>{_formatArgs(step.step.capability, step.step.args)}</p>
+                        <p className='type-hint'>{'→ '}{MyrmPanelModel.renderCapabilityLabel(step.step.capability)}</p>
+                        <p className='type-hint pl-3'>{MyrmPanelModel.formatArgs(step.step.capability, step.step.args)}</p>
                         {entry.observation !== null && (
                           <p className='type-hint pl-3'>{entry.observation}</p>
                         )}

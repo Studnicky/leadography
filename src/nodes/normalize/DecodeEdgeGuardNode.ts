@@ -21,11 +21,10 @@
  *      receives no `undefined` values for declared schema fields.
  *   3. `LeadographyRegistry.validate(schema, record)` — non-throwing; returns
  *      `ValidationErrors` with `.ok` boolean. Invalid records route to `rejected`.
- *   4. `OccurredAtUtc.set` — derives `occurredAtUtc` from `occurredAt` (UTC ISO-8601).
  *
- * UTC normalisation (REQ-NORM-UTC): after a successful decode+validate, if
- * `canonicalRecord.occurredAtUtc` is absent or null, `OccurredAtUtc.set`
- * derives it from `canonicalRecord.occurredAt` via `new Date().toISOString()`.
+ * UTC normalisation is already complete in adapter decode: canonical records
+ * arrive with `occurredAtUtc` populated, so this node only preserves the value
+ * and routes the validated record onward.
  *
  * @module
  */
@@ -45,44 +44,6 @@ import { JunkNull } from './JunkNull.js';
 type Output = 'ok' | 'rejected';
 
 type RoutedItemType = ItemType<NormalizeFlowState>;
-
-// ── UTC normalisation ─────────────────────────────────────────────────────────
-
-/**
- * Populate `canonical.occurredAtUtc` from `canonical.occurredAt` when the
- * field is absent or null. Derives an unambiguous UTC ISO-8601 string via
- * `new Date(v).toISOString()`, which handles all date/time formats emitted by
- * the generator suite (iso_datetime_z, iso_date, sql, us_slash, iso_offset).
- * A direct numeric epoch (number) is also accepted. If the value cannot be
- * parsed to a finite epoch, `occurredAtUtc` is left unchanged.
- *
- * Runs for every successfully-decoded record before any downstream node
- * (ProjectQuadsNode, enrich-chain, ReifyStage) consumes the canonical record.
- */
-class OccurredAtUtc {
-  static set(canonical: Record<string, unknown>): void {
-    const existing = canonical['occurredAtUtc'];
-    if (typeof existing === 'string' && existing.length > 0) {
-      return;
-    }
-
-    const v = canonical['occurredAt'];
-    let epochMs: number | null = null;
-
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      epochMs = v;
-    } else if (typeof v === 'string' && v.length > 0) {
-      const ms = new Date(v).getTime();
-      if (Number.isFinite(ms)) {
-        epochMs = ms;
-      }
-    }
-
-    if (epochMs !== null) {
-      canonical['occurredAtUtc'] = new Date(epochMs).toISOString();
-    }
-  }
-}
 
 // ── Node ──────────────────────────────────────────────────────────────────────
 
@@ -187,7 +148,6 @@ export class DecodeEdgeGuardNode extends MonadicNode<NormalizeFlowState, Output>
       }
 
       state.canonicalRecord = record;
-      OccurredAtUtc.set(state.canonicalRecord);
       state.canonicalRecord['sourceFileId'] = state.fileId;
       state.canonicalRecord['sourceRowNumber'] = state.rowIndex;
       okItems.push(item);

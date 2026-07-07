@@ -6,95 +6,8 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
-
-// ── Private helper classes ───────────────────────────────────────────────────
-
-class Amount {
-  static parse(s: number | string | null | undefined): number | null {
-    if (s === undefined || s === null || s === '') {
-      return null;
-    }
-    if (typeof s === 'number') {
-      return Number.isFinite(s) && s >= 0 ? s : null;
-    }
-    const n = Number(s.replace(/[$,\s]/g, ''));
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  }
-}
-
-class Status {
-  static normalize(s: string | undefined): string | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    const lower = s.toLowerCase();
-    if (lower === 'approved') {
-      return 'approved';
-    }
-    if (lower === 'rejected' || lower === 'declined') {
-      return 'rejected';
-    }
-    if (lower === 'pending') {
-      return 'pending';
-    }
-    return 'unknown';
-  }
-}
-
-class Timestamp {
-  static parse(s: string | null | undefined): string | null {
-    if (s === undefined || s === null || s === '') {
-      return null;
-    }
-    let d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      return d.toISOString();
-    }
-    const withT = s.replace(' ', 'T');
-    d = new Date(withT);
-    if (!Number.isNaN(d.getTime())) {
-      return d.toISOString();
-    }
-    const parts = s.split('/');
-    if (parts.length === 3) {
-      const [mm, dd, yyyy] = parts;
-      if (mm !== undefined && dd !== undefined && yyyy !== undefined) {
-        d = new Date(`${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`);
-        if (!Number.isNaN(d.getTime())) {
-          return d.toISOString();
-        }
-      }
-    }
-    return null;
-  }
-
-  /** Parse a timestamp string and return epoch milliseconds, or null on failure. */
-  static parseMs(s: string | undefined): number | null {
-    const iso = Timestamp.parse(s);
-    if (iso === null) {
-      return null;
-    }
-    const ms = new Date(iso).getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-}
-
-const orNull = (s: string | null | undefined): string | null => {
-  if (s === undefined || s === null || s === '') {
-    return null;
-  }
-  return s;
-};
-
-class Coord {
-  /** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
-  static parse(s: number | string | null | undefined): number | null {
-    if (s === undefined || s === null || s === '') { return null; }
-    const n = typeof s === 'number' ? s : Number(String(s).trim());
-    return Number.isFinite(n) ? n : null;
-  }
-}
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -131,6 +44,8 @@ const STATUS_ENCODE = new Map<string, string>([
   ['rejected', 'Rejected']
 ]);
 
+const field = CanonicalFieldParser.scalarNormalizers;
+
 // ── Detection schema ─────────────────────────────────────────────────────────
 
 const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
@@ -164,7 +79,7 @@ export namespace Adapter {
       const isClickRow = conversionDate === undefined || conversionDate === null || conversionDate === '';
 
       if (isClickRow) {
-        const occurredAt = Timestamp.parse(row['Click Date']);
+        const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Click Date']);
         if (occurredAt === null) {
           return { 'ok': false, 'reason': 'Everflow: Click Date is missing or unparseable for click row' };
         }
@@ -172,99 +87,99 @@ export namespace Adapter {
           'ok': true,
           'recordType': 'click_fact',
           'value': {
-            'affiliateId': orNull(row['Affiliate ID']),
+            'affiliateId': field.nullableString(row['Affiliate ID']),
             'approvedAt': null,
-            'campaignId': orNull(row['Sub1']),
-            'city': orNull(row['City']),
-            'clickId': orNull(row['Sub2']),
+            'campaignId': field.nullableString(row['Sub1']),
+            'city': field.nullableString(row['City']),
+            'clickId': field.nullableString(row['Sub2']),
             'conversionId': null,
-            'country': orNull(row['Country']),
-            'currency': orNull(row['Currency']),
-            'device': orNull(row['Device']),
+            'country': field.nullableString(row['Country']),
+            'currency': field.nullableString(row['Currency']),
+            'device': field.nullableString(row['Device']),
             'eventName': null,
             'fbclid': null,
             'gclid': null,
-            'ip': orNull(row['IP']),
-            'latitude': Coord.parse(row['Latitude']),
+            'ip': field.nullableString(row['IP']),
+            'latitude': field.coord(row['Latitude']),
             'leadId': null,
             'localHour': null,
             'localWeekday': null,
-            'longitude': Coord.parse(row['Longitude']),
+            'longitude': field.coord(row['Longitude']),
             'margin': null,
             'msclkid': null,
             'occurredAt': occurredAt,
-            'occurredAtUtc': null,
-            'offerId': orNull(row['Offer ID']),
+            'occurredAtUtc': occurredAt,
+            'offerId': field.nullableString(row['Offer ID']),
             'payout': null,
             'platform': 'everflow',
-            'postalCode': orNull(row['Zip']),
+            'postalCode': field.nullableString(row['Zip']),
             'recordType': 'click_fact',
-            'region': orNull(row['Region (State)']),
+            'region': field.nullableString(row['Region (State)']),
             'rejectedAt': null,
             'revenue': null,
             'sourceFileId': null,
             'sourceRowNumber': null,
             'sourceSystem': null,
             'status': null,
-            'subid': orNull(row['Sub3']),
+            'subid': field.nullableString(row['Sub3']),
             'timezone': null,
-            'transactionId': orNull(row['Transaction ID']),
+            'transactionId': field.nullableString(row['Transaction ID']),
             'ttclid': null
           }
         };
       }
 
       // postback_fact path
-      const occurredAt = Timestamp.parse(conversionDate);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(conversionDate);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Everflow: Conversion Date is missing or unparseable' };
       }
-      const payout = Amount.parse(row['Payout']);
+      const payout = field.amount(row['Payout']);
       if (payout === null) {
         return { 'ok': false, 'reason': 'Everflow: Payout is missing or unparseable' };
       }
-      const approvedAt = Timestamp.parse(row['Approval Date']);
+      const approvedAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Approval Date']);
       return {
         'ok': true,
         'recordType': 'postback_fact',
         'value': {
-          'affiliateId': orNull(row['Affiliate ID']),
+          'affiliateId': field.nullableString(row['Affiliate ID']),
           'approvedAt': approvedAt,
-          'campaignId': orNull(row['Sub1']),
-          'city': orNull(row['City']),
-          'clickId': orNull(row['Sub2']),
-          'conversionId': orNull(row['Conversion ID']),
-          'country': orNull(row['Country']),
-          'currency': orNull(row['Currency']),
-          'device': orNull(row['Device']),
+          'campaignId': field.nullableString(row['Sub1']),
+          'city': field.nullableString(row['City']),
+          'clickId': field.nullableString(row['Sub2']),
+          'conversionId': field.nullableString(row['Conversion ID']),
+          'country': field.nullableString(row['Country']),
+          'currency': field.nullableString(row['Currency']),
+          'device': field.nullableString(row['Device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': orNull(row['IP']),
-          'latitude': Coord.parse(row['Latitude']),
+          'ip': field.nullableString(row['IP']),
+          'latitude': field.coord(row['Latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': Coord.parse(row['Longitude']),
+          'longitude': field.coord(row['Longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
-          'offerId': orNull(row['Offer ID']),
+          'occurredAtUtc': occurredAt,
+          'offerId': field.nullableString(row['Offer ID']),
           'payout': payout,
           'platform': 'everflow',
-          'postalCode': orNull(row['Zip']),
+          'postalCode': field.nullableString(row['Zip']),
           'recordType': 'postback_fact',
-          'region': orNull(row['Region (State)']),
+          'region': field.nullableString(row['Region (State)']),
           'rejectedAt': null,
-          'revenue': Amount.parse(row['Revenue']),
+          'revenue': field.amount(row['Revenue']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,
-          'status': Status.normalize(row['Status']),
-          'subid': orNull(row['Sub3']),
+          'status': field.status(row['Status']),
+          'subid': field.nullableString(row['Sub3']),
           'timezone': null,
-          'transactionId': orNull(row['Transaction ID']),
+          'transactionId': field.nullableString(row['Transaction ID']),
           'ttclid': null
         }
       };

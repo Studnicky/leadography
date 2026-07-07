@@ -136,6 +136,10 @@ function reliefHueRotateDeg(palette: PaletteArtifactType['rgba'] | null): number
 function ensureReliefLayer(map: Map): void {
   if (map.getLayer(RELIEF_LAYER_ID) !== undefined) { return; }
   if (map.getSource(RELIEF_SOURCE_ID) === undefined) { return; }
+  const style = map.getStyle();
+  const anchor = style?.layers.find((layer) => {
+    return layer.id !== 'background' && layer.id !== RELIEF_LAYER_ID;
+  })?.id ?? undefined;
   map.addLayer(
     {
       'id': RELIEF_LAYER_ID,
@@ -148,7 +152,7 @@ function ensureReliefLayer(map: Map): void {
       'source': RELIEF_SOURCE_ID,
       'type': 'raster'
     },
-    'park'
+    anchor
   );
 }
 

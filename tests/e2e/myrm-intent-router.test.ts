@@ -82,12 +82,41 @@ function makeQueryClientStub(opts?: {
       };
       return Promise.resolve(result);
     },
+    'myrmIntent': (args: Omit<Protocol.MyrmIntentQueryMsgType, 'queryId' | 'type'>): Promise<Protocol.MyrmIntentResultMsgType> => {
+      const capabilityNames = capabilityNamesForQuestion(args.queryText);
+      return Promise.resolve({
+        'capabilityNames': capabilityNames,
+        'hits': capabilityNames.map((capabilityName, index) => {
+          return { 'capabilityName': capabilityName, 'cosineScore': 1 - index * 0.01, 'score': 1 - index * 0.01 };
+        }),
+        'indexHash': 'test-index',
+        'method': 'vector',
+        'queryId': 'q-intent',
+        'type': 'myrm:intent:result'
+      });
+    },
     'semantic': (): Promise<Protocol.SemanticResultMsgType> => {
       const result: Protocol.SemanticResultMsgType = { 'hits': [...(opts?.semanticHits ?? [])], 'queryId': 'q-semantic', 'type': 'semantic:result' };
       return Promise.resolve(result);
     }
   };
   return stub as unknown as WorkerQueryClient;
+}
+
+function capabilityNamesForQuestion(question: string): string[] {
+  const q = question.toLowerCase();
+  if (q.includes('best campaign')) { return ['show-best-pocket']; }
+  if (q.includes('worst campaign')) { return ['show-worst-pocket']; }
+  if (q.includes('anomal')) { return ['list-anomalies']; }
+  if (q.includes('data quality')) { return ['explain-bad-data']; }
+  if (q.includes('missing data gaps')) { return ['show-data-gap-playbook']; }
+  if (q.includes('how many leads')) { return ['show-lead-total']; }
+  if (q.includes('source') && q.includes('best')) { return ['show-best-source']; }
+  if (q.includes('holdout')) { return ['run-holdout-experiment']; }
+  if (q.includes('creative')) { return ['run-creative-experiment']; }
+  if (q.includes('landing')) { return ['run-landing-experiment']; }
+  if (q.includes('black') && q.includes('red')) { return ['set-theme']; }
+  return [];
 }
 
 const ANOMALIES: readonly Anomaly.Type[] = [
@@ -238,22 +267,14 @@ describe('MyrmIntentRouter — deterministic business-question routing (no LLM)'
     for (const result of [holdout, creative, landing]) {
       const panelEvent = result.events[2];
       assert.equal(panelEvent?.type, 'SET_BOTTOM_TAB');
-      if (panelEvent?.type === 'SET_BOTTOM_TAB') { assert.equal(panelEvent.tab, 'experiments'); }
+      if (panelEvent?.type === 'SET_BOTTOM_TAB') { assert.equal(panelEvent.tab, 'enrichments'); }
     }
   });
 
-  it('direct theme color words route to SET_THEME without fallback backend caveat copy', async () => {
+  it('direct theme color words require a backend-authored command because embedder-only routing does not fabricate args', async () => {
     const { answer, events } = await ask('I want a black and red theme', makeQueryClientStub());
-    assert.match(answer, /applied a dark palette/);
-    assert.doesNotMatch(answer, /Configure an LLM backend/);
-    assert.doesNotMatch(answer, /bigger brain/);
-    assert.deepEqual(events.map(e => { return e.type; }), ['SET_THEME']);
-    const themeEvent = events[0];
-    assert.equal(themeEvent?.type, 'SET_THEME');
-    if (themeEvent?.type === 'SET_THEME') {
-      assert.equal(themeEvent.mode, 'dark');
-      assert.deepEqual(themeEvent.seeds, ['#000000', '#DB5C5C']);
-    }
+    assert.match(answer, /Configure an LLM backend/);
+    assert.deepEqual(events, []);
   });
 
   it('an empty question defaults to the top-scoring pocket', async () => {

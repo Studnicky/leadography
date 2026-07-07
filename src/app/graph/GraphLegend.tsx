@@ -45,6 +45,8 @@ type LegendTabType = 'tiers' | 'types';
 
 const _legendTabStore = new PersistedStore<LegendTabType>(StorageKeys.GRAPH_LEGEND_ACTIVE_TAB);
 
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 // Same corner and offset as MapLegend's toggle — one legend family across
 // both canvases.
 const LEGEND_TOGGLE_TOP_PX = 12;
@@ -151,16 +153,14 @@ export function GraphLegend({ palette = null, tierSelection = DEFAULT_TIER_SELEC
   const [activeTab, setActiveTab] = useState<LegendTabType>(() => { return _legendTabStore.get() ?? 'tiers'; });
   const toggleRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  // Starts unclamped — the initial render path stays free of `window`
-  // references (only the layout effect below touches it, which never runs
-  // under static/server rendering); the layout effect measures and applies
-  // the real clamp once mounted in a browser.
+  // Starts unclamped; browser layout measurement applies the real clamp after
+  // mount while static/server renders stay free of `window` references.
   const [panelMaxHeightPx, setPanelMaxHeightPx] = useState<number | null>(null);
 
   // Same viewport-aware clamp as MapLegend: the panel opens downward from a
   // top-anchored toggle, so its available height must be measured from the
   // toggle's actual on-screen position rather than a fixed vh unit.
-  useLayoutEffect(() => {
+  useBrowserLayoutEffect(() => {
     if (toggleRef.current === null) {
       return undefined;
     }

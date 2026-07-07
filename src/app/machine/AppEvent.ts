@@ -138,6 +138,7 @@ export type AppEventType =
   | { 'type': 'RECHECK_LLM_BACKENDS'; }
   // ── UI events ──────────────────────────────────────────────────────────────
   | { 'type': 'CLEAR_EXPERIMENT_PRESELECT'; }
+  | { 'section': 'filters'; 'type': 'FOCUS_LEFT_RAIL'; }
   | {
     'preselectPocketId'?: string;
     'tab': 'anomalies' | 'data-gaps' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';

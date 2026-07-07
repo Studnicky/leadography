@@ -66,8 +66,8 @@ const ACTION_POLICY: ActionPolicyProfile = {
   'SELECT_POCKET': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'SET_DRILLDOWN_DATE_RANGE': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'SET_GROUP_BY': { 'minPhase': 'reifying', 'requiresRecordData': true },
-  'SET_SHARED_FILTER': { 'minPhase': 'reifying', 'requiresRecordData': true },
-  'SET_TIER_FILTER': { 'minPhase': 'reifying', 'requiresRecordData': true }
+  'SET_SHARED_FILTER': { 'minPhase': 'idle' },
+  'SET_TIER_FILTER': { 'minPhase': 'idle' }
 };
 
 const PHASE_ACTION_UNLOCKS: Readonly<Record<StagePhaseType, readonly AppEventType['type'][]>> = (() => {

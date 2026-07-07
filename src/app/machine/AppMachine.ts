@@ -52,16 +52,17 @@ const DEFAULT_TABLE_VIEW: TableViewStateType = {
 // `RejectPanel` only ever renders the most recent 50 rejects — retaining far
 // more than that in state buys nothing and lets `rejects` grow unbounded
 // across a long, high-reject-rate ingest.
-const REJECTS_CAP = 500;
+const REJECTS_CAP = 1000;
 
 // Experiment history (F-PERF-11) — newest-first, retains the most recent
 // this-many runs across all analysis types combined.
-const EXPERIMENT_HISTORY_CAP = 20;
-const INSIGHT_HISTORY_CAP = 32;
-const PROFIT_ACTION_WORKFLOW_AUDIT_CAP = 250;
-const BUDGET_ACTIVATION_RUN_HISTORY_CAP = 20;
+const EXPERIMENT_HISTORY_CAP = 40;
+const INSIGHT_HISTORY_CAP = 64;
+const PROFIT_ACTION_WORKFLOW_AUDIT_CAP = 500;
+const BUDGET_ACTIVATION_RUN_HISTORY_CAP = 40;
 const DEFAULT_CONNECTOR_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 const PROFIT_ALERT_BATCH_LIMIT = 3;
+const TOAST_ACTIVE_CAP = 5;
 const PROFIT_ALERT_MIN_EXPECTED_IMPACT = 1000;
 const PROFIT_ALERT_CRITICAL_EXPECTED_IMPACT = 10000;
 
@@ -105,6 +106,10 @@ function markDrilldownInteracted(state: AppStateType): AppStateType['ui'] {
     : { ...state.ui, 'drilldownInteracted': true };
 }
 
+function enqueueToast(toasts: readonly ToastType[], toast: ToastType): ToastType[] {
+  return [...toasts, toast].slice(-TOAST_ACTIVE_CAP);
+}
+
 function visitBottomTab(state: AppStateType, tab: AppStateType['ui']['bottomTab']): AppStateType['ui'] {
   if (state.ui.bottomTab === tab && state.ui.visitedBottomTabs[tab] === true) {
     return state.ui;
@@ -114,6 +119,13 @@ function visitBottomTab(state: AppStateType, tab: AppStateType['ui']['bottomTab'
     'bottomTab': tab,
     'visitedBottomTabs': { ...state.ui.visitedBottomTabs, [tab]: true }
   };
+}
+
+function focusLeftRail(state: AppStateType, section: AppStateType['ui']['leftRailFocus']): AppStateType['ui'] {
+  if (state.ui.leftRailFocus === section) {
+    return state.ui;
+  }
+  return { ...state.ui, 'leftRailFocus': section };
 }
 
 function budgetActivationRunMessage(run: BudgetActivationRunType): string {
@@ -134,15 +146,16 @@ function firstDiscoveredDateProperty(state: AppStateType): string | null {
   const property = state.drilldownDiscovery?.availableProperties.find((candidate) => {
     return candidate.type === 'date' && candidate.bounds?.type === 'date';
   });
-  return property?.name ?? null;
+  return property?.name === 'occurredAt' ? 'occurredAtUtc' : property?.name ?? null;
 }
 
 function dateFilterProperty(state: AppStateType, requested: string | null): string | null {
   if (requested !== null) {
-    return requested;
+    return requested === 'occurredAt' ? 'occurredAtUtc' : requested;
   }
   const existing = state.drilldownConfig.filter?.find(isDateFilterRule);
-  return existing?.property ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : 'occurredAtUtc');
+  const existingProperty = existing?.property === 'occurredAt' ? 'occurredAtUtc' : existing?.property ?? null;
+  return existingProperty ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : 'occurredAtUtc');
 }
 
 function insightLabelFor(state: AppStateType, preset: string): string {
@@ -275,6 +288,7 @@ class InitialState {
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
       'loadedDateWindow': null,
+      'datasetGeneration': 0,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownCounters': null,
       'drilldownDiscovery': null,
@@ -341,7 +355,7 @@ class InitialState {
       'tripsPendingQueryId': null,
       'tripsPending': false,
       'tripsVisible': false,
-      'ui': { 'bottomTab': 'pockets', 'drilldownInteracted': false, 'visitedBottomTabs': { 'pockets': true } },
+      'ui': { 'bottomTab': 'pockets', 'drilldownInteracted': false, 'leftRailFocus': null, 'visitedBottomTabs': { 'pockets': true } },
       'variant': 'empty'
     };
   }
@@ -430,12 +444,12 @@ const REDUCERS: ReducerMapType = {
       })
       .sort(ProfitActions.compareExpectedImpactDesc)
       .slice(0, PROFIT_ALERT_BATCH_LIMIT);
-    const toasts = [...state.toasts];
     let toastSeq = state.toastSeq;
+    let toasts = state.toasts;
     for (const alertPocket of alertPockets) {
       const key = profitAlertKey(alertPocket);
       if (key !== null) { nextAlertKeys.add(key); }
-      toasts.push({
+      toasts = enqueueToast(toasts, {
         'id': toastSeq,
         'message': profitAlertMessage(alertPocket),
         'severity': profitAlertSeverity(alertPocket),
@@ -445,7 +459,15 @@ const REDUCERS: ReducerMapType = {
     }
     return {
       'effects': [],
-      'state': { ...state, 'pockets': nextPockets, 'profitAlertedActionKeys': nextAlertKeys, 'recordCount': recordCount, 'toasts': toasts, 'toastSeq': toastSeq }
+      'state': {
+        ...state,
+        'datasetGeneration': state.datasetGeneration + 1,
+        'pockets': nextPockets,
+        'profitAlertedActionKeys': nextAlertKeys,
+        'recordCount': recordCount,
+        'toasts': toasts,
+        'toastSeq': toastSeq
+      }
     };
   },
 
@@ -464,7 +486,7 @@ const REDUCERS: ReducerMapType = {
     };
     return {
       'effects': [],
-      'state': { ...state, 'anomalies': event.anomalies, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+      'state': { ...state, 'anomalies': event.anomalies, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 }
     };
   },
 
@@ -514,6 +536,7 @@ const REDUCERS: ReducerMapType = {
       'palette': state.palette,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
+      'datasetGeneration': state.datasetGeneration + 1,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'theme': state.theme,
       'thresholds': state.thresholds
@@ -752,7 +775,7 @@ const REDUCERS: ReducerMapType = {
         ...state,
         'connectorRefresh': connectorRefresh,
         'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'error', 'reifyProgress': null },
-        'toasts': [...state.toasts, toast],
+        'toasts': enqueueToast(state.toasts, toast),
         'toastSeq': state.toastSeq + 1
       }
     };
@@ -806,6 +829,7 @@ const REDUCERS: ReducerMapType = {
     'state': {
       ...state,
       'loadedDateWindow': mergeDateWindow(state.loadedDateWindow, event.dateWindow),
+      'datasetGeneration': state.datasetGeneration + 1,
       'stage': { ...state.stage, 'loadProgress': null, 'phase': 'reifying' }
     }
   };},
@@ -902,7 +926,7 @@ const REDUCERS: ReducerMapType = {
       };
       return {
         'effects': [],
-        'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+        'state': { ...state, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 }
       };
     }
     if (!BudgetActivationManifest.validate(request)) {
@@ -913,7 +937,7 @@ const REDUCERS: ReducerMapType = {
       };
       return {
         'effects': [],
-        'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+        'state': { ...state, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 }
       };
     }
     const toast: ToastType = {
@@ -926,7 +950,7 @@ const REDUCERS: ReducerMapType = {
       'state': {
         ...state,
         'budgetActivationQueue': [{ 'queuedAt': Date.now(), 'request': request }, ...state.budgetActivationQueue].slice(0, 100),
-        'toasts': [...state.toasts, toast],
+        'toasts': enqueueToast(state.toasts, toast),
         'toastSeq': state.toastSeq + 1
       }
     };
@@ -941,7 +965,7 @@ const REDUCERS: ReducerMapType = {
       };
       return {
         'effects': [],
-        'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 }
+        'state': { ...state, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 }
       };
     }
     const executedAt = Date.now();
@@ -1063,7 +1087,7 @@ const REDUCERS: ReducerMapType = {
         'budgetActivationRuns': [run, ...state.budgetActivationRuns].slice(0, BUDGET_ACTIVATION_RUN_HISTORY_CAP),
         'profitActionWorkflow': nextWorkflow,
         'profitActionWorkflowAudit': [...workflowAuditEntries, ...state.profitActionWorkflowAudit].slice(0, PROFIT_ACTION_WORKFLOW_AUDIT_CAP),
-        'toasts': [...state.toasts, toast],
+        'toasts': enqueueToast(state.toasts, toast),
         'toastSeq': state.toastSeq + 1
       }
     };
@@ -1308,6 +1332,11 @@ const REDUCERS: ReducerMapType = {
         : null,
       'ui': visitBottomTab(state, event.tab)
     }
+  };},
+
+  'FOCUS_LEFT_RAIL': (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'ui': focusLeftRail(state, event.section) }
   };},
 
   'CLEAR_EXPERIMENT_PRESELECT': (state) => {return {
@@ -1679,7 +1708,7 @@ export class AppMachine extends StateMachine<AppStateType, AppEventType, AppEffe
         'message': `Internal error processing '${event.type}' — see console`,
         'severity': 'critical'
       };
-      result = { 'effects': [], 'state': { ...state, 'toasts': [...state.toasts, toast], 'toastSeq': state.toastSeq + 1 } };
+      result = { 'effects': [], 'state': { ...state, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 } };
     }
     return {
       'effects': result.effects,

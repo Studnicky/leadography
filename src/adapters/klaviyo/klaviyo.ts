@@ -14,6 +14,7 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 const CONSENT_STATUS: Readonly<Record<string, string>> = {
@@ -33,55 +34,38 @@ const STATUS_CONSENT: Readonly<Record<string, string>> = {
 
 const COMPLAINT_REASONS = new Set<string>(['HARD_BOUNCE', 'SPAM_COMPLAINT']);
 
-// Module-internal field coercion helpers grouped by output type.
-const field = {
-  'bool': (value: string | undefined): boolean | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    const v = value.trim().toLowerCase();
-    if (v === 'true' || v === 'yes' || v === '1') { return true; }
-    if (v === 'false' || v === 'no' || v === '0') { return false; }
-    return null;
-  },
-  'flag': (value: unknown): string => {
-    if (value === true) { return 'true'; }
-    if (value === false) { return 'false'; }
-    return '';
-  },
-  'str': (value: string | undefined): string | null => {
-    if (value === undefined || value.trim() === '') { return null; }
-    return value.trim();
-  }
-};
+const field = CanonicalFieldParser.scalarNormalizers;
 
 export namespace Klaviyo {
 
   export const adapter: AdapterModule.Type = {
     'decode': ({ row }) => {
-      const email = field.str(row['Email']);
+      const email = field.trimmedString(row['Email']);
       if (email === null) {
         return { 'ok': false, 'reason': 'Klaviyo row missing Email' };
       }
-      const occurredAt = field.str(row['Last Open']) ?? field.str(row['Last Click']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.isoInstant(row['Last Open'])
+        ?? CanonicalFieldParser.timestampNormalizers.isoInstant(row['Last Click']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Klaviyo row missing usable timestamp (Last Open or Last Click)' };
       }
       const consentKey = row['Email Marketing Consent'] ?? '';
-      const suppressed = field.bool(row['Suppressed']);
-      const suppressionReason = field.str(row['Suppression Reason']);
+      const suppressed = field.commonBool(row['Suppressed']);
+      const suppressionReason = field.trimmedString(row['Suppression Reason']);
       return {
         'ok': true,
         'recordType': 'quality_fact',
         'value': {
           'campaignId': null,
-          'city': field.str(row['City']),
+          'city': field.trimmedString(row['City']),
           'clickId': null,
           'complaint': suppressionReason !== null && COMPLAINT_REASONS.has(suppressionReason),
-          'country': field.str(row['Country']),
+          'country': field.trimmedString(row['Country']),
           'email': email,
           'fbclid': null,
           'gclid': null,
           'latitude': null,
-          'leadId': field.str(row['Klaviyo ID']),
+          'leadId': field.trimmedString(row['Klaviyo ID']),
           'lifecycleStage': null,
           'localHour': null,
           'localWeekday': null,
@@ -89,14 +73,14 @@ export namespace Klaviyo {
           'msclkid': null,
           'notes': suppressionReason,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
-          'phone': field.str(row['Phone Number']),
+          'phone': field.trimmedString(row['Phone Number']),
           'platform': 'klaviyo',
-          'postalCode': field.str(row['Zip']),
+          'postalCode': field.trimmedString(row['Zip']),
           'recordType': 'quality_fact',
           'refundValue': null,
-          'region': field.str(row['Region']),
+          'region': field.trimmedString(row['Region']),
           'saleValue': null,
           'sourceFileId': null,
           'sourceRowNumber': null,
@@ -131,7 +115,7 @@ export namespace Klaviyo {
         'Klaviyo ID': String(r['leadId'] ?? ''),
         'Phone Number': String(r['phone'] ?? ''),
         'Region': String(r['region'] ?? ''),
-        'Suppressed': field.flag(r['unsubscribe']),
+        'Suppressed': field.truthFlag(r['unsubscribe']),
         'Suppression Reason': String(r['notes'] ?? ''),
         'Zip': String(r['postalCode'] ?? '')
       };

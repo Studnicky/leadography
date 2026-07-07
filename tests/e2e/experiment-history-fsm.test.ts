@@ -29,11 +29,21 @@ function experimentResult(analysis: Protocol.ExperimentAnalysisType, rowCount: n
   return { 'analysis': analysis, 'queryId': 'q1', 'rows': rows, 'type': 'EXPERIMENT_RESULT' };
 }
 
+function makeReadyState(machine: AppMachine): AppStateType {
+  const initial = machine.getInitialState();
+  return {
+    ...initial,
+    'recordCount': 1,
+    'stage': { ...initial.stage, 'phase': 'ready' },
+    'variant': 'ready'
+  };
+}
+
 // ── EXPERIMENT_RESULT — experimentHistory append ───────────────────────────────
 
 test('EXPERIMENT_RESULT appends a new entry to the front of an initially-empty experimentHistory', () => {
   const machine = new AppMachine();
-  const initial = machine.getInitialState();
+  const initial = makeReadyState(machine);
   assert.deepEqual(initial.experimentHistory, []);
 
   // F-U-8: EXPERIMENT_RESULT's staleness guard only accepts a result while
@@ -52,7 +62,7 @@ test('EXPERIMENT_RESULT appends a new entry to the front of an initially-empty e
 
 test('EXPERIMENT_RESULT keeps existing entries, newest run first', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   // Each run must go through RUN_EXPERIMENT first (F-U-8 staleness guard).
   ({ state } = machine.reduce(state, { 'analysis': 'holdout', 'params': {}, 'queryId': 'q1', 'type': 'RUN_EXPERIMENT' }));
@@ -68,7 +78,7 @@ test('EXPERIMENT_RESULT keeps existing entries, newest run first', () => {
 
 test('EXPERIMENT_RESULT still sets the single-latest experimentResult and clears experimentPending, unchanged from before', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
   ({ state } = machine.reduce(state, { 'analysis': 'holdout', 'params': {}, 'queryId': 'q1', 'type': 'RUN_EXPERIMENT' }));
   assert.equal(state.experimentPending, 'holdout');
 
@@ -78,24 +88,24 @@ test('EXPERIMENT_RESULT still sets the single-latest experimentResult and clears
   assert.deepEqual(state.experimentResult, { 'analysis': 'holdout', 'rows': [{ 'pocketId': 'geo:test:0' }, { 'pocketId': 'geo:test:1' }] });
 });
 
-test('EXPERIMENT_RESULT caps experimentHistory at 20 entries, evicting the oldest', () => {
+test('EXPERIMENT_RESULT caps experimentHistory at 40 entries, evicting the oldest', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
-  for (let i = 0; i < 25; i += 1) {
+  for (let i = 0; i < 45; i += 1) {
     ({ state } = machine.reduce(state, { 'analysis': 'holdout', 'params': {}, 'queryId': 'q1', 'type': 'RUN_EXPERIMENT' }));
     ({ state } = machine.reduce(state, experimentResult('holdout', 1)));
   }
 
-  assert.equal(state.experimentHistory.length, 20, 'history must stay capped at 20 entries');
+  assert.equal(state.experimentHistory.length, 40, 'history must stay capped at 40 entries');
 });
 
-test('a 25th EXPERIMENT_RESULT run is retained (newest-first) while the oldest 5 are evicted', () => {
+test('a 45th EXPERIMENT_RESULT run is retained (newest-first) while the oldest 5 are evicted', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   const runs: string[] = [];
-  for (let i = 0; i < 25; i += 1) {
+  for (let i = 0; i < 45; i += 1) {
     const rows: Protocol.ExperimentRowType[] = [{ 'runIndex': i }];
     ({ state } = machine.reduce(state, { 'analysis': 'holdout', 'params': {}, 'queryId': 'q1', 'type': 'RUN_EXPERIMENT' }));
     ({ state } = machine.reduce(state, { 'analysis': 'holdout', 'queryId': 'q1', 'rows': rows, 'type': 'EXPERIMENT_RESULT' }));
@@ -103,9 +113,9 @@ test('a 25th EXPERIMENT_RESULT run is retained (newest-first) while the oldest 5
   }
 
   const retainedRunIndices = state.experimentHistory.map(e => e.rows[0]?.['runIndex']);
-  // Newest-first: the most recent run (24) is first, oldest retained is run 5.
-  assert.equal(retainedRunIndices[0], 24);
-  assert.equal(retainedRunIndices[19], 5);
+  // Newest-first: the most recent run (44) is first, oldest retained is run 5.
+  assert.equal(retainedRunIndices[0], 44);
+  assert.equal(retainedRunIndices[39], 5);
 });
 
 // ── SET_BOTTOM_TAB — experimentPreselectPocketId seam (F-S-2 step 2) ──────────
@@ -117,12 +127,12 @@ test('SET_BOTTOM_TAB with preselectPocketId sets experimentPreselectPocketId', (
 
   const { state } = machine.reduce(initial, {
     'preselectPocketId': 'geo:us:tx:dallas',
-    'tab': 'experiments',
+    'tab': 'enrichments',
     'type': 'SET_BOTTOM_TAB'
   });
 
   assert.equal(state.experimentPreselectPocketId, 'geo:us:tx:dallas');
-  assert.equal(state.ui.bottomTab, 'experiments');
+  assert.equal(state.ui.bottomTab, 'enrichments');
 });
 
 test('SET_BOTTOM_TAB without preselectPocketId clears any previously-set experimentPreselectPocketId', () => {
@@ -130,7 +140,7 @@ test('SET_BOTTOM_TAB without preselectPocketId clears any previously-set experim
   let state = machine.getInitialState();
   ({ state } = machine.reduce(state, {
     'preselectPocketId': 'geo:us:tx:dallas',
-    'tab': 'experiments',
+    'tab': 'enrichments',
     'type': 'SET_BOTTOM_TAB'
   }));
   assert.equal(state.experimentPreselectPocketId, 'geo:us:tx:dallas');
@@ -140,20 +150,20 @@ test('SET_BOTTOM_TAB without preselectPocketId clears any previously-set experim
   assert.equal(state.experimentPreselectPocketId, null, 'navigating away without a preselect must not leak a stale pocket into a later visit');
 });
 
-test('ExperimentsPanel can explicitly clear the preselect by re-dispatching SET_BOTTOM_TAB to experiments with no preselectPocketId', () => {
+test('Enrichments panel can explicitly clear the preselect by re-dispatching SET_BOTTOM_TAB to enrichments with no preselectPocketId', () => {
   const machine = new AppMachine();
   let state = machine.getInitialState();
   ({ state } = machine.reduce(state, {
     'preselectPocketId': 'geo:us:ca:los-angeles',
-    'tab': 'experiments',
+    'tab': 'enrichments',
     'type': 'SET_BOTTOM_TAB'
   }));
   assert.equal(state.experimentPreselectPocketId, 'geo:us:ca:los-angeles');
 
-  ({ state } = machine.reduce(state, { 'tab': 'experiments', 'type': 'SET_BOTTOM_TAB' }));
+  ({ state } = machine.reduce(state, { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }));
 
   assert.equal(state.experimentPreselectPocketId, null);
-  assert.equal(state.ui.bottomTab, 'experiments', 'clearing the preselect must not navigate away from Experiments');
+  assert.equal(state.ui.bottomTab, 'enrichments', 'clearing the preselect must not navigate away from Enrichments');
 });
 
 // ── AppStateType shape sanity ───────────────────────────────────────────────────

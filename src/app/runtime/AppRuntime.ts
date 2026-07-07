@@ -79,6 +79,12 @@ class WorkerMsgToEvent {
       }
       return { 'payload': payload, 'queryId': msg.queryId, 'type': 'DRILLDOWN_RESULT' };
     }
+    if (msg.type === 'graph:progress') {
+      return null;
+    }
+    if (msg.type === 'graph:result') {
+      return null;
+    }
     if (msg.type === 'query:error') {
       return { 'message': msg.message, 'projection': msg.projection, 'queryId': msg.queryId, 'type': 'QUERY_ERROR' };
     }
@@ -346,6 +352,10 @@ export class AppRuntime {
   subscribe(listener: (state: AppStateType) => void): () => void {
     const result = this._interpreter.subscribe(listener);
     return result;
+  }
+
+  onWorkerMessage(handler: (msg: Protocol.WorkerToUiMsgType) => void): () => void {
+    return this._worker.onMessage(handler);
   }
 
   getState(): AppStateType {

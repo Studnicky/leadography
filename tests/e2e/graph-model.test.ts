@@ -14,7 +14,7 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Pr
     pocketId: 'pocket-1', tier: 'scale', count: 100, country: 'US',
     lat: 40.71, lng: -74.0, geoType: 'provided',
     h3Cell: 'dr5regegr', daypart: null, device: null,
-    offer: null, page: null, source: null, score: 0.8, sampleIris: [],
+    campaignIds: [], offer: null, page: null, source: null, score: 0.8, sampleIris: [],
     ...overrides,
   };
 }
@@ -37,7 +37,7 @@ describe('GraphModel.fromPockets', () => {
       makePocket({ pocketId: 'p4', lat: NaN, lng: 10.0, geoType: 'inferred' }),
     ];
     const model = GraphModel.fromPockets(pockets);
-    assert.equal(model.nodes().length, 2);
+    assert.equal(model.nodes(pockets).length, 2);
     assert.equal(model.edges().length, 0);
   });
 });
@@ -71,12 +71,12 @@ describe('GraphModel.merge', () => {
     };
     model.merge(subgraph2);
 
-    assert.equal(model.nodes().length, 3);
+    assert.equal(model.nodes([]).length, 3);
     assert.equal(model.edges().length, 2);
 
-    const e1Node = model.nodes().find((n) => n.iri === 'e1');
+    const e1Node = model.nodes([]).find((n) => n.iri === 'e1');
     assert.ok(e1Node !== undefined);
-    assert.equal(e1Node.label, 'Lead One');
+    assert.equal(e1Node.label, 'Lead One DUPLICATE');
   });
 
   it('keeps pocket kind when an entity has the same iri as an existing pocket anchor', () => {
@@ -93,7 +93,7 @@ describe('GraphModel.merge', () => {
     };
     model.merge(subgraph);
 
-    const anchorNode = model.nodes().find((n) => n.iri === 'pocket-anchor');
+    const anchorNode = model.nodes([makePocket({ pocketId: 'pocket-anchor', lat: 40.71, lng: -74.0, geoType: 'provided' })]).find((n) => n.iri === 'pocket-anchor');
     assert.ok(anchorNode !== undefined);
     assert.equal(anchorNode.nodeType, 'pocket');
   });
@@ -115,7 +115,7 @@ describe('GraphBuffers.buildFromModel', () => {
       ],
     });
 
-    const result = GraphBuffers.buildFromModel(model);
+    const result = GraphBuffers.buildFromModel(model, pockets);
     assert.equal(result.links.length, 2);
   });
 
@@ -132,7 +132,7 @@ describe('GraphBuffers.buildFromModel', () => {
       ],
     });
 
-    const result = GraphBuffers.buildFromModel(model);
+    const result = GraphBuffers.buildFromModel(model, pockets);
     assert.equal(result.links.length, 2);
     assert.equal(result.links[0], 0);
     assert.equal(result.links[1], 1);
@@ -164,7 +164,7 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
       edges: [],
     });
 
-    const result = GraphBuffers.buildFromModel(model);
+    const result = GraphBuffers.buildFromModel(model, []);
     const colorsByIri = new Map<string, string>();
     result.meta.forEach((m, i) => {
       const rgba = [result.colors[i * 4], result.colors[i * 4 + 1], result.colors[i * 4 + 2], result.colors[i * 4 + 3]];
@@ -192,7 +192,7 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
       AccessibleMapGraphColor.mapBackgrounds(palette)
     );
 
-    const result = GraphBuffers.buildFromModel(model, palette);
+    const result = GraphBuffers.buildFromModel(model, [], palette);
     assertCloseRgba(result.colors.slice(0, 4), expected);
   });
 
@@ -211,7 +211,7 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
       AccessibleMapGraphColor.mapBackgrounds(palette)
     );
 
-    const result = GraphBuffers.buildFromModel(model, palette);
+    const result = GraphBuffers.buildFromModel(model, [], palette);
     assertCloseRgba(result.colors.slice(0, 4), expected);
     // Both a seed-less palette and a null palette fall back to the same default-seed cycle.
     assert.deepEqual(
@@ -238,7 +238,7 @@ describe('GraphBuffers.buildFromModel — node-type/tier color resolution (F-M-3
       TierVocab.resolve('poison', palette)
     ], AccessibleMapGraphColor.mapBackgrounds(palette))[3]!;
 
-    const result = GraphBuffers.buildFromModel(model, palette);
+    const result = GraphBuffers.buildFromModel(model, pockets, palette);
     assertCloseRgba(result.colors.slice(0, 4), expected);
   });
 

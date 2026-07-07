@@ -14,6 +14,7 @@ import { AccessibleMapGraphColor } from '../theme/AccessibleMapGraphColor.js';
 import { CountryGeoIndex } from './CountryGeoIndex.js';
 import { EarthHueRotateExtension } from './EarthHueRotateExtension.js';
 import { MapPaletteRoles } from './MapPaletteRoles.js';
+import { PocketGrouping } from './PocketGrouping.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
 // ── Layer data shapes (module-private) ────────────────────────────────────────
@@ -38,6 +39,8 @@ type TimelineCentroidDatumType = {
   'centroid': Protocol.TimelineCentroidType;
   'tMs': number;
 };
+
+const EMPTY_DYNAMIC_LAYERS: Layer[] = [];
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -89,6 +92,8 @@ const GEOHASH_LOD_FINE_RADIUS_METERS_PER_LOG = 4_000;
 const GEOHASH_LOD_FINE_MIN_PIXELS = 4;
 const GEOHASH_LOD_FINE_MAX_PIXELS = 36;
 const GEOHASH_LOD_LABEL_SIZE_PX = 12;
+const HEATMAP_3D_COARSEN_THRESHOLD = 1_500;
+const HEATMAP_3D_COARSEN_PRECISION = 2;
 
 // Record-level LOD tier (F-map-lod-1) — individual record points render smaller
 // than pocket-aggregate nodes so the two tiers are visually distinct even when
@@ -208,6 +213,8 @@ export class LeadoLayerFactory {
     /** Legend "Encodings" tab toggle state (F-M-legend-2) — gates arcs/heatmap independently of whether their underlying data is present. */
     'layerVisibility': MapLayerVisibilityType;
     'palette': PaletteArtifactType['rgba'] | null;
+    /** Raw, ungrouped pocket data for heatmap density. */
+    'heatmapPockets': PocketType[];
     /**
      * pocketId → pocket lookup for arc endpoint resolution. Real (non-synthetic)
      * pockets only, already narrowed by the caller's tier/daypart filters —
@@ -224,7 +231,7 @@ export class LeadoLayerFactory {
       ? LeadoLayerFactory.basemap(args.countryMesh, pal)
       : [];
     if (args.layerVisibility.heatmap) {
-      layers.push(...LeadoLayerFactory.heatmap(args.pockets, pal));
+      layers.push(...LeadoLayerFactory.heatmap(args.heatmapPockets, pal, args.renderBasemap));
     }
     if (args.layerVisibility.arcs) {
       layers.push(LeadoLayerFactory.arcs(args.associations, args.pocketLookup, pal));
@@ -261,7 +268,7 @@ export class LeadoLayerFactory {
     if (args.tripsVisible && args.tripsData.length > 0) {
       layers.push(LeadoLayerFactory.trips(args.tripsData, args.currentTime, pal));
     }
-    return layers;
+    return layers.length === 0 ? EMPTY_DYNAMIC_LAYERS : layers;
   }
 
   static trips(tripsData: TripDatumType[], currentTime: number, palette: PaletteArtifactType['rgba'] | null): Layer {
@@ -427,7 +434,8 @@ export class LeadoLayerFactory {
    */
   private static heatmap(
     pockets: PocketType[],
-    palette: PaletteArtifactType['rgba'] | null
+    palette: PaletteArtifactType['rgba'] | null,
+    is3D: boolean
   ): Layer[] {
     if (pockets.length === 0) { return []; }
     const scale0 = rgbOf(palette?.['heat-scale-0'] ?? FALLBACK_TIER.scale);
@@ -438,11 +446,19 @@ export class LeadoLayerFactory {
     const poison2 = rgbOf(palette?.['heat-poison-2'] ?? FALLBACK_TIER.poison);
     const scalePockets = pockets.filter((p) => { return p.tier !== 'poison'; });
     const poisonPockets = pockets.filter((p) => { return p.tier === 'poison'; });
+    const coarsen = (source: PocketType[]): PocketType[] => {
+      if (!is3D || source.length < HEATMAP_3D_COARSEN_THRESHOLD) {
+        return source;
+      }
+      return PocketGrouping.group(source, HEATMAP_3D_COARSEN_PRECISION);
+    };
     const layers: Layer[] = [];
-    if (scalePockets.length > 0) {
+    const scaledHeatmapPockets = coarsen(scalePockets);
+    const poisonedHeatmapPockets = coarsen(poisonPockets);
+    if (scaledHeatmapPockets.length > 0) {
       layers.push(new HeatmapLayer<PocketType>({
         'colorRange': [[...scale0, 0], [...scale1, 128], [...scale2, 210]],
-        'data': scalePockets,
+        'data': scaledHeatmapPockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
         'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
           return result; },
@@ -450,10 +466,10 @@ export class LeadoLayerFactory {
         'radiusPixels': 40
       }));
     }
-    if (poisonPockets.length > 0) {
+    if (poisonedHeatmapPockets.length > 0) {
       layers.push(new HeatmapLayer<PocketType>({
         'colorRange': [[...poison0, 0], [...poison1, 128], [...poison2, 210]],
-        'data': poisonPockets,
+        'data': poisonedHeatmapPockets,
         'getPosition': (d: PocketType) => { return [d.lng, d.lat]; },
         'getWeight': (d: PocketType) => { const result = Math.log1p(d.count);
           return result; },

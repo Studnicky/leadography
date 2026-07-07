@@ -27,6 +27,8 @@ const SAMPLE_ROWS = 20;
 
 type FormatType = 'csv' | 'json' | 'ndjson';
 
+type RowParserType = (text: string, maxRows: number) => Record<string, unknown>[];
+
 function sniffFormat(text: string): FormatType {
   const first = text.trimStart()[0];
   if (first === '[') {
@@ -139,6 +141,12 @@ class JsonRows {
   }
 }
 
+const FORMAT_ROW_PARSERS: ReadonlyMap<FormatType, RowParserType> = new Map<FormatType, RowParserType>([
+  ['csv', CsvRows.parse],
+  ['json', JsonRows.parse],
+  ['ndjson', NdjsonRows.parse]
+]);
+
 // ── Public namespace ──────────────────────────────────────────────────────────
 
 export namespace SampleDetect {
@@ -180,16 +188,13 @@ export namespace SampleDetect {
       return { 'confidence': 0, 'model': 'unknown', 'recordType': 'unknown' };
     }
 
-    // Parse sample rows based on detected format.
+    // Parse sample rows based on detected format through a direct dispatch map.
     const format = sniffFormat(text);
-    let rows: Record<string, unknown>[];
-    if (format === 'csv') {
-      rows = CsvRows.parse(text, maxRows);
-    } else if (format === 'ndjson') {
-      rows = NdjsonRows.parse(text, maxRows);
-    } else {
-      rows = JsonRows.parse(text, maxRows);
+    const parser = FORMAT_ROW_PARSERS.get(format);
+    if (parser === undefined) {
+      return { 'confidence': 0, 'model': 'unknown', 'recordType': 'unknown' };
     }
+    const rows = parser(text, maxRows);
 
     if (rows.length === 0) {
       return { 'confidence': 0, 'model': 'unknown', 'recordType': 'unknown' };

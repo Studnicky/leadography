@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
 import { useQueryClient } from '../react/useQueryClient.js';
 import { DrilldownScope } from './DrilldownScope.js';
 
@@ -19,11 +20,14 @@ type ResultType = {
 
 export function useDrilldownWindowedCells(
   drilldownConfig: DrillDownConfig.Type,
-  debounceMs: number
+  debounceMs: number,
+  renderContext: Protocol.MapRenderContextType | null,
+  pocketIds: readonly string[]
 ): ResultType {
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
+  const requestSeqRef = useRef(0);
   const activeDateWindow = useMemo(
     () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
     [drilldownConfig]
@@ -31,7 +35,12 @@ export function useDrilldownWindowedCells(
   const [densities, setDensities] = useState<readonly Protocol.WindowedPocketDensityType[] | null>(null);
 
   useEffect(() => {
-    if (activeDateWindow.property === null || activeDateWindow.start === null || activeDateWindow.end === null) {
+    if (
+      renderContext === null ||
+      activeDateWindow.property === null ||
+      activeDateWindow.start === null ||
+      activeDateWindow.end === null
+    ) {
       setDensities(null);
       return undefined;
     }
@@ -39,9 +48,13 @@ export function useDrilldownWindowedCells(
     const start = activeDateWindow.start;
     const end = activeDateWindow.end;
     const property = activeDateWindow.property;
+    const context = MapRenderContext.queryContextOf(renderContext, requestSeqRef.current + 1);
     const timer = setTimeout(() => {
+      requestSeqRef.current = context.requestSeq;
       queryClientRef.current.windowedPockets({
+        'context': context,
         'end': end,
+        'pocketIds': pocketIds,
         'property': property,
         'start': start
       })
@@ -56,7 +69,7 @@ export function useDrilldownWindowedCells(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeDateWindow.end, activeDateWindow.start, activeDateWindow.property, debounceMs]);
+  }, [activeDateWindow.end, activeDateWindow.start, activeDateWindow.property, debounceMs, pocketIds, renderContext]);
 
   const cellIds = useMemo(() => {
     if (densities === null) {

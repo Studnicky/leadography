@@ -3,6 +3,7 @@ import type React from 'react';
 import { useMemo } from 'react';
 
 import type { ModelPointMetaType } from '../../interfaces/ModelPointMetaType.js';
+import type { Protocol } from '../worker/protocol.js';
 import type { GraphModel } from './GraphModel.js';
 
 import { Button } from '../ui/button.js';
@@ -15,6 +16,7 @@ const MAX_EDGES = 10;
 type GraphInspectorProps = {
   'model': GraphModel;
   'node': ModelPointMetaType;
+  'pockets': readonly Protocol.GeoSegmentMetricsType[];
   'onClose': () => void;
 };
 
@@ -22,7 +24,7 @@ const PANEL_BACKGROUND_STYLE: React.CSSProperties = {
   'background': 'color-mix(in srgb, var(--background) 90%, transparent)'
 };
 
-export function GraphInspector({ model, node, onClose }: GraphInspectorProps): React.JSX.Element {
+export function GraphInspector({ model, node, onClose, pockets }: GraphInspectorProps): React.JSX.Element {
   const typeLabel = node.nodeType === 'pocket'
     ? TierVocab.get(node.tier).label
     : OntologyPalette.get(node.class).label;
@@ -30,7 +32,7 @@ export function GraphInspector({ model, node, onClose }: GraphInspectorProps): R
   const { fullNodeProps, nodeIndex } = useMemo(() => {
     const map = new Map<string, string>();
     let props: Record<string, string | number | null> | undefined;
-    for (const n of model.nodes()) {
+    for (const n of model.nodes(pockets)) {
       map.set(n.iri, n.label);
       if (n.iri === node.iri && n.nodeType === 'entity') { props = n.properties; }
     }

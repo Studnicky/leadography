@@ -1,15 +1,15 @@
 # Project Compaction: leadography
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-06T17:27:53.722Z | SHA: a17e1ae | Source: src
+> Generated: 2026-07-07T03:42:07.922Z | SHA: 534f127 | Source: src
 ---
 
 ## Stats
 | Metric | Count |
 | --- | --- |
-| Files | 810 |
-| Functions | 4412 |
-| Types | 1479 |
-| Classes | 444 |
+| Files | 816 |
+| Functions | 4463 |
+| Types | 1481 |
+| Classes | 434 |
 
 ## Entry Points
 - src/alerts/index.ts
@@ -17,7 +17,7 @@
 - src/app/io/StreamDownload.ts
 - src/app/lib/SharedDataFilter.ts
 - src/app/main.tsx
-- src/app/map/HeatmapBaker.ts
+- src/app/map/BboxQuantizer.ts
 - src/app/map/LeadoMap.tsx
 - src/app/map/plottablePockets.ts
 - src/app/map/worldAtlas.d.ts
@@ -186,27 +186,36 @@
 
 ---
 
+## src/adapters/CanonicalFieldParser.ts
+
+### Imports
+(none)
+
+### Functions
+- static amount(raw: string | number | null | undefined): number | null
+- static status(raw: string | undefined): string | null
+- static timestamp(raw: string | null | undefined): string | null
+- static nullable(raw: string | undefined): string | null
+- static coord(raw: number | string | null | undefined): number | null
+
+### Types
+- class CanonicalFieldParser { 5 members }
+
+### Exports
+- export class CanonicalFieldParser
+
+---
+
 ## src/adapters/cake/adapter.ts
 
 ### Imports
 - ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
 - ../types/AdapterModule.js
 
 ### Functions
-- static parse(s: string | undefined): number | null
-- static normalize(s: string | undefined): string | null
-- static parse(s: string | undefined): string | null
-- static parseMs(s: string | undefined): number | null
-- <arrow>(s: string | undefined): string | null
-- static parse(v: number | string | null | undefined): number | null
 - <arrow>(input)
 - <arrow>(input)
-
-### Types
-- class Amount { 1 members }
-- class Status { 1 members }
-- class Timestamp { 2 members }
-- class Coord { 1 members }
 
 ### Exports
 - export variable Adapter
@@ -217,23 +226,12 @@
 
 ### Imports
 - ../../ontology/LeadographyIris.js
+- ../CanonicalFieldParser.js
 - ../types/AdapterModule.js
 
 ### Functions
-- static parse(s: number | string | null | undefined): number | null
-- static normalize(s: string | undefined): string | null
-- static parse(s: string | null | undefined): string | null
-- static parseMs(s: string | undefined): number | null
-- <arrow>(s: string | null | undefined): string | null
-- static parse(s: number | string | null | undefined): number | null
 - <arrow>(input)
 - <arrow>(input)
-
-### Types
-- class Amount { 1 members }
-- class Status { 1 members }
-- class Timestamp { 2 members }
-- class Coord { 1 members }
 
 ### Exports
 - export variable Adapter
@@ -250,4 +248,21 @@
 - <arrow>(input: { readonly 'raw': string | undefined }): number | null
 - <arrow>(input: { readonly 'raw': string | undefined }): string | null
 - <arrow>(input: { readonly 'raw': string | undefined }): string | null
-… [truncated: showing ~1999 of 121749 estimated tokens; raise --max-tokens to see more]
+- <arrow>(input: { readonly 'raw': string | undefined }): string | null
+- <arrow>(input: { readonly 'raw': string | undefined }): string | null
+- <arrow>(input)
+- <arrow>(input)
+
+### Exports
+- export variable Google
+
+---
+
+## src/adapters/highlevel/highlevel.ts
+
+### Imports
+- ../../ontology/LeadographyIris.js
+- ../types/AdapterModule.js
+
+### Functions
+… [truncated: showing ~1989 of 123241 estimated tokens; raise --max-tokens to see more]

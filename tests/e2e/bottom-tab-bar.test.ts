@@ -2,10 +2,9 @@
  * bottom-tab-bar.test.ts — pure logic behind BottomTabBar's tab group: the
  * readout-tab value set/ordering and the tab-value type guard.
  *
- * Drilldown sits next to Pockets because it is the primary derived readout for
- * the selected/all-data scope. Tuning is ordered last since it's a settings
- * surface rather than a result surface. Experiments is the app's one
- * action-producing tab, ordered just ahead of Tuning.
+ * Enrichments sits next to Pockets because it contains the assistant and
+ * experiment surfaces. Tuning is ordered last since it is a settings surface
+ * rather than a result surface.
  *
  * Run: npx tsx --test tests/e2e/bottom-tab-bar.test.ts
  */
@@ -15,9 +14,9 @@ import { test } from 'node:test';
 
 import { ReadoutTab } from '../../src/app/panels/ReadoutTab.js';
 
-test('ReadoutTab.ORDERED: exactly the bottom tabs, Drilldown and Experiments included', () => {
+test('ReadoutTab.ORDERED: exactly the bottom tabs in display order', () => {
   const values = ReadoutTab.ORDERED.map((tab) => {return tab.value;});
-  assert.deepEqual(values, ['pockets', 'drilldown', 'insights', 'rejects', 'data-gaps', 'anomalies', 'experiments', 'tuning']);
+  assert.deepEqual(values, ['pockets', 'enrichments', 'rejects', 'data-gaps', 'anomalies', 'tuning']);
 });
 
 test('ReadoutTab.ORDERED: no duplicate values or labels', () => {

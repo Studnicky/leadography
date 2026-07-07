@@ -54,15 +54,34 @@ function StageContent({ isLocked }: { 'isLocked': boolean }): React.JSX.Element 
   cameraCommandRef.current = cameraCommand;
   const stageControllerRef = useRef(stageController);
   stageControllerRef.current = stageController;
+  const pendingCameraCommandRef = useRef<typeof cameraCommand>(null);
 
   const nonce = cameraCommand?.nonce;
   useEffect(() => {
-    if (nonce === undefined) {return;}
-    const command = cameraCommandRef.current;
-    if (command === null) {return;}
-    const ctrl = stageControllerRef.current?.active();
-    if (ctrl === undefined || ctrl === null) {return;}
-    CAMERA_ACTIONS[command.action](ctrl);
+    pendingCameraCommandRef.current = cameraCommandRef.current;
+    if (nonce === undefined) { return; }
+    let cancelled = false;
+    let rafId = 0;
+    const flush = (): void => {
+      if (cancelled) { return; }
+      const command = pendingCameraCommandRef.current;
+      const ctrl = stageControllerRef.current?.active();
+      if (command === null || ctrl === null) {
+        rafId = requestAnimationFrame(flush);
+        return;
+      }
+      CAMERA_ACTIONS[command.action](ctrl);
+      if (pendingCameraCommandRef.current?.nonce === command.nonce) {
+        pendingCameraCommandRef.current = null;
+      }
+    };
+    rafId = requestAnimationFrame(flush);
+    return () => {
+      cancelled = true;
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+      }
+    };
   }, [nonce]);
 
   // Code-split (F-T-6 step 1): the deck.gl (map) and cosmos.gl (graph) stacks

@@ -17,59 +17,12 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Taboola {
 
-  const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-  const SQL_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
-  const VALID_CURRENCIES = new Set(['AUD', 'CAD', 'CHF', 'DKK', 'EUR', 'GBP', 'NOK', 'NZD', 'SEK', 'USD']);
-
-  const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const stripped = raw.replace(NUMERIC_STRIP_PATTERN, '');
-    if (stripped === '' || stripped === '-') {
-      return null;
-    }
-    const n = parseFloat(stripped);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const dateFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    const m = SQL_DATE_PATTERN.exec(t);
-    if (m !== null) {
-      const datePart = m[1];
-      if (datePart !== undefined) {
-        return `${datePart}T00:00:00.000Z`;
-      }
-    }
-    return null;
-  };
-
-  const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    return raw;
-  };
-
-  const currencyFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const upper = raw.trim().toUpperCase();
-    return VALID_CURRENCIES.has(upper) ? upper : null;
-  };
+  const field = CanonicalFieldParser.scalarNormalizers;
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['campaign',        LeadographyIris.campaignIdPred],
@@ -90,11 +43,11 @@ export namespace Taboola {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = dateFrom({ 'raw': row['date'] });
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.sqlDateTime(row['date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'date missing or unparseable' };
       }
-      const spend = numFrom({ 'raw': row['spent'] });
+      const spend = field.number(row['spent']);
       if (spend === null) {
         return { 'ok': false, 'reason': 'spent missing or unparseable' };
       }
@@ -107,17 +60,17 @@ export namespace Taboola {
           'adName': null,
           'adsetId': null,
           'adsetName': null,
-          'campaignId': strFrom({ 'raw': row['campaign'] }),
-          'campaignName': strFrom({ 'raw': row['campaign_name'] }),
+          'campaignId': field.nullableString(row['campaign']),
+          'campaignName': field.nullableString(row['campaign_name']),
           'city': null,
           'clickId': null,
-          'clicks': numFrom({ 'raw': row['clicks'] }),
-          'country': strFrom({ 'raw': row['country'] }),
-          'currency': currencyFrom({ 'raw': row['currency'] }),
-          'device': strFrom({ 'raw': row['platform'] }),
+          'clicks': field.number(row['clicks']),
+          'country': field.nullableString(row['country']),
+          'currency': field.isoCurrency(row['currency']),
+          'device': field.nullableString(row['platform']),
           'fbclid': null,
           'gclid': null,
-          'impressions': numFrom({ 'raw': row['impressions'] }),
+          'impressions': field.number(row['impressions']),
           'landingPageUrl': null,
           'latitude': null,
           'leadId': null,
@@ -126,15 +79,15 @@ export namespace Taboola {
           'longitude': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
-          'placement': strFrom({ 'raw': row['site'] }),
+          'placement': field.nullableString(row['site']),
           'platform': 'taboola',
           'postalCode': null,
-          'publisher': strFrom({ 'raw': row['site_name'] }),
+          'publisher': field.nullableString(row['site_name']),
           'recordType': 'spend_fact',
-          'region': strFrom({ 'raw': row['region'] }),
-          'reportedConversions': numFrom({ 'raw': row['cpa_conversions'] }),
+          'region': field.nullableString(row['region']),
+          'reportedConversions': field.number(row['cpa_conversions']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,

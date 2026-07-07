@@ -6,92 +6,8 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
-
-// ── Private helper classes ───────────────────────────────────────────────────
-
-class Amount {
-  static parse(s: string | undefined): number | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    const n = Number(s.replace(/[$,\s]/g, ''));
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  }
-}
-
-class Status {
-  static normalize(s: string | undefined): string | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    const lower = s.toLowerCase();
-    if (lower === 'approved') {
-      return 'approved';
-    }
-    if (lower === 'rejected' || lower === 'declined') {
-      return 'rejected';
-    }
-    if (lower === 'pending') {
-      return 'pending';
-    }
-    return 'unknown';
-  }
-}
-
-class Timestamp {
-  static parse(s: string | undefined): string | null {
-    if (s === undefined || s === '') {
-      return null;
-    }
-    let d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      return d.toISOString();
-    }
-    const withT = s.replace(' ', 'T');
-    d = new Date(withT);
-    if (!Number.isNaN(d.getTime())) {
-      return d.toISOString();
-    }
-    const parts = s.split('/');
-    if (parts.length === 3) {
-      const [mm, dd, yyyy] = parts;
-      if (mm !== undefined && dd !== undefined && yyyy !== undefined) {
-        d = new Date(`${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`);
-        if (!Number.isNaN(d.getTime())) {
-          return d.toISOString();
-        }
-      }
-    }
-    return null;
-  }
-
-  /** Parse a timestamp string and return epoch milliseconds, or null on failure. */
-  static parseMs(s: string | undefined): number | null {
-    const iso = Timestamp.parse(s);
-    if (iso === null) {
-      return null;
-    }
-    const ms = new Date(iso).getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-}
-
-const orNull = (s: string | undefined): string | null => {
-  if (s === undefined || s === '') {
-    return null;
-  }
-  return s;
-};
-
-class Coord {
-  /** Parse a WGS-84 coordinate (lat or lng); allows negative values. */
-  static parse(v: number | string | null | undefined): number | null {
-    if (v === undefined || v === null || v === '') { return null; }
-    const n = typeof v === 'number' ? v : Number(String(v).trim());
-    return Number.isFinite(n) ? n : null;
-  }
-}
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -125,6 +41,8 @@ const STATUS_ENCODE = new Map<string, string>([
   ['rejected', 'Rejected']
 ]);
 
+const field = CanonicalFieldParser.scalarNormalizers;
+
 // ── Detection schema ─────────────────────────────────────────────────────────
 
 const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
@@ -147,56 +65,56 @@ export namespace Adapter {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = Timestamp.parse(row['Conversion Date']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Conversion Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'CAKE: Conversion Date is missing or unparseable' };
       }
-      const payout = Amount.parse(row['Price Paid']);
+      const payout = field.amount(row['Price Paid']);
       if (payout === null) {
         return { 'ok': false, 'reason': 'CAKE: Price Paid is missing or unparseable' };
       }
-      const approvedAt = Timestamp.parse(row['Approval Date']);
+      const approvedAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Approval Date']);
       return {
         'ok': true,
         'recordType': 'postback_fact',
         'value': {
-          'affiliateId': orNull(row['Affiliate ID']),
+          'affiliateId': field.nullableString(row['Affiliate ID']),
           'approvedAt': approvedAt,
           'campaignId': null,
-          'city': orNull(row['City']),
-          'clickId': orNull(row['Request Session ID']),
-          'conversionId': orNull(row['Conversion ID']),
-          'country': orNull(row['Country']),
+          'city': field.nullableString(row['City']),
+          'clickId': field.nullableString(row['Request Session ID']),
+          'conversionId': field.nullableString(row['Conversion ID']),
+          'country': field.nullableString(row['Country']),
           'currency': null,
-          'device': orNull(row['Device']),
+          'device': field.nullableString(row['Device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': orNull(row['IP Address']),
-          'latitude': Coord.parse(row['Latitude']),
+          'ip': field.nullableString(row['IP Address']),
+          'latitude': field.coord(row['Latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': Coord.parse(row['Longitude']),
+          'longitude': field.coord(row['Longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
-          'offerId': orNull(row['Offer ID']),
+          'occurredAtUtc': occurredAt,
+          'offerId': field.nullableString(row['Offer ID']),
           'payout': payout,
           'platform': 'cake',
-          'postalCode': orNull(row['Zip']),
+          'postalCode': field.nullableString(row['Zip']),
           'recordType': 'postback_fact',
-          'region': orNull(row['Region (State)']),
+          'region': field.nullableString(row['Region (State)']),
           'rejectedAt': null,
-          'revenue': Amount.parse(row['Price Received']),
+          'revenue': field.amount(row['Price Received']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,
-          'status': Status.normalize(row['Conversion Status']),
-          'subid': orNull(row['Sub ID']),
+          'status': field.status(row['Conversion Status']),
+          'subid': field.nullableString(row['Sub ID']),
           'timezone': null,
-          'transactionId': orNull(row['Transaction ID']),
+          'transactionId': field.nullableString(row['Transaction ID']),
           'ttclid': null
         }
       };

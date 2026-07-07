@@ -206,7 +206,7 @@ test('Browser functional smoke — ingest, graph, Ask, Myrm commands, timeline, 
     navigationEvent
   ]);
   assert.equal(state.askStatus.status, 'ready', 'Ask semantic query resolves through the FSM');
-  assert.equal(state.ui.bottomTab, 'insights', 'Ask command opens the Insights tab');
+  assert.equal(state.ui.bottomTab, 'enrichments', 'Ask command opens the Enrichments tab');
 
   const commandEvents = [
     ...MyrmActions.toEvents('set-bottom-tab', { 'tab': 'pockets' }, () => { return null; }, () => { return 'browser-smoke-tab'; }, queryContext(state)),

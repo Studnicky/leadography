@@ -24,6 +24,7 @@ import type { DagServices } from '../../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
+import { CanonicalFieldParser } from '../../adapters/CanonicalFieldParser.js';
 import { Geohash } from '../../dimensions/geohash.js';
 import { ScoreContribution } from './ScoreContribution.js';
 
@@ -229,7 +230,7 @@ export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
     const rawRevenue = canonicalRecord['revenue'];
     const rawPayout = canonicalRecord['payout'];
     const rawApprovedAt = canonicalRecord['approvedAt'];
-    const rawOccurredAt = canonicalRecord['occurredAt'];
+    const rawOccurredAtUtc = canonicalRecord['occurredAtUtc'];
 
     // quality_fact and spend_fact monetary fields
     const rawSaleValue = canonicalRecord['saleValue'];
@@ -295,29 +296,13 @@ export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
     const unsubscribeDelta = isQualityFact && rawUnsubscribe === true ? 1 : 0;
     const complaintDelta = isQualityFact && rawComplaint === true ? 1 : 0;
 
-    // Approval latency: approvedAt is stored as an ISO-8601 string (from adapters) or,
-    // for safety, epoch ms (number). occurredAt may also be an ISO string or a number.
-    // Normalise both to epoch ms before subtracting so the comparison is unit-consistent
-    // without altering other consumers.
-    let occurredAtMs: number;
-    if (typeof rawOccurredAt === 'number') {
-      occurredAtMs = rawOccurredAt;
-    } else if (typeof rawOccurredAt === 'string' && rawOccurredAt.length > 0) {
-      occurredAtMs = new Date(rawOccurredAt).getTime();
-    } else {
-      occurredAtMs = NaN;
-    }
-    let approvedAtMs: number;
-    if (typeof rawApprovedAt === 'number') {
-      approvedAtMs = rawApprovedAt;
-    } else if (typeof rawApprovedAt === 'string' && rawApprovedAt.length > 0) {
-      approvedAtMs = new Date(rawApprovedAt).getTime();
-    } else {
-      approvedAtMs = NaN;
-    }
+    // Approval latency compares canonical UTC timestamps emitted by adapter
+    // decode. Raw vendor timestamps do not reach this stage.
+    const occurredAtMs = CanonicalFieldParser.epochMs(rawOccurredAtUtc);
+    const approvedAtMs = CanonicalFieldParser.epochMs(rawApprovedAt);
     const latencyMs = isPostbackFact
-      && Number.isFinite(approvedAtMs)
-      && Number.isFinite(occurredAtMs)
+      && occurredAtMs !== null
+      && approvedAtMs !== null
       ? approvedAtMs - occurredAtMs
       : -1;
     const approvalLatencyMsDelta = latencyMs >= 0 ? latencyMs : 0;

@@ -40,6 +40,7 @@ import type { DrillDownConfigType, GroupNodeType, GroupNodeValueType } from '../
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
+import type { AppStateType } from '../../src/app/machine/AppStateType.js';
 
 import { InstantiationError } from '@studnicky/json-tology';
 
@@ -54,6 +55,16 @@ import { DrilldownQuery } from '../../src/orchestration/DrilldownQuery.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+
+function makeReadyState(machine: AppMachine): AppStateType {
+  const initial = machine.getInitialState();
+  return {
+    ...initial,
+    'recordCount': 1,
+    'stage': { ...initial.stage, 'phase': 'ready' },
+    'variant': 'ready'
+  };
+}
 
 // ── Tree traversal helpers ────────────────────────────────────────────────────
 
@@ -926,7 +937,7 @@ describe('AppMachine — drilldown FSM event flow', () => {
 
   it('RUN_DRILLDOWN emits a sendWorker effect carrying queryVariant=drilldown and the scope', () => {
     const machine = new AppMachine();
-    const state0 = machine.getInitialState();
+    const state0 = makeReadyState(machine);
     const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': POCKET_ID };
 
     const { effects, state: state1 } = machine.reduce(state0, {
@@ -959,7 +970,7 @@ describe('AppMachine — drilldown FSM event flow', () => {
 
   it('DRILLDOWN_RESULT with non-null payload sets drilldownScope and drilldownTree', () => {
     const machine = new AppMachine();
-    const state0 = machine.getInitialState();
+    const state0 = makeReadyState(machine);
     const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': POCKET_ID };
 
     // F-S-10: DRILLDOWN_RESULT only applies when its queryId matches the most
@@ -1006,7 +1017,7 @@ describe('AppMachine — drilldown FSM event flow', () => {
 
   it('DRILLDOWN_RESULT with null payload leaves FSM state unchanged', () => {
     const machine = new AppMachine();
-    const state0 = machine.getInitialState();
+    const state0 = makeReadyState(machine);
     const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': POCKET_ID };
 
     const pending = machine.reduce(state0, {

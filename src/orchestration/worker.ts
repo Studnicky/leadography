@@ -336,18 +336,6 @@ type DetachedGraphStoreCacheType = {
   readonly 'promise': Promise<TieredGraphStore | null>;
 };
 
-type GraphHotQuadsCacheType = {
-  readonly 'generation': IngestGeneration;
-  readonly 'graphVersion': number;
-  readonly 'quads': readonly Quad[];
-};
-
-type GraphNQuadsCacheType = {
-  readonly 'generation': IngestGeneration;
-  readonly 'graphNQuads': string;
-  readonly 'graphVersion': number;
-};
-
 type DetachedSemanticSnapshotCacheType = {
   readonly 'generation': IngestGeneration;
   readonly 'semanticVersion': number;
@@ -399,28 +387,14 @@ type KeywordIndexJsonCacheType = {
   readonly 'semanticVersion': number;
 };
 
-type VecStoreSnapshotCacheType = {
-  readonly 'semanticVersion': number;
-  readonly 'vecSnapshot': VecStoreSnapshotType;
-};
-
-type VecSnapshotJsonCacheType = {
-  readonly 'semanticVersion': number;
-  readonly 'vecJson': string;
-};
-
 type GraphRuntimeStateType = {
   'detachedGraphStoreCache': DetachedGraphStoreCacheType | null;
-  'graphHotQuadsCache': GraphHotQuadsCacheType | null;
-  'graphNQuadsCache': GraphNQuadsCacheType | null;
   'version': number;
 };
 
 type SemanticRuntimeStateType = {
   'detachedSemanticSnapshotCache': DetachedSemanticSnapshotCacheType | null;
   'keywordIndexJsonCache': KeywordIndexJsonCacheType | null;
-  'vecSnapshotJsonCache': VecSnapshotJsonCacheType | null;
-  'vecStoreSnapshotCache': VecStoreSnapshotCacheType | null;
   'version': number;
 };
 
@@ -439,8 +413,6 @@ type SemanticRuntimeCommitSnapshotType = {
 function createEmptyGraphRuntimeState(): GraphRuntimeStateType {
   return {
     'detachedGraphStoreCache': null,
-    'graphHotQuadsCache': null,
-    'graphNQuadsCache': null,
     'version': 0
   };
 }
@@ -449,8 +421,6 @@ function createEmptySemanticRuntimeState(): SemanticRuntimeStateType {
   return {
     'detachedSemanticSnapshotCache': null,
     'keywordIndexJsonCache': null,
-    'vecSnapshotJsonCache': null,
-    'vecStoreSnapshotCache': null,
     'version': 0
   };
 }
@@ -595,63 +565,28 @@ function captureSemanticRuntimeCommitSnapshot(): SemanticRuntimeCommitSnapshotTy
 }
 
 function captureGraphHotQuads(): readonly Quad[] | null {
-  const generation = ingestGeneration;
-  const graphVersion = activeGraphRuntimeState.version;
-  const cached = activeGraphRuntimeState.graphHotQuadsCache;
-  if (
-    cached !== null
-    && cached.generation === generation
-    && cached.graphVersion === graphVersion
-  ) {
-    return cached.quads;
-  }
   const container = activeContainer;
   const liveStore = container?.graphStoreInstance() ?? null;
   if (liveStore === null) {
     return null;
   }
-  const quads = liveStore.snapshotHotQuads();
-  if (ingestGeneration === generation && activeGraphRuntimeState.version === graphVersion) {
-    activeGraphRuntimeState.graphHotQuadsCache = { 'generation': generation, 'graphVersion': graphVersion, 'quads': quads };
-  }
-  return quads;
+  return liveStore.snapshotHotQuads();
 }
 
 async function captureGraphNQuads(): Promise<string | null> {
   const generation = ingestGeneration;
   const graphVersion = activeGraphRuntimeState.version;
-  const cached = activeGraphRuntimeState.graphNQuadsCache;
-  if (
-    cached !== null
-    && cached.generation === generation
-    && cached.graphVersion === graphVersion
-  ) {
-    return cached.graphNQuads;
-  }
   const detachedSnapshotCache = activeGraphRuntimeState.detachedGraphStoreCache;
-  if (
-    detachedSnapshotCache !== null
+  const detachedSnapshot = detachedSnapshotCache !== null
     && detachedSnapshotCache.generation === generation
     && detachedSnapshotCache.graphVersion === graphVersion
-  ) {
-    const detachedSnapshot = await detachedSnapshotCache.promise;
-    if (detachedSnapshot !== null) {
-      const graphNQuads = await TieredGraphStore.serializeQuadsToNQuads(detachedSnapshot.snapshotHotQuads());
-      if (ingestGeneration === generation && activeGraphRuntimeState.version === graphVersion) {
-        activeGraphRuntimeState.graphNQuadsCache = { 'generation': generation, 'graphNQuads': graphNQuads, 'graphVersion': graphVersion };
-      }
-      return graphNQuads;
-    }
-  }
-  const hotQuads = captureGraphHotQuads();
-  if (hotQuads === null) {
+    ? await detachedSnapshotCache.promise
+    : null;
+  const quads = detachedSnapshot !== null ? detachedSnapshot.snapshotHotQuads() : captureGraphHotQuads();
+  if (quads === null) {
     return null;
   }
-  const graphNQuads = await TieredGraphStore.serializeQuadsToNQuads(hotQuads);
-  if (ingestGeneration === generation && activeGraphRuntimeState.version === graphVersion) {
-    activeGraphRuntimeState.graphNQuadsCache = { 'generation': generation, 'graphNQuads': graphNQuads, 'graphVersion': graphVersion };
-  }
-  return graphNQuads;
+  return await TieredGraphStore.serializeQuadsToNQuads(quads);
 }
 
 async function captureQueryStateSnapshot(): Promise<QueryStateSnapshotType> {
@@ -734,10 +669,7 @@ async function captureDetachedGraphStore(): Promise<TieredGraphStore | null> {
   const graphVersion = activeGraphRuntimeState.version;
   const promise = (async () => {
     const quads = captureGraphHotQuads();
-    if (quads === null) {
-      return null;
-    }
-    return await TieredGraphStore.fromSnapshotQuads(quads, logger);
+    return quads === null ? null : await TieredGraphStore.fromSnapshotQuads(quads, logger);
   })();
   activeGraphRuntimeState.detachedGraphStoreCache = {
     'generation': generation,
@@ -818,47 +750,30 @@ function scheduleLiveSemanticSync(
       return;
     }
     if (keywordDocs.length > 0) {
-      keywordIndex.addAll(keywordDocs);
+      KeywordIndex.upsertAll(keywordIndex, keywordDocs);
     }
   }, `semantic-sync-${semanticVersion}`);
 }
 
 async function captureVecStoreSnapshot(): Promise<VecStoreSnapshotType | null> {
-  const semanticVersion = activeSemanticRuntimeState.version;
-  const cached = activeSemanticRuntimeState.vecStoreSnapshotCache;
-  if (cached !== null && cached.semanticVersion === semanticVersion) {
-    return cached.vecSnapshot;
-  }
   const container = activeContainer;
   const liveVecStore = container?.vecStoreRuntimeInstance() ?? null;
   if (liveVecStore === null) {
     return null;
   }
   if (liveVecStore instanceof InMemoryVecStore) {
-    const vecSnapshot = liveVecStore.serialize();
-    if (activeSemanticRuntimeState.version === semanticVersion) {
-      activeSemanticRuntimeState.vecStoreSnapshotCache = { 'semanticVersion': semanticVersion, 'vecSnapshot': vecSnapshot };
-    }
-    return vecSnapshot;
+    return liveVecStore.serialize();
   }
   return await vectorMutationLock.run(async () => {
     if (liveVecStore instanceof SqliteVecStore) {
-      const vecSnapshot = await liveVecStore.serialize();
-      if (activeSemanticRuntimeState.version === semanticVersion) {
-        activeSemanticRuntimeState.vecStoreSnapshotCache = { 'semanticVersion': semanticVersion, 'vecSnapshot': vecSnapshot };
-      }
-      return vecSnapshot;
+      return await liveVecStore.serialize();
     }
     return null;
   });
 }
 
-async function captureVecSnapshotJson(): Promise<VecSnapshotJsonCacheType | null> {
+async function captureVecSnapshotJson(): Promise<{ readonly 'semanticVersion': number; readonly 'vecJson': string; } | null> {
   const semanticVersion = activeSemanticRuntimeState.version;
-  const cached = activeSemanticRuntimeState.vecSnapshotJsonCache;
-  if (cached !== null && cached.semanticVersion === semanticVersion) {
-    return cached;
-  }
   const detachedSnapshotCache = activeSemanticRuntimeState.detachedSemanticSnapshotCache;
   const detachedSnapshot = detachedSnapshotCache !== null
     && detachedSnapshotCache.generation === ingestGeneration
@@ -872,9 +787,6 @@ async function captureVecSnapshotJson(): Promise<VecSnapshotJsonCacheType | null
     return null;
   }
   const vecJson = JSON.stringify(vecSnapshot);
-  if (activeSemanticRuntimeState.version === semanticVersion) {
-    activeSemanticRuntimeState.vecSnapshotJsonCache = { 'semanticVersion': semanticVersion, 'vecJson': vecJson };
-  }
   return { 'semanticVersion': semanticVersion, 'vecJson': vecJson };
 }
 
@@ -912,7 +824,7 @@ async function appendToSemanticQuerySnapshot(
   keywordDocs: readonly { 'id': string; 'text': string }[]
 ): Promise<SemanticQuerySnapshotType> {
   if (keywordDocs.length > 0) {
-    snapshot.keywordIndex.addAll(keywordDocs);
+    KeywordIndex.upsertAll(snapshot.keywordIndex, keywordDocs);
   }
   if (items.length > 0) {
     await snapshot.vecStore.upsert(collection, items);
@@ -1366,7 +1278,7 @@ class AppendOnlyVectorPublisher {
     return this.#nextDetachedSnapshotPromise ?? captureDetachedSemanticSnapshot();
   }
 
-  async captureDetachedVecSnapshotJson(semanticVersion: number): Promise<VecSnapshotJsonCacheType | null> {
+  async captureDetachedVecSnapshotJson(semanticVersion: number): Promise<{ readonly 'semanticVersion': number; readonly 'vecJson': string; } | null> {
     const detachedSnapshot = await this.captureDetachedSemanticSnapshotPromise();
     if (detachedSnapshot === null) {
       return null;
@@ -1524,6 +1436,25 @@ function createKeywordIndexOptions(): {
     'idField': 'id',
     'storeFields': ['id', 'text']
   };
+}
+
+class KeywordIndex {
+  static upsertAll(
+    index: MiniSearch<{ 'id': string; 'text': string }>,
+    docs: readonly { 'id': string; 'text': string }[]
+  ): void {
+    const byId = new Map<string, { 'id': string; 'text': string }>();
+    for (const doc of docs) {
+      byId.set(doc.id, doc);
+    }
+    for (const doc of byId.values()) {
+      if (index.has(doc.id)) {
+        index.replace(doc);
+      } else {
+        index.add(doc);
+      }
+    }
+  }
 }
 
 /**
@@ -1784,8 +1715,6 @@ function bumpActiveSampleVersion(): void {
 function bumpActiveGraphVersion(): void {
   activeGraphRuntimeState.version += 1;
   activeGraphRuntimeState.detachedGraphStoreCache = null;
-  activeGraphRuntimeState.graphHotQuadsCache = null;
-  activeGraphRuntimeState.graphNQuadsCache = null;
 }
 
 function commitGraphRuntimeState(
@@ -1797,8 +1726,6 @@ function commitGraphRuntimeState(
     return null;
   }
   activeGraphRuntimeState.version += 1;
-  activeGraphRuntimeState.graphHotQuadsCache = null;
-  activeGraphRuntimeState.graphNQuadsCache = null;
   activeGraphRuntimeState.detachedGraphStoreCache = nextSnapshotPromise === null ? null : {
     'generation': snapshot.generation,
     'graphVersion': activeGraphRuntimeState.version,
@@ -1811,8 +1738,6 @@ function bumpActiveSemanticVersion(): void {
   activeSemanticRuntimeState.version += 1;
   activeSemanticRuntimeState.detachedSemanticSnapshotCache = null;
   activeSemanticRuntimeState.keywordIndexJsonCache = null;
-  activeSemanticRuntimeState.vecStoreSnapshotCache = null;
-  activeSemanticRuntimeState.vecSnapshotJsonCache = null;
 }
 
 function commitSemanticRuntimeState(
@@ -1828,8 +1753,6 @@ function commitSemanticRuntimeState(
   applyLiveMutation?.();
   activeSemanticRuntimeState.version += 1;
   activeSemanticRuntimeState.keywordIndexJsonCache = null;
-  activeSemanticRuntimeState.vecStoreSnapshotCache = null;
-  activeSemanticRuntimeState.vecSnapshotJsonCache = null;
   activeSemanticRuntimeState.detachedSemanticSnapshotCache = nextSnapshotPromise === null ? null : {
     'generation': snapshot.generation,
     'promise': nextSnapshotPromise,
@@ -1997,7 +1920,7 @@ type WorkerPersistenceSampleTicketType = {
 
 type WorkerPersistenceArtifactsType = {
   readonly 'graphNQuads': string;
-  readonly 'vecSnapshotJson': VecSnapshotJsonCacheType;
+  readonly 'vecSnapshotJson': { readonly 'semanticVersion': number; readonly 'vecJson': string; };
 };
 
 type WorkerPersistenceStateType = {
@@ -3013,7 +2936,6 @@ type ProfitDiscoveryNeighborType = {
 };
 
 type SampleRuntimeStateType = {
-  'recordIds': Set<string>;
   'recordIriIndex': Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>;
   'recordPocketIriIndex': Map<string, Set<string>>;
   'recordPocketRecordsIndex': Map<string, GeoSegmentMetrics.SampleRecordsType>;
@@ -3214,7 +3136,6 @@ function classifyTouchedFinalizeFreshness(
 
 function createEmptySampleRuntimeState(): SampleRuntimeStateType {
   return {
-    'recordIds': new Set<string>(),
     'recordIriIndex': new Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>(),
     'recordPocketIriIndex': new Map<string, Set<string>>(),
     'recordPocketRecordsIndex': new Map<string, GeoSegmentMetrics.SampleRecordsType>(),
@@ -3247,7 +3168,6 @@ async function restoreSampleRuntimeState(
   const derived = derivedState.response;
   commitSampleRuntimeState(
     [...derived.sampleRecordCommitPlan.nextSampleRecords],
-    new Set(derived.sampleRecordCommitPlan.nextSampleRecordIds),
     derived.sampleRecordIndexCommitPlan.nextSampleRecordIriIndex,
     derived.sampleRecordIndexCommitPlan.nextSampleRecordPocketIriIndex,
     derived.sampleRecordIndexCommitPlan.nextSampleRecordPocketRecordsIndex
@@ -3569,7 +3489,7 @@ function prepareTouchSampleState(generation: IngestGeneration): PreparedTouchSam
   }
   return {
     'sampleRecordIriIndexSnapshot': activeSampleRuntimeState.recordIriIndex,
-    'sampleRecordIdsSnapshot': activeSampleRuntimeState.recordIds,
+    'sampleRecordIdsSnapshot': buildSampleRecordIdSet(activeSampleRuntimeState.records),
     'sampleRecordPocketIriIndexSnapshot': activeSampleRuntimeState.recordPocketIriIndex,
     'sampleRecordPocketRecordsIndexSnapshot': activeSampleRuntimeState.recordPocketRecordsIndex,
     'sampleRecordsSnapshot': activeSampleRuntimeState.records,
@@ -3894,7 +3814,7 @@ async function refreshKeywordIndex(services: DagServices.Interface): Promise<voi
   commitSemanticRuntimeState(semanticSnapshot, nextSnapshotPromise, () => {
     keywordIndex.removeAll();
     if (docs.length > 0) {
-      keywordIndex.addAll(docs);
+      KeywordIndex.upsertAll(keywordIndex, docs);
     }
   });
 }
@@ -4063,13 +3983,11 @@ function commitPocketRuntimeState(
 
 function commitSampleRuntimeState(
   nextRecords: GeoSegmentMetrics.SampleRecordsType,
-  nextRecordIds: Set<string>,
   nextRecordIriIndex: Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>,
   nextRecordPocketIriIndex: Map<string, Set<string>>,
   nextRecordPocketRecordsIndex: Map<string, GeoSegmentMetrics.SampleRecordsType>
 ): void {
   activeSampleRuntimeState.records = nextRecords;
-  activeSampleRuntimeState.recordIds = nextRecordIds;
   activeSampleRuntimeState.recordIriIndex = nextRecordIriIndex;
   activeSampleRuntimeState.recordPocketIriIndex = nextRecordPocketIriIndex;
   activeSampleRuntimeState.recordPocketRecordsIndex = nextRecordPocketRecordsIndex;
@@ -4201,7 +4119,6 @@ function schedulePostFinalizeTail(
     readonly 'deferredReattributionPromise'?: Promise<void>;
     readonly 'embedResult': EmbedStage.RunResultType;
     readonly 'generation': IngestGeneration;
-    readonly 'persistenceTicket': WorkerPersistenceTicketType;
     readonly 'reifyResult': ReifyStage.RunResultType;
     readonly 'uploadId': string;
   }
@@ -4215,7 +4132,6 @@ function schedulePostFinalizeTail(
     deferredReattributionPromise,
     embedResult,
     generation,
-    persistenceTicket,
     reifyResult,
     uploadId
   } = args;
@@ -4250,6 +4166,7 @@ function schedulePostFinalizeTail(
       undefined,
       `uploadId=${uploadId}`
     );
+    const persistenceTicket = captureWorkerPersistenceTicket();
 
     ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount + pocketVectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
@@ -4876,7 +4793,6 @@ class IngestAndPost {
               }
               commitSampleRuntimeState(
                 touchSampleState.sampleCommitPayload.nextRecords,
-                touchSampleState.sampleCommitPayload.nextRecordIds,
                 touchSampleState.sampleCommitPayload.nextRecordIriIndex,
                 touchSampleState.sampleCommitPayload.nextRecordPocketIriIndex,
                 touchSampleState.sampleCommitPayload.nextRecordPocketRecordsIndex
@@ -5331,7 +5247,6 @@ class IngestAndPost {
     })();
 
     if (finalized === undefined) {
-      const persistenceTicket = captureWorkerPersistenceTicket();
       schedulePostFinalizeTail({
         container,
         'corefResult': { 'ambiguousCount': 0, 'sameAsCount': 0 },
@@ -5341,7 +5256,6 @@ class IngestAndPost {
         'deferredReattributionPromise': deferredReattributionPromise,
         'embedResult': { 'keywordDocs': [], 'vectorCount': 0 },
         generation,
-        'persistenceTicket': persistenceTicket,
         'reifyResult': { 'entityCount': 0, 'quadCount': 0, 'rejectCount': 0, 'rejects': [] },
         uploadId
       });
@@ -5353,8 +5267,6 @@ class IngestAndPost {
       embedResult,
       corefResult
     } = finalized;
-    const persistenceTicket = captureWorkerPersistenceTicket();
-
     ctx.postMessage({ 'type': 'pipeline:ready', 'vectorCount': embedResult.vectorCount } satisfies Protocol.PipelineReadyMsgType);
     setStage('persist');
     schedulePostFinalizeTail({
@@ -5366,7 +5278,6 @@ class IngestAndPost {
       'deferredReattributionPromise': deferredReattributionPromise,
       embedResult,
       generation,
-      'persistenceTicket': persistenceTicket,
       reifyResult,
       uploadId
     });
@@ -5735,10 +5646,10 @@ class GraphRecordFetch {
   static async #decodeRecord(
     iri: string,
     dataGraphNode: ReturnType<typeof DataFactory.namedNode>,
-    services: DagServices.Interface
+    graphStore: TieredGraphStore
   ): Promise<DecodedRecordType[]> {
     const subjectNode = DataFactory.namedNode(iri);
-    const iriQuads = services.graphStore.rawStore.getQuads(subjectNode, null, null, dataGraphNode) as unknown as QuadInterface[];
+    const iriQuads = graphStore.rawStore.getQuads(subjectNode, null, null, dataGraphNode) as unknown as QuadInterface[];
     for (const [, schema] of EntitySchemaByType.map) {
       const instances = LeadographyRegistry.fromQuads(schema, iriQuads) as unknown as Record<string, unknown>[];
       if (instances.length > 0) {
@@ -5750,7 +5661,7 @@ class GraphRecordFetch {
 
   static async forDimensionKey(
     dk: GeoSegmentMetrics.DimensionKeyType,
-    services: DagServices.Interface
+    graphStore: TieredGraphStore
   ): Promise<DecodedRecordType[]> {
     // Geohash-narrowed candidate fetch. geohash is stored as a plain string
     // literal — no xsd datatype — so the SPARQL match is always correct.
@@ -5758,7 +5669,7 @@ class GraphRecordFetch {
     // typed decoded values, eliminating the xsd:integer vs plain-string mismatch.
     const sparql = DrilldownQuery.build(dk);
 
-    const result = await services.graphStore.sparqlSelect(sparql);
+    const result = await graphStore.sparqlSelect(sparql);
     if (!result.success || result.data === null) {
       return [];
     }
@@ -5785,7 +5696,7 @@ class GraphRecordFetch {
     for (let i = 0; i < candidateIris.length; i += VIEWPORT_RECORD_DECODE_BATCH_SIZE) {
       const batch = candidateIris.slice(i, i + VIEWPORT_RECORD_DECODE_BATCH_SIZE);
       const decodedBatch = await Promise.all(
-        batch.map((iri) => { return GraphRecordFetch.#decodeRecord(iri, dataGraphNode, services); })
+        batch.map((iri) => { return GraphRecordFetch.#decodeRecord(iri, dataGraphNode, graphStore); })
       );
       for (const entry of decodedBatch) {
         if (entry.length > 0) {
@@ -5820,6 +5731,32 @@ class GraphRecordFetch {
       return true;
     });
   }
+}
+
+async function recordsForPocketIds(
+  graphStore: TieredGraphStore,
+  pocketIds: readonly string[]
+): Promise<DecodedRecordType[]> {
+  const uniquePocketIds = new Set(pocketIds);
+  const fetches: Promise<DecodedRecordType[]>[] = [];
+  for (const pocketId of uniquePocketIds) {
+    const bucket = activePocketRuntimeState.metrics[pocketId];
+    if (bucket === undefined) {
+      continue;
+    }
+    fetches.push(GraphRecordFetch.forDimensionKey(bucket.dimensionKey, graphStore));
+  }
+  if (fetches.length === 0) {
+    return [];
+  }
+  const settled = await Promise.all(fetches);
+  const decoded: DecodedRecordType[] = [];
+  for (const batch of settled) {
+    if (batch.length > 0) {
+      decoded.push(...batch);
+    }
+  }
+  return decoded;
 }
 
 class Query {
@@ -6885,7 +6822,6 @@ class SetCap {
         registry.setCap(newClamp);
         commitSampleRuntimeState(
           prepared.nextSampleRecords,
-          prepared.nextSampleRecordIds,
           derivedStateResponse.sampleRecordIndexCommitPlan.nextSampleRecordIriIndex,
           derivedStateResponse.sampleRecordIndexCommitPlan.nextSampleRecordPocketIriIndex,
           derivedStateResponse.sampleRecordIndexCommitPlan.nextSampleRecordPocketRecordsIndex
@@ -7276,15 +7212,38 @@ class WindowedPocketsQueryHandler {
   static async handle(msg: Protocol.WindowedPocketsQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const guard = captureGraphReplayGuard();
     const graphStore = await captureDetachedGraphStore();
-    if (graphStore === null) {
+    if (graphStore === null || msg.pocketIds.length === 0) {
       ctx.postMessage({
+        'context': msg.context,
         'densities': [],
         'queryId': msg.queryId,
         'type': 'pockets:windowed:result'
       } satisfies Protocol.WindowedPocketsResultMsgType);
       return;
     }
-    const result = await WindowedPocketsQuery.handle(graphStore, logger, msg.queryId, msg.property, msg.start, msg.end);
+    const result = await WindowedPocketsQuery.handle(
+      graphStore,
+      logger,
+      msg.queryId,
+      msg.property,
+      msg.start,
+      msg.end,
+      msg.context,
+      async () => {
+        const decoded = await recordsForPocketIds(graphStore, msg.pocketIds);
+        const rows: Array<{ 'lat': number; 'lng': number; 'tsIso': string }> = [];
+        for (const { record } of decoded) {
+          const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
+          const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
+          const tsIso = typeof record['occurredAtUtc'] === 'string' ? record['occurredAtUtc'] : null;
+          if (lat === null || lng === null || tsIso === null) {
+            continue;
+          }
+          rows.push({ 'lat': lat, 'lng': lng, 'tsIso': tsIso });
+        }
+        return rows;
+      }
+    );
     if (!isGraphReplayGuardCurrent(guard)) {
       return;
     }
@@ -7296,20 +7255,36 @@ class GeohashLodQueryHandler {
   static async handle(msg: Protocol.GeohashLodQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const guard = captureGraphReplayGuard();
     const graphStore = await captureDetachedGraphStore();
-    if (graphStore === null) {
+    if (graphStore === null || msg.pocketIds.length === 0) {
       ctx.postMessage({
+        'context': msg.context,
         'cells': [],
         'queryId': msg.queryId,
         'type': 'pockets:geohash-lod:result'
       } satisfies Protocol.GeohashLodResultMsgType);
       return;
     }
-    const result = await GeohashLodQuery.handle(graphStore, logger, msg.queryId, msg.precision, {
-      'maxLat': msg.maxLat,
-      'maxLng': msg.maxLng,
-      'minLat': msg.minLat,
-      'minLng': msg.minLng
-    });
+    const result = await GeohashLodQuery.handle(
+      graphStore,
+      logger,
+      msg.queryId,
+      msg.precision,
+      msg.viewport,
+      msg.context,
+      async () => {
+        const decoded = await recordsForPocketIds(graphStore, msg.pocketIds);
+        const rows: Array<{ 'lat': number; 'lng': number }> = [];
+        for (const { record } of decoded) {
+          const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
+          const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
+          if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+            continue;
+          }
+          rows.push({ 'lat': lat, 'lng': lng });
+        }
+        return rows;
+      }
+    );
     if (!isGraphReplayGuardCurrent(guard)) {
       return;
     }
@@ -7688,7 +7663,13 @@ class GraphQueryHandler {
         if (services === null) {
           break;
         }
-        subgraph = await GraphQuery.handle(msg, graphStore, Query.graphRecordFilter(msg, services, snapshot));
+        subgraph = await GraphQuery.handle(msg, graphStore, Query.graphRecordFilter(msg, services, snapshot), (progress) => {
+          ctx.postMessage({
+            'queryId': msg.queryId,
+            'subgraph': progress,
+            'type': 'graph:progress'
+          } satisfies Protocol.GraphProgressMsgType);
+        });
         if (
           scopedFreshness !== null
             ? Query.isScopedFreshnessCurrent(scopedFreshness)
@@ -7729,7 +7710,14 @@ class ViewportRecordsHandler {
     const versionKey = sortedPocketIds.map((pocketId) => {
       return `${pocketId}:${pocketVersionSnapshot.get(pocketId) ?? 0}`;
     }).join(',');
-    return `${versionKey}|${msg.dateWindow?.start ?? ''}|${msg.dateWindow?.end ?? ''}`;
+    return [
+      msg.context.datasetGeneration,
+      msg.context.dateWindowKey,
+      msg.context.filterKey,
+      msg.context.mapMode,
+      msg.context.viewportKey,
+      versionKey
+    ].join('|');
   }
 
   static async #computePayload(
@@ -7743,13 +7731,22 @@ class ViewportRecordsHandler {
         return null;
       }
       const tier = bucket.metrics.tier ?? 'uncertain';
-      return { 'tier': tier, 'result': GraphRecordFetch.forDimensionKey(bucket.dimensionKey, services) };
+      return { 'tier': tier, 'result': GraphRecordFetch.forDimensionKey(bucket.dimensionKey, services.graphStore) };
     }).filter((job): job is { 'tier': Protocol.LeadTierType; 'result': Promise<DecodedRecordType[]> } => job !== null);
 
     const points: Protocol.RecordPointType[] = [];
     if (byPocketJobs.length === 0) {
       return { 'points': points, 'returned': 0, 'total': 0 };
     }
+
+    const dateWindow = msg.dateWindow;
+    const windowStartIso = dateWindow?.start === null || dateWindow?.start === undefined
+      ? null
+      : new Date(dateWindow.start).toISOString();
+    const windowEndIso = dateWindow?.end === null || dateWindow?.end === undefined
+      ? null
+      : new Date(dateWindow.end).toISOString();
+    const shouldFilterByWindow = windowStartIso !== null || windowEndIso !== null;
 
     const settled = await Promise.allSettled(byPocketJobs.map((job) => { return job.result; }));
     settled.forEach((result, index) => {
@@ -7761,6 +7758,18 @@ class ViewportRecordsHandler {
         const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
         const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
         if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) { continue; }
+        if (shouldFilterByWindow) {
+          const occurredAtUtc = typeof record['occurredAtUtc'] === 'string' ? record['occurredAtUtc'] : null;
+          if (occurredAtUtc === null) {
+            continue;
+          }
+          if (windowStartIso !== null && occurredAtUtc < windowStartIso) {
+            continue;
+          }
+          if (windowEndIso !== null && occurredAtUtc > windowEndIso) {
+            continue;
+          }
+        }
         seenIris.add(iri);
         points.push({
           'campaign': typeof record['campaignId'] === 'string' ? record['campaignId'] : null,
@@ -7774,20 +7783,7 @@ class ViewportRecordsHandler {
       }
     });
 
-    let filteredPoints = points;
-    if (msg.dateWindow !== null && msg.dateWindow !== undefined) {
-      const windowStart = msg.dateWindow.start ?? -Infinity;
-      const windowEnd = msg.dateWindow.end ?? Infinity;
-      filteredPoints = points.filter((point) => {
-        if (point.occurredAtUtc === null) { return false; }
-        const iso = new Date(point.occurredAtUtc).getTime();
-        const tsMs = Number.isFinite(iso) ? iso : Number(point.occurredAtUtc);
-        if (!Number.isFinite(tsMs)) { return false; }
-        return tsMs >= windowStart && tsMs <= windowEnd;
-      });
-    }
-
-    const windowed = ViewportRecordsCap.apply(filteredPoints);
+    const windowed = ViewportRecordsCap.apply(points);
     return {
       'points': windowed.points,
       'returned': windowed.returned,
@@ -7799,6 +7795,7 @@ class ViewportRecordsHandler {
     const services = ActiveServices.get();
     if (services === null) {
       ctx.postMessage({
+        'context': msg.context,
         'points': [],
         'queryId': msg.queryId,
         'returned': 0,
@@ -7822,6 +7819,7 @@ class ViewportRecordsHandler {
           continue;
         }
         ctx.postMessage({
+          'context': msg.context,
           'points': cached.payload.points,
           'queryId': msg.queryId,
           'returned': cached.payload.returned,
@@ -7856,6 +7854,7 @@ class ViewportRecordsHandler {
         continue;
       }
       ctx.postMessage({
+        'context': msg.context,
         'points': payload.points,
         'queryId': msg.queryId,
         'returned': payload.returned,
@@ -7867,6 +7866,7 @@ class ViewportRecordsHandler {
 
     if (lastPayload !== null) {
       ctx.postMessage({
+        'context': msg.context,
         'points': lastPayload.points,
         'queryId': msg.queryId,
         'returned': lastPayload.returned,
@@ -7880,6 +7880,8 @@ class ViewportRecordsHandler {
 // ── Campaign-association arcs ────────────────────────────────────────────────
 
 class ArcAssociationsHandler {
+  static readonly #maxPocketsPerCampaign = 64;
+  static readonly #maxAssociations = 4_096;
   /**
    * Builds pocket-pair association arcs from `activeCampaignRuntimeState.state.campaignAcc.campaignCellClicks`
    * — the cross-upload accumulator that already maps each pocket (bucket key)
@@ -7908,7 +7910,9 @@ class ArcAssociationsHandler {
 
       const weightByPair = new Map<string, { 'aPocketId': string; 'bPocketId': string; 'weight': number }>();
       for (const pocketClicks of pocketClicksByCampaign.values()) {
-        const entries = [...pocketClicks.entries()];
+        const entries = [...pocketClicks.entries()]
+          .sort((left, right) => { return right[1] - left[1]; })
+          .slice(0, ArcAssociationsHandler.#maxPocketsPerCampaign);
         for (let i = 0; i < entries.length; i++) {
           for (let j = i + 1; j < entries.length; j++) {
             const a = entries[i];
@@ -7930,11 +7934,17 @@ class ArcAssociationsHandler {
         }
       }
 
-      associations = [...weightByPair.values()];
+      const weightedAssociations = [...weightByPair.values()];
+      associations = weightedAssociations.length <= ArcAssociationsHandler.#maxAssociations
+        ? weightedAssociations
+        : weightedAssociations
+          .sort((left, right) => { return right.weight - left.weight; })
+          .slice(0, ArcAssociationsHandler.#maxAssociations);
     } catch { /* default [] */ }
 
     ctx.postMessage({
       'associations': associations,
+      'context': msg.context,
       'queryId': msg.queryId,
       'type': 'arcs:associations:result'
     } satisfies Protocol.ArcAssociationsResultMsgType);

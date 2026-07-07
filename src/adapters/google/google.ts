@@ -11,88 +11,12 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Google {
 
-  const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-  const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-  const US_SLASH_PATTERN = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-  const VALID_CURRENCIES = new Set(['AUD', 'CAD', 'CHF', 'DKK', 'EUR', 'GBP', 'NOK', 'NZD', 'SEK', 'USD']);
-
-  const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const stripped = raw.replace(NUMERIC_STRIP_PATTERN, '');
-    if (stripped === '' || stripped === '-') {
-      return null;
-    }
-    const n = parseFloat(stripped);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const dateFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    if (ISO_DATE_PATTERN.test(t)) {
-      return `${t}T00:00:00.000Z`;
-    }
-    const m = US_SLASH_PATTERN.exec(t);
-    if (m !== null) {
-      const mo = m[1];
-      const dy = m[2];
-      const yr = m[3];
-      if (mo !== undefined && dy !== undefined && yr !== undefined) {
-        return `${yr}-${mo.padStart(2, '0')}-${dy.padStart(2, '0')}T00:00:00.000Z`;
-      }
-    }
-    return null;
-  };
-
-  const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    return raw;
-  };
-
-  const currencyFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const upper = raw.trim().toUpperCase();
-    return VALID_CURRENCIES.has(upper) ? upper : null;
-  };
-
-  /**
-   * Decode Google-capitalized device label ('Mobile'/'Desktop'/'Tablet') to
-   * canonical lowercase ('mobile'/'desktop'/'tablet'). Returns null for
-   * unrecognised or absent values.
-   */
-  const deviceFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    if (t === 'Mobile') {
-      return 'mobile';
-    }
-    if (t === 'Desktop') {
-      return 'desktop';
-    }
-    if (t === 'Tablet') {
-      return 'tablet';
-    }
-    return null;
-  };
+  const field = CanonicalFieldParser.scalarNormalizers;
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['Ad group', LeadographyIris.adsetNamePred],
@@ -116,11 +40,11 @@ export namespace Google {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = dateFrom({ 'raw': row['Day'] });
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.isoDate(row['Day']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Day missing or unparseable' };
       }
-      const spend = numFrom({ 'raw': row['Cost'] });
+      const spend = field.number(row['Cost']);
       if (spend === null) {
         return { 'ok': false, 'reason': 'Cost missing or unparseable' };
       }
@@ -135,19 +59,19 @@ export namespace Google {
           'accountId': null,
           'adId': null,
           'adName': null,
-          'adsetId': strFrom({ 'raw': row['Ad group ID'] }),
-          'adsetName': strFrom({ 'raw': row['Ad group'] }),
-          'campaignId': strFrom({ 'raw': row['Campaign ID'] }),
-          'campaignName': strFrom({ 'raw': row['Campaign'] }),
-          'city': strFrom({ 'raw': row['City'] }),
+          'adsetId': field.nullableString(row['Ad group ID']),
+          'adsetName': field.nullableString(row['Ad group']),
+          'campaignId': field.nullableString(row['Campaign ID']),
+          'campaignName': field.nullableString(row['Campaign']),
+          'city': field.nullableString(row['City']),
           'clickId': null,
-          'clicks': numFrom({ 'raw': row['Clicks'] }),
-          'country': strFrom({ 'raw': row['Country/Territory'] }),
-          'currency': currencyFrom({ 'raw': row['Currency code'] }),
-          'device': deviceFrom({ 'raw': row['Device'] }),
+          'clicks': field.number(row['Clicks']),
+          'country': field.nullableString(row['Country/Territory']),
+          'currency': field.isoCurrency(row['Currency code']),
+          'device': field.googleDevice(row['Device']),
           'fbclid': null,
           'gclid': null,
-          'impressions': numFrom({ 'raw': row['Impr.'] }),
+          'impressions': field.number(row['Impr.']),
           'landingPageUrl': null,
           'latitude': null,
           'leadId': null,
@@ -156,16 +80,16 @@ export namespace Google {
           'longitude': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
-          'placement': strFrom({ 'raw': row['Placement'] }),
+          'placement': field.nullableString(row['Placement']),
           'platform': 'google',
           'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
-          'region': strFrom({ 'raw': row['Region'] }),
-          'reportedConversions': numFrom({ 'raw': row['Conversions'] }),
-          'saleValue': numFrom({ 'raw': row['Conv. value'] }),
+          'region': field.nullableString(row['Region']),
+          'reportedConversions': field.number(row['Conversions']),
+          'saleValue': field.number(row['Conv. value']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,

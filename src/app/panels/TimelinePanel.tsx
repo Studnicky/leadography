@@ -72,7 +72,7 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
         * edge, offset by an 8px gap (mb-2), so it stacks above the
         * transport pill regardless of the pill's own height or position. */}
       <div
-        className='absolute z-10 bottom-full mb-2 left-1/2 -translate-x-1/2 w-80 rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'
+        className='absolute z-10 bottom-full mb-2 left-0 right-0 w-full rounded-lg bg-[var(--surface)]/90 backdrop-blur-sm border border-[var(--border)] shadow-lg overflow-hidden'
       >
         <TimelineChart
           buckets={buckets}

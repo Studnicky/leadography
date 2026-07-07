@@ -260,9 +260,7 @@ export class SegmentFoldGather extends GatherStrategy {
       const rawCanonical = accessor.get(record.cloneState, 'canonicalRecord');
       if (rawCanonical !== null && typeof rawCanonical === 'object' && !Array.isArray(rawCanonical)) {
         const canonicalRecord = rawCanonical as Record<string, unknown>;
-        const occurredAtMs = dateMsOf(
-          canonicalRecord['occurredAtUtc'] ?? canonicalRecord['occurredAt']
-        );
+        const occurredAtMs = dateMsOf(canonicalRecord['occurredAtUtc']);
         if (occurredAtMs !== null) {
           const rawWindow = accessor.get(state, 'dateWindow');
           const window = isDateWindow(rawWindow)
