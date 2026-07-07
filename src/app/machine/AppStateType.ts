@@ -192,7 +192,7 @@ export type AppStateType = {
 
   'cameraCommand': { 'action': CameraControlActionType; 'nonce': number } | null;
 
-  'cameraTarget': { 'lat': number; 'lng': number; 'zoom': number } | null;
+  'cameraTarget': { 'lat': number; 'lng': number; 'transitionDurationMs'?: number; 'zoom': number } | null;
 
   'cap': number;
 

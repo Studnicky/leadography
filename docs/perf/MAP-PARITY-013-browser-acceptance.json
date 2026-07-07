@@ -1,216 +1,174 @@
 {
   "console": [
     {
-      "location": "http://127.0.0.1:57917/:0:0",
-      "text": "[.WebGL-0x114004dba00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+      "location": "http://127.0.0.1:62322/:0:0",
+      "text": "[.WebGL-0x114004d4200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
       "type": "warning"
     },
     {
-      "location": "http://127.0.0.1:57917/:0:0",
-      "text": "[.WebGL-0x114004de400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+      "location": "http://127.0.0.1:62322/:0:0",
+      "text": "[.WebGL-0x114004df000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
       "type": "warning"
     },
     {
-      "location": "http://127.0.0.1:57917/:0:0",
-      "text": "[.WebGL-0x114004de400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+      "location": "http://127.0.0.1:62322/:0:0",
+      "text": "[.WebGL-0x114004df000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
       "type": "warning"
     },
     {
-      "location": "http://127.0.0.1:57917/:0:0",
-      "text": "[.WebGL-0x114004dba00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
+      "location": "http://127.0.0.1:62322/:0:0",
+      "text": "[.WebGL-0x114004d4200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
       "type": "warning"
     }
   ],
-  "durationMs": 229178,
+  "durationMs": 241305,
   "errors": [],
-  "generatedAt": "2026-07-07T20:19:12.689Z",
+  "generatedAt": "2026-07-07T22:40:41.169Z",
   "mapLibreStyle": "local-acceptance-style",
   "network": [
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CENb3IQR.js"
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CENb3IQR.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-VSOSkn5G.js"
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-VSOSkn5G.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-JTD--CvF.css"
+      "url": "http://127.0.0.1:62322/assets/vendor-JTD--CvF.css"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/react-vendor-DWg48Hx5.js"
+      "url": "http://127.0.0.1:62322/assets/maplibre-DNVN2dqC.css"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-DNVN2dqC.css"
+      "url": "http://127.0.0.1:62322/assets/react-vendor-DWg48Hx5.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-C8e1BDhV.css"
+      "url": "http://127.0.0.1:62322/assets/index-C8e1BDhV.css"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-CJAqWTWa.js"
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-BiWnrvOd.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/ui-kit-BYS5ay67.js"
+      "url": "http://127.0.0.1:62322/assets/index-CDdk4QBo.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-BiWnrvOd.js"
+      "url": "http://127.0.0.1:62322/assets/ui-kit-BYS5ay67.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-D-b54HTg.js"
+      "url": "http://127.0.0.1:62322/assets/deck-map-rendering-CKlCbNYA.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/deck-map-rendering-CKlCbNYA.js"
+      "url": "http://127.0.0.1:62322/assets/dagonizer-D-b54HTg.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-xkl8HDNh.js"
+      "url": "http://127.0.0.1:62322/assets/iridis-engine-CfqVuzXg.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/iridis-engine-CfqVuzXg.js"
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-xkl8HDNh.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/charts-C5HLN0aX.js"
+      "url": "http://127.0.0.1:62322/assets/charts-C5HLN0aX.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/graph-rendering-DC2yQKrF.js"
+      "url": "http://127.0.0.1:62322/assets/graph-rendering-DC2yQKrF.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-D_JbRPzt.js"
+      "url": "http://127.0.0.1:62322/assets/maplibre-D_JbRPzt.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-CLicO8s9.js"
+      "url": "http://127.0.0.1:62322/assets/vendor-CLicO8s9.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/demo-generation-Baju6U8b.js"
+      "url": "http://127.0.0.1:62322/assets/demo-generation-Baju6U8b.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
+      "url": "http://127.0.0.1:62322/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/worker-BRwgYgDi.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-chXw2_CG.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CsgzVTp1.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-PV8B-OqX.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-DzA0AVbI.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-B95Bczn4.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-CE4wS5Gp.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/sqlite-vector-BnP4KqIV.js"
+      "url": "http://127.0.0.1:62322/assets/worker-BRwgYgDi.js"
     },
     {
       "method": "GET",
@@ -222,277 +180,139 @@
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/CampaignCommitPlannerWorker-N902QEAW.js"
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-chXw2_CG.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CsgzVTp1.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-PV8B-OqX.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/FinalizeDerivedStateWorker-CfSMpS0E.js"
+      "url": "http://127.0.0.1:62322/assets/vendor-DzA0AVbI.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/FinalizeDerivedStateWorker-DBy1eR6W.js"
+      "url": "http://127.0.0.1:62322/assets/dagonizer-B95Bczn4.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-CE4wS5Gp.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/PocketRescoreWorker-Dfudbt2p.js"
+      "url": "http://127.0.0.1:62322/assets/sqlite-vector-BnP4KqIV.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/PocketRescoreWorker-C_u_PoJn.js"
+      "url": "http://127.0.0.1:62322/assets/CampaignCommitPlannerWorker-N902QEAW.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/PocketRescoreWorker-C_u_PoJn.js"
+      "url": "http://127.0.0.1:62322/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/PocketRescoreWorker-C_u_PoJn.js"
+      "url": "http://127.0.0.1:62322/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/PocketRescoreWorker-C_u_PoJn.js"
+      "url": "http://127.0.0.1:62322/assets/FinalizeDerivedStateWorker-CfSMpS0E.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-BKTH2Blu.js"
+      "url": "http://127.0.0.1:62322/assets/FinalizeDerivedStateWorker-DBy1eR6W.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-BKTH2Blu.js"
+      "url": "http://127.0.0.1:62322/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-BKTH2Blu.js"
+      "url": "http://127.0.0.1:62322/assets/PocketRescoreWorker-Dfudbt2p.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-BKTH2Blu.js"
+      "url": "http://127.0.0.1:62322/assets/PocketRescoreWorker-C_u_PoJn.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-600-normal-DeckBYAU.woff2"
+      "url": "http://127.0.0.1:62322/assets/PocketRescoreWorker-C_u_PoJn.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "https://tiles.openfreemap.org/styles/positron"
+      "url": "http://127.0.0.1:62322/assets/PocketRescoreWorker-C_u_PoJn.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-latin-400-normal-BqEyEoaF.woff2"
+      "url": "http://127.0.0.1:62322/assets/PocketRescoreWorker-C_u_PoJn.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-600-normal-B8NnDpAt.woff2"
+      "url": "http://127.0.0.1:62322/assets/vendor-BKTH2Blu.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-greek-400-normal-DZReXJla.woff2"
+      "url": "http://127.0.0.1:62322/assets/vendor-BKTH2Blu.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/GraphExplorer-DZNuKVuq.js"
+      "url": "http://127.0.0.1:62322/assets/vendor-BKTH2Blu.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "https://tiles.openfreemap.org/styles/positron"
+      "url": "http://127.0.0.1:62322/assets/vendor-BKTH2Blu.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CENb3IQR.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-VSOSkn5G.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/react-vendor-DWg48Hx5.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-JTD--CvF.css"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-DNVN2dqC.css"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-C8e1BDhV.css"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-CJAqWTWa.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/ui-kit-BYS5ay67.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-BiWnrvOd.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/deck-map-rendering-CKlCbNYA.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/iridis-engine-CfqVuzXg.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-D-b54HTg.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/graph-rendering-DC2yQKrF.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/charts-C5HLN0aX.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-xkl8HDNh.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-D_JbRPzt.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-CLicO8s9.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/demo-generation-Baju6U8b.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/worker-BRwgYgDi.js"
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-600-normal-DeckBYAU.woff2"
     },
     {
       "method": "GET",
@@ -504,193 +324,25 @@
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CsgzVTp1.js"
+      "url": "http://127.0.0.1:62322/assets/roboto-latin-400-normal-BqEyEoaF.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-PV8B-OqX.js"
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-600-normal-B8NnDpAt.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-B95Bczn4.js"
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-greek-400-normal-DZReXJla.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-chXw2_CG.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-DzA0AVbI.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-CE4wS5Gp.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/sqlite-vector-BnP4KqIV.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/GraphExplorer-DZNuKVuq.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CENb3IQR.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-VSOSkn5G.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-DNVN2dqC.css"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-JTD--CvF.css"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/react-vendor-DWg48Hx5.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-C8e1BDhV.css"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-CJAqWTWa.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-BiWnrvOd.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/ui-kit-BYS5ay67.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/deck-map-rendering-CKlCbNYA.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-D-b54HTg.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/iridis-engine-CfqVuzXg.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-xkl8HDNh.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/graph-rendering-DC2yQKrF.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/charts-C5HLN0aX.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-D_JbRPzt.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-CLicO8s9.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/demo-generation-Baju6U8b.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/worker-BRwgYgDi.js"
+      "url": "http://127.0.0.1:62322/assets/GraphExplorer-D1lP2xL4.js"
     },
     {
       "method": "GET",
@@ -702,205 +354,145 @@
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-chXw2_CG.js"
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CENb3IQR.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CsgzVTp1.js"
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-VSOSkn5G.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-PV8B-OqX.js"
+      "url": "http://127.0.0.1:62322/assets/vendor-JTD--CvF.css"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-DzA0AVbI.js"
+      "url": "http://127.0.0.1:62322/assets/react-vendor-DWg48Hx5.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-CE4wS5Gp.js"
+      "url": "http://127.0.0.1:62322/assets/maplibre-DNVN2dqC.css"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-B95Bczn4.js"
+      "url": "http://127.0.0.1:62322/assets/index-C8e1BDhV.css"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/sqlite-vector-BnP4KqIV.js"
+      "url": "http://127.0.0.1:62322/assets/index-CDdk4QBo.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/GraphExplorer-DZNuKVuq.js"
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-BiWnrvOd.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CENb3IQR.js"
+      "url": "http://127.0.0.1:62322/assets/ui-kit-BYS5ay67.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-VSOSkn5G.js"
+      "url": "http://127.0.0.1:62322/assets/deck-map-rendering-CKlCbNYA.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-JTD--CvF.css"
+      "url": "http://127.0.0.1:62322/assets/dagonizer-D-b54HTg.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/react-vendor-DWg48Hx5.js"
+      "url": "http://127.0.0.1:62322/assets/iridis-engine-CfqVuzXg.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-DNVN2dqC.css"
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-xkl8HDNh.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-C8e1BDhV.css"
+      "url": "http://127.0.0.1:62322/assets/graph-rendering-DC2yQKrF.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/index-CJAqWTWa.js"
+      "url": "http://127.0.0.1:62322/assets/charts-C5HLN0aX.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/ui-kit-BYS5ay67.js"
+      "url": "http://127.0.0.1:62322/assets/maplibre-D_JbRPzt.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-BiWnrvOd.js"
+      "url": "http://127.0.0.1:62322/assets/vendor-CLicO8s9.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/deck-map-rendering-CKlCbNYA.js"
+      "url": "http://127.0.0.1:62322/assets/demo-generation-Baju6U8b.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/iridis-engine-CfqVuzXg.js"
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-D-b54HTg.js"
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-xkl8HDNh.js"
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/graph-rendering-DC2yQKrF.js"
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/charts-C5HLN0aX.js"
+      "url": "http://127.0.0.1:62322/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/maplibre-D_JbRPzt.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-CLicO8s9.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/demo-generation-Baju6U8b.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/worker-BRwgYgDi.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/llm-adapters-chXw2_CG.js"
-    },
-    {
-      "method": "GET",
-      "status": 200,
-      "type": "response",
-      "url": "http://127.0.0.1:57917/assets/drilldown-engine-CsgzVTp1.js"
+      "url": "http://127.0.0.1:62322/assets/worker-BRwgYgDi.js"
     },
     {
       "method": "GET",
@@ -912,37 +504,445 @@
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/leadography-schemas-PV8B-OqX.js"
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-chXw2_CG.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/dagonizer-B95Bczn4.js"
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CsgzVTp1.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/vendor-DzA0AVbI.js"
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-PV8B-OqX.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/myrm-engine-CE4wS5Gp.js"
+      "url": "http://127.0.0.1:62322/assets/vendor-DzA0AVbI.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/sqlite-vector-BnP4KqIV.js"
+      "url": "http://127.0.0.1:62322/assets/dagonizer-B95Bczn4.js"
     },
     {
       "method": "GET",
       "status": 200,
       "type": "response",
-      "url": "http://127.0.0.1:57917/assets/GraphExplorer-DZNuKVuq.js"
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-CE4wS5Gp.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/sqlite-vector-BnP4KqIV.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/GraphExplorer-D1lP2xL4.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CENb3IQR.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-VSOSkn5G.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/maplibre-DNVN2dqC.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/vendor-JTD--CvF.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/react-vendor-DWg48Hx5.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/index-C8e1BDhV.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/index-CDdk4QBo.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-BiWnrvOd.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/ui-kit-BYS5ay67.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/deck-map-rendering-CKlCbNYA.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/dagonizer-D-b54HTg.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/iridis-engine-CfqVuzXg.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-xkl8HDNh.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/charts-C5HLN0aX.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/graph-rendering-DC2yQKrF.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/maplibre-D_JbRPzt.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/vendor-CLicO8s9.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/demo-generation-Baju6U8b.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/worker-BRwgYgDi.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "https://tiles.openfreemap.org/styles/positron"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-chXw2_CG.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/dagonizer-B95Bczn4.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-PV8B-OqX.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/vendor-DzA0AVbI.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-CE4wS5Gp.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CsgzVTp1.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/sqlite-vector-BnP4KqIV.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/GraphExplorer-D1lP2xL4.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CENb3IQR.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-VSOSkn5G.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/vendor-JTD--CvF.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/react-vendor-DWg48Hx5.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/maplibre-DNVN2dqC.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/index-C8e1BDhV.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/index-CDdk4QBo.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/ui-kit-BYS5ay67.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-BiWnrvOd.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/deck-map-rendering-CKlCbNYA.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/dagonizer-D-b54HTg.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-xkl8HDNh.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/iridis-engine-CfqVuzXg.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/graph-rendering-DC2yQKrF.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/charts-C5HLN0aX.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/maplibre-D_JbRPzt.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/vendor-CLicO8s9.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/demo-generation-Baju6U8b.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/worker-BRwgYgDi.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "https://tiles.openfreemap.org/styles/positron"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/llm-adapters-chXw2_CG.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/drilldown-engine-CsgzVTp1.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/leadography-schemas-PV8B-OqX.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/dagonizer-B95Bczn4.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/vendor-DzA0AVbI.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/myrm-engine-CE4wS5Gp.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/sqlite-vector-BnP4KqIV.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:62322/assets/GraphExplorer-D1lP2xL4.js"
     }
   ],
   "viewports": [
@@ -982,7 +982,7 @@
               "visiblePocketCount": 843
             },
             "rendererReadyBudgetMs": 30000,
-            "rendererReadyMs": 2060
+            "rendererReadyMs": 2160
           },
           {
             "canvasCount": 1,
@@ -1015,7 +1015,7 @@
               "visiblePocketCount": 535
             },
             "rendererReadyBudgetMs": 30000,
-            "rendererReadyMs": 6023
+            "rendererReadyMs": 13154
           }
         ],
         "pocketCount": 847,
@@ -1097,7 +1097,7 @@
             "visiblePocketCount": 0
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 60
+          "rendererReadyMs": 58
         },
         {
           "canvasCount": 1,
@@ -1130,7 +1130,7 @@
             "visiblePocketCount": 823
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 5754
+          "rendererReadyMs": 15073
         }
       ],
       "name": "desktop",
@@ -1178,7 +1178,7 @@
             "visiblePocketCount": 0
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 77
+          "rendererReadyMs": 85
         },
         {
           "canvasCount": 1,
@@ -1206,7 +1206,7 @@
             "visiblePocketCount": 0
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 8192
+          "rendererReadyMs": 4356
         }
       ],
       "name": "narrow-desktop",
@@ -1282,7 +1282,7 @@
             "visiblePocketCount": 0
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 3959
+          "rendererReadyMs": 8393
         }
       ],
       "name": "tablet",
@@ -1330,7 +1330,7 @@
             "visiblePocketCount": 0
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 77
+          "rendererReadyMs": 78
         },
         {
           "canvasCount": 1,
@@ -1358,7 +1358,7 @@
             "visiblePocketCount": 0
           },
           "rendererReadyBudgetMs": 30000,
-          "rendererReadyMs": 4089
+          "rendererReadyMs": 8664
         }
       ],
       "name": "mobile",

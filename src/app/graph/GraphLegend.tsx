@@ -9,7 +9,7 @@
  * state) and "Types" (node ontology classes plus edge
  * relationship kinds). Shares its overlay chrome, open/tab persistence, and
  * viewport-aware height clamp with `MapLegend` so the two canvases present
- * one consistent legend family.
+ * one consistent legend family from the D-pad's layer cell.
  *
  * @module
  */
@@ -22,6 +22,7 @@ import type { Protocol } from '../worker/protocol.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 import { PersistedStore } from '../../storage/PersistedStore.js';
 import { StorageKeys } from '../../storage/StorageKeys.js';
+import { DpadButtonChrome } from '../dpad/DpadButtonChrome.js';
 import { MapOverlayControl } from '../map/MapOverlayControl.js';
 import { CategoricalColor } from '../theme/CategoricalColor.js';
 import { Button } from '../ui/button.js';
@@ -47,8 +48,7 @@ const _legendTabStore = new PersistedStore<LegendTabType>(StorageKeys.GRAPH_LEGE
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-// Same corner and offset as MapLegend's toggle — one legend family across
-// both canvases.
+// Shared top-edge rhythm with the mode switcher, stat rail, and D-pad.
 const LEGEND_TOGGLE_TOP_PX = 12;
 
 const PANEL_GAP_PX = 4;
@@ -70,15 +70,25 @@ const DEFAULT_TIER_SELECTION: Record<Protocol.LeadTierType, boolean> = {
   'watchlist': true
 };
 
-const PANEL_STYLE: React.CSSProperties = {
+const PANEL_BASE_STYLE: React.CSSProperties = {
   'background': 'color-mix(in srgb, var(--background) 90%, transparent)',
   'border': '1px solid var(--border)',
   'borderRadius': '6px',
-  'left': 0,
   'overflowY': 'auto',
   'position': 'absolute',
   'top': `calc(100% + ${PANEL_GAP_PX}px)`,
-  'width': '200px'
+  'width': '200px',
+  'zIndex': 30
+};
+
+const PANEL_LEFT_STYLE: React.CSSProperties = {
+  ...PANEL_BASE_STYLE,
+  'left': 0
+};
+
+const PANEL_RIGHT_STYLE: React.CSSProperties = {
+  ...PANEL_BASE_STYLE,
+  'right': 0
 };
 
 /** owl:sameAs — mirrors GraphQuery's own local constant (not exported by LeadographyIris). */
@@ -118,6 +128,8 @@ type GraphLegendProps = {
    * Defaults to all-enabled, matching `AppMachine`'s initial state.
    */
   'tierSelection'?: Record<Protocol.LeadTierType, boolean>;
+  /** Renders the legend trigger in the D-pad layer cell. */
+  'embedded'?: boolean;
 };
 
 type TypesSectionProps = {
@@ -148,7 +160,7 @@ function TypesSection({ palette }: TypesSectionProps): React.JSX.Element {
 }
 
 /** Collapsible, tabbed legend overlay for the graph canvas. */
-export function GraphLegend({ palette = null, tierSelection = DEFAULT_TIER_SELECTION }: GraphLegendProps): React.JSX.Element {
+export function GraphLegend({ embedded = false, palette = null, tierSelection = DEFAULT_TIER_SELECTION }: GraphLegendProps): React.JSX.Element {
   const [open, setOpen] = useState<boolean>(() => { return _legendOpenStore.get() ?? true; });
   const [activeTab, setActiveTab] = useState<LegendTabType>(() => { return _legendTabStore.get() ?? 'tiers'; });
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -170,8 +182,13 @@ export function GraphLegend({ palette = null, tierSelection = DEFAULT_TIER_SELEC
       if (toggleEl === null) {
         return;
       }
-      const availableBelowPx = window.innerHeight - toggleEl.getBoundingClientRect().bottom - PANEL_GAP_PX;
-      const capPx = window.innerHeight * PANEL_MAX_HEIGHT_VH_RATIO;
+      const overlayEl = overlayRef.current;
+      const stageRect = overlayEl?.closest('[data-graph-surface]')?.getBoundingClientRect();
+      const viewportRect = document.documentElement.getBoundingClientRect();
+      const stageHeight = stageRect?.height ?? viewportRect.height;
+      const stageBottom = stageRect?.bottom ?? viewportRect.bottom;
+      const availableBelowPx = stageBottom - toggleEl.getBoundingClientRect().bottom - PANEL_GAP_PX;
+      const capPx = stageHeight * PANEL_MAX_HEIGHT_VH_RATIO;
       setPanelMaxHeightPx(Math.max(0, Math.min(availableBelowPx, capPx)));
     }
 
@@ -223,62 +240,76 @@ export function GraphLegend({ palette = null, tierSelection = DEFAULT_TIER_SELEC
     return result; }).length;
 
   const toggleLabel = open ? 'Hide graph legend' : 'Show graph legend';
+  const panelStyle = embedded ? PANEL_RIGHT_STYLE : PANEL_LEFT_STYLE;
+  const contentStyle = panelMaxHeightPx === null ? panelStyle : { ...panelStyle, 'maxHeight': panelMaxHeightPx };
+  const body = (
+    <Collapsible
+      onOpenChange={(next) => {
+        setOpen(next);
+        _legendOpenStore.set(next);
+      }}
+      open={open}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <CollapsibleTrigger asChild>
+            <Button
+              aria-label={toggleLabel}
+              className={embedded ? DpadButtonChrome.className : 'h-full w-full rounded-full px-0 text-[var(--foreground)]'}
+              ref={toggleRef}
+              style={embedded ? DpadButtonChrome.style : undefined}
+              type='button'
+              variant='ghost'
+            >
+              <Layers aria-hidden='true' size={16} />
+            </Button>
+          </CollapsibleTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{toggleLabel}</TooltipContent>
+      </Tooltip>
+      <CollapsibleContent style={contentStyle}>
+        <Tabs
+          className='gap-0'
+          onValueChange={(value) => {
+            const tab = value as LegendTabType;
+            setActiveTab(tab);
+            _legendTabStore.set(tab);
+          }}
+          value={activeTab}
+        >
+          <TabsList className='w-full h-7 rounded-none bg-transparent border-b border-[var(--border)] justify-start gap-0 px-0'>
+            <TabsTrigger className='text-[10px] px-2 h-full flex-1' value='tiers'>Pocket Tiers</TabsTrigger>
+            <TabsTrigger className='text-[10px] px-2 h-full flex-1' value='types'>Types</TabsTrigger>
+          </TabsList>
+          <TabsContent className='m-0 p-2.5' value='tiers'>
+            <div className='flex flex-col gap-1'>
+              <Legend items={tierItems} />
+              {enabledTierCount < tiers.length && (
+                <p className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>
+                  {`Showing ${enabledTierCount} of ${tiers.length} tiers`}
+                </p>
+              )}
+            </div>
+          </TabsContent>
+          <TabsContent className='m-0 p-2.5' value='types'>
+            <TypesSection palette={palette} />
+          </TabsContent>
+        </Tabs>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+
+  if (embedded) {
+    return (
+      <div className='relative grid h-full w-full' ref={overlayRef}>
+        {body}
+      </div>
+    );
+  }
 
   return (
     <MapOverlayControl position='left' ref={overlayRef} topPx={LEGEND_TOGGLE_TOP_PX}>
-      <Collapsible
-        onOpenChange={(next) => {
-          setOpen(next);
-          _legendOpenStore.set(next);
-        }}
-        open={open}
-      >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <CollapsibleTrigger asChild>
-              <Button
-                aria-label={toggleLabel}
-                className='h-full w-full rounded-full px-0 text-[var(--foreground)]'
-                ref={toggleRef}
-                type='button'
-                variant='ghost'
-              >
-                <Layers aria-hidden='true' size={16} />
-              </Button>
-            </CollapsibleTrigger>
-          </TooltipTrigger>
-          <TooltipContent>{toggleLabel}</TooltipContent>
-        </Tooltip>
-        <CollapsibleContent style={panelMaxHeightPx === null ? PANEL_STYLE : { ...PANEL_STYLE, 'maxHeight': panelMaxHeightPx }}>
-          <Tabs
-            className='gap-0'
-            onValueChange={(value) => {
-              const tab = value as LegendTabType;
-              setActiveTab(tab);
-              _legendTabStore.set(tab);
-            }}
-            value={activeTab}
-          >
-            <TabsList className='w-full h-7 rounded-none bg-transparent border-b border-[var(--border)] justify-start gap-0 px-0'>
-              <TabsTrigger className='text-[10px] px-2 h-full flex-1' value='tiers'>Pocket Tiers</TabsTrigger>
-              <TabsTrigger className='text-[10px] px-2 h-full flex-1' value='types'>Types</TabsTrigger>
-            </TabsList>
-            <TabsContent className='m-0 p-2.5' value='tiers'>
-              <div className='flex flex-col gap-1'>
-                <Legend items={tierItems} />
-                {enabledTierCount < tiers.length && (
-                  <p className='text-[10px] text-[var(--foreground-muted)] leading-snug mt-0.5'>
-                    {`Showing ${enabledTierCount} of ${tiers.length} tiers`}
-                  </p>
-                )}
-              </div>
-            </TabsContent>
-            <TabsContent className='m-0 p-2.5' value='types'>
-              <TypesSection palette={palette} />
-            </TabsContent>
-          </Tabs>
-        </CollapsibleContent>
-      </Collapsible>
+      {body}
     </MapOverlayControl>
   );
 }

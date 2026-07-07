@@ -1,4 +1,4 @@
 # Symbol Index: app
 > Searchable symbol lookup — definitions, locations, visibility
-> Generated: 2026-07-07T18:26:39.887Z | SHA: 7def1fa5 | Source: src
+> Generated: 2026-07-07T21:16:49.981Z | SHA: e52526db | Source: src
 ---

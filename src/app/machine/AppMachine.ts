@@ -697,10 +697,15 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'FLY_TO': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'cameraTarget': { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom } }
-  };},
+  'FLY_TO': (state, event) => {
+    const cameraTarget = event.transitionDurationMs === undefined
+      ? { 'lat': event.lat, 'lng': event.lng, 'zoom': event.zoom }
+      : { 'lat': event.lat, 'lng': event.lng, 'transitionDurationMs': event.transitionDurationMs, 'zoom': event.zoom };
+    return {
+      'effects': [],
+      'state': { ...state, 'cameraTarget': cameraTarget }
+    };
+  },
 
   'FOCUS_POCKET': (state, event) => {return {
     'effects': [],

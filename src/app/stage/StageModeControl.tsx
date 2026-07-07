@@ -13,8 +13,8 @@ const CONTAINER_STYLE: React.CSSProperties = {
   'gap': '0',
   'overflow': 'hidden',
   'position': 'absolute',
-  'right': '12px',
-  'top': '52px',
+  'left': '12px',
+  'top': '12px',
   'zIndex': 20
 };
 

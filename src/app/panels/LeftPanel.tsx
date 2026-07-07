@@ -39,6 +39,37 @@ export function LeftPanel({ disabled = false }: LeftPanelPropsType): React.JSX.E
     <div className='flex min-w-0 flex-col h-full'>
       <ScrollArea className='flex-1 min-h-0 min-w-0'>
 
+        {/* Upload */}
+        <AccordionSection
+          label='Bring your own export'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='Upload your CSV, JSON, or NDJSON lead files here. Leadography auto-detects the source platform and schema. Confirm the detected source, then resolve any column mapping proposals before ingestion starts.'
+        >
+          <UploadPanel disabled={disabled} />
+          <SourceConfirmPanel
+            disabled={disabled}
+            selections={vendorSelections}
+            onSelectionChange={(uploadId, model) => {
+              setVendorSelections(prev => {
+                const next = { ...prev };
+                next[uploadId] = model;
+                return next;
+              });
+            }}
+          />
+          <SchemaMappingPanel disabled={disabled} vendorSelections={vendorSelections} />
+        </AccordionSection>
+
+        <AccordionSection
+          label='Try it now'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='Generate synthetic lead traffic data from real advertising platform schemas — the fastest way to see the app populated without bringing your own files. A one-click sample loads a curated dataset; the advanced knobs below (platforms, row count, gzip, target countries, geo clustering, approval rates, payout/revenue ranges, blank-fill rate) are optional. All settings are FSM-bound and can be set by Myrm.'
+        >
+          <DemoDataPanel disabled={disabled} />
+        </AccordionSection>
+
         {/* Drilldown */}
         <AccordionSection
           label='Current readout'
@@ -66,38 +97,6 @@ export function LeftPanel({ disabled = false }: LeftPanelPropsType): React.JSX.E
           helpContext='This card tunes the drilldown behavior that shapes the current data view.'
         >
           <DrilldownConfigPanel disabled={disabled} />
-        </AccordionSection>
-
-        {/* Upload */}
-        <AccordionSection
-          label='Bring your own export'
-          defaultOpen={true}
-          headingLevel='h2'
-          helpContext='Upload your CSV, JSON, or NDJSON lead files here. Leadography auto-detects the source platform and schema. Confirm the detected source, then resolve any column mapping proposals before ingestion starts.'
-        >
-          <UploadPanel disabled={disabled} />
-          <SourceConfirmPanel
-            disabled={disabled}
-            selections={vendorSelections}
-            onSelectionChange={(uploadId, model) => {
-              setVendorSelections(prev => {
-                const next = { ...prev };
-                next[uploadId] = model;
-                return next;
-              });
-            }}
-          />
-          <SchemaMappingPanel disabled={disabled} vendorSelections={vendorSelections} />
-        </AccordionSection>
-
-        {/* Demo Data */}
-        <AccordionSection
-          label='Try it now'
-          defaultOpen={true}
-          headingLevel='h2'
-          helpContext='Generate synthetic lead traffic data from real advertising platform schemas — the fastest way to see the app populated without bringing your own files. A one-click sample loads a curated dataset; the advanced knobs below (platforms, row count, gzip, target countries, geo clustering, approval rates, payout/revenue ranges, blank-fill rate) are optional. All settings are FSM-bound and can be set by Myrm.'
-        >
-          <DemoDataPanel disabled={disabled} />
         </AccordionSection>
 
       </ScrollArea>

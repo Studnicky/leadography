@@ -5,6 +5,7 @@ import type { ModelPointMetaType } from '../../interfaces/ModelPointMetaType.js'
 import type { Protocol } from '../worker/protocol.js';
 
 import { GraphQuery } from '../../orchestration/GraphQuery.js';
+import { Dpad } from '../dpad/Dpad.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { PocketLayerSelection } from '../map/PocketLayerSelection.js';
@@ -378,7 +379,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   }, [focusNonce]);
 
   return (
-    <div style={CONTAINER_STYLE}>
+    <div data-graph-surface='leadography-graph' style={CONTAINER_STYLE}>
       <div ref={containerRef} style={INNER_STYLE} />
       {graphLoadState.phase !== 'idle' && (
         <div style={LOADING_OVERLAY_STYLE}>
@@ -387,7 +388,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
             : `Loading graph… ${graphLoadState.batches.toLocaleString()} batches`}
         </div>
       )}
-      <GraphLegend palette={paletteRgba} tierSelection={DrilldownScope.tierSelection(drilldownScope)} />
+      {isLocked ? null : <Dpad legendControl={<GraphLegend embedded={true} palette={paletteRgba} tierSelection={DrilldownScope.tierSelection(drilldownScope)} />} />}
       {selectedNode !== null && (
         <GraphInspector
           node={selectedNode}
