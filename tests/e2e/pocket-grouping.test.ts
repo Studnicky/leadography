@@ -54,6 +54,17 @@ test('precisionForZoom: zoom past the native geohash-3 detail level ungroups (nu
   assert.equal(PocketGrouping.precisionForZoom(22), null);
 });
 
+test('precisionForZoom: holds the previous precision across the hysteresis band at the lower breakpoint', () => {
+  assert.equal(PocketGrouping.precisionForZoom(2.1, 1), 1);
+  assert.equal(PocketGrouping.precisionForZoom(1.9, 2), 2);
+});
+
+test('precisionForZoom: holds the previous precision across the hysteresis band at the upper breakpoint', () => {
+  assert.equal(PocketGrouping.precisionForZoom(4.9, 2), 2);
+  assert.equal(PocketGrouping.precisionForZoom(5.1, 2), 2);
+  assert.equal(PocketGrouping.precisionForZoom(5.3, 2), null);
+});
+
 // ── group(): singleton passthrough ──────────────────────────────────────────
 
 test('group: a bucket with one member passes through unchanged (same pocketId)', () => {

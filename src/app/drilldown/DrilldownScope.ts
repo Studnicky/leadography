@@ -224,7 +224,7 @@ export class DrilldownScope {
       return { 'end': null, 'property': null, 'start': null };
     }
     return {
-      'property': rule.property,
+      'property': rule.property === 'occurredAt' ? 'occurredAtUtc' : rule.property,
       'end': rule.max === undefined ? null : new Date(rule.max).getTime(),
       'start': rule.min === undefined ? null : new Date(rule.min).getTime()
     };

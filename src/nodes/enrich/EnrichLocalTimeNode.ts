@@ -2,11 +2,11 @@
  * EnrichLocalTimeNode — local hour-of-day and weekday derivation (REQ-ENR-1).
  *
  * Reads the IANA timezone from `row.enrichment.timezone` (set by EnrichGeoNode)
- * and the UTC event epoch from `canonicalRecord.occurredAt` or
- * `canonicalRecord.occurredAtUtc`, then derives local hour [0–23] and weekday
- * [0 Sun – 6 Sat] via `DagServices.time.deriveLocal`. Tags both values `derived`.
+ * and the canonical UTC event epoch from `canonicalRecord.occurredAtUtc`, then
+ * derives local hour [0–23] and weekday [0 Sun – 6 Sat] via
+ * `DagServices.time.deriveLocal`. Tags both values `derived`.
  *
- * If the timezone is absent or the epoch cannot be parsed, all temporal
+ * If the timezone or canonical UTC timestamp is absent, all temporal
  * derivations stay null — never invented (REQ-PROV-3).
  *
  * @module
@@ -83,21 +83,18 @@ function minutesToIsoOffset(offsetMins: number): string {
 
 /**
  * Extract UTC epoch milliseconds from the canonical record.
- * Prefers `occurredAtUtc` (unambiguously UTC); falls back to `occurredAt`.
- * Returns null when neither is present or parseable.
+ * Returns null when the canonical UTC timestamp is missing or invalid.
  */
 function epochFromRecord(record: Record<string, unknown>): number | null {
-  for (const key of ['occurredAtUtc', 'occurredAt'] as const) {
-    const v = record[key];
-    if (typeof v === 'string' && v.length > 0) {
-      const ms = new Date(v).getTime();
-      if (Number.isFinite(ms)) {
-        return ms;
-      }
+  const v = record['occurredAtUtc'];
+  if (typeof v === 'string' && v.length > 0) {
+    const ms = new Date(v).getTime();
+    if (Number.isFinite(ms)) {
+      return ms;
     }
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      return v;
-    }
+  }
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    return v;
   }
   return null;
 }

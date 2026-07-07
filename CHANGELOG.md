@@ -8,6 +8,19 @@
 
 ### Fixed
 
+## [1.1.7] - 2026-07-07
+
+### Changed
+
+- Adapter decode paths select shared schema-normalization functions for scalar and timestamp fields during ingest.
+- Canonical timestamp normalization uses fail-fast parser shapes and arithmetic UTC conversion without `Date` construction on the ingest normalization path.
+- Scalar normalization keeps measured fast paths for tiny mapped domains, membership checks, and exact vendor-shape values.
+
+### Fixed
+
+- Adapter scalar fields normalize consistently during decode, including currency, device, amount, boolean, coordinate, status, and nullable-string values.
+- Downstream map and query consumers receive canonical ingest-normalized timestamp fields instead of parsing raw vendor date shapes.
+
 ## [1.1.6] - 2026-07-06
 
 ### Changed

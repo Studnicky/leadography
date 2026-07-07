@@ -7,10 +7,10 @@
  * Covers:
  *   (a) rows group correctly at precision 2 AND at precision 4, proving
  *       precision is genuinely respected, not hardcoded.
- *   (b) a cell whose centroid falls outside the given bbox is excluded, even
- *       though its member rows were read from the unfiltered SPARQL scan.
- *   (c) a cell whose centroid falls exactly on a bbox boundary is included
- *       (inclusive bounds).
+ *   (b) a cell whose centroid falls outside the given viewport is excluded,
+ *       even though its member rows were read from the unfiltered SPARQL scan.
+ *   (c) a cell whose centroid falls exactly on a viewport boundary is
+ *       included (inclusive bounds).
  *   (d) empty `cells` array when the graph store returns no data, or
  *       `success: false`.
  *
@@ -22,6 +22,7 @@ import { describe, it } from 'node:test';
 
 import { Geohash } from '../../src/dimensions/geohash.js';
 import { GeohashLodQuery } from '../../src/orchestration/geohashLodQuery.js';
+import type { Protocol } from '../../src/app/worker/protocol.js';
 
 const silentLogger = { 'info': (_entry: unknown) => {} };
 
@@ -34,8 +35,38 @@ type StubGraphStoreType = {
   }>;
 };
 
-/** A bbox wide enough to cover the whole globe — used when a test cares only about grouping, not the bbox filter. */
-const WORLD_BBOX = { 'maxLat': 90, 'maxLng': 180, 'minLat': -90, 'minLng': -180 };
+/** A viewport wide enough to cover the whole globe — used when a test cares only about grouping, not the viewport filter. */
+const WORLD_VIEWPORT: Protocol.MapViewportGeometryType = {
+  'height': 1,
+  'key': 'world|1|1|-90.000000|90.000000|0.000000|-180.000000:180.000000',
+  'latMax': 90,
+  'latMin': -90,
+  'lngIntervals': [{ 'maxLng': 180, 'minLng': -180 }],
+  'mode': '2d',
+  'normalizedCenterLng': 0,
+  'strategy': 'mercator-bbox',
+  'width': 1
+};
+
+const TEST_CONTEXT: Protocol.MapQueryContextType = {
+  'datasetGeneration': 1,
+  'dateWindowKey': 'none',
+  'filterKey': 'none',
+  'mapMode': '2d',
+  'requestSeq': 1,
+  'viewportKey': WORLD_VIEWPORT.key
+};
+
+function viewport(minLat: number, maxLat: number, minLng: number, maxLng: number): Protocol.MapViewportGeometryType {
+  return {
+    ...WORLD_VIEWPORT,
+    'key': `${minLat}|${maxLat}|${minLng}|${maxLng}`,
+    'latMax': maxLat,
+    'latMin': minLat,
+    'lngIntervals': [{ 'maxLng': maxLng, 'minLng': minLng }],
+    'normalizedCenterLng': (minLng + maxLng) / 2
+  };
+}
 
 function row(lat: number, lng: number): RawBindingRowType {
   return {
@@ -64,7 +95,7 @@ describe('GeohashLodQuery.handle', () => {
 
     const data = [row(nearA.lat, nearA.lng), row(nearB.lat, nearB.lng), row(far.lat, far.lng)];
 
-    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-1', 2, WORLD_BBOX);
+    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-1', 2, WORLD_VIEWPORT, TEST_CONTEXT);
 
     assert.equal(result.type, 'pockets:geohash-lod:result');
     assert.equal(result.queryId, 'q-1');
@@ -98,7 +129,7 @@ describe('GeohashLodQuery.handle', () => {
 
     const data = [row(a.lat, a.lng), row(b.lat, b.lng), row(c.lat, c.lng)];
 
-    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-2', 4, WORLD_BBOX);
+    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-2', 4, WORLD_VIEWPORT, TEST_CONTEXT);
 
     assert.equal(result.cells.length, 3);
     for (const cell of result.cells) {
@@ -106,27 +137,27 @@ describe('GeohashLodQuery.handle', () => {
     }
   });
 
-  it('excludes a cell whose centroid falls outside the given bbox, even though its rows were read from the unfiltered scan', async () => {
+  it('excludes a cell whose centroid falls outside the given viewport, even though its rows were read from the unfiltered scan', async () => {
     const inside = { 'lat': 40.0, 'lng': -74.0 };
     const outside = { 'lat': 51.5, 'lng': -0.1 }; // London — well outside a US-only bbox
 
     const data = [row(inside.lat, inside.lng), row(outside.lat, outside.lng)];
-    const usBbox = { 'maxLat': 49.0, 'maxLng': -66.0, 'minLat': 24.0, 'minLng': -125.0 };
+    const usViewport = viewport(24.0, 49.0, -125.0, -66.0);
 
-    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-3', 3, usBbox);
+    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-3', 3, usViewport, TEST_CONTEXT);
 
     assert.equal(result.cells.length, 1);
     const expectedInsideCell = Geohash.encode(inside.lat, inside.lng, 3);
     assert.equal(result.cells[0]?.cellId, expectedInsideCell);
   });
 
-  it('includes a cell whose centroid falls exactly on a bbox boundary (inclusive bounds)', async () => {
+  it('includes a cell whose centroid falls exactly on a viewport boundary (inclusive bounds)', async () => {
     const onBoundary = { 'lat': 40.0, 'lng': -74.0 };
-    const bbox = { 'maxLat': 45.0, 'maxLng': -74.0, 'minLat': 40.0, 'minLng': -80.0 };
+    const viewportOnBoundary = viewport(40.0, 45.0, -80.0, -74.0);
 
     const data = [row(onBoundary.lat, onBoundary.lng)];
 
-    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-4', 3, bbox);
+    const result = await GeohashLodQuery.handle(stubStore(data), silentLogger, 'q-4', 3, viewportOnBoundary, TEST_CONTEXT);
 
     assert.equal(result.cells.length, 1);
     assert.equal(result.cells[0]?.lat, onBoundary.lat);
@@ -134,10 +165,10 @@ describe('GeohashLodQuery.handle', () => {
   });
 
   it('returns an empty cells array when the graph store returns no data', async () => {
-    const result = await GeohashLodQuery.handle(stubStore(null, true), silentLogger, 'q-5', 3, WORLD_BBOX);
+    const result = await GeohashLodQuery.handle(stubStore(null, true), silentLogger, 'q-5', 3, WORLD_VIEWPORT, TEST_CONTEXT);
     assert.deepEqual(result.cells, []);
 
-    const resultFailure = await GeohashLodQuery.handle(stubStore([], false), silentLogger, 'q-6', 3, WORLD_BBOX);
+    const resultFailure = await GeohashLodQuery.handle(stubStore([], false), silentLogger, 'q-6', 3, WORLD_VIEWPORT, TEST_CONTEXT);
     assert.deepEqual(resultFailure.cells, []);
   });
 });

@@ -39,6 +39,8 @@ const STATUS_ENCODE = new Map<string, string>([
   ['rejected', 'DECLINED']
 ]);
 
+const field = CanonicalFieldParser.scalarNormalizers;
+
 // ── Detection schema ─────────────────────────────────────────────────────────
 
 const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
@@ -64,54 +66,54 @@ export namespace Adapter {
       const rawType = row['type'];
       const isClick = rawType === 'click';
       const recordType = isClick ? 'click_fact' : 'postback_fact';
-      const occurredAt = CanonicalFieldParser.timestamp(row['datetime']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.redtrackDateTime(row['datetime']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'RedTrack: datetime is missing or unparseable' };
       }
-      const payout = isClick ? null : CanonicalFieldParser.amount(row['payout']);
+      const payout = isClick ? null : field.amount(row['payout']);
       if (!isClick && payout === null) {
         return { 'ok': false, 'reason': 'RedTrack: payout is missing or unparseable for conversion row' };
       }
-      const approvedAt = isClick ? null : CanonicalFieldParser.timestamp(row['approved_at']);
+      const approvedAt = isClick ? null : CanonicalFieldParser.timestampNormalizers.redtrackDateTime(row['approved_at']);
       return {
         'ok': true,
         'recordType': recordType,
         'value': {
           'affiliateId': null,
           'approvedAt': approvedAt,
-          'campaignId': CanonicalFieldParser.nullable(row['campaign_id']),
-          'city': CanonicalFieldParser.nullable(row['city']),
-          'clickId': CanonicalFieldParser.nullable(row['clickid']),
+          'campaignId': field.nullableString(row['campaign_id']),
+          'city': field.nullableString(row['city']),
+          'clickId': field.nullableString(row['clickid']),
           'conversionId': null,
-          'country': CanonicalFieldParser.nullable(row['country']),
+          'country': field.nullableString(row['country']),
           'currency': null,
-          'device': CanonicalFieldParser.nullable(row['device']),
+          'device': field.nullableString(row['device']),
           'eventName': null,
           'fbclid': null,
           'gclid': null,
-          'ip': CanonicalFieldParser.nullable(row['ip']),
-          'latitude': CanonicalFieldParser.coord(row['latitude']),
+          'ip': field.nullableString(row['ip']),
+          'latitude': field.coord(row['latitude']),
           'leadId': null,
           'localHour': null,
           'localWeekday': null,
-          'longitude': CanonicalFieldParser.coord(row['longitude']),
+          'longitude': field.coord(row['longitude']),
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
-          'offerId': CanonicalFieldParser.nullable(row['offer_id']),
+          'occurredAtUtc': occurredAt,
+          'offerId': field.nullableString(row['offer_id']),
           'payout': payout,
           'platform': 'redtrack',
-          'postalCode': CanonicalFieldParser.nullable(row['postal']),
+          'postalCode': field.nullableString(row['postal']),
           'recordType': recordType,
-          'region': CanonicalFieldParser.nullable(row['region']),
+          'region': field.nullableString(row['region']),
           'rejectedAt': null,
-          'revenue': isClick ? null : CanonicalFieldParser.amount(row['revenue']),
+          'revenue': isClick ? null : field.amount(row['revenue']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,
-          'status': isClick ? null : CanonicalFieldParser.status(row['status']),
-          'subid': CanonicalFieldParser.nullable(row['source']),
+          'status': isClick ? null : field.status(row['status']),
+          'subid': field.nullableString(row['source']),
           'timezone': null,
           'transactionId': null,
           'ttclid': null

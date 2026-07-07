@@ -1,6 +1,6 @@
 # Dependency Graph: leadography
 > Import relationships, reverse dependencies, and cycle analysis
-> Generated: 2026-07-06T18:37:10.031Z | SHA: 673f07c | Source: src
+> Generated: 2026-07-07T06:21:12.833Z | SHA: 04ff12b | Source: src
 ---
 
 ## Cycles
@@ -19,63 +19,68 @@
 - **imported-by:** src/orchestration/ServiceContainer.ts, src/orchestration/Services.ts
 - **external:** (none)
 
+## src/adapters/CanonicalFieldParser.ts
+- **imports:** (none)
+- **imported-by:** src/adapters/cake/adapter.ts, src/adapters/everflow/adapter.ts, src/adapters/google/google.ts, src/adapters/highlevel/highlevel.ts, src/adapters/hubspot/hubspot.ts, src/adapters/klaviyo/klaviyo.ts, src/adapters/mailchimp/mailchimp.ts, src/adapters/meta/meta.ts, src/adapters/redtrack/adapter.ts, src/adapters/taboola/taboola.ts, src/adapters/tiktok/tiktok.ts, src/adapters/tune/adapter.ts, src/nodes/score/ScoreRecordNode.ts
+- **external:** (none)
+
 ## src/adapters/cake/adapter.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/everflow/adapter.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/google/google.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/highlevel/highlevel.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/hubspot/hubspot.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/klaviyo/klaviyo.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/mailchimp/mailchimp.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/meta/meta.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/redtrack/adapter.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/taboola/taboola.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/tiktok/tiktok.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
 ## src/adapters/tune/adapter.ts
-- **imports:** src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
+- **imports:** src/adapters/CanonicalFieldParser.ts, src/adapters/types/AdapterModule.ts, src/ontology/LeadographyIris.ts
 - **imported-by:** src/adapters/AdapterRegistry.ts
 - **external:** (none)
 
@@ -131,9 +136,4 @@
 
 ## src/app/drilldown/DrilldownScope.ts
 - **imports:** src/app/lib/SharedDataFilterCombinedType.ts, src/app/lib/SharedDataFilterDimensionType.ts, src/app/lib/SharedDataFilterFieldMapType.ts, src/app/vocab/CountryName.ts, src/app/worker/protocol.ts, src/drilldown/modules/DrillDown.ts, src/drilldown/schema/DrillDownConfig.ts
-- **imported-by:** src/app/drilldown/ProjectionDrilldown.ts, src/app/drilldown/useDrilldownWindowedCells.ts, src/app/graph/GraphExplorer.tsx, src/app/machine/AppMachine.ts, src/app/map/LeadoMap.tsx, src/app/map/MapLegend.tsx, src/app/map/MapStatRail.tsx, src/app/map/PocketLayerSelection.ts, src/app/myrm/MyrmCapabilityExecutor.ts, src/app/myrm/MyrmIntentRouter.ts, src/app/myrm/MyrmScopedPockets.ts, src/app/myrm/PocketNav.ts, src/app/myrm/ProjectionNarration.ts, src/app/panels/AnomalyPanel.tsx, src/app/panels/AskPanel.tsx, src/app/panels/BottomDrawerExportRows.ts, src/app/panels/DataGapPanel.tsx, src/app/panels/DrilldownControlsPanel.tsx, src/app/panels/DrilldownPanel.tsx, src/app/panels/ExperimentDeepLink.ts, src/app/panels/ExperimentsPanel.tsx, src/app/panels/MyrmPanel.tsx, src/app/panels/PocketsPanel.tsx, src/app/panels/RejectPanel.tsx, src/app/panels/ToastHost.tsx, src/app/panels/TuningPanel.tsx, src/app/runtime/AppRuntime.ts, src/myrm/MyrmActions.ts
-- **external:** (none)
-
-## src/app/drilldown/ProjectionDrilldown.ts
-- **imports:** src/app/drilldown/DrilldownScope.ts, src/app/machine/AppEvent.ts, src/app/worker/protocol.ts, src/drilldown/schema/DrillDownConfig.ts
-… [truncated: showing ~1975 of 62842 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1925 of 63708 estimated tokens; raise --max-tokens to see more]

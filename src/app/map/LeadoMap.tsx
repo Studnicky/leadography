@@ -1,12 +1,14 @@
 import type { GlobeViewState, Layer, MapViewState, PickingInfo } from '@deck.gl/core';
 
-import { _GlobeView, FlyToInterpolator, WebMercatorViewport } from '@deck.gl/core';
+import { _GlobeView, FlyToInterpolator } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
+import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
 import { DeckMapController } from '../dpad/DeckMapController.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
@@ -31,6 +33,7 @@ import { PulseGate } from './PulseGate.js';
 import { useGeohashLodLevel } from './useGeohashLodLevel.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WorldCountries } from './worldCountries.js';
+import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 
 // ── Record-level LOD tier (F-map-lod-1) ──────────────────────────────────────
 // Pockets are aggregates (see PocketGrouping's module doc for the zoom→LOD
@@ -42,6 +45,7 @@ import { WorldCountries } from './worldCountries.js';
 // viewport doesn't refetch.
 const RECORD_LOD_ZOOM_THRESHOLD = 8;
 const RECORD_LOD_DEBOUNCE_MS = 400;
+const VIEWPORT_RECORD_CACHE_MAX = 32;
 // Standard cluster UX — clicking a LOD group marker flies/zooms into its
 // extent instead of a silent no-op. Just past PocketGrouping's own
 // "ungrouped" breakpoint (zoom >= 5) so the fly-to always lands the group's
@@ -59,6 +63,14 @@ function pointerOnHoverCursor({ isDragging, isHovering }: { 'isDragging': boolea
 // Stacked below the map legend toggle (topPx 12, height 36) — matches the
 // "12 + 36 + 8 = 56" stacking rhythm MapOverlayControl's doc already documents.
 const RECORD_LOD_CHIP_TOP_PX = 56;
+
+function trimMapCache<T>(cache: Map<string, T>, maxEntries: number): void {
+  while (cache.size > maxEntries) {
+    const oldest = cache.keys().next();
+    if (oldest.done) { break; }
+    cache.delete(oldest.value);
+  }
+}
 
 // ── View state ──────────────────────────────────────────────────────────────
 // One view state drives both views: MapView (2D mercator) and _GlobeView (3D
@@ -119,13 +131,14 @@ const GLOBE_MAX_DEVICE_PIXEL_RATIO = 1.5;
 
 export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }): React.JSX.Element {
   const {
-    'anomalies': anomalies, cameraTarget, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
-    'pockets': pocketsMap, selectedPocketId, 'stagePhase': stagePhase,
+    'anomalies': anomalies, cameraTarget, datasetGeneration, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
+    'pockets': pocketsMap, recordCount, selectedPocketId, 'stagePhase': stagePhase,
     timeline, trips, tripsVisible
   } = useAppSelector(
     (s) => {return {
       'anomalies': s.anomalies,
       'cameraTarget': s.cameraTarget,
+      'datasetGeneration': s.datasetGeneration,
       'drilldownConfig': s.drilldownConfig,
       'drilldownMapScope': s.drilldownMapScope,
       'drilldownScope': s.drilldownScope,
@@ -136,6 +149,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       'mapReady': s.mapReady,
       'palette': s.palette,
       'pockets': s.pockets,
+      'recordCount': s.recordCount,
       'selectedPocketId': s.selectedPocketId,
       'stagePhase': s.stage.phase,
       'timeline': s.timeline,
@@ -157,7 +171,29 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
     [drilldownConfig]
   );
-  const windowedCells = useDrilldownWindowedCells(drilldownConfig, RECORD_LOD_DEBOUNCE_MS);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageSize, setStageSize] = useState<{ 'height': number; 'width': number } | null>(null);
+  useLayoutEffect(() => {
+    const element = stageRef.current;
+    if (element === null) {
+      return undefined;
+    }
+
+    const measure = (): void => {
+      const rect = element.getBoundingClientRect();
+      setStageSize({
+        'height': Math.max(0, Math.floor(rect.height)),
+        'width': Math.max(0, Math.floor(rect.width))
+      });
+    };
+
+    measure();
+    const resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(element);
+    return () => {
+      resizeObserver.disconnect();
+    };
+  }, []);
 
   // Restore the camera position cached from a prior mount (F-T-6 step 2)
   // instead of always starting at INITIAL_VIEW_STATE — e.g. switching to
@@ -169,24 +205,93 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // otherwise unconditionally overwrote the just-restored camera with a
   // hardcoded zoom on every Graph → 2D mode switch.
   const restoredCameraOnMountRef = useRef(StageViewCache.restore() !== null);
-  const [currentTime, setCurrentTime] = useState(0);
   const { animTimeMs } = usePlaybackController();
-  const rafRef = useRef<number | null>(null);
   const is3D = mapMode === '3d';
+  const precisionRef = useRef<number | null>(null);
+  const precision = PocketGrouping.precisionForZoom(viewState.zoom, precisionRef.current);
+  precisionRef.current = precision;
+  const viewportGeometry = useMemo(
+    () => {
+      if (stageSize === null) {
+        return null;
+      }
+      return MapViewportGeometry.fromViewState({
+        'height': stageSize.height,
+        'latitude': viewState.latitude,
+        'longitude': viewState.longitude,
+        'mode': is3D ? '3d' : '2d',
+        'width': stageSize.width,
+        'zoom': viewState.zoom
+      });
+    },
+    [is3D, stageSize, viewState.latitude, viewState.longitude, viewState.zoom]
+  );
+  const renderContext = useMemo(
+    () => {
+      if (viewportGeometry === null) {
+        return null;
+      }
+      return MapRenderContext.create({
+        'datasetGeneration': datasetGeneration,
+        'dateWindow': activeDateWindow,
+        'filterKey': DrilldownScope.signature(drilldownScope),
+        'lod': {
+          'geohashPrecisions': geohashLod.coarse && geohashLod.fine ? [2, 4] : geohashLod.coarse ? [2] : geohashLod.fine ? [4] : [],
+          'markerPrecision': precision,
+          'recordEligible': StagePhaseGate.isProjectionReady(stagePhase) && viewState.zoom >= RECORD_LOD_ZOOM_THRESHOLD && recordCount > 0,
+          'recordState': viewState.zoom < RECORD_LOD_ZOOM_THRESHOLD
+            ? 'hidden'
+            : StagePhaseGate.isProjectionReady(stagePhase) && recordCount > 0
+              ? 'visible'
+              : 'entering'
+        },
+        'mapMode': mapMode,
+        'recordCount': recordCount,
+        'stagePhase': stagePhase,
+        'viewport': viewportGeometry
+      });
+    },
+    [activeDateWindow, datasetGeneration, drilldownScope, geohashLod.coarse, geohashLod.fine, is3D, mapMode, precision, recordCount, stagePhase, viewportGeometry, viewState.zoom]
+  );
   const allPockets = useMemo(
     () => { const result = Array.from(pocketsMap.values()); return result; },
     [pocketsMap]
   );
-  const pockets = useMemo(
+  const scopePockets = useMemo(
+    () => { const result = PocketLayerSelection.apply(allPockets, drilldownScope); return result; },
+    [allPockets, drilldownScope]
+  );
+  const visiblePocketIds = useMemo(
     () => {
-      const scopeFiltered = PocketLayerSelection.apply(allPockets, drilldownScope);
-      if (windowedCells.cellIds === null) {
-        return scopeFiltered;
+      if (viewportGeometry === null) {
+        return [];
       }
-      const result = scopeFiltered.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
+      const { plottable } = GeoFilter.partition(scopePockets);
+      const result = [...new Set(
+        plottable
+          .filter((p) => {
+            return p.lat >= viewportGeometry.latMin &&
+              p.lat <= viewportGeometry.latMax &&
+              viewportGeometry.lngIntervals.some((interval) => {
+                return p.lng >= interval.minLng && p.lng <= interval.maxLng;
+              });
+          })
+          .map((p) => { const pocketId = p.pocketId; return pocketId; })
+      )].sort();
       return result;
     },
-    [allPockets, drilldownScope, windowedCells.cellIds]
+    [scopePockets, viewportGeometry]
+  );
+  const windowedCells = useDrilldownWindowedCells(drilldownConfig, RECORD_LOD_DEBOUNCE_MS, renderContext, visiblePocketIds);
+  const pockets = useMemo(
+    () => {
+      if (windowedCells.cellIds === null) {
+        return scopePockets;
+      }
+      const result = scopePockets.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
+      return result;
+    },
+    [scopePockets, windowedCells.cellIds]
   );
   const pocketsRef = useRef(pockets);
   pocketsRef.current = pockets;
@@ -206,7 +311,6 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // aggregation weights). `precision` is a step function of zoom (only 3
   // possible values), so this only recomputes when zoom actually crosses a
   // breakpoint, not on every pixel of pan/zoom.
-  const precision = PocketGrouping.precisionForZoom(viewState.zoom);
   const displayPockets = useMemo(
     () => {
       if (precision === null) { return pockets; }
@@ -228,6 +332,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
+  const querySeqRef = useRef(0);
 
   // Campaign-association arcs (F-map-lod-2) — fetched from the worker's
   // cross-upload spend/click accumulator, not derived client-side. Refetched
@@ -239,17 +344,20 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       setAssociations([]);
       return undefined;
     }
-    if (stagePhase !== 'ready') {
+    if (stagePhase !== 'ready' || renderContext === null) {
+      setAssociations([]);
       return undefined;
     }
     let cancelled = false;
-    queryClientRef.current.arcAssociations()
+    const requestContext = MapRenderContext.queryContextOf(renderContext, querySeqRef.current + 1);
+    querySeqRef.current = requestContext.requestSeq;
+    queryClientRef.current.arcAssociations({ 'context': requestContext })
       .then((result) => {
         if (!cancelled) { setAssociations(result.associations); }
       })
       .catch(() => { /* leave the last-known associations in place on error */ });
     return () => { cancelled = true; };
-  }, [stagePhase, pocketsMap.size]);
+  }, [renderContext, stagePhase]);
 
   // Record-level LOD tier (F-map-lod-1) — individual record points for the
   // pockets visible in the viewport once zoom crosses RECORD_LOD_ZOOM_THRESHOLD.
@@ -258,39 +366,27 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const viewportRecordsCacheRef = useRef<Map<string, { 'points': Protocol.RecordPointType[]; 'returned': number; 'total': number }>>(new Map());
 
   useEffect(() => {
-    if (viewState.zoom < RECORD_LOD_ZOOM_THRESHOLD) {
+    if (viewState.zoom < RECORD_LOD_ZOOM_THRESHOLD || renderContext === null || viewportGeometry === null) {
       setViewportRecords([]);
       setViewportRecordsInfo(null);
       return undefined;
     }
     const timer = setTimeout(() => {
-      let bounds: [number, number, number, number];
-      try {
-        bounds = new WebMercatorViewport({
-          'height': window.innerHeight,
-          'latitude': viewState.latitude,
-          'longitude': viewState.longitude,
-          'width': window.innerWidth,
-          'zoom': viewState.zoom
-        }).getBounds();
-      } catch {
-        return;
-      }
-      const [minLng, minLat, maxLng, maxLat] = bounds;
-      const { plottable } = GeoFilter.partition(pocketsRef.current);
-      const visiblePocketIds = [...new Set(
-        plottable
-          .filter((p) => { return p.lng >= minLng && p.lng <= maxLng && p.lat >= minLat && p.lat <= maxLat; })
-          .map((p) => { const result = p.pocketId; return result; })
-      )].sort();
-
+      const requestContext = MapRenderContext.queryContextOf(renderContext, querySeqRef.current + 1);
+      querySeqRef.current = requestContext.requestSeq;
       if (visiblePocketIds.length === 0) {
         setViewportRecords([]);
         setViewportRecordsInfo(null);
         return;
       }
 
-      const cacheKey = `${visiblePocketIds.join('|')}|${activeDateWindow.start ?? ''}|${activeDateWindow.end ?? ''}`;
+      const cacheKey = [
+        requestContext.datasetGeneration,
+        requestContext.dateWindowKey,
+        requestContext.filterKey,
+        requestContext.viewportKey,
+        visiblePocketIds.join('|')
+      ].join('|');
       const cached = viewportRecordsCacheRef.current.get(cacheKey);
       if (cached !== undefined) {
         setViewportRecords(cached.points);
@@ -298,16 +394,21 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         return;
       }
 
-      queryClientRef.current.viewportRecords({ 'dateWindow': activeDateWindow, 'pocketIds': visiblePocketIds })
+      queryClientRef.current.viewportRecords({
+        'context': requestContext,
+        'dateWindow': activeDateWindow,
+        'pocketIds': visiblePocketIds
+      })
         .then((result) => {
           viewportRecordsCacheRef.current.set(cacheKey, { 'points': result.points, 'returned': result.returned, 'total': result.total });
+          trimMapCache(viewportRecordsCacheRef.current, VIEWPORT_RECORD_CACHE_MAX);
           setViewportRecords(result.points);
           setViewportRecordsInfo({ 'returned': result.returned, 'total': result.total });
         })
         .catch(() => { /* leave the last-known viewport records in place on error */ });
     }, RECORD_LOD_DEBOUNCE_MS);
     return () => { clearTimeout(timer); };
-  }, [activeDateWindow, viewState]);
+  }, [activeDateWindow, renderContext, viewState.zoom, viewportGeometry, visiblePocketIds]);
 
   // Geohash-precision LOD aggregation tiers (F-map-geohash-lod) — coarse and
   // fine cell layers, each independently toggle-gated by MapLegend and
@@ -315,14 +416,18 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const coarseCells = useGeohashLodLevel({
     'enabled': geohashLod.coarse,
     'precision': 2,
+    'pocketIds': visiblePocketIds,
     'queryClient': queryClient,
-    'viewState': viewState
+    'renderContext': renderContext,
+    'viewport': viewportGeometry
   });
   const fineCells = useGeohashLodLevel({
     'enabled': geohashLod.fine,
     'precision': 4,
+    'pocketIds': visiblePocketIds,
     'queryClient': queryClient,
-    'viewState': viewState
+    'renderContext': renderContext,
+    'viewport': viewportGeometry
   });
 
   // Gated pulse animation (F-map-pulse) — pulses a stroked ring over pockets
@@ -408,42 +513,6 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     });
   }, [cameraTarget, mapReady]);
 
-  // rAF animation loop for TripsLayer — pure presentation, no FSM events.
-  useEffect(() => {
-    const cancelLoop = (): void => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-
-    if (!tripsVisible || trips.length === 0) {
-      cancelLoop();
-      return cancelLoop;
-    }
-
-    const startMs = Math.min(...trips.map((t) => { const result = t.startMs;
-      return result; }));
-    const endMs = Math.max(...trips.map((t) => { const result = t.endMs;
-      return result; }));
-    const TRAIL = 3_600_000;
-    const windowMs = endMs - startMs + TRAIL;
-    // Animate at 1 day per second of real time
-    const RATE = 86_400_000;
-    const startRealMs = Date.now();
-    const startRelMs = 0;
-
-    const tick = (): void => {
-      const elapsed = (Date.now() - startRealMs) * RATE / 1000;
-      const rel = startMs + (startRelMs + elapsed) % windowMs;
-      setCurrentTime(rel);
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-
-    return cancelLoop;
-  }, [tripsVisible, trips]);
-
   // Globe and mercator use different zoom scales — reframe on mode change. On the
   // globe, center on the data's centroid so the nodes face front; the flat map
   // shows the whole world.
@@ -480,6 +549,10 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = GeoFilter.partition(displayPockets).plottable; return result; },
     [displayPockets]
   );
+  const heatmapPockets = useMemo(
+    () => { const result = GeoFilter.partition(pockets).plottable; return result; },
+    [pockets]
+  );
   // F-PERF-2 + layer-signature memoization: basemap/heatmap/arcs/nodes are
   // memoized on data/palette/visibility only — NOT selectedPocketId,
   // drilldownMapScope, or currentTime/animTimeMs — so selecting a pocket or
@@ -492,6 +565,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = LeadoLayerFactory.buildBase({
       'associations': associations,
       'countryMesh': WorldCountries.mesh,
+      'heatmapPockets': heatmapPockets,
       'layerVisibility': layerVisibility,
       'palette': palette,
       'pocketLookup': pocketLookup,
@@ -500,7 +574,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       // layer — only the 3D globe needs LeadoLayerFactory's own basemap.
       'renderBasemap': is3D
     }); return result; },
-    [associations, is3D, layerVisibility, palette, plottablePockets, pocketLookup]
+    [associations, heatmapPockets, is3D, layerVisibility, palette, plottablePockets, pocketLookup]
   );
   const highlightLayer = useMemo(
     () => {
@@ -569,7 +643,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   );
   const dynamicLayers = LeadoLayerFactory.buildDynamic({
     'animTimeMs': animTimeMs,
-    'currentTime': currentTime,
+    'currentTime': animTimeMs,
     'palette': palette,
     'timelineData': timelineCentroidsData,
     'timelineRange': timeline?.range ?? null,
@@ -636,7 +710,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // geohashFineLayers each contribute a Layer[] (badge + label) rather than a
   // single Layer, so this list mixes single layers and layer arrays before
   // flattening one level to the flat Layer[] deck.gl/MapLibreCanvas expect.
-  const overlayLayersRaw: (Layer | Layer[] | null)[] = [recordLayer, densityLayer, pulseLayer, geohashCoarseLayers, geohashFineLayers];
+  const overlayLayersRaw: (Layer | Layer[] | null)[] = [recordLayer, densityLayer, geohashCoarseLayers, geohashFineLayers, pulseLayer];
   const overlayLayers = overlayLayersRaw
     .filter((layer): layer is Layer | Layer[] => { return layer !== null; })
     .flat();
@@ -720,11 +794,14 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     if (isLockedRef.current) { return; }
     setViewState(updater);
   }, []);
+  const stageSizeRef = useRef(stageSize);
+  stageSizeRef.current = stageSize;
 
   const mapController = useMemo(
     () => {return new DeckMapController(
       setViewStateFn,
-      () => { const result = pocketsRef.current; return result; }
+      () => { const result = pocketsRef.current; return result; },
+      () => { return stageSizeRef.current ?? { 'height': 600, 'width': 800 }; }
     );},
     [setViewStateFn]
   );
@@ -750,56 +827,43 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     StageViewCache.save(viewState);
   }, [viewState]);
 
-  // Invalidate the cached camera on any dataset-mutating event (F-T-6 step
-  // 3) — reset to a re-fit-to-data-extent (the same fit() the D-pad's
-  // "Center on data" calls), never a bare INITIAL_VIEW_STATE that may no
-  // longer relate to where the data actually is. RETUNE re-scores the SAME
-  // records through the same 'aggregate:delta' worker message AGGREGATE_DELTA
-  // itself is built from, so neither a pockets-reference nor an
-  // AGGREGATE_DELTA-fired check can distinguish "data added/removed" from
-  // "data rescored" — this instead watches two signals genuinely observable
-  // without a new machine field: `stage.phase` reaching 'idle' (CLEARED — no
-  // data at all, matching the finding's `CLEAR`/`AGGREGATE_DELTA` mandate)
-  // and reaching 'ready' from a non-ready phase (a real ingest cycle just
-  // finished). Falling pocket count (`SET_CAP` eviction, the finding's
-  // "evaluate" item — see this task's report for the recommendation and the
-  // AGGREGATE_DELTA-reducer gap found along the way) also invalidates.
+  // Invalidate the cached camera and viewport records whenever the dataset
+  // generation changes or the FSM returns to idle. The camera refit only runs
+  // once the stage is ready to show the current data.
   const prevStagePhaseRef = useRef(stagePhase);
-  const prevPocketCountRef = useRef(pocketsMap.size);
+  const prevDatasetGenerationRef = useRef(datasetGeneration);
   useEffect(() => {
     const prevPhase = prevStagePhaseRef.current;
-    const prevCount = prevPocketCountRef.current;
+    const prevGeneration = prevDatasetGenerationRef.current;
     prevStagePhaseRef.current = stagePhase;
-    prevPocketCountRef.current = pocketsMap.size;
+    prevDatasetGenerationRef.current = datasetGeneration;
 
     if (stagePhase === 'idle' && prevPhase !== 'idle') {
       StageViewCache.invalidate();
       setViewState(INITIAL_VIEW_STATE);
-      // CLEARED — the viewport-records cache keys (pocketId sets) no longer
-      // resolve to anything real; drop the cache and the currently-rendered set.
       viewportRecordsCacheRef.current.clear();
       setViewportRecords([]);
       setViewportRecordsInfo(null);
       return;
     }
 
-    const justFinishedLoading = stagePhase === 'ready' && prevPhase !== 'ready';
-    const pocketCountDecreased = pocketsMap.size < prevCount;
-    if (justFinishedLoading || pocketCountDecreased) {
+    if (datasetGeneration !== prevGeneration) {
       StageViewCache.invalidate();
-      const ctrl = is3D ? globeController : mapController;
-      ctrl.fit();
-      // A new ingest batch (or an eviction) can add/remove records inside an
-      // already-cached viewport window — drop the cache so the next viewport
-      // fetch reflects the current data rather than a stale snapshot.
       viewportRecordsCacheRef.current.clear();
       setViewportRecords([]);
       setViewportRecordsInfo(null);
     }
-  }, [stagePhase, pocketsMap.size, is3D, globeController, mapController]);
+
+    const justFinishedLoading = stagePhase === 'ready' && prevPhase !== 'ready';
+    if (justFinishedLoading) {
+      StageViewCache.invalidate();
+      const ctrl = is3D ? globeController : mapController;
+      ctrl.fit();
+    }
+  }, [datasetGeneration, stagePhase, is3D, globeController, mapController]);
 
   return (
-    <div style={CONTAINER_STYLE}>
+    <div ref={stageRef} style={CONTAINER_STYLE}>
       {is3D ? (
         <DeckGL
           controller={true}

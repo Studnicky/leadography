@@ -18,55 +18,12 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Meta {
 
-  const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-  const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-  const US_SLASH_PATTERN = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-
-  const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const stripped = raw.replace(NUMERIC_STRIP_PATTERN, '');
-    if (stripped === '' || stripped === '-') {
-      return null;
-    }
-    const n = parseFloat(stripped);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const dateFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    if (ISO_DATE_PATTERN.test(t)) {
-      return `${t}T00:00:00.000Z`;
-    }
-    const m = US_SLASH_PATTERN.exec(t);
-    if (m !== null) {
-      const mo = m[1];
-      const dy = m[2];
-      const yr = m[3];
-      if (mo !== undefined && dy !== undefined && yr !== undefined) {
-        return `${yr}-${mo.padStart(2, '0')}-${dy.padStart(2, '0')}T00:00:00.000Z`;
-      }
-    }
-    return null;
-  };
-
-  const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    return raw;
-  };
+  const field = CanonicalFieldParser.scalarNormalizers;
 
   /**
    * Resolve region from the Region column, falling back to the DMA region
@@ -76,7 +33,7 @@ export namespace Meta {
     readonly 'dmaRegion': string | undefined;
     readonly 'region': string | undefined;
   }): string | null => {
-    return strFrom({ 'raw': input.region }) ?? strFrom({ 'raw': input.dmaRegion });
+    return field.nullableString(input.region) ?? field.nullableString(input.dmaRegion);
   };
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
@@ -104,11 +61,11 @@ export namespace Meta {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = dateFrom({ 'raw': row['Reporting starts'] });
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.adDate(row['Reporting starts']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Reporting starts missing or unparseable' };
       }
-      const spend = numFrom({ 'raw': row['Amount spent (USD)'] });
+      const spend = field.number(row['Amount spent (USD)']);
       if (spend === null) {
         return { 'ok': false, 'reason': 'Amount spent (USD) missing or unparseable' };
       }
@@ -116,22 +73,22 @@ export namespace Meta {
         'ok': true,
         'recordType': 'spend_fact',
         'value': {
-          'accountId': strFrom({ 'raw': row['Account name'] }),
-          'adId': strFrom({ 'raw': row['Ad ID'] }),
-          'adName': strFrom({ 'raw': row['Ad name'] }),
-          'adsetId': strFrom({ 'raw': row['Ad set ID'] }),
-          'adsetName': strFrom({ 'raw': row['Ad set name'] }),
-          'campaignId': strFrom({ 'raw': row['Campaign ID'] }),
-          'campaignName': strFrom({ 'raw': row['Campaign name'] }),
+          'accountId': field.nullableString(row['Account name']),
+          'adId': field.nullableString(row['Ad ID']),
+          'adName': field.nullableString(row['Ad name']),
+          'adsetId': field.nullableString(row['Ad set ID']),
+          'adsetName': field.nullableString(row['Ad set name']),
+          'campaignId': field.nullableString(row['Campaign ID']),
+          'campaignName': field.nullableString(row['Campaign name']),
           'city': null,
           'clickId': null,
-          'clicks': numFrom({ 'raw': row['Link clicks'] }),
-          'country': strFrom({ 'raw': row['Country'] }),
+          'clicks': field.number(row['Link clicks']),
+          'country': field.nullableString(row['Country']),
           'currency': 'USD',
-          'device': strFrom({ 'raw': row['Impression device'] }),
+          'device': field.nullableString(row['Impression device']),
           'fbclid': null,
           'gclid': null,
-          'impressions': numFrom({ 'raw': row['Impressions'] }),
+          'impressions': field.number(row['Impressions']),
           'landingPageUrl': null,
           'latitude': null,
           'leadId': null,
@@ -140,9 +97,9 @@ export namespace Meta {
           'longitude': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
-          'placement': strFrom({ 'raw': row['Placement'] }),
+          'placement': field.nullableString(row['Placement']),
           'platform': 'meta',
           'postalCode': null,
           'publisher': null,
@@ -151,7 +108,7 @@ export namespace Meta {
             'dmaRegion': row['DMA region'],
             'region': row['Region']
           }),
-          'reportedConversions': numFrom({ 'raw': row['Results'] }),
+          'reportedConversions': field.number(row['Results']),
           'sourceFileId': null,
           'sourceRowNumber': null,
           'sourceSystem': null,

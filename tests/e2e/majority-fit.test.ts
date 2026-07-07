@@ -87,7 +87,7 @@ test('compute: a single point centers there with the floor radius', () => {
   const result = MajorityFit.compute([{ 'count': 7, 'lat': 33, 'lng': -12 }]);
   assert.ok(result !== null);
   assert.equal(result.lat, 33);
-  assert.equal(result.lng, -12);
+  assert.ok(Math.abs(result.lng + 12) < 1e-9, `expected longitude near -12, got ${result.lng}`);
   assert.equal(result.radiusDeg, MajorityFit.MIN_RADIUS_DEG);
 });
 
@@ -100,4 +100,13 @@ test('compute: a zero/negative count is floored to weight 1, never divides by ze
   assert.ok(Number.isFinite(result.lat));
   assert.ok(Number.isFinite(result.lng));
   assert.ok(Number.isFinite(result.radiusDeg));
+});
+
+test('compute: antimeridian-spanning points center near the wrapped longitude, not the prime meridian', () => {
+  const result = MajorityFit.compute([
+    { 'count': 10, 'lat': 5, 'lng': 179 },
+    { 'count': 10, 'lat': 6, 'lng': -179 }
+  ]);
+  assert.ok(result !== null);
+  assert.ok(Math.abs(result.lng) >= 170, `expected wrapped longitude near the antimeridian, got ${result.lng}`);
 });

@@ -24,12 +24,22 @@
  */
 
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { ViewportRecordsCap } from '../../src/orchestration/ViewportRecordsCap.js';
 import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
+
+const LOD_CONTEXT: Protocol.MapQueryContextType = {
+  'datasetGeneration': 1,
+  'dateWindowKey': 'none',
+  'filterKey': 'none',
+  'mapMode': '2d',
+  'requestSeq': 1,
+  'viewportKey': 'test'
+};
 
 // ── ViewportRecordsCap — cap-honesty contract, pure, no ingest needed ────────
 
@@ -74,7 +84,11 @@ test('records:viewport returns the individual records for a real geohash pocket,
   assert.ok(geoPocket !== undefined, 'ingest must produce at least one real (non-sentinel) geo pocket');
   const pocket = geoPocket!;
 
-  const result = await queryClient.viewportRecords({ 'pocketIds': [pocket.pocketId] });
+  const result = await queryClient.viewportRecords({
+    'context': LOD_CONTEXT,
+    'dateWindow': null,
+    'pocketIds': [pocket.pocketId]
+  });
 
   assert.ok(result.total > 0, 'a non-empty pocket must reconstruct at least one individual record from the graph');
   assert.ok(result.total <= pocket.count, "reconstructed record count must never exceed the pocket's own fold count");
@@ -96,7 +110,11 @@ test('records:viewport for an unknown pocketId returns an honest empty result, n
   const queryClient = buildQueryClient(transport);
   await ingestBundleWithPockets(transport, { 'count': 30, 'seed': 777 });
 
-  const result = await queryClient.viewportRecords({ 'pocketIds': ['not-a-real-pocket-id'] });
+  const result = await queryClient.viewportRecords({
+    'context': LOD_CONTEXT,
+    'dateWindow': null,
+    'pocketIds': ['not-a-real-pocket-id']
+  });
   assert.equal(result.total, 0);
   assert.equal(result.returned, 0);
   assert.deepEqual(result.points, []);
@@ -116,7 +134,7 @@ test('arcs:associations returns pocket-pair arcs consistent with generated campa
   const pockets = await ingestBundleWithPockets(transport, { 'count': 300, 'seed': 424242 });
   const realPocketIds = new Set(pockets.map((p) => { const result = p.pocketId; return result; }));
 
-  const result = await queryClient.arcAssociations();
+  const result = await queryClient.arcAssociations({ 'context': LOD_CONTEXT });
 
   assert.ok(
     result.associations.length > 0,
@@ -142,6 +160,66 @@ test('arcs:associations renders empty (not a fabricated proximity fallback) with
   await sendClear(transport);
   const queryClient = buildQueryClient(transport);
 
-  const result = await queryClient.arcAssociations();
+  const result = await queryClient.arcAssociations({ 'context': LOD_CONTEXT });
   assert.deepEqual(result.associations, [], 'a freshly-cleared session with no data must report zero associations, never a fabricated link');
+});
+
+test('map query budgets stay bounded on a larger fixture', async () => {
+  const transport = await buildInProcessTransport();
+  await sendClear(transport);
+  const queryClient = buildQueryClient(transport);
+
+  const pockets = await ingestBundleWithPockets(transport, { 'count': 400, 'seed': 20260706 });
+  const pocketIds = pockets.slice(0, 75).map((p) => { return p.pocketId; });
+  const viewport: Protocol.MapViewportGeometryType = {
+    'height': 1000,
+    'key': '2d|1400|1000|-90.000000|90.000000|0.000000|-180.000000:180.000000',
+    'latMax': 90,
+    'latMin': -90,
+    'lngIntervals': [{ 'maxLng': 180, 'minLng': -180 }],
+    'mode': '2d',
+    'normalizedCenterLng': 0,
+    'strategy': 'mercator-bbox',
+    'width': 1400
+  };
+  const queryContext: Protocol.MapQueryContextType = {
+    'datasetGeneration': 1,
+    'dateWindowKey': 'none',
+    'filterKey': 'none',
+    'mapMode': '2d',
+    'requestSeq': 1,
+    'viewportKey': viewport.key
+  };
+
+  const geohashStart = performance.now();
+  const geohashResult = await queryClient.geohashLod({
+    'context': queryContext,
+    'maxLat': viewport.latMax,
+    'maxLng': viewport.lngIntervals[viewport.lngIntervals.length - 1]?.maxLng ?? 180,
+    'minLat': viewport.latMin,
+    'minLng': viewport.lngIntervals[0]?.minLng ?? -180,
+    'pocketIds': pocketIds,
+    'precision': 2,
+    'viewport': viewport
+  });
+  const geohashElapsedMs = performance.now() - geohashStart;
+
+  const viewportStart = performance.now();
+  const viewportResult = await queryClient.viewportRecords({
+    'context': queryContext,
+    'dateWindow': null,
+    'pocketIds': pocketIds
+  });
+  const viewportElapsedMs = performance.now() - viewportStart;
+
+  const arcsStart = performance.now();
+  const arcsResult = await queryClient.arcAssociations({ 'context': queryContext });
+  const arcsElapsedMs = performance.now() - arcsStart;
+
+  assert.ok(geohashResult.cells.length > 0, 'large fixture still returns geohash cells');
+  assert.ok(viewportResult.total > 0, 'large fixture still returns viewport records');
+  assert.ok(arcsResult.associations.length > 0, 'large fixture still returns associations');
+  assert.ok(geohashElapsedMs < 12_000, `geohash LOD query stayed within budget (${geohashElapsedMs.toFixed(1)} ms)`);
+  assert.ok(viewportElapsedMs < 12_000, `viewport record query stayed within budget (${viewportElapsedMs.toFixed(1)} ms)`);
+  assert.ok(arcsElapsedMs < 12_000, `arc association query stayed within budget (${arcsElapsedMs.toFixed(1)} ms)`);
 });
