@@ -12,6 +12,7 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 const LEAD_QUALITY_STATUS: Readonly<Record<string, string>> = {
@@ -78,7 +79,7 @@ export namespace Hubspot {
 
   export const adapter: AdapterModule.Type = {
     'decode': ({ row }) => {
-      const occurredAt = field.str(row['Create Date']);
+      const occurredAt = CanonicalFieldParser.timestamp(row['Create Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'HubSpot row missing Create Date' };
       }
@@ -106,7 +107,7 @@ export namespace Hubspot {
           'longitude': field.coord(row['Longitude']),
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
           'phone': field.str(row['Phone Number']),
           'phoneValid': field.bool(row['Phone Validation Status']),

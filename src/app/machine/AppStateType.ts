@@ -210,6 +210,9 @@ export type AppStateType = {
   /** Absolute occurredAt window discovered from loaded ingest data. */
   'loadedDateWindow': { 'end': number | null; 'start': number | null } | null;
 
+  /** Monotonic token for the loaded dataset and derived worker indexes. */
+  'datasetGeneration': number;
+
   /** Latest drilldown config the app used for the active scope. */
   'drilldownConfig': DrillDownConfig.Type;
 

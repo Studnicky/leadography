@@ -18,13 +18,12 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Meta {
 
-  const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
   const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-  const US_SLASH_PATTERN = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 
   const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
     const { raw } = input;
@@ -37,27 +36,6 @@ export namespace Meta {
     }
     const n = parseFloat(stripped);
     return Number.isFinite(n) ? n : null;
-  };
-
-  const dateFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    if (ISO_DATE_PATTERN.test(t)) {
-      return `${t}T00:00:00.000Z`;
-    }
-    const m = US_SLASH_PATTERN.exec(t);
-    if (m !== null) {
-      const mo = m[1];
-      const dy = m[2];
-      const yr = m[3];
-      if (mo !== undefined && dy !== undefined && yr !== undefined) {
-        return `${yr}-${mo.padStart(2, '0')}-${dy.padStart(2, '0')}T00:00:00.000Z`;
-      }
-    }
-    return null;
   };
 
   const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
@@ -104,7 +82,7 @@ export namespace Meta {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = dateFrom({ 'raw': row['Reporting starts'] });
+      const occurredAt = CanonicalFieldParser.timestamp(row['Reporting starts']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Reporting starts missing or unparseable' };
       }
@@ -140,7 +118,7 @@ export namespace Meta {
           'longitude': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
           'placement': strFrom({ 'raw': row['Placement'] }),
           'platform': 'meta',

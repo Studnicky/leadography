@@ -34,30 +34,10 @@ type LoggerType = {
 };
 
 type TimelineRecordFilterType = { readonly 'allowedRecordIris': ReadonlySet<string> | null };
-type ValidRowType = { 'lat': number; 'lng': number; 'record': string; 'tsMs': number };
+type ValidRowType = { 'lat': number; 'lng': number; 'record': string; 'tsIso': string };
 type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
 
 export class TimelineQuery {
-  /**
-   * Parse a raw SPARQL literal value to epoch milliseconds.
-   *
-   * Two forms are accepted:
-   *   ISO-8601 datetime   — e.g. "2024-01-01T12:00:00.000Z" produced by
-   *     `DecodeEdgeGuardNode.setOccurredAtUtc` via `new Date().toISOString()`.
-   *     `new Date(v).getTime()` returns the correct epoch.
-   *   Epoch-ms string     — e.g. "1704067200000". `new Date(v)` is Invalid Date
-   *     in most runtimes; falls back to `Number(v)`.
-   *
-   * Returns NaN when neither path yields a finite result.
-   */
-  private static parseTs(value: string): number {
-    const iso = new Date(value).getTime();
-    if (Number.isFinite(iso)) {
-      return iso;
-    }
-    return Number(value);
-  }
-
   /**
    * Synchronous generator: parse SPARQL binding rows into typed ValidRow values,
    * skipping any row with missing or non-finite fields. The generator yields
@@ -78,20 +58,19 @@ export class TimelineQuery {
         continue;
       }
       if (recordFilter.allowedRecordIris !== null && !recordFilter.allowedRecordIris.has(recordVal.value)) { continue; }
-      const tsMs = TimelineQuery.parseTs(tsVal.value);
       const lat = Number(latVal.value);
       const lng = Number(lngVal.value);
-      if (!Number.isFinite(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      if (typeof tsVal.value !== 'string' || tsVal.value.length === 0 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
         continue;
       }
-      yield { 'lat': lat, 'lng': lng, 'record': recordVal.value, 'tsMs': tsMs };
+      yield { 'lat': lat, 'lng': lng, 'record': recordVal.value, 'tsIso': tsVal.value };
     }
   }
 
   /**
    * Derive a timeline result from the data graph via two streaming passes.
    *
-   * Pass 1 — async-generator scan for numeric min/max occurredAt (no array allocation).
+   * Pass 1 — async-generator scan for canonical UTC min/max occurredAt (no array allocation).
    * Pass 2 — async-generator stream-fold into time-bucket centroid accumulators.
    *
    * The SPARQL query carries no LIMIT, so every record in the graph is processed.
@@ -132,28 +111,31 @@ WHERE {
 
     const data = result.data;
 
-    // Pass 1: establish the numeric occurredAt range via generator.
-    // Timestamps are ISO-8601 datetime strings or epoch-ms numeric strings.
-    let minMs: number | undefined;
-    let maxMs: number | undefined;
+    // Pass 1: establish the absolute occurredAt range via canonical UTC strings.
+    let minIso: string | undefined;
+    let maxIso: string | undefined;
     for (const row of TimelineQuery.rows(data, recordFilter)) {
-      if (minMs === undefined || row.tsMs < minMs) {
-        minMs = row.tsMs;
+      if (minIso === undefined || row.tsIso < minIso) {
+        minIso = row.tsIso;
       }
-      if (maxMs === undefined || row.tsMs > maxMs) {
-        maxMs = row.tsMs;
+      if (maxIso === undefined || row.tsIso > maxIso) {
+        maxIso = row.tsIso;
       }
     }
 
-    if (minMs === undefined || maxMs === undefined) {
+    if (minIso === undefined || maxIso === undefined) {
       return empty;
     }
 
     // Avoid division by zero when all records share the same timestamp.
-    if (minMs === maxMs) {
-      maxMs = minMs + 1;
+    if (minIso === maxIso) {
+      const singleMs = new Date(minIso).getTime();
+      const nextMs = Number.isFinite(singleMs) ? singleMs + 1 : Date.now() + 1;
+      maxIso = new Date(nextMs).toISOString();
     }
 
+    const minMs = new Date(minIso).getTime();
+    const maxMs = new Date(maxIso).getTime();
     const span = maxMs - minMs;
 
     // Pass 2: stream-fold all records into time-bucket centroid accumulators.
@@ -163,10 +145,10 @@ WHERE {
 
     for (const row of TimelineQuery.rows(data, recordFilter)) {
       recordCount += 1;
-      const bucketIdx = Math.min(
-        BUCKET_COUNT - 1,
-        Math.floor(((row.tsMs - minMs) / span) * BUCKET_COUNT)
-      );
+      const rowMs = new Date(row.tsIso).getTime();
+      const bucketIdx = Number.isFinite(rowMs)
+        ? Math.min(BUCKET_COUNT - 1, Math.floor(((rowMs - minMs) / span) * BUCKET_COUNT))
+        : 0;
       const gh4 = Geohash.encode(row.lat, row.lng, 4);
 
       let cellMap = bucketCells.get(bucketIdx);

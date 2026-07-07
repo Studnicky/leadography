@@ -14,6 +14,7 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 const CONSENT_STATUS: Readonly<Record<string, string>> = {
@@ -61,7 +62,7 @@ export namespace Klaviyo {
       if (email === null) {
         return { 'ok': false, 'reason': 'Klaviyo row missing Email' };
       }
-      const occurredAt = field.str(row['Last Open']) ?? field.str(row['Last Click']);
+      const occurredAt = CanonicalFieldParser.timestamp(row['Last Open']) ?? CanonicalFieldParser.timestamp(row['Last Click']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Klaviyo row missing usable timestamp (Last Open or Last Click)' };
       }
@@ -89,7 +90,7 @@ export namespace Klaviyo {
           'msclkid': null,
           'notes': suppressionReason,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
           'phone': field.str(row['Phone Number']),
           'platform': 'klaviyo',

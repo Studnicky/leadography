@@ -27,25 +27,31 @@ export class DeckMapController implements ViewControllerInterface {
 
   readonly #setViewState: (updater: (prev: ViewStateType) => ViewStateType) => void;
   readonly #getPockets: () => readonly PocketPoint[];
+  readonly #getViewportSize: () => { readonly 'height': number; readonly 'width': number };
 
   constructor(
     setViewState: (updater: (prev: ViewStateType) => ViewStateType) => void,
-    getPockets: () => readonly PocketPoint[]
+    getPockets: () => readonly PocketPoint[],
+    getViewportSize: () => { readonly 'height': number; readonly 'width': number }
   ) {
     this.#setViewState = setViewState;
     this.#getPockets = getPockets;
+    this.#getViewportSize = getViewportSize;
   }
 
   pan(dxPx: number, dyPx: number): void {
     this.#setViewState((prev) => {
+      const size = this.#getViewportSize();
+      const width = size.width > 0 ? size.width : CANVAS_W;
+      const height = size.height > 0 ? size.height : CANVAS_H;
       const vp = new WebMercatorViewport({
-        'height': CANVAS_H,
+        'height': height,
         'latitude': prev.latitude,
         'longitude': prev.longitude,
-        'width': CANVAS_W,
+        'width': width,
         'zoom': prev.zoom
       });
-      const [newLng = prev.longitude, newLat = prev.latitude] = vp.unproject([CANVAS_W / 2 + dxPx, CANVAS_H / 2 + dyPx]);
+      const [newLng = prev.longitude, newLat = prev.latitude] = vp.unproject([width / 2 + dxPx, height / 2 + dyPx]);
       return {
         ...prev,
         'latitude': newLat,
@@ -71,19 +77,22 @@ export class DeckMapController implements ViewControllerInterface {
   fit(): void {
     const pts = Plottable.filter(this.#getPockets());
     if (pts.length === 0) {return;}
+    const size = this.#getViewportSize();
+    const width = size.width > 0 ? size.width : CANVAS_W;
+    const height = size.height > 0 ? size.height : CANVAS_H;
     const lngs = pts.map((p) => { const result = p.lng; return result; });
     const lats = pts.map((p) => { const result = p.lat; return result; });
     const bounds: [[number, number], [number, number]] = [
       [Math.min(...lngs), Math.min(...lats)],
       [Math.max(...lngs), Math.max(...lats)]
     ];
-    const vp = new WebMercatorViewport({ 'height': CANVAS_H, 'latitude': 0, 'longitude': 0, 'width': CANVAS_W, 'zoom': 1 });
+    const vp = new WebMercatorViewport({ 'height': height, 'latitude': 0, 'longitude': 0, 'width': width, 'zoom': 1 });
     const fitted = vp.fitBounds(bounds, { 'padding': 80 });
     this.#setViewState((prev) => {return {
       ...prev,
       'latitude': fitted.latitude,
       'longitude': fitted.longitude,
-      'zoom': fitted.zoom
+      'zoom': Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, fitted.zoom))
     };});
   }
 

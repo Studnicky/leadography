@@ -17,12 +17,12 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 export namespace Taboola {
 
   const NUMERIC_STRIP_PATTERN = /[^0-9.-]/g;
-  const SQL_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
   const VALID_CURRENCIES = new Set(['AUD', 'CAD', 'CHF', 'DKK', 'EUR', 'GBP', 'NOK', 'NZD', 'SEK', 'USD']);
 
   const numFrom = (input: { readonly 'raw': string | undefined }): number | null => {
@@ -36,22 +36,6 @@ export namespace Taboola {
     }
     const n = parseFloat(stripped);
     return Number.isFinite(n) ? n : null;
-  };
-
-  const dateFrom = (input: { readonly 'raw': string | undefined }): string | null => {
-    const { raw } = input;
-    if (raw === undefined || raw === '') {
-      return null;
-    }
-    const t = raw.trim();
-    const m = SQL_DATE_PATTERN.exec(t);
-    if (m !== null) {
-      const datePart = m[1];
-      if (datePart !== undefined) {
-        return `${datePart}T00:00:00.000Z`;
-      }
-    }
-    return null;
   };
 
   const strFrom = (input: { readonly 'raw': string | undefined }): string | null => {
@@ -90,7 +74,7 @@ export namespace Taboola {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = dateFrom({ 'raw': row['date'] });
+      const occurredAt = CanonicalFieldParser.timestamp(row['date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'date missing or unparseable' };
       }
@@ -126,7 +110,7 @@ export namespace Taboola {
           'longitude': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
           'placement': strFrom({ 'raw': row['site'] }),
           'platform': 'taboola',

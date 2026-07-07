@@ -56,8 +56,14 @@ import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
+import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
+import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 
 export namespace Protocol {
+
+  export type MapRenderContextType = ReturnType<typeof MapRenderContext.create>;
+  export type MapQueryContextType = ReturnType<typeof MapRenderContext.queryContextOf>;
+  export type MapViewportGeometryType = ReturnType<typeof MapViewportGeometry.fromViewState>;
 
   /** The four Leadography scoring tiers. Matches scoreBandTier output. */
   export type LeadTierType = 'poison' | 'scale' | 'uncertain' | 'watchlist';
@@ -718,6 +724,7 @@ export namespace Protocol {
    */
   export type WindowedPocketsResultMsgType = {
     'densities': WindowedPocketDensityType[];
+    'context': MapQueryContextType;
     'queryId': string;
     'type': 'pockets:windowed:result';
   };
@@ -725,6 +732,7 @@ export namespace Protocol {
   /** Worker→UI: geohash cells for a `pockets:geohash-lod` request. */
   export type GeohashLodResultMsgType = {
     'cells': GeohashLodCellType[];
+    'context': MapQueryContextType;
     'queryId': string;
     'type': 'pockets:geohash-lod:result';
   };
@@ -962,6 +970,7 @@ export namespace Protocol {
    * silent truncation.
    */
   export type ViewportRecordsResultMsgType = {
+    'context': MapQueryContextType;
     'points': RecordPointType[];
     'queryId': string;
     'returned': number;
@@ -972,6 +981,7 @@ export namespace Protocol {
   /** Worker→UI: pocket-pair campaign-association arcs for the whole session's data. */
   export type ArcAssociationsResultMsgType = {
     'associations': ArcAssociationType[];
+    'context': MapQueryContextType;
     'queryId': string;
     'type': 'arcs:associations:result';
   };
@@ -1289,6 +1299,8 @@ export namespace Protocol {
    */
   export type WindowedPocketsQueryMsgType = {
     'end': number;
+    'context': MapQueryContextType;
+    'pocketIds': readonly string[];
     'property': string;
     'queryId': string;
     'start': number;
@@ -1303,11 +1315,14 @@ export namespace Protocol {
    * [minLng,maxLng].
    */
   export type GeohashLodQueryMsgType = {
+    'context': MapQueryContextType;
     'maxLat': number;
     'maxLng': number;
     'minLat': number;
     'minLng': number;
+    'pocketIds': readonly string[];
     'precision': number;
+    'viewport': MapViewportGeometryType;
     'queryId': string;
     'type': 'pockets:geohash-lod';
   };
@@ -1386,7 +1401,8 @@ export namespace Protocol {
      * existing callers built before the date-range slider (a later wave)
      * keep compiling unchanged.
      */
-    'dateWindow'?: { 'end': number | null; 'start': number | null; } | null;
+    'context': MapQueryContextType;
+    'dateWindow': { 'end': number | null; 'property': string | null; 'start': number | null; } | null;
     'pocketIds': string[];
     'queryId': string;
     'type': 'records:viewport';
@@ -1394,6 +1410,7 @@ export namespace Protocol {
 
   /** UI→Worker: fetch the current session's pocket-pair campaign-association arcs. */
   export type ArcAssociationsQueryMsgType = {
+    'context': MapQueryContextType;
     'queryId': string;
     'type': 'arcs:associations';
   };

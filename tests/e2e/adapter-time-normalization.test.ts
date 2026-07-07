@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { AdapterRegistry } from '../../src/adapters/AdapterRegistry.js';
+
+type CaseType = {
+  readonly 'expected': string;
+  readonly 'id': string;
+  readonly 'row': Record<string, string>;
+};
+
+const CASES: readonly CaseType[] = [
+  {
+    'expected': '2024-05-01T00:00:00.000Z',
+    'id': 'google',
+    'row': {
+      'Cost': '$12.34',
+      'Day': '2024-05-01'
+    }
+  },
+  {
+    'expected': '2024-05-01T00:00:00.000Z',
+    'id': 'meta',
+    'row': {
+      'Amount spent (USD)': '12.34',
+      'Link clicks': '5',
+      'Reporting starts': '2024-05-01',
+      'Result indicator': 'purchase'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'taboola',
+    'row': {
+      'campaign': 'cmp-1',
+      'cpa_conversions': '1',
+      'date': '2024-05-01 12:34:56.0',
+      'spent': '12.34'
+    }
+  },
+  {
+    'expected': '2024-05-01T00:00:00.000Z',
+    'id': 'tiktok',
+    'row': {
+      'Cost': '12.34',
+      'Date': '05/01/2024'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'highlevel',
+    'row': {
+      'Contact Id': 'contact-1',
+      'Created': '2024-05-01T12:34:56Z',
+      'DND': 'false',
+      'Pipeline Stage': 'New Lead'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'hubspot',
+    'row': {
+      'Create Date': '2024-05-01T12:34:56Z',
+      'Email Validation Status': 'true',
+      'Lead Status': 'NEW',
+      'Record ID': 'record-1'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'mailchimp',
+    'row': {
+      'Email Address': 'a@example.com',
+      'MEMBER_RATING': '1',
+      'OPTIN_TIME': '2024-05-01T12:34:56Z',
+      'UNSUB_REASON': 'NORMAL'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'klaviyo',
+    'row': {
+      'Email': 'a@example.com',
+      'Email Marketing Consent': 'SUBSCRIBED',
+      'Klaviyo ID': 'k-1',
+      'Last Open': '2024-05-01T12:34:56Z',
+      'Suppression Reason': 'NEWSLETTER'
+    }
+  }
+] as const;
+
+test('adapter decode normalizes timestamp fields at ingest', () => {
+  for (const testCase of CASES) {
+    const adapter = AdapterRegistry.byId({ 'id': testCase.id });
+    assert.ok(adapter, `missing adapter ${testCase.id}`);
+
+    const outcome = adapter.decode({ 'row': testCase.row });
+    assert.equal(outcome.ok, true, `${testCase.id} decode must succeed`);
+    if (outcome.ok !== true) {
+      continue;
+    }
+
+    assert.equal(outcome.value.occurredAt, testCase.expected, `${testCase.id} must normalize occurredAt`);
+    assert.equal(outcome.value.occurredAtUtc, testCase.expected, `${testCase.id} must emit occurredAtUtc during decode`);
+  }
+});

@@ -13,6 +13,7 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 const PIPELINE_STATUS: Readonly<Record<string, string>> = {
@@ -72,7 +73,7 @@ export namespace Highlevel {
 
   export const adapter: AdapterModule.Type = {
     'decode': ({ row }) => {
-      const occurredAt = field.str(row['Created']);
+      const occurredAt = CanonicalFieldParser.timestamp(row['Created']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'HighLevel row missing Created timestamp' };
       }
@@ -99,7 +100,7 @@ export namespace Highlevel {
           'longitude': field.coord(row['Longitude']),
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
           'phone': field.str(row['Phone']),
           'phoneValid': field.bool(row['Phone Valid']),

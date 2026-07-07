@@ -146,15 +146,16 @@ function firstDiscoveredDateProperty(state: AppStateType): string | null {
   const property = state.drilldownDiscovery?.availableProperties.find((candidate) => {
     return candidate.type === 'date' && candidate.bounds?.type === 'date';
   });
-  return property?.name ?? null;
+  return property?.name === 'occurredAt' ? 'occurredAtUtc' : property?.name ?? null;
 }
 
 function dateFilterProperty(state: AppStateType, requested: string | null): string | null {
   if (requested !== null) {
-    return requested;
+    return requested === 'occurredAt' ? 'occurredAtUtc' : requested;
   }
   const existing = state.drilldownConfig.filter?.find(isDateFilterRule);
-  return existing?.property ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : 'occurredAtUtc');
+  const existingProperty = existing?.property === 'occurredAt' ? 'occurredAtUtc' : existing?.property ?? null;
+  return existingProperty ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : 'occurredAtUtc');
 }
 
 function insightLabelFor(state: AppStateType, preset: string): string {
@@ -287,6 +288,7 @@ class InitialState {
       'dataGaps': new Map<string, DataGap.Type[]>(),
       'dataGlobalWarnings': [],
       'loadedDateWindow': null,
+      'datasetGeneration': 0,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownCounters': null,
       'drilldownDiscovery': null,
@@ -457,7 +459,15 @@ const REDUCERS: ReducerMapType = {
     }
     return {
       'effects': [],
-      'state': { ...state, 'pockets': nextPockets, 'profitAlertedActionKeys': nextAlertKeys, 'recordCount': recordCount, 'toasts': toasts, 'toastSeq': toastSeq }
+      'state': {
+        ...state,
+        'datasetGeneration': state.datasetGeneration + 1,
+        'pockets': nextPockets,
+        'profitAlertedActionKeys': nextAlertKeys,
+        'recordCount': recordCount,
+        'toasts': toasts,
+        'toastSeq': toastSeq
+      }
     };
   },
 
@@ -526,6 +536,7 @@ const REDUCERS: ReducerMapType = {
       'palette': state.palette,
       'pendingSchemaMapping': new Map<string, SchemaMappingProposalType>(),
       'pendingSourceConfirm': new Map<string, SourceDetectionType>(),
+      'datasetGeneration': state.datasetGeneration + 1,
       'stage': { 'embedProgress': null, 'loadProgress': null, 'phase': 'idle', 'reifyProgress': null },
       'theme': state.theme,
       'thresholds': state.thresholds
@@ -818,6 +829,7 @@ const REDUCERS: ReducerMapType = {
     'state': {
       ...state,
       'loadedDateWindow': mergeDateWindow(state.loadedDateWindow, event.dateWindow),
+      'datasetGeneration': state.datasetGeneration + 1,
       'stage': { ...state.stage, 'loadProgress': null, 'phase': 'reifying' }
     }
   };},

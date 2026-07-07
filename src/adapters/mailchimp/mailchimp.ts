@@ -13,6 +13,7 @@
 
 import type { AdapterModule } from '../types/AdapterModule.js';
 
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 
 const COMPLAINT_REASONS = new Set<string>(['ABUSE', 'INAPPROPRIATE']);
@@ -58,7 +59,7 @@ export namespace Mailchimp {
       if (email === null) {
         return { 'ok': false, 'reason': 'Mailchimp row missing Email Address' };
       }
-      const occurredAt = field.str(row['OPTIN_TIME']);
+      const occurredAt = CanonicalFieldParser.timestamp(row['OPTIN_TIME']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Mailchimp row missing OPTIN_TIME' };
       }
@@ -89,7 +90,7 @@ export namespace Mailchimp {
           'msclkid': null,
           'notes': unsubReason,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': null,
           'phone': null,
           'platform': 'mailchimp',

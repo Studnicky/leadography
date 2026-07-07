@@ -1,15 +1,15 @@
 # Project Compaction: leadography
 > Structural skeleton — function signatures, type shapes, import/export maps
-> Generated: 2026-07-06T19:41:32.866Z | SHA: 673f07c | Source: src
+> Generated: 2026-07-07T03:42:07.922Z | SHA: 534f127 | Source: src
 ---
 
 ## Stats
 | Metric | Count |
 | --- | --- |
-| Files | 815 |
-| Functions | 4423 |
-| Types | 1473 |
-| Classes | 432 |
+| Files | 816 |
+| Functions | 4463 |
+| Types | 1481 |
+| Classes | 434 |
 
 ## Entry Points
 - src/alerts/index.ts
@@ -17,7 +17,7 @@
 - src/app/io/StreamDownload.ts
 - src/app/lib/SharedDataFilter.ts
 - src/app/main.tsx
-- src/app/map/HeatmapBaker.ts
+- src/app/map/BboxQuantizer.ts
 - src/app/map/LeadoMap.tsx
 - src/app/map/plottablePockets.ts
 - src/app/map/worldAtlas.d.ts
@@ -265,4 +265,4 @@
 - ../types/AdapterModule.js
 
 ### Functions
-… [truncated: showing ~1989 of 122273 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1989 of 123241 estimated tokens; raise --max-tokens to see more]

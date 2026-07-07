@@ -314,5 +314,20 @@ export function MapLibreCanvas(props: {
     });
   }, [props.viewState]);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    const map = mapRef.current;
+    if (container === null || map === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const resizeObserver = new ResizeObserver(() => {
+      map.resize();
+    });
+    resizeObserver.observe(container);
+    return () => {
+      resizeObserver.disconnect();
+    };
+  }, []);
+
   return <div ref={containerRef} style={CONTAINER_STYLE} />;
 }

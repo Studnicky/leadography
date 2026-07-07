@@ -56,11 +56,30 @@ class GreatCircle {
 /** A count-weighted centroid, module-private to MajorityFit. */
 type CentroidType = { 'lat': number; 'lng': number };
 
+function normalizeLng(lng: number): number {
+  let result = lng % 360;
+  if (result < -180) { result += 360; }
+  if (result >= 180) { result -= 360; }
+  return result;
+}
+
 function weightedCentroid(points: readonly MajorityFitPointType[]): CentroidType {
   const totalWeight = points.reduce((s, p) => {return s + Math.max(1, p.count);}, 0);
   const lat = points.reduce((s, p) => {return s + p.lat * Math.max(1, p.count);}, 0) / totalWeight;
-  const lng = points.reduce((s, p) => {return s + p.lng * Math.max(1, p.count);}, 0) / totalWeight;
-  return { 'lat': lat, 'lng': lng };
+  let sumSin = 0;
+  let sumCos = 0;
+  for (const point of points) {
+    const weight = Math.max(1, point.count);
+    const rad = point.lng * Math.PI / 180;
+    sumSin += Math.sin(rad) * weight;
+    sumCos += Math.cos(rad) * weight;
+  }
+  if (Math.abs(sumSin) < 1e-9 && Math.abs(sumCos) < 1e-9) {
+    const lng = points.reduce((s, p) => {return s + p.lng * Math.max(1, p.count);}, 0) / totalWeight;
+    return { 'lat': lat, 'lng': normalizeLng(lng) };
+  }
+  const lng = Math.atan2(sumSin, sumCos) * 180 / Math.PI;
+  return { 'lat': lat, 'lng': normalizeLng(lng) };
 }
 
 /** The smallest radius (degrees) from `center` covering `coverage` of `points`' total weighted mass. */

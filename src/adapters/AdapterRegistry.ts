@@ -4,8 +4,9 @@
  * Collects every per-platform adapter and exposes three operations:
  *   `all()`       — all 12 instances in registration order.
  *   `byId()`      — lookup by adapter string id.
- *   `classify()`  — coin-sort a parsed record against the 12 detection schemas
- *                   using `SchemaValidator.classify`, returning the unique model id
+ *   `classify()`  — route a parsed record through precomputed shape fingerprints,
+ *                   then exact-match it against the 12 detection schemas with
+ *                   `SchemaValidator.classify`, returning the unique model id
  *                   (`passCount === 1`), 'ambiguous' (`passCount > 1`), or 'unknown'
  *                   (`passCount === 0`). Wires the `detect-model` stage (REQ-ONT-3).
  *
@@ -60,6 +61,53 @@ const BY_ID: ReadonlyMap<string, AdapterModule.Type> = new Map(
   })
 );
 
+type DetectionSchemaType = {
+  readonly 'required'?: readonly string[];
+};
+
+/** Required-field lists and bitmasks for each adapter, extracted once at startup. */
+const REQUIRED_FIELDS_BY_ID: ReadonlyMap<string, readonly string[]> = (() => {
+  const byId = new Map<string, readonly string[]>();
+  for (const adapter of ORDERED) {
+    const schema = adapter.detectionSchema as DetectionSchemaType;
+    const required = Array.isArray(schema.required)
+      ? schema.required.filter((field): field is string => { return typeof field === 'string' && field.length > 0; })
+      : [];
+    byId.set(adapter.id, required);
+  }
+  return byId;
+})();
+
+const REQUIRED_FIELD_BITS: ReadonlyMap<string, bigint> = (() => {
+  const fields = new Set<string>();
+  for (const adapter of ORDERED) {
+    const required = REQUIRED_FIELDS_BY_ID.get(adapter.id) ?? [];
+    for (const field of required) {
+      fields.add(field);
+    }
+  }
+  const bits = new Map<string, bigint>();
+  let position = 0n;
+  for (const field of fields) {
+    bits.set(field, 1n << position);
+    position += 1n;
+  }
+  return bits;
+})();
+
+const REQUIRED_MASK_BY_ID: ReadonlyMap<string, bigint> = (() => {
+  const byId = new Map<string, bigint>();
+  for (const adapter of ORDERED) {
+    let mask = 0n;
+    const required = REQUIRED_FIELDS_BY_ID.get(adapter.id) ?? [];
+    for (const field of required) {
+      mask |= REQUIRED_FIELD_BITS.get(field) ?? 0n;
+    }
+    byId.set(adapter.id, mask);
+  }
+  return byId;
+})();
+
 /**
  * Schema map for SchemaValidator.classify.
  *
@@ -78,6 +126,38 @@ const DETECTION_SCHEMAS: Record<string, JsonSchemaType> = Object.fromEntries(
 
 /** Shared validator instance (LRU cache across classify calls). */
 const VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
+
+function candidateIdsFor(record: Record<string, unknown>): readonly string[] {
+  let shapeMask = 0n;
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      shapeMask |= REQUIRED_FIELD_BITS.get(key) ?? 0n;
+    }
+  }
+  if (shapeMask === 0n) {
+    return [];
+  }
+
+  const candidateIds: string[] = [];
+  for (const adapter of ORDERED) {
+    const requiredMask = REQUIRED_MASK_BY_ID.get(adapter.id) ?? 0n;
+    if ((shapeMask & requiredMask) === requiredMask) {
+      candidateIds.push(adapter.id);
+    }
+  }
+  return candidateIds;
+}
+
+function schemasFor(ids: readonly string[]): Record<string, JsonSchemaType> {
+  const schemas: Record<string, JsonSchemaType> = {};
+  for (const id of ids) {
+    const schema = DETECTION_SCHEMAS[id];
+    if (schema !== undefined) {
+      schemas[id] = schema;
+    }
+  }
+  return schemas;
+}
 
 // ── Public namespace ───────────────────────────────────────────────────────
 
@@ -125,7 +205,12 @@ export namespace AdapterRegistry {
     'model': string;
     'passCount': number;
   } {
-    const result = VALIDATOR.classify(args.record, DETECTION_SCHEMAS);
+    const candidateIds = candidateIdsFor(args.record);
+    if (candidateIds.length === 0) {
+      return { 'matchedIds': [], 'model': 'unknown', 'passCount': 0 };
+    }
+
+    const result = VALIDATOR.classify(args.record, schemasFor(candidateIds));
     const matchedIds = Object.keys(result.pass);
     const { passCount } = result;
 

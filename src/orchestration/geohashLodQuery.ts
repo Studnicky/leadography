@@ -1,15 +1,15 @@
 /**
- * GeohashLodQuery — viewport-bbox-scoped geohash aggregation for the worker.
+ * GeohashLodQuery — viewport-scoped geohash aggregation for the worker.
  *
  * Performs an unlimited SPARQL SELECT over the data graph, stream-folds every
  * record with a finite lat/lng into geohash cells at a caller-chosen
  * precision, then filters to only the cells whose aggregated centroid falls
- * within the caller's bounding box. Unlike `WindowedPocketsQuery`, there is
+ * within the caller's visible viewport geometry. Unlike `WindowedPocketsQuery`, there is
  * no time dimension — every record in the graph is folded, and precision is
  * a query parameter rather than a fixed geohash-3.
  *
- * The bbox filter runs on each cell's computed centroid, not on individual
- * raw rows — a cell's member rows may straddle the bbox boundary, but the
+ * The viewport filter runs on each cell's computed centroid, not on individual
+ * raw rows — a cell's member rows may straddle the viewport boundary, but the
  * cell as a whole belongs to the result iff its centroid lands inside
  * `[minLat,maxLat] x [minLng,maxLng]` (inclusive bounds).
  *
@@ -37,9 +37,9 @@ type LoggerType = {
   info(entry: unknown): void;
 };
 
-type BboxType = { 'maxLat': number; 'maxLng': number; 'minLat': number; 'minLng': number };
 type ValidRowType = { 'lat': number; 'lng': number };
 type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
+type FetchRowsType = () => Promise<readonly ValidRowType[]>;
 
 export class GeohashLodQuery {
   /**
@@ -67,60 +67,37 @@ export class GeohashLodQuery {
     }
   }
 
-  /** True iff `lat`/`lng` fall within `bbox`, using inclusive bounds on every edge. */
-  private static withinBbox(lat: number, lng: number, bbox: BboxType): boolean {
-    return lat >= bbox.minLat && lat <= bbox.maxLat && lng >= bbox.minLng && lng <= bbox.maxLng;
+  /** True iff `lat`/`lng` fall within the viewport geometry, using inclusive bounds on every edge. */
+  private static withinViewport(lat: number, lng: number, viewport: Protocol.MapViewportGeometryType): boolean {
+    if (lat < viewport.latMin || lat > viewport.latMax) {
+      return false;
+    }
+    return viewport.lngIntervals.some((interval) => {
+      return lng >= interval.minLng && lng <= interval.maxLng;
+    });
   }
 
-  /**
-   * Derive a viewport-scoped geohash-LOD result from the data graph via a
-   * single streaming fold pass over every record, grouped by
-   * `Geohash.encode(lat, lng, precision)`. After folding, each cell's
-   * centroid (mean lat/lng) is tested against `bbox`; only cells whose
-   * centroid is inside the box are returned.
-   */
-  static async handle(
-    graphStore: GraphStoreType,
+  private static foldRows(
+    rows: Iterable<ValidRowType>,
     logger: LoggerType,
     queryId: string,
     precision: number,
-    bbox: BboxType
-  ): Promise<Protocol.GeohashLodResultMsgType> {
+    viewport: Protocol.MapViewportGeometryType,
+    context: Protocol.MapQueryContextType
+  ): Protocol.GeohashLodResultMsgType {
     const empty: Protocol.GeohashLodResultMsgType = {
+      'context': context,
       'cells': [],
       'queryId': queryId,
       'type': 'pockets:geohash-lod:result'
     };
 
-    // Unlimited SELECT — no LIMIT clause
-    const sparql = `SELECT ?record ?lat ?lng
-WHERE {
-  GRAPH <${LeadographyIris.dataGraph}> {
-    ?record <${LeadographyIris.latitudePred}> ?lat .
-    ?record <${LeadographyIris.longitudePred}> ?lng .
-  }
-}`;
-
-    let result: Awaited<ReturnType<GraphStoreType['sparqlSelect']>> | null = null;
-    try {
-      result = await graphStore.sparqlSelect(sparql);
-    } catch { /* default null */ }
-
-    if (result === null || !result.success || result.data === null) {
-      return empty;
-    }
-
-    const data = result.data;
-
-    // Single streaming fold pass: group every valid record by geohash at
-    // the caller's precision.
     const cells = new Map<string, CellAccType>();
     let matchedCount = 0;
 
-    for (const row of GeohashLodQuery.rows(data)) {
+    for (const row of rows) {
       matchedCount += 1;
       const cellId = Geohash.encode(row.lat, row.lng, precision);
-
       const existing = cells.get(cellId);
       if (existing === undefined) {
         cells.set(cellId, { 'count': 1, 'latSum': row.lat, 'lngSum': row.lng });
@@ -146,7 +123,7 @@ WHERE {
     for (const [cellId, acc] of cells) {
       const lat = acc.latSum / acc.count;
       const lng = acc.lngSum / acc.count;
-      if (!GeohashLodQuery.withinBbox(lat, lng, bbox)) {
+      if (!GeohashLodQuery.withinViewport(lat, lng, viewport)) {
         continue;
       }
       matchedCells.push({
@@ -158,9 +135,59 @@ WHERE {
     }
 
     return {
+      'context': context,
       'cells': matchedCells,
       'queryId': queryId,
       'type': 'pockets:geohash-lod:result'
     };
+  }
+
+  /**
+   * Derive a viewport-scoped geohash-LOD result from the data graph via a
+   * single streaming fold pass over every record, grouped by
+   * `Geohash.encode(lat, lng, precision)`. After folding, each cell's
+   * centroid (mean lat/lng) is tested against the viewport geometry; only cells whose
+   * centroid is inside the box are returned.
+   */
+  static async handle(
+    graphStore: GraphStoreType,
+    logger: LoggerType,
+    queryId: string,
+    precision: number,
+    viewport: Protocol.MapViewportGeometryType,
+    context: Protocol.MapQueryContextType,
+    fetchRows?: FetchRowsType
+  ): Promise<Protocol.GeohashLodResultMsgType> {
+    if (fetchRows !== undefined) {
+      const rows = await fetchRows();
+      return GeohashLodQuery.foldRows(rows, logger, queryId, precision, viewport, context);
+    }
+
+    const empty: Protocol.GeohashLodResultMsgType = {
+      'context': context,
+      'cells': [],
+      'queryId': queryId,
+      'type': 'pockets:geohash-lod:result'
+    };
+
+    // Unlimited SELECT — no LIMIT clause
+    const sparql = `SELECT ?record ?lat ?lng
+WHERE {
+  GRAPH <${LeadographyIris.dataGraph}> {
+    ?record <${LeadographyIris.latitudePred}> ?lat .
+    ?record <${LeadographyIris.longitudePred}> ?lng .
+  }
+}`;
+
+    let result: Awaited<ReturnType<GraphStoreType['sparqlSelect']>> | null = null;
+    try {
+      result = await graphStore.sparqlSelect(sparql);
+    } catch { /* default null */ }
+
+    if (result === null || !result.success || result.data === null) {
+      return empty;
+    }
+
+    return GeohashLodQuery.foldRows(GeohashLodQuery.rows(result.data), logger, queryId, precision, viewport, context);
   }
 }

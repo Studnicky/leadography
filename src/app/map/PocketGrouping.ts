@@ -50,6 +50,7 @@ const PRECISION_BREAKS: readonly { readonly 'maxZoom': number; readonly 'precisi
   { 'maxZoom': 2, 'precision': 1 },
   { 'maxZoom': 5, 'precision': 2 }
 ];
+const PRECISION_HYSTERESIS_ZOOM = 0.25;
 
 /** Severity order, best → worst — ties in the dominant-tier vote break toward the tier later in this list. */
 const TIER_SEVERITY: readonly Protocol.LeadTierType[] = ['scale', 'watchlist', 'uncertain', 'poison'];
@@ -63,7 +64,19 @@ export class PocketGrouping {
   }
 
   /** The geohash precision to group at for a given zoom, or `null` when the zoom is fine enough to show ungrouped native pockets. */
-  static precisionForZoom(zoom: number): number | null {
+  static precisionForZoom(zoom: number, previousPrecision: number | null = null): number | null {
+    if (previousPrecision === 1) {
+      if (zoom < PRECISION_BREAKS[0].maxZoom + PRECISION_HYSTERESIS_ZOOM) {
+        return 1;
+      }
+      return zoom < PRECISION_BREAKS[1].maxZoom - PRECISION_HYSTERESIS_ZOOM ? 2 : null;
+    }
+    if (previousPrecision === 2) {
+      if (zoom < PRECISION_BREAKS[0].maxZoom - PRECISION_HYSTERESIS_ZOOM) {
+        return 1;
+      }
+      return zoom < PRECISION_BREAKS[1].maxZoom + PRECISION_HYSTERESIS_ZOOM ? 2 : null;
+    }
     for (const brk of PRECISION_BREAKS) {
       if (zoom < brk.maxZoom) { return brk.precision; }
     }

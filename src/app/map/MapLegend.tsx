@@ -324,9 +324,7 @@ export function MapLegend({ disabled = false }: { readonly 'disabled'?: boolean 
   const [activeTab, setActiveTab] = useState<LegendTabType>(() => { return _legendTabStore.get() ?? 'tiers'; });
   const toggleRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const [panelMaxHeightPx, setPanelMaxHeightPx] = useState(
-    () => { return window.innerHeight * PANEL_MAX_HEIGHT_VH_RATIO; }
-  );
+  const [panelMaxHeightPx, setPanelMaxHeightPx] = useState(0);
 
   // The panel opens DOWNWARD from the toggle (top-left anchor), so its
   // available height must be measured from the toggle's actual on-screen
@@ -343,8 +341,9 @@ export function MapLegend({ disabled = false }: { readonly 'disabled'?: boolean 
       if (toggleEl === null) {
         return;
       }
-      const availableBelowPx = window.innerHeight - toggleEl.getBoundingClientRect().bottom - PANEL_GAP_PX;
-      const capPx = window.innerHeight * PANEL_MAX_HEIGHT_VH_RATIO;
+      const stageHeight = overlayRef.current?.parentElement?.getBoundingClientRect().height ?? 0;
+      const availableBelowPx = stageHeight - toggleEl.getBoundingClientRect().bottom - PANEL_GAP_PX;
+      const capPx = stageHeight * PANEL_MAX_HEIGHT_VH_RATIO;
       setPanelMaxHeightPx(Math.max(0, Math.min(availableBelowPx, capPx)));
     }
 

@@ -98,7 +98,7 @@ export namespace Adapter {
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': CanonicalFieldParser.nullable(row['Stat.offer_id']),
           'payout': payout,
           'platform': 'tune',

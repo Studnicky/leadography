@@ -1,80 +1,60 @@
 # Symbol Index: leadography
 > Searchable symbol lookup — definitions, locations, visibility
-> Generated: 2026-07-06T18:37:10.071Z | SHA: 673f07c | Source: src
+> Generated: 2026-07-07T03:42:17.274Z | SHA: 534f127 | Source: src
 ---
 
-## Functions (4417)
+## Functions (4463)
 | Name | File | Line | Visibility | Export |
 | --- | --- | --- | --- | --- |
 | _Advanced | src/app/panels/DemoDataPanel.tsx | 56 | public | none |
-| _applyLabelOverrides | src/app/panels/TuningPanel.tsx | 143 | public | none |
-| _asArray | src/schemas/SchemaIntrospect.ts | 41 | public | none |
+| _applyLabelOverrides | src/app/panels/TuningPanel.tsx | 140 | public | none |
 | _askReadyText | src/app/myrm/ProjectionNarration.ts | 67 | public | none |
-| _asNumber | src/schemas/SchemaIntrospect.ts | 36 | public | none |
-| _asRecord | src/schemas/SchemaIntrospect.ts | 24 | public | none |
-| _asString | src/schemas/SchemaIntrospect.ts | 31 | public | none |
 | _axialToPixel | src/app/theme/ColorSeedPicker.tsx | 53 | public | none |
-| _buildDualSetConfig | src/app/panels/TuningPanel.tsx | 216 | public | none |
-| _buildFieldDescriptor | src/schemas/SchemaIntrospect.ts | 120 | public | none |
-| _buildSetConfig | src/app/panels/TuningPanel.tsx | 184 | public | none |
 | _cellDisplay | src/app/panels/ExperimentsPanel.tsx | 137 | public | none |
-| _clearConnectorTimer | src/app/runtime/AppRuntime.ts | 360 | private | none |
+| _clearConnectorTimer | src/app/runtime/AppRuntime.ts | 370 | private | none |
 | _clip | src/myrm/MyrmMemory.ts | 22 | public | none |
-| _collectMergedProps | src/schemas/SchemaIntrospect.ts | 99 | public | none |
-| _ConfigGroupSection | src/app/panels/TuningPanel.tsx | 677 | public | none |
+| _ConfigGroupSection | src/app/panels/TuningPanel.tsx | 589 | public | none |
 | _currencyCell | src/app/panels/ExperimentsPanel.tsx | 78 | public | none |
-| _decodeNode | src/orchestration/GraphQuery.ts | 676 | private | none |
-| _deriveControl | src/schemas/SchemaIntrospect.ts | 53 | public | none |
 | _drilldownReadyText | src/app/myrm/ProjectionNarration.ts | 73 | public | none |
 | _enumCell | src/app/panels/ExperimentsPanel.tsx | 87 | public | none |
 | _eventSummary | src/myrm/MyrmMemory.ts | 82 | public | none |
-| _expectedImpact | src/app/panels/TuningPanel.tsx | 497 | public | none |
+| _expectedImpact | src/app/panels/TuningPanel.tsx | 409 | public | none |
 | _experimentReadyText | src/app/myrm/ProjectionNarration.ts | 87 | public | none |
 | _experimentStartText | src/app/myrm/ProjectionNarration.ts | 47 | public | none |
 | _fifo | src/myrm/MyrmMemory.ts | 136 | public | none |
-| _findHubSpokes | src/orchestration/GraphQuery.ts | 532 | private | none |
-| _findNeighbors | src/orchestration/GraphQuery.ts | 516 | private | none |
-| _findRecordNeighbors | src/orchestration/GraphQuery.ts | 561 | private | none |
+| _findHubSpokes | src/orchestration/GraphQuery.ts | 385 | private | none |
+| _findNeighbors | src/orchestration/GraphQuery.ts | 369 | private | none |
+| _findRecordNeighbors | src/orchestration/GraphQuery.ts | 414 | private | none |
 | _formatArgs | src/myrm/MyrmMemory.ts | 96 | public | none |
-| _formatArgs | src/app/panels/MyrmPanel.tsx | 154 | public | none |
-| _formatCurrency | src/app/panels/TuningPanel.tsx | 473 | public | none |
+| _formatCurrency | src/app/panels/TuningPanel.tsx | 385 | public | none |
 | _formatScalar | src/myrm/MyrmMemory.ts | 71 | public | none |
-| _formatTime | src/app/panels/TuningPanel.tsx | 588 | public | none |
-| _getConfigValue | src/app/panels/TuningPanel.tsx | 156 | public | none |
-| _handleFull | src/orchestration/GraphQuery.ts | 420 | private | none |
-| _handleSubmit | src/app/panels/MyrmPanel.tsx | 1131 | public | none |
-| _humanizeGroupKey | src/app/panels/TuningPanel.tsx | 151 | public | none |
-| _humanizeKey | src/schemas/SchemaIntrospect.ts | 46 | public | none |
+| _formatTime | src/app/panels/TuningPanel.tsx | 500 | public | none |
+| _handleFull | src/orchestration/GraphQuery.ts | 268 | private | none |
+| _handleSubmit | src/app/panels/MyrmPanel.tsx | 1001 | public | none |
+| _humanizeGroupKey | src/app/panels/TuningPanel.tsx | 148 | public | none |
 | _ingestLabel | src/app/myrm/useActiveTasks.ts | 29 | public | none |
 | _insightReadyText | src/app/myrm/ProjectionNarration.ts | 93 | public | none |
 | _insightStartText | src/app/myrm/ProjectionNarration.ts | 40 | public | none |
 | _isLeadTier | src/app/panels/ExperimentsPanel.tsx | 173 | public | none |
-| _isRateField | src/app/panels/TuningPanel.tsx | 236 | public | none |
 | _isRecord | src/storage/ThemePreference.ts | 29 | public | none |
 | _isRecord | src/myrm/MyrmMemory.ts | 18 | public | none |
-| _isRecord | src/app/panels/MyrmPanel.tsx | 126 | public | none |
 | _isSeedsArray | src/storage/ThemePreference.ts | 34 | public | none |
-| _makeHandlers | src/app/runtime/AppRuntime.ts | 388 | private | none |
+| _makeHandlers | src/app/runtime/AppRuntime.ts | 398 | private | none |
 | _memoryEvents | src/myrm/MyrmMemory.ts | 40 | public | none |
 | _memoryReasoning | src/myrm/MyrmMemory.ts | 52 | public | none |
-| _narrTurn | src/app/panels/MyrmPanel.tsx | 111 | public | none |
+| _narrTurn | src/app/panels/MyrmPanel.tsx | 112 | public | none |
 | _noReadyText | src/app/myrm/ProjectionNarration.ts | 105 | public | none |
 | _normalize | src/storage/ThemePreference.ts | 40 | public | none |
 | _noStartText | src/app/myrm/ProjectionNarration.ts | 51 | public | none |
-| _numStep | src/app/panels/TuningPanel.tsx | 231 | public | none |
-| _patchSignal | src/app/panels/TuningPanel.tsx | 169 | public | none |
 | _percentCell | src/app/panels/ExperimentsPanel.tsx | 74 | public | none |
-| _phaseNarration | src/app/panels/MyrmPanel.tsx | 194 | public | none |
 | _pocketLimit | src/app/myrm/MyrmPrompts.ts | 44 | public | none |
 | _predicateLabel | src/app/panels/SchemaMappingPanel.tsx | 65 | public | none |
-| _profitActionCounts | src/app/panels/TuningPanel.tsx | 482 | public | none |
+| _profitActionCounts | src/app/panels/TuningPanel.tsx | 394 | public | none |
 | _progressCounts | src/app/myrm/useActiveTasks.ts | 21 | public | none |
 | _projectionValueOf | src/app/panels/ExperimentsPanel.tsx | 162 | public | none |
 | _ReadoutStat | src/app/panels/DrilldownControlsPanel.tsx | 672 | public | none |
 | _reasoningEntries | src/myrm/MyrmMemory.ts | 106 | public | none |
-| _renderCapabilityLabel | src/app/panels/MyrmPanel.tsx | 166 | public | none |
 | _request | src/app/runtime/WorkerQueryClient.ts | 26 | private | none |
-| _resolvePropertyControl | src/schemas/SchemaIntrospect.ts | 76 | public | none |
 | _sameHex | src/app/theme/ColorSeed.ts | 25 | public | none |
 | _selectedLabels | src/app/ui/MultiSelect.tsx | 49 | public | none |
 | _singleton | src/app/react/MachineProvider.tsx | 33 | public | none |
@@ -83,9 +63,8 @@
 | _sortValueOf | src/app/panels/ExperimentsPanel.tsx | 154 | public | none |
 | _stampOne | src/app/theme/MapTemperatureRoles.ts | 204 | private | none |
 | _stringArray | src/myrm/MyrmMemory.ts | 27 | public | none |
-| _syncConnectorSchedule | src/app/runtime/AppRuntime.ts | 368 | private | none |
+| _syncConnectorSchedule | src/app/runtime/AppRuntime.ts | 378 | private | none |
 | _timelineReadyText | src/app/myrm/ProjectionNarration.ts | 99 | public | none |
-| _toPercent | src/app/panels/MyrmPanel.tsx | 220 | public | none |
 | _triggerSummary | src/app/ui/MultiSelect.tsx | 57 | public | none |
 | _turnArray | src/myrm/MyrmMemory.ts | 31 | public | none |
 | _turnKey | src/myrm/MyrmMemory.ts | 66 | public | none |
@@ -113,4 +92,27 @@
 | <arrow> | src/semantic/InMemoryVecStore.ts | 145 | public | none |
 | <arrow> | src/semantic/InMemoryVecStore.ts | 207 | public | none |
 | <arrow> | src/semantic/ProvenanceEntity.ts | 105 | public | none |
-… [truncated: showing ~1993 of 113286 estimated tokens; raise --max-tokens to see more]
+| <arrow> | src/semantic/SqliteVecStore.ts | 227 | public | none |
+| <arrow> | src/semantic/SqliteVecStore.ts | 254 | public | none |
+| <arrow> | src/semantic/SqliteVecStore.ts | 281 | public | none |
+| <arrow> | src/semantic/SqliteVecStore.ts | 338 | public | none |
+| <arrow> | src/semantic/SqliteVecStore.ts | 413 | public | none |
+| <arrow> | src/semantic/SqliteVecStore.ts | 434 | public | none |
+| <arrow> | src/schemas/Currency.ts | 3 | public | none |
+| <arrow> | src/schemas/Device.ts | 3 | public | none |
+| <arrow> | src/schemas/Platform.ts | 3 | public | none |
+| <arrow> | src/schemas/ProvenanceType.ts | 3 | public | none |
+| <arrow> | src/schemas/RecordType.ts | 3 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 17 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 58 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 88 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 103 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 108 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 113 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 182 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 195 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 203 | public | none |
+| <arrow> | src/schemas/SchemaIntrospect.ts | 213 | public | none |
+| <arrow> | src/schemas/Status.ts | 3 | public | none |
+| <arrow> | src/schemas/config/ConfigEntity.ts | 24 | public | none |
+… [truncated: showing ~1984 of 114161 estimated tokens; raise --max-tokens to see more]

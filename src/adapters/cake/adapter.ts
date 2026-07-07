@@ -97,7 +97,7 @@ export namespace Adapter {
           'margin': null,
           'msclkid': null,
           'occurredAt': occurredAt,
-          'occurredAtUtc': null,
+          'occurredAtUtc': occurredAt,
           'offerId': CanonicalFieldParser.nullable(row['Offer ID']),
           'payout': payout,
           'platform': 'cake',

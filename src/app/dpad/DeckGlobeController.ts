@@ -27,6 +27,31 @@ class Plottable {
   }
 }
 
+function normalizeLng(lng: number): number {
+  let result = lng % 360;
+  if (result < -180) { result += 360; }
+  if (result >= 180) { result -= 360; }
+  return result;
+}
+
+function circularMeanLng(points: readonly PocketPoint[]): number {
+  let sumSin = 0;
+  let sumCos = 0;
+  let totalWeight = 0;
+  for (const point of points) {
+    const weight = Math.max(1, point.count);
+    const rad = point.lng * Math.PI / 180;
+    sumSin += Math.sin(rad) * weight;
+    sumCos += Math.cos(rad) * weight;
+    totalWeight += weight;
+  }
+  if (totalWeight === 0 || (Math.abs(sumSin) < 1e-9 && Math.abs(sumCos) < 1e-9)) {
+    const mean = points.reduce((s, p) => {return s + p.lng * Math.max(1, p.count);}, 0) / Math.max(1, totalWeight);
+    return normalizeLng(mean);
+  }
+  return normalizeLng(Math.atan2(sumSin, sumCos) * 180 / Math.PI);
+}
+
 export class DeckGlobeController implements ViewControllerInterface {
   // Public so LeadoMap.tsx can set the SAME bounds on the GlobeViewState
   // (`minZoom`/`maxZoom`) that deck.gl's own GlobeController clamps live
@@ -51,7 +76,7 @@ export class DeckGlobeController implements ViewControllerInterface {
   pan(dxPx: number, dyPx: number): void {
     this.#setViewState((prev) => {
       const newLat = Math.max(LAT_MIN, Math.min(LAT_MAX, prev.latitude - dyPx * DEG_PER_PX));
-      const newLng = prev.longitude + dxPx * DEG_PER_PX;
+      const newLng = normalizeLng(prev.longitude + dxPx * DEG_PER_PX);
       return {
         ...prev,
         'latitude': newLat,
@@ -106,7 +131,7 @@ export class DeckGlobeController implements ViewControllerInterface {
     const pts = Plottable.filter(this.#getPockets());
     if (pts.length === 0) {return;}
     const lat = pts.reduce((s, p) => {return s + p.lat;}, 0) / pts.length;
-    const lng = pts.reduce((s, p) => {return s + p.lng;}, 0) / pts.length;
+    const lng = circularMeanLng(pts);
     this.#setViewState((prev) => {return {
       ...prev,
       'latitude': lat,
