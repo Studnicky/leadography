@@ -70,17 +70,9 @@ function isDateWindow(value: unknown): value is DateWindowType {
 
 function dateMsOf(value: unknown): number | null {
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
+    return Number.isFinite(value) ? Math.trunc(value) : null;
   }
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const iso = new Date(value).getTime();
-  if (Number.isFinite(iso)) {
-    return iso;
-  }
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
+  return null;
 }
 
 function sourceRowEvidenceOf(record: Record<string, unknown>): GeoSegmentMetrics.SourceRowEvidenceType | null {
@@ -260,7 +252,7 @@ export class SegmentFoldGather extends GatherStrategy {
       const rawCanonical = accessor.get(record.cloneState, 'canonicalRecord');
       if (rawCanonical !== null && typeof rawCanonical === 'object' && !Array.isArray(rawCanonical)) {
         const canonicalRecord = rawCanonical as Record<string, unknown>;
-        const occurredAtMs = dateMsOf(canonicalRecord['occurredAtUtc']);
+        const occurredAtMs = dateMsOf(canonicalRecord['occurredAtEpochMs']);
         if (occurredAtMs !== null) {
           const rawWindow = accessor.get(state, 'dateWindow');
           const window = isDateWindow(rawWindow)

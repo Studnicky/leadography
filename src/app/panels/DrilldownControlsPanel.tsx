@@ -7,7 +7,7 @@
  * @module
  */
 
-import { ArrowDownIcon, ArrowUpIcon, RefreshCwIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon } from 'lucide-react';
 import * as React from 'react';
 
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
@@ -221,7 +221,7 @@ function currentGroupBy(discovery: Protocol.DrilldownDiscoveryType | null, group
   return discovery?.selectedGrouping ?? [];
 }
 
-function currentScope(state: { 'drilldownScope': DrilldownScopeType | null; 'selectedPocketId': string | null; }): DrilldownScopeType | null {
+function currentScope(state: { 'drilldownScope': DrilldownScopeType | null; 'selectedPocketId': string | null; }): DrilldownScopeType {
   if (state.drilldownScope !== null) {
     return state.drilldownScope;
   }
@@ -925,11 +925,6 @@ export function DrilldownControlsPanel({ disabled = false }: DrilldownControlsPa
     dispatch({ 'groupBy': [...recommendedGrouping], 'queryId': `dd-group-${Date.now()}`, 'type': 'SET_GROUP_BY' });
   }
 
-  function resetDrilldown(): void {
-    if (disabled) { return; }
-    dispatch({ 'queryId': `dd-reset-${Date.now()}`, 'type': 'RESET_DRILLDOWN' });
-  }
-
   function handleToggle(property: string, enabled: boolean): void {
     if (disabled) { return; }
     const nextGroupBy = enabled
@@ -1044,21 +1039,6 @@ export function DrilldownConfigPanel({ disabled = false }: DrilldownControlsPane
   const selectedGrouping = currentGroupBy(drilldownDiscovery, groupBy, drilldownConfig);
   const pocketRows = React.useMemo(() => { const result = Array.from(pockets.values());
     return result; }, [pockets]);
-  const pocketFieldMap = React.useMemo<SharedDataFilterFieldMapType<Protocol.GeoSegmentMetricsType>>(() => {
-    return {
-      'country': (p) => { const result = p.country;
-        return result; },
-      'device': (p) => { const result = p.device;
-        return result; },
-      'geo': (p) => { const result = GeoFilter.resolutionOf(p);
-        return result; },
-      'source': (p) => { const result = p.source;
-        return result; },
-      'tier': (p) => { const result = p.tier;
-        return result; }
-    };
-  }, []);
-
   function handleTypeChange(nextConfig: DrillDownConfig.Type): void {
     if (disabled) { return; }
     const queryId = `dd-config-${Date.now()}`;

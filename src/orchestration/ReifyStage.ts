@@ -14,6 +14,7 @@ import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
+import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
 
 // ── Module-private types ─────────────────────────────────────────────────────
@@ -142,7 +143,7 @@ export namespace ReifyStage {
       const batchDataTriples: RdfTripleType[] = [];
       const batchProvTriples: RdfTripleType[] = [];
       const batchRejects: RejectCapture.Type[] = [];
-      const generatedAtIso = new Date().toISOString();
+      const generatedAtIso = CanonicalDate.isoFromEpochMs(Date.now()) ?? '';
       let batchEntityCount = 0;
       let batchQuadCount = 0;
 

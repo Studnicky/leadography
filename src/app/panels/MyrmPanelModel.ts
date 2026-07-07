@@ -80,7 +80,7 @@ export class MyrmPanelModel {
   }
 
   static toPercent(processed: number, total: number | undefined): number {
-    if (!Number.isFinite(total) || total <= 0) {
+    if (total === undefined || !Number.isFinite(total) || total <= 0) {
       return 0;
     }
     const ratio = Math.max(0, Math.min(1, processed / total));

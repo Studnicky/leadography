@@ -62,6 +62,14 @@ const COMMIT_DELAY_MS = 300;
 // Computed once at module load — pure, synchronous, browser-safe.
 const CONFIG_GROUPS = SchemaIntrospect.configFields();
 const CONFIG_GROUPS_BY_KEY = new Map(CONFIG_GROUPS.map((g) => { return [g.group, g] as const; }));
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  'day': 'numeric',
+  'hour': 'numeric',
+  'minute': '2-digit',
+  'month': 'numeric',
+  'second': '2-digit',
+  'year': 'numeric'
+});
 
 // ── Label overrides ───────────────────────────────────────────────────────────
 
@@ -379,7 +387,7 @@ function _GroupHint({ group }: { 'group': string }): React.JSX.Element | null {
 
 function _formatTime(ms: number | null): string {
   if (ms === null) { return 'Not scheduled'; }
-  return new Date(ms).toLocaleString();
+  return DATE_TIME_FORMAT.format(ms);
 }
 
 function _formatCurrency(value: number): string {

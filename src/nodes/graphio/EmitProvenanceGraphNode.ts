@@ -17,6 +17,7 @@ import type { RdfTripleType } from '../../graph/types/RdfTripleType.js';
 import type { GraphioRowState } from './GraphioRowState.js';
 
 import { ProvenanceEntity } from '../../semantic/ProvenanceEntity.js';
+import { CanonicalDate } from '../../time/CanonicalDate.js';
 
 type Output = 'emitted' | 'skipped';
 
@@ -94,7 +95,7 @@ export class EmitProvenanceGraphNode extends MonadicNode<GraphioRowState, Output
 
       emittedItems.push(item);
 
-      const generatedAtIso = new Date().toISOString();
+      const generatedAtIso = CanonicalDate.isoFromEpochMs(Date.now()) ?? '';
       const agent = state.detectedModel ?? 'unknown';
 
       const baseQuads = ProvenanceEntity.activityQuads({

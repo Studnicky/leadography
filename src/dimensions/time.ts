@@ -7,14 +7,13 @@
  * @module
  */
 
+import { CanonicalDate } from '../time/CanonicalDate.js';
+
 /** Character length of a bare `YYYY-MM-DD` date string. */
 const DATE_ONLY_LENGTH = 10;
 
 /** Minimum string length required for a datetime value (includes time component). */
 const ISO_DATETIME_MIN_LENGTH = 11;
-
-/** UTC noon suffix appended to date-only strings to prevent local-midnight DST drift. */
-const UTC_NOON_SUFFIX = 'T12:00:00Z';
 
 /**
  * Matches the date-only portion `YYYY-MM-DD` at the start of the string.
@@ -37,17 +36,15 @@ export class Time {
    * @returns `YYYY-MM-DD` key, or `null` for invalid input.
    */
   static isoToDay(value: string): null | string {
-    const date = Time.#parseIso(value);
-
-    if (date === null) {
+    if (!Time.#hasIsoInputShape(value)) {
       return null;
     }
 
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(date.getUTCDate()).padStart(2, '0');
-
-    return `${year}-${month}-${day}`;
+    const epochMs = value.length === DATE_ONLY_LENGTH
+      ? CanonicalDate.isoDateEpochMs(value)
+      : CanonicalDate.isoInstantEpochMs(value);
+    const iso = epochMs === null ? null : CanonicalDate.isoFromEpochMs(epochMs);
+    return iso === null ? null : iso.slice(0, DATE_ONLY_LENGTH);
   }
 
   /**
@@ -63,47 +60,30 @@ export class Time {
       return null;
     }
 
-    const date = Time.#parseIso(value);
-
-    if (date === null) {
+    if (!Time.#hasIsoInputShape(value)) {
       return null;
     }
 
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const hour = String(date.getUTCHours()).padStart(2, '0');
-
-    return `${year}-${month}-${day}T${hour}`;
+    const epochMs = CanonicalDate.isoInstantEpochMs(value);
+    const iso = epochMs === null ? null : CanonicalDate.isoFromEpochMs(epochMs);
+    return iso === null ? null : iso.slice(0, 13);
   }
 
   /**
-   * Parse an ISO 8601 date or datetime string to a UTC `Date`.
+   * Validate accepted ISO 8601 date or datetime shape.
    *
    * Accepts `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SSZ`, and offset forms.
-   * Returns `null` for any structurally invalid or semantically invalid string.
    */
-  static #parseIso(value: string): Date | null {
+  static #hasIsoInputShape(value: string): boolean {
     if (!DATE_PART.test(value)) {
-      return null;
+      return false;
     }
 
     const suffix = value.slice(DATE_ONLY_LENGTH);
 
     if (suffix.length > 0 && !TIME_CORE.test(suffix)) {
-      return null;
+      return false;
     }
-
-    const normalized = suffix.length === 0
-      ? `${value}${UTC_NOON_SUFFIX}`
-      : value;
-
-    const timestamp = Date.parse(normalized);
-
-    if (!Number.isFinite(timestamp)) {
-      return null;
-    }
-
-    return new Date(timestamp);
+    return true;
   }
 }

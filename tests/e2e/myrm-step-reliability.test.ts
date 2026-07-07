@@ -37,6 +37,11 @@ import { NoopLlmClient } from '../../src/llm/NoopLlmClient.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
+const MYRM_RUN_STATE = {
+  'dataGaps': new Map(),
+  'profitActionWorkflow': new Map(),
+  'profitActionWorkflowAudit': []
+} as const;
 
 /** An LlmClientInterface that always resolves with the given raw text content. */
 function makeTextLlm(content: string): LlmClientInterface {
@@ -61,6 +66,7 @@ function makeSequenceLlm(contents: readonly string[]): LlmClientInterface {
 
 function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 10,
     'country': 'US',
     'daypart': null,
@@ -75,6 +81,7 @@ function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protoc
     'sampleIris': [],
     'score': 0.31,
     'source': null,
+    'sourceRows': [],
     'tier': 'poison',
     ...overrides
   };
@@ -86,6 +93,15 @@ function makeSemanticQueryClientStub(hits: readonly Protocol.SemanticHitType[]):
     'semantic': (): Promise<Protocol.SemanticResultMsgType> => {
       const result: Protocol.SemanticResultMsgType = { 'hits': [...hits], 'queryId': 'q-semantic', 'type': 'semantic:result' };
       return Promise.resolve(result);
+    }
+  };
+  return stub as unknown as WorkerQueryClient;
+}
+
+function makeNoSemanticQueryClientStub(): WorkerQueryClient {
+  const stub = {
+    'semantic': (): Promise<Protocol.SemanticResultMsgType> => {
+      return Promise.reject(new Error('semantic search should not run for deterministic pocket ranking prompts'));
     }
   };
   return stub as unknown as WorkerQueryClient;
@@ -197,6 +213,37 @@ describe('LlmCall.structured', () => {
 // ── MyrmAgent fallback copy — never/degraded distinction (F-Y-2) ──────────────
 
 describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', () => {
+  it('answers top-scoring pocket prompts from deterministic state without semantic search when no LLM is configured', async () => {
+    const queryClient = makeNoSemanticQueryClientStub();
+    const agent = MyrmAgent.build({ 'llm': new NoopLlmClient(), 'queryClient': queryClient });
+    const result = await agent.run({
+      'anomalies': [],
+      'config': ConfigEntity.CONFIG_DEFAULTS,
+      'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'drilldownScope': DrilldownScope.all(),
+      'groupBy': [],
+      'pendingSchemaMapping': new Map(),
+      'pendingSourceConfirm': new Map(),
+      'pockets': [
+        makePocket({ 'count': 10, 'pocketId': 'geo:us:tx:dallas', 'score': 0.31 }),
+        makePocket({ 'count': 42, 'pocketId': 'geo:us:ca:los-angeles', 'score': 0.93 })
+      ],
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
+      'question': 'What are the top scoring pockets?'
+    });
+
+    assert.match(result.answer, /Top scoring pockets:/);
+    assert.ok(result.answer.indexOf('score 0.93') < result.answer.indexOf('score 0.31'));
+    assert.match(result.answer, /Configure an LLM backend/);
+    assert.equal(result.events.length, 0);
+    assert.equal(result.transcript.some((entry) => {
+      return entry.kind === 'step' && entry.step.thought === 'MYRM answers this request directly from deterministic app state.';
+    }), true);
+  });
+
   it('claims "configure a backend" only when the LLM is a NoopLlmClient (never configured)', async () => {
     const queryClient = makeSemanticQueryClientStub([
       { 'embeddingText': 'high-intent dallas visitor', 'id': 'urn:leadography:record:click:abc', 'lat': 32.7767, 'lng': -96.797, 'pocketId': 'geo:us:tx:dallas', 'score': 0.81 }
@@ -206,12 +253,15 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownScope': DrilldownScope.all(),
       'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [makePocket()],
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
       'question': 'why is this pocket bad?'
     });
 
@@ -248,12 +298,15 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownScope': DrilldownScope.all(),
       'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [makePocket()],
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
       'question': 'why is this pocket bad?'
     });
 
@@ -269,12 +322,15 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownScope': DrilldownScope.all(),
       'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [makePocket()],
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
       'question': 'why is this pocket bad?'
     });
 
@@ -296,12 +352,15 @@ describe('MyrmAgent fallback copy reflects whether an LLM was ever configured', 
       'anomalies': [],
       'config': ConfigEntity.CONFIG_DEFAULTS,
       'conversation': [],
+      'dataGaps': MYRM_RUN_STATE.dataGaps,
       'drilldownConfig': DrillDownConfig.DEFAULT,
       'drilldownScope': DrilldownScope.all(),
       'groupBy': [],
       'pendingSchemaMapping': new Map(),
       'pendingSourceConfirm': new Map(),
       'pockets': [makePocket()],
+      'profitActionWorkflow': MYRM_RUN_STATE.profitActionWorkflow,
+      'profitActionWorkflowAudit': MYRM_RUN_STATE.profitActionWorkflowAudit,
       'question': 'turn off the llm'
     });
 

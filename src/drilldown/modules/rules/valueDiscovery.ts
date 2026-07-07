@@ -14,9 +14,8 @@ import type {
   SequentialGroupValueType
 } from '../../types/index.js';
 
-import { Time } from '../../../dimensions/time.js';
+import { CanonicalDate } from '../../../time/CanonicalDate.js';
 import {
-  datePattern,
   leadingVPattern,
   semverDigitPattern,
   sequentialPattern
@@ -158,8 +157,9 @@ class DateValues {
     const periods = new Set<string>();
 
     for (const value of values) {
-      const isoStr = value instanceof Date ? value.toISOString() : String(value);
-      const dateStr = Time.isoToDay(isoStr);
+      const dateStr = typeof value === 'number'
+        ? CanonicalDate.isoFromEpochMs(value)?.slice(0, 10) ?? null
+        : null;
 
       if (dateStr !== null) {
         const key = datePeriodResolver.getDatePeriodKey(dateStr, granularity);
@@ -255,9 +255,12 @@ class PrefixCollector {
 }
 
 class PropertyTypeDetector {
-  static detect(values: unknown[]): PropertyType {
+  static detect(values: unknown[], property: string): PropertyType {
+    if (property.endsWith('EpochMs')) {
+      return PropertyType.DATE;
+    }
+
     const sample = values.slice(0, Math.min(typeDetectionSampleSize, values.length));
-    let dateCount = 0;
     let numberCount = 0;
     let semverCount = 0;
     let ipCount = 0;
@@ -268,19 +271,11 @@ class PropertyTypeDetector {
         continue;
       }
 
-      if (value instanceof Date) {
-        dateCount++;
-        continue;
-      }
-
       if (typeof value === 'string') {
         const trimmed = value.trim();
 
         if (Utils.ipToNumber(trimmed) !== null) {
           ipCount++;
-        }
-        else if (datePattern.test(trimmed)) {
-          dateCount++;
         }
         else if (Utils.parseSemver(trimmed) !== null && semverDigitPattern.test(trimmed.replace(leadingVPattern, ''))) {
           semverCount++;
@@ -295,9 +290,6 @@ class PropertyTypeDetector {
 
     if (ipCount >= threshold) {
       return PropertyType.IP;
-    }
-    if (dateCount >= threshold) {
-      return PropertyType.DATE;
     }
     if (semverCount >= threshold) {
       return PropertyType.SEMVER;
@@ -598,7 +590,7 @@ export const valueDiscoveryEngine = {
       return [];
     }
 
-    const detectedType = options.type ?? PropertyTypeDetector.detect(values);
+    const detectedType = options.type ?? PropertyTypeDetector.detect(values, property);
     const handler = valueDiscoveryDispatch[detectedType];
 
     return handler(values, options);

@@ -53,7 +53,7 @@ test('DataSort and DataExport preserve stable analytical table behavior', () => 
 });
 
 test('data and chart templates render compact value, footer, and table equivalents', () => {
-  const value = renderToStaticMarkup(<DataValueCell value={0.125} format='percent' />);
+  const value = renderToStaticMarkup(React.createElement(DataValueCell, { 'format': 'percent', 'value': 0.125 }));
   const footer = renderToStaticMarkup(<ResultWindowFooter visibleCount={5} totalCount={12} label='lead' />);
   const chart = renderToStaticMarkup(<ChartDataEquivalent caption='Chart data' rows={[{ 'label': 'A', 'value': 3 }]} />);
 

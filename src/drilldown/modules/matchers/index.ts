@@ -263,20 +263,18 @@ const semverHandler: MatcherHandlerInterface<SemverGroupValueType, SemverMatcher
 
 const dateHandler: MatcherHandlerInterface<DateGroupValueType, DateMatcherType, DateRangeType> = {
   'compare': function (first: DateRangeType, second: DateRangeType): number {
-    const afterFirst = new Date(first.after).getTime();
-    const afterSecond = new Date(second.after).getTime();
-    const afterDiff = afterFirst - afterSecond;
+    const afterDiff = first.after - second.after;
 
     if (afterDiff !== 0) {
       return afterDiff;
     }
 
-    return new Date(first.before).getTime() - new Date(second.before).getTime();
+    return first.before - second.before;
   },
   'createMatcher': function (valueDef: DateGroupValueType, group: PartitionGroupType): DateMatcherType {
     return {
-      'afterTs': new Date(valueDef.after).getTime(),
-      'beforeTs': new Date(valueDef.before).getTime(),
+      'afterTs': valueDef.after,
+      'beforeTs': valueDef.before,
       'group': group
     };
   },
@@ -316,17 +314,11 @@ const dateHandler: MatcherHandlerInterface<DateGroupValueType, DateMatcherType, 
   'validate': function (valueDef: DateGroupValueType, path: string): string[] {
     const errors: string[] = [];
 
-    if (valueDef.after === '') {
+    if (!Number.isFinite(valueDef.after)) {
       errors.push(`${path}: missing 'after' field`);
     }
-    else if (isNaN(new Date(valueDef.after).getTime())) {
-      errors.push(`${path}: invalid date in 'after' field '${valueDef.after}'`);
-    }
-    if (valueDef.before === '') {
+    if (!Number.isFinite(valueDef.before)) {
       errors.push(`${path}: missing 'before' field`);
-    }
-    else if (isNaN(new Date(valueDef.before).getTime())) {
-      errors.push(`${path}: invalid date in 'before' field '${valueDef.before}'`);
     }
 
     return errors;

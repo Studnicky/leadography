@@ -17,7 +17,7 @@ type AnyRowType = {
   };
   readonly 'derived': {
     readonly 'approvedLeadRate': number;
-    readonly 'occurredAtUtc': string;
+    readonly 'occurredAtEpochMs': number;
     readonly 'score': number;
     readonly 'tier': string;
   };
@@ -25,9 +25,9 @@ type AnyRowType = {
 };
 
 const ROWS: readonly AnyRowType[] = [
-  { 'canonical': { 'campaignId': 'c-1', 'country': 'US' }, 'derived': { 'approvedLeadRate': 0.75, 'occurredAtUtc': '2024-01-01T00:00:00.000Z', 'score': 0.91, 'tier': 'scale' }, 'id': 'a' },
-  { 'canonical': { 'campaignId': 'c-2', 'country': 'US' }, 'derived': { 'approvedLeadRate': 0.30, 'occurredAtUtc': '2024-02-15T00:00:00.000Z', 'score': 0.22, 'tier': 'poison' }, 'id': 'b' },
-  { 'canonical': { 'campaignId': 'c-3', 'country': 'CA' }, 'derived': { 'approvedLeadRate': 0.62, 'occurredAtUtc': '2024-03-31T00:00:00.000Z', 'score': 0.68, 'tier': 'watchlist' }, 'id': 'c' }
+  { 'canonical': { 'campaignId': 'c-1', 'country': 'US' }, 'derived': { 'approvedLeadRate': 0.75, 'occurredAtEpochMs': 1_704_067_200_000, 'score': 0.91, 'tier': 'scale' }, 'id': 'a' },
+  { 'canonical': { 'campaignId': 'c-2', 'country': 'US' }, 'derived': { 'approvedLeadRate': 0.30, 'occurredAtEpochMs': 1_708_300_800_000, 'score': 0.22, 'tier': 'poison' }, 'id': 'b' },
+  { 'canonical': { 'campaignId': 'c-3', 'country': 'CA' }, 'derived': { 'approvedLeadRate': 0.62, 'occurredAtEpochMs': 1_711_843_200_000, 'score': 0.68, 'tier': 'watchlist' }, 'id': 'c' }
 ];
 
 test('DrillDown.analyze discovers nested canonical and derived properties from arbitrary rows', () => {
@@ -38,9 +38,9 @@ test('DrillDown.analyze discovers nested canonical and derived properties from a
   assert.equal(analysis.properties.has('derived.tier'), true);
   assert.equal(analysis.properties.has('derived.score'), true);
   assert.equal(analysis.properties.has('derived.approvedLeadRate'), true);
-  assert.deepEqual(analysis.properties.get('derived.occurredAtUtc')?.bounds, {
-    'max': '2024-03-31T00:00:00.000Z',
-    'min': '2024-01-01T00:00:00.000Z',
+  assert.deepEqual(analysis.properties.get('derived.occurredAtEpochMs')?.bounds, {
+    'max': 1_711_843_200_000,
+    'min': 1_704_067_200_000,
     'type': 'date'
   });
   assert.deepEqual(analysis.properties.get('derived.score')?.bounds, { 'max': 0.91, 'min': 0.22, 'type': 'number' });

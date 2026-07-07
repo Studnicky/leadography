@@ -24,6 +24,7 @@ import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
 import { CountryCentroid } from '../../geo/CountryCentroid.js';
 import { GeohashTzMap } from '../../geo/GeohashTzMap.js';
+import { Dates } from '../internal/Dates.js';
 import { Rng } from '../internal/Rng.js';
 
 export namespace Scenario {
@@ -180,8 +181,7 @@ export namespace Scenario {
   };
 
   const localHourFromEpoch = (epochMs: number, utcOffsetMinutes: number): number => {
-    const localMs = epochMs + utcOffsetMinutes * 60_000;
-    return new Date(localMs).getUTCHours();
+    return Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
   };
 
   // ── Static geo table ───────────────────────────────────────────────────────

@@ -11,7 +11,7 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
 import { useQueryClient } from '../react/useQueryClient.js';
-import { DrilldownScope } from './DrilldownScope.js';
+import { DrilldownDateWindow } from './DrilldownDateWindow.js';
 
 type ResultType = {
   readonly 'cellIds': ReadonlySet<string> | null;
@@ -21,15 +21,15 @@ type ResultType = {
 export function useDrilldownWindowedCells(
   drilldownConfig: DrillDownConfig.Type,
   debounceMs: number,
-  renderContext: Protocol.MapRenderContextType | null,
-  pocketIds: readonly string[]
+  renderContext: Protocol.MapRenderContextType | null = null,
+  pocketIds: readonly string[] = []
 ): ResultType {
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
   const requestSeqRef = useRef(0);
   const activeDateWindow = useMemo(
-    () => { const result = DrilldownScope.dateWindowFromConfig(drilldownConfig); return result; },
+    () => { const result = DrilldownDateWindow.fromConfig(drilldownConfig); return result; },
     [drilldownConfig]
   );
   const [densities, setDensities] = useState<readonly Protocol.WindowedPocketDensityType[] | null>(null);
@@ -44,6 +44,7 @@ export function useDrilldownWindowedCells(
       setDensities(null);
       return undefined;
     }
+    setDensities(null);
     let cancelled = false;
     const start = activeDateWindow.start;
     const end = activeDateWindow.end;
@@ -59,11 +60,11 @@ export function useDrilldownWindowedCells(
         'start': start
       })
         .then((result) => {
-          if (!cancelled) {
+          if (!cancelled && MapRenderContext.sameQueryContext(context, result.context)) {
             setDensities(result.densities);
           }
         })
-        .catch(() => { /* keep the last-known windowed cells on error */ });
+        .catch(() => { setDensities(null); });
     }, debounceMs);
     return () => {
       cancelled = true;

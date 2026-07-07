@@ -32,9 +32,9 @@ import type { TableViewStateType } from './TableViewStateType.js';
 import type { ToastType } from './ToastType.js';
 
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
+import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
-import { BudgetActivationManifest } from '../../schemas/ops/BudgetActivationManifest.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
@@ -71,12 +71,6 @@ type DrilldownDateFilterRuleType = Extract<DrilldownFilterRuleType, { 'type': 'd
 
 function isDateFilterRule(rule: DrilldownFilterRuleType): rule is DrilldownDateFilterRuleType {
   return rule.type === 'date';
-}
-
-function msOfIso(value: string | undefined): number | null {
-  if (value === undefined) { return null; }
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : null;
 }
 
 function mergeDateWindow(
@@ -144,18 +138,18 @@ function budgetActivationRunMessage(run: BudgetActivationRunType): string {
 
 function firstDiscoveredDateProperty(state: AppStateType): string | null {
   const property = state.drilldownDiscovery?.availableProperties.find((candidate) => {
-    return candidate.type === 'date' && candidate.bounds?.type === 'date';
+    return candidate.type === 'date' && candidate.bounds?.type === 'date' && CanonicalDateField.resolve(candidate.name) !== null;
   });
-  return property?.name === 'occurredAt' ? 'occurredAtUtc' : property?.name ?? null;
+  return CanonicalDateField.resolve(property?.name);
 }
 
 function dateFilterProperty(state: AppStateType, requested: string | null): string | null {
   if (requested !== null) {
-    return requested === 'occurredAt' ? 'occurredAtUtc' : requested;
+    return CanonicalDateField.resolve(requested);
   }
   const existing = state.drilldownConfig.filter?.find(isDateFilterRule);
-  const existingProperty = existing?.property === 'occurredAt' ? 'occurredAtUtc' : existing?.property ?? null;
-  return existingProperty ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : 'occurredAtUtc');
+  const existingProperty = CanonicalDateField.resolve(existing?.property);
+  return existingProperty ?? firstDiscoveredDateProperty(state) ?? (state.loadedDateWindow === null ? null : CanonicalDateField.primary);
 }
 
 function insightLabelFor(state: AppStateType, preset: string): string {
@@ -215,10 +209,10 @@ function withDateRange(config: DrillDownConfig.Type, property: string, start: nu
     'type': 'date'
   };
   if (start !== null) {
-    rule.min = new Date(start).toISOString();
+    rule.min = start;
   }
   if (end !== null) {
-    rule.max = new Date(end).toISOString();
+    rule.max = end;
   }
   return {
     ...base,
@@ -929,17 +923,6 @@ const REDUCERS: ReducerMapType = {
         'state': { ...state, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 }
       };
     }
-    if (!BudgetActivationManifest.validate(request)) {
-      const toast: ToastType = {
-        'id': state.toastSeq,
-        'message': `Budget activation manifest is invalid for ${request.target.pocketId}.`,
-        'severity': 'critical'
-      };
-      return {
-        'effects': [],
-        'state': { ...state, 'toasts': enqueueToast(state.toasts, toast), 'toastSeq': state.toastSeq + 1 }
-      };
-    }
     const toast: ToastType = {
       'id': state.toastSeq,
       'message': `Budget activation queued for ${request.target.pocketId}.`,
@@ -980,21 +963,6 @@ const REDUCERS: ReducerMapType = {
     for (const queued of state.budgetActivationQueue) {
       const request = queued.request;
       const currentWorkflow = nextWorkflow.get(request.target.pocketId) ?? request.workflow;
-      if (!BudgetActivationManifest.validate(request)) {
-        failed += 1;
-        remainingQueue.push(queued);
-        runEntries.push({
-          'action': request.action,
-          'expectedImpact': request.expectedImpact,
-          'idempotencyKey': request.idempotencyKey,
-          'message': 'Manifest failed schema validation and stayed queued.',
-          'pocketId': request.target.pocketId,
-          'recommendedBudgetDelta': request.recommendedBudgetDelta,
-          'source': request.target.source,
-          'status': 'failed'
-        });
-        continue;
-      }
       if (request.readiness !== 'ready') {
         failed += 1;
         remainingQueue.push(queued);

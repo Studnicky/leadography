@@ -11,6 +11,7 @@ import { PocketLayerSelection } from '../map/PocketLayerSelection.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { useQueryClient } from '../react/useQueryClient.js';
 import { GraphViewCache } from '../stage/GraphViewCache.js';
 import { useStageController } from '../stage/useStageController.js';
 import { AppRuntimeContext } from '../react/AppRuntimeContext.js';
@@ -90,6 +91,9 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   const groupByRef = useRef(groupBy);
   groupByRef.current = groupBy;
   const runtime = useContext(AppRuntimeContext);
+  const queryClient = useQueryClient();
+  const queryClientRef = useRef(queryClient);
+  queryClientRef.current = queryClient;
   const stageController = useStageController();
   const isLockedRef = useRef(false);
   isLockedRef.current = isLocked;

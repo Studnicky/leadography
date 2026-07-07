@@ -58,8 +58,7 @@ class Status {
 }
 
 const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localMs = epochMs + utcOffsetMinutes * 60_000;
-  const localHour = new Date(localMs).getUTCHours();
+  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
   return localHour >= 18 && localHour <= 22;
 };
 
@@ -121,7 +120,7 @@ const emitRows = async function* (input: {
       ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
       : 0;
     const rawApprovedAt = truth === 'approved'
-      ? new Date(click.epochMs + approvalDelayMs).toISOString()
+      ? Dates.format({ 'epochMs': click.epochMs + approvalDelayMs, 'offsetMinutes': 0, 'rng': rng, 'style': 'iso_datetime_z' })
       : null;
 
     // Geo + device + IP — resolved from scenario's campaign-anchored geoIdx.

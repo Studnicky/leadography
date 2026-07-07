@@ -36,6 +36,7 @@ import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studn
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
+import { CanonicalFieldParser } from '../../adapters/CanonicalFieldParser.js';
 import { EntityDefaults } from '../../ontology/EntityDefaults.js';
 import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
@@ -75,6 +76,16 @@ export class DecodeEdgeGuardNode extends MonadicNode<NormalizeFlowState, Output>
       entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
     }
     return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
+  }
+
+  static #stampEpochFields(record: Record<string, unknown>): void {
+    record['occurredAtEpochMs'] = CanonicalFieldParser.epochMs(record['occurredAtUtc'] ?? record['occurredAt']);
+    if ('approvedAt' in record) {
+      record['approvedAtEpochMs'] = CanonicalFieldParser.epochMs(record['approvedAt']);
+    }
+    if ('rejectedAt' in record) {
+      record['rejectedAtEpochMs'] = CanonicalFieldParser.epochMs(record['rejectedAt']);
+    }
   }
 
   async execute(
@@ -120,6 +131,7 @@ export class DecodeEdgeGuardNode extends MonadicNode<NormalizeFlowState, Output>
       }
 
       const record = outcome.value;
+      DecodeEdgeGuardNode.#stampEpochFields(record);
       JunkNull.apply(record);
       const recordType = typeof record['recordType'] === 'string' ? record['recordType'] : null;
       const schema = recordType !== null ? EntitySchemaByType.map.get(recordType) : undefined;

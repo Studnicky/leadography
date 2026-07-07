@@ -71,7 +71,6 @@ import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
 import { TabsTrigger } from '../ui/TabsTrigger.js';
-import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
 import { VendorVocabulary } from './VendorVocabulary.js';
 import { MyrmPanelModel } from './MyrmPanelModel.js';
@@ -119,6 +118,7 @@ type ChatEntryType = {
   'transcript': MyrmTranscriptEntryType[];
   'turn': MyrmTurnType;
 };
+type StepTypeType = ReturnType<typeof MyrmPanelModel.capabilityToStepType>;
 
 // ── Capability → stepType mapping ────────────────────────────────────────────
 
@@ -234,9 +234,9 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
   const [memoryEnabled, setMemoryEnabled] = useState(() => { const result = MyrmMemoryPreference.load().enabled; return result; });
   const [ollamaModel, setOllamaModel] = useState<string>(() => { const result = PreferredModels.get('ollama'); return result; });
 
-  const recheck = useCallback((): void => {
+  const recheck = useCallback((force = false): void => {
     setLoading(true);
-    void LlmProvider.status()
+    void LlmProvider.status({ 'force': force })
       .then((result) => { setBackends(result); })
       .catch(() => { /* keep the prior list; the icon/color state already reflects last-known readiness */ })
       .finally(() => { setLoading(false); });
@@ -330,7 +330,7 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
     if (command.kind === 'set') {
       handleActiveChangeRef.current(command.backend);
     } else {
-      recheckRef.current();
+      recheckRef.current(true);
     }
   }, [llmBackendNonce]);
 
@@ -359,7 +359,7 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
             variant='ghost'
             size='icon'
             disabled={disabled || loading}
-            onClick={recheck}
+            onClick={() => { recheck(true); }}
             aria-label='Re-check backends'
             title='Re-check backends'
             className='h-8 w-8 shrink-0'
@@ -492,43 +492,7 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
 
 export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React.JSX.Element {
   const state = useAppSelector(
-    (s) => {return {
-      'anomalies': s.anomalies,
-      'askHits': s.askHits,
-      'askStatus': s.askStatus,
-      'config': s.config,
-      'dataGaps': s.dataGaps,
-      'drilldownConfig': s.drilldownConfig,
-      'drilldownScope': s.drilldownScope,
-      'drilldownStatus': s.drilldownStatus,
-      'drilldownTree': s.drilldownTree,
-      'evidence': s.evidence,
-      'experimentPending': s.experimentPending,
-      'experimentResult': s.experimentResult,
-      'experimentStatus': s.experimentStatus,
-      'groupBy': s.groupBy,
-      'ingestProgress': s.ingestProgress,
-      'insightCatalog': s.insightCatalog,
-      'insightPendingPreset': s.insightPendingPreset,
-      'insightResult': s.insightResult,
-      'insightStatus': s.insightStatus,
-      'myrmContextTurns': s.myrmContextTurns,
-      'myrmExplainRequest': s.myrmExplainRequest,
-      'mapReady': s.mapReady,
-      'pendingSchemaMapping': s.pendingSchemaMapping,
-      'pendingSourceConfirm': s.pendingSourceConfirm,
-      'pockets': s.pockets,
-      'recordCount': s.recordCount,
-      'rejects': s.rejects,
-      'stage': s.stage,
-      'theme': s.theme,
-      'timeline': s.timeline,
-      'timelineStatus': s.timelineStatus,
-      'toasts': s.toasts,
-      'ui': s.ui,
-      'variant': s.variant
-    };},
-    shallowEqual
+    (s) => { return s; }
   );
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
@@ -1059,14 +1023,21 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
         'dataGaps': state.dataGaps,
         'drilldownConfig': state.drilldownConfig,
         'drilldownScope': state.drilldownScope,
+        'geohashLod': state.geohashLod,
         'groupBy': state.groupBy,
+        'layerVisibility': state.layerVisibility,
+        'mapMode': state.mapMode,
+        'mapReady': state.mapReady,
         'memory': memory,
         'pendingSchemaMapping': state.pendingSchemaMapping,
         'pendingSourceConfirm': state.pendingSourceConfirm,
         'pockets': scopedPockets,
         'profitActionWorkflow': state.profitActionWorkflow,
         'profitActionWorkflowAudit': state.profitActionWorkflowAudit,
-        'question': trimmed
+        'question': trimmed,
+        'recordCount': state.recordCount,
+        'selectedPocketId': state.selectedPocketId,
+        'tripsVisible': state.tripsVisible
       });
 
       // Derive stepType from the last action in the transcript

@@ -46,9 +46,11 @@ type PocketType = Protocol.GeoSegmentMetricsType;
 const GROUP_POCKET_ID_PREFIX = 'grp:';
 
 /** Zoom breakpoints below which a coarser geohash precision groups pockets. */
+const COARSE_PRECISION_BREAK = { 'maxZoom': 2, 'precision': 1 } as const;
+const MID_PRECISION_BREAK = { 'maxZoom': 5, 'precision': 2 } as const;
 const PRECISION_BREAKS: readonly { readonly 'maxZoom': number; readonly 'precision': number }[] = [
-  { 'maxZoom': 2, 'precision': 1 },
-  { 'maxZoom': 5, 'precision': 2 }
+  COARSE_PRECISION_BREAK,
+  MID_PRECISION_BREAK
 ];
 const PRECISION_HYSTERESIS_ZOOM = 0.25;
 
@@ -66,16 +68,16 @@ export class PocketGrouping {
   /** The geohash precision to group at for a given zoom, or `null` when the zoom is fine enough to show ungrouped native pockets. */
   static precisionForZoom(zoom: number, previousPrecision: number | null = null): number | null {
     if (previousPrecision === 1) {
-      if (zoom < PRECISION_BREAKS[0].maxZoom + PRECISION_HYSTERESIS_ZOOM) {
+      if (zoom < COARSE_PRECISION_BREAK.maxZoom + PRECISION_HYSTERESIS_ZOOM) {
         return 1;
       }
-      return zoom < PRECISION_BREAKS[1].maxZoom - PRECISION_HYSTERESIS_ZOOM ? 2 : null;
+      return zoom < MID_PRECISION_BREAK.maxZoom - PRECISION_HYSTERESIS_ZOOM ? 2 : null;
     }
     if (previousPrecision === 2) {
-      if (zoom < PRECISION_BREAKS[0].maxZoom - PRECISION_HYSTERESIS_ZOOM) {
+      if (zoom < COARSE_PRECISION_BREAK.maxZoom - PRECISION_HYSTERESIS_ZOOM) {
         return 1;
       }
-      return zoom < PRECISION_BREAKS[1].maxZoom + PRECISION_HYSTERESIS_ZOOM ? 2 : null;
+      return zoom < MID_PRECISION_BREAK.maxZoom + PRECISION_HYSTERESIS_ZOOM ? 2 : null;
     }
     for (const brk of PRECISION_BREAKS) {
       if (zoom < brk.maxZoom) { return brk.precision; }

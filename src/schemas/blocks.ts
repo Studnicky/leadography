@@ -21,6 +21,7 @@ import { CampaignIdPrimitive } from './CampaignIdPrimitive.js';
 import { CityPrimitive } from './CityPrimitive.js';
 import { ClickIdPrimitive } from './ClickIdPrimitive.js';
 import { CountryPrimitive } from './CountryPrimitive.js';
+import { EpochMsPrimitive } from './EpochMsPrimitive.js';
 import { FbclidPrimitive } from './FbclidPrimitive.js';
 import { GclidPrimitive } from './GclidPrimitive.js';
 import { LatitudePrimitive } from './LatitudePrimitive.js';
@@ -145,6 +146,12 @@ export const TemporalBlock = {
       'anyOf': [{ '$ref': UtcTimestampPrimitive.$id }, { 'type': 'null' }],
       'description': 'occurredAt normalised to UTC using the IANA timezone. Null until timezone is resolved. Required for cross-timezone aggregation.',
       'x-jt-predicate': LeadographyIris.occurredAtUtcPred
+    },
+    'occurredAtEpochMs': {
+      'anyOf': [{ '$ref': EpochMsPrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': 'occurredAtUtc as UTC epoch milliseconds, normalized at ingest for downstream numeric filtering and latency math.',
+      'x-jt-predicate': LeadographyIris.occurredAtEpochMsPred
     }
   },
   'required': ['occurredAt'],

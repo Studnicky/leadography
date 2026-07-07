@@ -34,6 +34,7 @@ import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 10,
     'country': 'US',
     'daypart': null,
@@ -48,6 +49,7 @@ function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protoc
     'sampleIris': [],
     'score': 0.5,
     'source': 'google',
+    'sourceRows': [],
     'tier': 'watchlist',
     ...overrides
   };
@@ -105,6 +107,7 @@ function makeQueryClientStub(opts?: {
 
 function capabilityNamesForQuestion(question: string): string[] {
   const q = question.toLowerCase();
+  if (q.includes('map') && (q.includes('diagnostic') || q.includes('showing') || q.includes('status'))) { return ['map-diagnostics']; }
   if (q.includes('best campaign')) { return ['show-best-pocket']; }
   if (q.includes('worst campaign')) { return ['show-worst-pocket']; }
   if (q.includes('anomal')) { return ['list-anomalies']; }
@@ -133,7 +136,19 @@ const ANOMALIES: readonly Anomaly.Type[] = [
   }
 ];
 
-async function ask(question: string, queryClient: WorkerQueryClient): Promise<{ 'answer': string; 'events': readonly AppEventType[] }> {
+async function ask(
+  question: string,
+  queryClient: WorkerQueryClient,
+  overrides: {
+    readonly 'geohashLod'?: { readonly 'coarse': boolean; readonly 'fine': boolean };
+    readonly 'layerVisibility'?: { readonly 'arcs': boolean; readonly 'drilldownScope': boolean; readonly 'heatmap': boolean };
+    readonly 'mapMode'?: '2d' | '3d' | 'graph';
+    readonly 'mapReady'?: boolean;
+    readonly 'recordCount'?: number;
+    readonly 'selectedPocketId'?: string | null;
+    readonly 'tripsVisible'?: boolean;
+  } = {}
+): Promise<{ 'answer': string; 'events': readonly AppEventType[] }> {
   const agent = MyrmAgent.build({ 'llm': new NoopLlmClient(), 'queryClient': queryClient });
   const result = await agent.run({
     'anomalies': ANOMALIES,
@@ -145,7 +160,14 @@ async function ask(question: string, queryClient: WorkerQueryClient): Promise<{ 
     'pendingSchemaMapping': new Map(),
     'pendingSourceConfirm': new Map(),
     'pockets': POCKETS,
-    'question': question
+    'question': question,
+    ...(overrides.geohashLod !== undefined ? { 'geohashLod': overrides.geohashLod } : {}),
+    ...(overrides.layerVisibility !== undefined ? { 'layerVisibility': overrides.layerVisibility } : {}),
+    ...(overrides.mapMode !== undefined ? { 'mapMode': overrides.mapMode } : {}),
+    ...(overrides.mapReady !== undefined ? { 'mapReady': overrides.mapReady } : {}),
+    ...(overrides.recordCount !== undefined ? { 'recordCount': overrides.recordCount } : {}),
+    ...(overrides.selectedPocketId !== undefined ? { 'selectedPocketId': overrides.selectedPocketId } : {}),
+    ...(overrides.tripsVisible !== undefined ? { 'tripsVisible': overrides.tripsVisible } : {})
   });
   return { 'answer': result.answer, 'events': result.events };
 }
@@ -221,6 +243,24 @@ describe('MyrmIntentRouter — deterministic business-question routing (no LLM)'
     const panelEvent = events[0];
     assert.equal(panelEvent?.type, 'SET_BOTTOM_TAB');
     if (panelEvent?.type === 'SET_BOTTOM_TAB') { assert.equal(panelEvent.tab, 'pockets'); }
+  });
+
+  it('map diagnostic questions return current renderer and layer state without dispatching UI events', async () => {
+    const { answer, events } = await ask('What is the current map status?', makeQueryClientStub(), {
+      'geohashLod': { 'coarse': true, 'fine': false },
+      'layerVisibility': { 'arcs': false, 'drilldownScope': true, 'heatmap': true },
+      'mapMode': '3d',
+      'mapReady': true,
+      'recordCount': 80,
+      'selectedPocketId': 'geo:us:tx:dallas',
+      'tripsVisible': true
+    });
+    assert.match(answer, /map-diagnostics:/);
+    assert.match(answer, /mode=3d ready=true records=80/);
+    assert.match(answer, /selected=.*geo:us:tx:dallas/);
+    assert.match(answer, /layers heatmap=on arcs=off drilldownScope=on trips=on/);
+    assert.match(answer, /geohashLod coarse=on fine=off/);
+    assert.deepEqual(events, []);
   });
 
   it('"which source is best" routes to a lead-weighted best-dimension answer', async () => {

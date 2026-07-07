@@ -10,13 +10,15 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { DualSlider } from '../ui/DualSlider.js';
+import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
+import { CanonicalDate } from '../../time/CanonicalDate.js';
 
 type DateFilterRuleType = Extract<NonNullable<DrillDownConfig.Type['filter']>[number], { 'type': 'date' }>;
 
 class DateWindowLabel {
   static format(ms: number): string {
-    const result = new Date(ms).toLocaleDateString(undefined, { 'day': 'numeric', 'month': 'short', 'year': 'numeric' });
-    return result;
+    const iso = CanonicalDate.isoFromEpochMs(ms);
+    return iso === null ? '' : iso.slice(0, 10);
   }
 }
 
@@ -26,8 +28,8 @@ class DateRange {
     if (bounds?.type !== 'date') {
       return null;
     }
-    const start = new Date(bounds.min).getTime();
-    const end = new Date(bounds.max).getTime();
+    const start = bounds.min;
+    const end = bounds.max;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) {
       return null;
     }
@@ -47,8 +49,8 @@ class DateRange {
       return null;
     }
     const filter = DateRange.currentFilter(config, property.name);
-    const start = filter?.min === undefined ? bounds.start : new Date(filter.min).getTime();
-    const end = filter?.max === undefined ? bounds.end : new Date(filter.max).getTime();
+    const start = filter?.min === undefined ? bounds.start : filter.min;
+    const end = filter?.max === undefined ? bounds.end : filter.max;
     if (!Number.isFinite(start) || !Number.isFinite(end)) {
       return [bounds.start, bounds.end];
     }
@@ -68,13 +70,13 @@ function loadedDateProperty(bounds: { 'end': number | null; 'start': number | nu
   }
   return {
     'bounds': {
-      'max': new Date(bounds.end).toISOString(),
-      'min': new Date(bounds.start).toISOString(),
+      'max': bounds.end,
+      'min': bounds.start,
       'type': 'date'
     },
     'cardinality': 0,
     'coverage': 1,
-    'name': 'occurredAtUtc',
+    'name': CanonicalDateField.primary,
     'nullCount': 0,
     'type': 'date'
   };
@@ -93,7 +95,7 @@ export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'
   );
   const dispatch = useDispatch();
   const dateProperties = (drilldownDiscovery?.availableProperties ?? []).filter((property) => {
-    return property.type === 'date' && DateRange.boundsMs(property) !== null;
+    return property.type === 'date' && DateRange.boundsMs(property) !== null && CanonicalDateField.resolve(property.name) !== null;
   });
   const fallbackDateProperty = loadedDateProperty(loadedDateWindow);
   const activeProperty = DateRange.defaultProperty(

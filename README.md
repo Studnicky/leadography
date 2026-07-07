@@ -83,10 +83,13 @@ Current verification commands:
 ```bash
 npm run typecheck:app
 npm run typecheck
+npm run typecheck:tests
+npm run test
+npm run test:browser-map
 npm run build
 ```
 
-Focused UI substrate coverage is in `tests/e2e/*substrate*.test.*`. Browser acceptance should cover desktop, narrow desktop, tablet, and mobile widths across the map, side rails, bottom drawer, drilldown controls, exports, timeline playback, theme changes, and Myrm.
+Focused UI substrate coverage is in `tests/e2e/*substrate*.test.*`. The current browser acceptance, UI remediation ownership, and unresolved QA gates live in [docs/FRONTEND.md](docs/FRONTEND.md). Map-specific render and perf gates live in [docs/MAP-RENDERING-AUDIT.md](docs/MAP-RENDERING-AUDIT.md). The focused map browser gate is `npm run test:browser-map`; it builds the production bundle and verifies real 2D MapLibre/deck and 3D deck globe canvas/WebGL instantiation, renderer-ready budgets, heatmap toggle persistence, graph transition control visibility, and data-backed desktop layer stacks across the responsive viewport matrix.
 
 ## Run / deploy
 
@@ -115,7 +118,7 @@ The build uses `base: './'` (relative) so asset paths work whether the site is s
 4. Read the map by pocket tier: scale, watchlist, uncertain, and poison.
 5. Use the bottom drawer for Pockets, Enrichments, Rejects, Data Gaps, Anomalies, and Tuning.
 6. Keep Drilldown as the shared control plane. Reset, export, filters, groups, sort, map clicks, chart selections, graph selections, and Myrm commands all operate on the same scoped report.
-7. Ask Myrm questions about the loaded data. Myrm can navigate tabs, explain pockets, run insights, apply non-destructive configuration changes, and narrate projection lifecycle events.
+7. Ask Myrm questions about the loaded data. Myrm can report deterministic map diagnostics, navigate tabs, explain pockets, run insights, apply non-destructive configuration changes, and route map or Drilldown commands through the same FSM events as the visual controls.
 8. Use **Clear data** when you want to wipe the current local browser session.
 
 ## Repository metadata
@@ -134,13 +137,14 @@ The build uses `base: './'` (relative) so asset paths work whether the site is s
 - `docs/ARCHITECTURE.md` — how the pieces fit together end-to-end, with the MVP-core vs extensibility boundary
 - `docs/INGEST-PIPELINE.md` — ingest pipeline requirements (tooling standards, `REQ-*` spec) and the fine-grained Dagonizer DAG topology
 - `docs/GRAPH-STORE.md` — graph backend design: hot/cold responsibility split, named-graph layout, store tiers, write/read paths, identity joins, provenance
-- `docs/FRONTEND.md` — map-first operator UI design: client-only React SPA, Web-Worker pipeline, deck.gl map, state model, surfaces, provenance affordances
+- `docs/FRONTEND.md` — map-first operator UI design: client-only React SPA, Web-Worker pipeline, deck.gl map, state model, surfaces, provenance affordances, browser acceptance gates, and UI remediation ownership
 - `docs/INGESTION-RESEARCH.md` — external source-system research, canonical ingest model, and cartographer-derived streaming ingest design
 - `docs/DRILLDOWN.md` — drilldown data lifecycle and synchronization across map, graph, charts, tables, and Myrm
+- `docs/MAP-PARITY-EXECUTION-PLAN.md` — active execution plan for 2D/3D map parity, accuracy, Drilldown synchronization, performance, and Myrm integration
 - `docs/MYRM-DESIGN.md` — Myrm's on-screen appearance, mood states, and theme-driven sprite contract
 - `docs/PRODUCT-ANALYSIS.md` — goal-fit assessment, market alternatives, strengths, weaknesses, and unique positioning
 
-Audit logs, remediation trackers, parallel-work plans, handoff notes, and build-phase scratch docs are kept in git history rather than the current documentation tree. Human-facing run, deploy, usage, current-state, and future-phase guidance lives here in the README.
+Audit logs, handoff notes, and build-phase scratch docs are kept in git history rather than the current documentation tree. Current remediation gates live in the active architecture, frontend, drilldown, map audit, and map parity execution documents. Human-facing run, deploy, usage, current-state, and future-phase guidance lives here in the README.
 
 ## Demo data
 

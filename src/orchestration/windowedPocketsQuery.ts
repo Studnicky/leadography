@@ -2,7 +2,7 @@
  * WindowedPocketsQuery — real absolute-date-window pocket density scan for the worker.
  *
  * Performs an unlimited SPARQL SELECT over the data graph, then stream-folds
- * every record whose `occurredAtUtc` falls within an arbitrary [start,end]
+ * every record whose `occurredAtEpochMs` falls within an arbitrary [start,end]
  * absolute-time window into geohash-3 density cells via a single async-
  * generator fold pass. Unlike `TimelineQuery`, there is no bucketing over
  * time — one flat pass produces one array of count-only density cells whose
@@ -26,6 +26,7 @@
 import type { Protocol } from '../app/worker/protocol.js';
 
 import { Geohash } from '../dimensions/geohash.js';
+import { CanonicalDateField } from '../interfaces/CanonicalDateField.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 
 type RawBindingRowType = { 'bindings': Record<string, { 'value': string }> };
@@ -42,11 +43,18 @@ type LoggerType = {
 };
 
 type CellAccType = { 'count': number; 'latSum': number; 'lngSum': number };
-type RowType = { 'lat': number; 'lng': number; 'tsIso': string };
+type RowType = { 'lat': number; 'lng': number; 'tsMs': number };
 type FetchRowsType = () => Promise<readonly RowType[]>;
 
-function resolvedDatePredicate(_property: string): string {
-  return LeadographyIris.occurredAtUtcPred;
+const DATE_PREDICATE_BY_PROPERTY: Readonly<Record<string, string>> = {
+  'approvedAtEpochMs': LeadographyIris.approvedAtEpochMsPred,
+  'occurredAtEpochMs': LeadographyIris.occurredAtEpochMsPred,
+  'rejectedAtEpochMs': LeadographyIris.rejectedAtEpochMsPred
+};
+
+function resolvedDatePredicate(property: string): string | null {
+  const field = CanonicalDateField.resolve(property);
+  return field === null ? null : DATE_PREDICATE_BY_PROPERTY[field] ?? null;
 }
 
 export class WindowedPocketsQuery {
@@ -69,10 +77,11 @@ export class WindowedPocketsQuery {
       }
       const lat = Number(latVal.value);
       const lng = Number(lngVal.value);
-      if (typeof tsVal.value !== 'string' || tsVal.value.length === 0 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      const tsMs = Number(tsVal.value);
+      if (!Number.isFinite(tsMs) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
         continue;
       }
-      yield { 'lat': lat, 'lng': lng, 'tsIso': tsVal.value };
+      yield { 'lat': lat, 'lng': lng, 'tsMs': Math.trunc(tsMs) };
     }
   }
 
@@ -81,8 +90,8 @@ export class WindowedPocketsQuery {
     logger: LoggerType,
     queryId: string,
     context: Protocol.MapQueryContextType,
-    startIso: string,
-    endIso: string
+    start: number,
+    end: number
   ): Protocol.WindowedPocketsResultMsgType {
     const empty: Protocol.WindowedPocketsResultMsgType = {
       'context': context,
@@ -95,7 +104,7 @@ export class WindowedPocketsQuery {
     let matchedCount = 0;
 
     for (const row of rows) {
-      if (row.tsIso < startIso || row.tsIso > endIso) {
+      if (row.tsMs < start || row.tsMs > end) {
         continue;
       }
       matchedCount += 1;
@@ -141,7 +150,7 @@ export class WindowedPocketsQuery {
 
   /**
    * Derive a windowed pocket-density result from the data graph via a single
-   * streaming fold pass over rows whose canonical UTC timestamp falls within
+   * streaming fold pass over rows whose canonical epoch timestamp falls within
    * `[start, end]`.
    *
    * The SPARQL query carries no LIMIT, so every record in the graph is
@@ -158,20 +167,21 @@ export class WindowedPocketsQuery {
     context: Protocol.MapQueryContextType,
     fetchRows?: FetchRowsType
   ): Promise<Protocol.WindowedPocketsResultMsgType> {
-    const startIso = new Date(start).toISOString();
-    const endIso = new Date(end).toISOString();
     if (fetchRows !== undefined) {
       const rows = await fetchRows();
-      return WindowedPocketsQuery.foldRows(rows, logger, queryId, context, startIso, endIso);
+      return WindowedPocketsQuery.foldRows(rows, logger, queryId, context, start, end);
     }
 
-    const datePredicate = resolvedDatePredicate(property);
     const empty: Protocol.WindowedPocketsResultMsgType = {
       'context': context,
       'densities': [],
       'queryId': queryId,
       'type': 'pockets:windowed:result'
     };
+    const datePredicate = resolvedDatePredicate(property);
+    if (datePredicate === null) {
+      return empty;
+    }
 
     // Unlimited SELECT — no LIMIT clause
     const sparql = `SELECT ?record ?lat ?lng ?ts
@@ -192,6 +202,6 @@ WHERE {
       return empty;
     }
 
-    return WindowedPocketsQuery.foldRows(WindowedPocketsQuery.rows(result.data), logger, queryId, context, startIso, endIso);
+    return WindowedPocketsQuery.foldRows(WindowedPocketsQuery.rows(result.data), logger, queryId, context, start, end);
   }
 }

@@ -193,6 +193,22 @@ export namespace MyrmCapabilities {
     },
 
     {
+      'aliases': ['map diagnostics', 'map status', 'current map', 'globe status', 'layer status', 'what am i seeing'],
+      'argsSchema': {
+        '$id': 'urn:leadography:myrm:args:map-diagnostics',
+        'additionalProperties': false,
+        'description': 'Args for the map-diagnostics query capability. Takes no arguments.',
+        'examples': [{}],
+        'properties': {},
+        'required': [],
+        'type': 'object'
+      },
+      'description': 'Use when the user asks what the current map or globe is showing, which map layers are enabled, what drilldown scope is active, which pocket is selected, or whether map state matches the current filters. Returns deterministic map-mode, layer, drilldown, geohash LOD, trip, tier, and top-pocket diagnostics without dispatching UI events.',
+      'name': 'map-diagnostics',
+      'type': 'query'
+    },
+
+    {
       'aliases': ['fields', 'dimensions', 'data model', 'available properties', 'schema'],
       'argsSchema': {
         '$id': 'urn:leadography:myrm:args:describe-schema',
@@ -1358,7 +1374,7 @@ export namespace MyrmCapabilities {
         'examples': [
           { 'view': '3d' },
           { 'filter': [{ 'operator': 'include', 'property': 'campaignId', 'type': 'value', 'values': ['camp-123'] }], 'view': '2d' },
-          { 'config': { 'propertyPriority': ['occurredAtUtc', 'campaignId'] }, 'country': 'US', 'view': '3d' }
+          { 'config': { 'propertyPriority': ['occurredAtEpochMs', 'campaignId'] }, 'country': 'US', 'view': '3d' }
         ],
         'properties': {
           'config': DrillDownConfig.Schema,

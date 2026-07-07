@@ -10,6 +10,7 @@ import { StageControllerProvider } from './StageControllerProvider.js';
 import { StageErrorBoundary } from './StageErrorBoundary.js';
 import { StageModeControl } from './StageModeControl.js';
 import { useStageController } from './useStageController.js';
+import { LeadoMap } from '../map/LeadoMap.js';
 
 const CONTAINER_STYLE: React.CSSProperties = {
   'height': '100%',
@@ -66,7 +67,7 @@ function StageContent({ isLocked }: { 'isLocked': boolean }): React.JSX.Element 
       if (cancelled) { return; }
       const command = pendingCameraCommandRef.current;
       const ctrl = stageControllerRef.current?.active();
-      if (command === null || ctrl === null) {
+      if (command === null || ctrl === null || ctrl === undefined) {
         rafId = requestAnimationFrame(flush);
         return;
       }
@@ -84,25 +85,10 @@ function StageContent({ isLocked }: { 'isLocked': boolean }): React.JSX.Element 
     };
   }, [nonce]);
 
-  // Code-split (F-T-6 step 1): the deck.gl (map) and cosmos.gl (graph) stacks
-  // are both heavy dependencies. Lazy-loading means only the mode the user
-  // actually selects at least once in a session pays for its JS — the other
-  // stack's bundle chunk is never fetched.
-  //
-  // Recreated (not module-level constants) whenever retryNonce changes — a
-  // React.lazy() object caches a REJECTED import forever; remounting the
-  // same reference after a chunk-load failure would just replay the cached
-  // rejection. A fresh lazy() reference is what makes the error boundary's
-  // Retry button genuinely re-attempt the fetch.
+  // Graph stays lazy because it is secondary to the default map surface.
+  // Recreating the lazy reference on retry gives failed graph chunk loads a
+  // fresh import promise.
   const [retryNonce, setRetryNonce] = useState(0);
-  const LeadoMap = useMemo(
-    () => {const result = lazy(async () => {
-      const m = await import('../map/LeadoMap.js');
-      return { 'default': m.LeadoMap };
-    });
-    return result;},
-    [retryNonce]
-  );
   const GraphExplorer = useMemo(
     () => {const result = lazy(async () => {
       const m = await import('../graph/GraphExplorer.js');

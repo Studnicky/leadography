@@ -716,4 +716,8 @@ they do not maintain an independent temporal filter.
 The default grouping source is `DrillDownConfig.DEFAULT` in
 `src/drilldown/schema/DrillDownConfig.ts`. It is discovery-driven and shared by
 map clicks, pocket rows, graph selection, Myrm drilldown queries, and
-open-drilldown commands.
+open-drilldown commands. Myrm commands that change map or Drilldown context use
+the same FSM event vocabulary as visual controls: `SELECT_POCKET`,
+`RUN_DRILLDOWN`, `SET_MAP_MODE`, `SET_TIER_FILTER`, `SET_LAYER_VISIBILITY`,
+`SET_GEOHASH_LOD`, `RESET_DRILLDOWN`, `REQUEST_TIMELINE`, `REQUEST_TRIPS`,
+`SET_TRIPS_VISIBLE`, and `FLY_TO`.

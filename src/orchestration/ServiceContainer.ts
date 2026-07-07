@@ -161,6 +161,7 @@ export class ServiceContainer {
 
   // ── Load-phase services (set by prepareLoad) ─────────────────────────────
 
+  #adapters: DagServices.AdaptersInterface | null = null;
   #coinsort: DagServices.CoinsortInterface | null = null;
   #geo: DagServices.GeoServiceInterface | null = null;
   #llm: DagServices.LlmServiceInterface | null = null;
@@ -253,6 +254,7 @@ export class ServiceContainer {
     };
 
     this.#scoring = { 'evaluate': SourceEvaluator.evaluate };
+    this.#adapters = AdapterRegistry.createClassifier();
 
     this.#coinsort = {
       'classify': function(row: Record<string, unknown>) {
@@ -444,6 +446,7 @@ export class ServiceContainer {
     }));
     await this.disposeEmbed();
     await this.disposeReify();
+    this.#adapters = null;
     this.#coinsort = null;
     this.#geo = null;
     this.#llm = null;
@@ -508,7 +511,7 @@ export class ServiceContainer {
     const vecStore = this.#vecStore !== null ? this.#vecStore : VecStoreGuard.make();
 
     return {
-      'adapters': AdapterRegistry,
+      'adapters': this.#adapters!,
       'coinsort': this.#coinsort!,
       'config': SERVICE_CONFIG,
       'embedder': embedder,

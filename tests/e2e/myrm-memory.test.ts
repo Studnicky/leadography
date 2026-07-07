@@ -78,9 +78,9 @@ describe('MyrmMemory', () => {
   it('remembers bounded conversation, app events, and reasoning summaries', () => {
     const transcript: MyrmTranscriptEntryType[] = [
       {
-        'capabilityNames': ['open-drilldown'],
-        'kind': 'intent',
-        'method': 'lexical',
+	        'capabilityNames': ['open-drilldown'],
+	        'kind': 'intent',
+	        'method': 'vector',
         'observation': null,
         'thought': 'Based on the user query, they likely want to perform: open-drilldown.'
       }
@@ -89,7 +89,7 @@ describe('MyrmMemory', () => {
       'events': [
         { 'drilldownConfig': DrillDownConfig.DEFAULT, 'queryId': 'q1', 'scope': DrilldownScope.all(), 'type': 'RUN_DRILLDOWN' },
         { 'mode': 'graph', 'type': 'SET_MAP_MODE' },
-        { 'tab': 'insights', 'type': 'SET_BOTTOM_TAB' }
+	        { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
       ],
       'transcript': transcript,
       'turns': [

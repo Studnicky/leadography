@@ -1,6 +1,6 @@
 import type { GlobeViewState, Layer, MapViewState, PickingInfo } from '@deck.gl/core';
 
-import { _GlobeView, FlyToInterpolator } from '@deck.gl/core';
+import { _GlobeView, FlyToInterpolator, WebMercatorViewport } from '@deck.gl/core';
 import { DeckGL } from '@deck.gl/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -11,7 +11,6 @@ import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
 import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
 import { DeckMapController } from '../dpad/DeckMapController.js';
-import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -22,15 +21,17 @@ import { StageViewCache } from '../stage/StageViewCache.js';
 import { useStageController } from '../stage/useStageController.js';
 import { CountryGeoIndex } from './CountryGeoIndex.js';
 import { GeoFilter } from './GeoFilter.js';
+import { GeohashLodProjector } from './GeohashLodProjector.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
 import { MapLegend } from './MapLegend.js';
 import { MapLibreCanvas } from './MapLibreCanvas.js';
+import { MapDrilldownScope as DrilldownScope } from './MapDrilldownScope.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
 import { MapStatRail } from './MapStatRail.js';
 import { PocketGrouping } from './PocketGrouping.js';
 import { PocketLayerSelection } from './PocketLayerSelection.js';
 import { PulseGate } from './PulseGate.js';
-import { useGeohashLodLevel } from './useGeohashLodLevel.js';
+import { RecordLodGate } from './RecordLodGate.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WorldCountries } from './worldCountries.js';
 import { StagePhaseGate } from '../machine/StagePhaseGate.js';
@@ -38,12 +39,10 @@ import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 // ── Record-level LOD tier (F-map-lod-1) ──────────────────────────────────────
 // Pockets are aggregates (see PocketGrouping's module doc for the zoom→LOD
 // grouping table below native precision-3). Below native pockets there is one
-// further tier: the map fetches and renders INDIVIDUAL RECORDS once the user
-// zooms this far in, so the trust story ("every number traces to real rows")
-// holds all the way down. Debounced so a fast zoom/pan doesn't fire a request
-// per frame; results are cached per (pocketId-set) so re-crossing the same
-// viewport doesn't refetch.
-const RECORD_LOD_ZOOM_THRESHOLD = 8;
+// further tier: the map fetches and renders individual records once
+// RecordLodGate enters its zoom band. Debounced so fast zoom/pan movement does
+// not fire a request per frame; results are cached by render context and
+// drilldown scope.
 const RECORD_LOD_DEBOUNCE_MS = 400;
 const VIEWPORT_RECORD_CACHE_MAX = 32;
 // Standard cluster UX — clicking a LOD group marker flies/zooms into its
@@ -64,12 +63,78 @@ function pointerOnHoverCursor({ isDragging, isHovering }: { 'isDragging': boolea
 // "12 + 36 + 8 = 56" stacking rhythm MapOverlayControl's doc already documents.
 const RECORD_LOD_CHIP_TOP_PX = 56;
 
-function trimMapCache<T>(cache: Map<string, T>, maxEntries: number): void {
+type RecordCacheStatsType = {
+  readonly 'hits': number;
+  readonly 'misses': number;
+  readonly 'requests': number;
+  readonly 'size': number;
+  readonly 'trims': number;
+};
+
+type MapFrameDiagnosticType = {
+  readonly 'averageMs': number;
+  readonly 'maxMs': number;
+  readonly 'mode': '2d' | '3d' | 'unknown';
+  readonly 'overBudgetCount': number;
+  readonly 'p95Ms': number;
+  readonly 'samples': number;
+  readonly 'seq': number;
+  readonly 'timedOut': boolean;
+};
+
+const MAP_FRAME_DIAGNOSTIC_SAMPLE_COUNT = 30;
+const MAP_FRAME_DIAGNOSTIC_MAX_DURATION_MS = 5_000;
+const MAP_FRAME_DIAGNOSTIC_BUDGET_MS = 50;
+const MAP_FRAME_DIAGNOSTIC_EVENT = 'leadography:map-frame-diagnostic';
+const EMPTY_FRAME_DIAGNOSTIC: MapFrameDiagnosticType = {
+  'averageMs': 0,
+  'maxMs': 0,
+  'mode': 'unknown',
+  'overBudgetCount': 0,
+  'p95Ms': 0,
+  'samples': 0,
+  'seq': 0,
+  'timedOut': false
+};
+
+function mapPerfDiagnosticsEnabled(): boolean {
+  const state = window as typeof window & { readonly '__leadographyMapPerfDiagnosticsEnabled'?: boolean };
+  return state.__leadographyMapPerfDiagnosticsEnabled === true ||
+    new URLSearchParams(window.location.search).get('mapPerfDiagnostics') === '1';
+}
+
+function summarizeMapFrameDeltas(
+  mode: '2d' | '3d',
+  seq: number,
+  deltas: readonly number[],
+  timedOut: boolean
+): MapFrameDiagnosticType {
+  const sorted = [...deltas].sort((left, right) => { return left - right; });
+  const p95Index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1));
+  const average = deltas.reduce((sum, value) => { return sum + value; }, 0) / Math.max(1, deltas.length);
+  const max = sorted[sorted.length - 1] ?? 0;
+  const p95 = sorted[p95Index] ?? 0;
+  return {
+    'averageMs': Math.round(average),
+    'maxMs': Math.round(max),
+    'mode': mode,
+    'overBudgetCount': deltas.filter((value) => { return value > MAP_FRAME_DIAGNOSTIC_BUDGET_MS; }).length,
+    'p95Ms': Math.round(p95),
+    'samples': deltas.length,
+    'seq': seq,
+    'timedOut': timedOut
+  };
+}
+
+function trimMapCache<T>(cache: Map<string, T>, maxEntries: number): number {
+  let removed = 0;
   while (cache.size > maxEntries) {
     const oldest = cache.keys().next();
     if (oldest.done) { break; }
     cache.delete(oldest.value);
+    removed += 1;
   }
+  return removed;
 }
 
 // ── View state ──────────────────────────────────────────────────────────────
@@ -132,7 +197,7 @@ const GLOBE_MAX_DEVICE_PIXEL_RATIO = 1.5;
 export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }): React.JSX.Element {
   const {
     'anomalies': anomalies, cameraTarget, datasetGeneration, drilldownConfig, drilldownMapScope, drilldownScope, geohashLod, groupBy, layerVisibility, mapMode, mapReady, 'palette': paletteArtifact,
-    'pockets': pocketsMap, recordCount, selectedPocketId, 'stagePhase': stagePhase,
+    persistenceStatus, 'pockets': pocketsMap, recordCount, selectedPocketId, 'stagePhase': stagePhase,
     timeline, trips, tripsVisible
   } = useAppSelector(
     (s) => {return {
@@ -148,6 +213,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       'mapMode': s.mapMode,
       'mapReady': s.mapReady,
       'palette': s.palette,
+      'persistenceStatus': s.persistenceStatus,
       'pockets': s.pockets,
       'recordCount': s.recordCount,
       'selectedPocketId': s.selectedPocketId,
@@ -210,6 +276,9 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const precisionRef = useRef<number | null>(null);
   const precision = PocketGrouping.precisionForZoom(viewState.zoom, precisionRef.current);
   precisionRef.current = precision;
+  const recordLodEnabledRef = useRef(false);
+  const recordLodEnabled = RecordLodGate.enabledForZoom(viewState.zoom, recordLodEnabledRef.current);
+  recordLodEnabledRef.current = recordLodEnabled;
   const viewportGeometry = useMemo(
     () => {
       if (stageSize === null) {
@@ -231,27 +300,28 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       if (viewportGeometry === null) {
         return null;
       }
+      const scopedDrilldown = drilldownScope ?? DrilldownScope.all();
       return MapRenderContext.create({
         'datasetGeneration': datasetGeneration,
         'dateWindow': activeDateWindow,
-        'filterKey': DrilldownScope.signature(drilldownScope),
+        'filterKey': DrilldownScope.signature(scopedDrilldown),
         'lod': {
           'geohashPrecisions': geohashLod.coarse && geohashLod.fine ? [2, 4] : geohashLod.coarse ? [2] : geohashLod.fine ? [4] : [],
           'markerPrecision': precision,
-          'recordEligible': StagePhaseGate.isProjectionReady(stagePhase) && viewState.zoom >= RECORD_LOD_ZOOM_THRESHOLD && recordCount > 0,
-          'recordState': viewState.zoom < RECORD_LOD_ZOOM_THRESHOLD
+          'recordEligible': StagePhaseGate.isProjectionReady(stagePhase) && recordLodEnabled && recordCount > 0,
+          'recordState': !recordLodEnabled
             ? 'hidden'
             : StagePhaseGate.isProjectionReady(stagePhase) && recordCount > 0
               ? 'visible'
               : 'entering'
         },
-        'mapMode': mapMode,
+        'mapMode': is3D ? '3d' : '2d',
         'recordCount': recordCount,
         'stagePhase': stagePhase,
         'viewport': viewportGeometry
       });
     },
-    [activeDateWindow, datasetGeneration, drilldownScope, geohashLod.coarse, geohashLod.fine, is3D, mapMode, precision, recordCount, stagePhase, viewportGeometry, viewState.zoom]
+    [activeDateWindow, datasetGeneration, drilldownScope, geohashLod.coarse, geohashLod.fine, is3D, mapMode, precision, recordCount, recordLodEnabled, stagePhase, viewportGeometry]
   );
   const allPockets = useMemo(
     () => { const result = Array.from(pocketsMap.values()); return result; },
@@ -261,7 +331,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     () => { const result = PocketLayerSelection.apply(allPockets, drilldownScope); return result; },
     [allPockets, drilldownScope]
   );
-  const visiblePocketIds = useMemo(
+  const visiblePockets = useMemo(
     () => {
       if (viewportGeometry === null) {
         return [];
@@ -276,11 +346,25 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
                 return p.lng >= interval.minLng && p.lng <= interval.maxLng;
               });
           })
-          .map((p) => { const pocketId = p.pocketId; return pocketId; })
-      )].sort();
+      )].sort((left, right) => { return left.pocketId.localeCompare(right.pocketId); });
       return result;
     },
     [scopePockets, viewportGeometry]
+  );
+  const visiblePocketIds = useMemo(
+    () => {
+      const result = visiblePockets.map((pocket) => { return pocket.pocketId; });
+      return result;
+    },
+    [visiblePockets]
+  );
+  const recordScope = useMemo(
+    () => { const result = drilldownScope ?? DrilldownScope.all(); return result; },
+    [drilldownScope]
+  );
+  const recordScopeKey = useMemo(
+    () => { const result = DrilldownScope.signature(recordScope); return result; },
+    [recordScope]
   );
   const windowedCells = useDrilldownWindowedCells(drilldownConfig, RECORD_LOD_DEBOUNCE_MS, renderContext, visiblePocketIds);
   const pockets = useMemo(
@@ -339,13 +423,16 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // whenever the stage reaches 'ready' (a full ingest cycle has just landed)
   // and cleared on CLEARED (stagePhase 'idle').
   const [associations, setAssociations] = useState<Protocol.ArcAssociationType[]>([]);
+  const [associationSummary, setAssociationSummary] = useState<Protocol.ArcAssociationSummaryType | null>(null);
   useEffect(() => {
     if (stagePhase === 'idle') {
       setAssociations([]);
+      setAssociationSummary(null);
       return undefined;
     }
     if (stagePhase !== 'ready' || renderContext === null) {
       setAssociations([]);
+      setAssociationSummary(null);
       return undefined;
     }
     let cancelled = false;
@@ -353,82 +440,121 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     querySeqRef.current = requestContext.requestSeq;
     queryClientRef.current.arcAssociations({ 'context': requestContext })
       .then((result) => {
-        if (!cancelled) { setAssociations(result.associations); }
+        if (!cancelled && MapRenderContext.sameQueryContext(requestContext, result.context)) {
+          setAssociations(result.associations);
+          setAssociationSummary(result.summary);
+        }
       })
       .catch(() => { /* leave the last-known associations in place on error */ });
     return () => { cancelled = true; };
   }, [renderContext, stagePhase]);
 
   // Record-level LOD tier (F-map-lod-1) — individual record points for the
-  // pockets visible in the viewport once zoom crosses RECORD_LOD_ZOOM_THRESHOLD.
+  // pockets visible in the viewport once RecordLodGate enters its zoom band.
   const [viewportRecords, setViewportRecords] = useState<Protocol.RecordPointType[]>([]);
   const [viewportRecordsInfo, setViewportRecordsInfo] = useState<{ 'returned': number; 'total': number } | null>(null);
   const viewportRecordsCacheRef = useRef<Map<string, { 'points': Protocol.RecordPointType[]; 'returned': number; 'total': number }>>(new Map());
+  const [recordCacheStats, setRecordCacheStats] = useState<RecordCacheStatsType>({
+    'hits': 0,
+    'misses': 0,
+    'requests': 0,
+    'size': 0,
+    'trims': 0
+  });
 
   useEffect(() => {
-    if (viewState.zoom < RECORD_LOD_ZOOM_THRESHOLD || renderContext === null || viewportGeometry === null) {
+    if (!recordLodEnabled || renderContext === null || viewportGeometry === null) {
       setViewportRecords([]);
       setViewportRecordsInfo(null);
       return undefined;
     }
+    setViewportRecords([]);
+    setViewportRecordsInfo(null);
+    let cancelled = false;
     const timer = setTimeout(() => {
       const requestContext = MapRenderContext.queryContextOf(renderContext, querySeqRef.current + 1);
       querySeqRef.current = requestContext.requestSeq;
       if (visiblePocketIds.length === 0) {
+        if (cancelled) { return; }
         setViewportRecords([]);
         setViewportRecordsInfo(null);
         return;
       }
+      const viewportPocketScope: Protocol.DrilldownPocketSetScopeType = {
+        'country': null,
+        'device': null,
+        'geo': null,
+        'kind': 'pockets',
+        'pocketIds': [...visiblePocketIds],
+        'projection': null,
+        'source': null,
+        'tier': null
+      };
 
       const cacheKey = [
         requestContext.datasetGeneration,
         requestContext.dateWindowKey,
         requestContext.filterKey,
         requestContext.viewportKey,
-        visiblePocketIds.join('|')
+        recordScopeKey
       ].join('|');
       const cached = viewportRecordsCacheRef.current.get(cacheKey);
       if (cached !== undefined) {
+        setRecordCacheStats((prev) => {
+          return { ...prev, 'hits': prev.hits + 1, 'size': viewportRecordsCacheRef.current.size };
+        });
         setViewportRecords(cached.points);
         setViewportRecordsInfo({ 'returned': cached.returned, 'total': cached.total });
         return;
       }
 
+      setRecordCacheStats((prev) => {
+        return { ...prev, 'misses': prev.misses + 1, 'requests': prev.requests + 1, 'size': viewportRecordsCacheRef.current.size };
+      });
       queryClientRef.current.viewportRecords({
         'context': requestContext,
         'dateWindow': activeDateWindow,
-        'pocketIds': visiblePocketIds
+        'scope': viewportPocketScope,
+        'viewport': viewportGeometry
       })
         .then((result) => {
+          if (cancelled || !MapRenderContext.sameQueryContext(requestContext, result.context)) { return; }
           viewportRecordsCacheRef.current.set(cacheKey, { 'points': result.points, 'returned': result.returned, 'total': result.total });
-          trimMapCache(viewportRecordsCacheRef.current, VIEWPORT_RECORD_CACHE_MAX);
+          const trims = trimMapCache(viewportRecordsCacheRef.current, VIEWPORT_RECORD_CACHE_MAX);
+          setRecordCacheStats((prev) => {
+            return { ...prev, 'size': viewportRecordsCacheRef.current.size, 'trims': prev.trims + trims };
+          });
           setViewportRecords(result.points);
           setViewportRecordsInfo({ 'returned': result.returned, 'total': result.total });
         })
-        .catch(() => { /* leave the last-known viewport records in place on error */ });
+        .catch(() => {
+          setViewportRecords([]);
+          setViewportRecordsInfo(null);
+        });
     }, RECORD_LOD_DEBOUNCE_MS);
-    return () => { clearTimeout(timer); };
-  }, [activeDateWindow, renderContext, viewState.zoom, viewportGeometry, visiblePocketIds]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeDateWindow, recordLodEnabled, recordScopeKey, renderContext, viewportGeometry, visiblePocketIds]);
 
-  // Geohash-precision LOD aggregation tiers (F-map-geohash-lod) — coarse and
-  // fine cell layers, each independently toggle-gated by MapLegend and
-  // debounce-fetched by useGeohashLodLevel from the current viewport.
-  const coarseCells = useGeohashLodLevel({
-    'enabled': geohashLod.coarse,
-    'precision': 2,
-    'pocketIds': visiblePocketIds,
-    'queryClient': queryClient,
-    'renderContext': renderContext,
-    'viewport': viewportGeometry
-  });
-  const fineCells = useGeohashLodLevel({
-    'enabled': geohashLod.fine,
-    'precision': 4,
-    'pocketIds': visiblePocketIds,
-    'queryClient': queryClient,
-    'renderContext': renderContext,
-    'viewport': viewportGeometry
-  });
+  const geohashLodReady = viewportGeometry !== null && StagePhaseGate.isProjectionReady(stagePhase);
+  const coarseCells = useMemo(
+    () => {
+      if (!geohashLod.coarse || !geohashLodReady || viewportGeometry === null) { return []; }
+      const result = GeohashLodProjector.fromVisiblePockets(visiblePockets, 2, viewportGeometry);
+      return result;
+    },
+    [geohashLod.coarse, geohashLodReady, viewportGeometry, visiblePockets]
+  );
+  const fineCells = useMemo(
+    () => {
+      if (!geohashLod.fine || !geohashLodReady || viewportGeometry === null) { return []; }
+      const result = GeohashLodProjector.fromVisiblePockets(visiblePockets, 4, viewportGeometry);
+      return result;
+    },
+    [geohashLod.fine, geohashLodReady, viewportGeometry, visiblePockets]
+  );
 
   // Gated pulse animation (F-map-pulse) — pulses a stroked ring over pockets
   // carrying a newly-detected critical/high-severity anomaly (PulseGate's
@@ -548,6 +674,32 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const plottablePockets = useMemo(
     () => { const result = GeoFilter.partition(displayPockets).plottable; return result; },
     [displayPockets]
+  );
+  const pickTarget = useMemo(
+    () => {
+      if (is3D || stageSize === null) {
+        return null;
+      }
+      const pocket = plottablePockets.find((candidate) => { return !PocketGrouping.isGroupPocketId(candidate.pocketId); });
+      if (pocket === undefined) {
+        return null;
+      }
+      const viewport = new WebMercatorViewport({
+        'height': stageSize.height || 1,
+        'latitude': viewState.latitude,
+        'longitude': viewState.longitude,
+        'width': stageSize.width || 1,
+        'zoom': viewState.zoom
+      });
+      const projected = viewport.project([pocket.lng, pocket.lat]);
+      const x = projected[0];
+      const y = projected[1];
+      if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > stageSize.width || y > stageSize.height) {
+        return null;
+      }
+      return { 'id': pocket.pocketId, 'x': Math.round(x), 'y': Math.round(y) };
+    },
+    [is3D, plottablePockets, stageSize, viewState.latitude, viewState.longitude, viewState.zoom]
   );
   const heatmapPockets = useMemo(
     () => { const result = GeoFilter.partition(pockets).plottable; return result; },
@@ -671,24 +823,12 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     },
     [windowedCells.densities, palette, is3D]
   );
-  // Geohash-precision LOD aggregation cells (F-map-geohash-lod) — each level's
-  // flat colored badge + count-label pair, only present once its toggle is on
-  // and the worker has returned cells for the current viewport; null otherwise.
-  const geohashCoarseLayers = useMemo(
-    () => {
-      if (coarseCells.length === 0) { return null; }
-      const result = LeadoLayerFactory.geohashLodCells(coarseCells, 'coarse', palette);
-      return result;
-    },
-    [coarseCells, palette, is3D]
-  );
-  const geohashFineLayers = useMemo(
-    () => {
-      if (fineCells.length === 0) { return null; }
-      const result = LeadoLayerFactory.geohashLodCells(fineCells, 'fine', palette);
-      return result;
-    },
-    [fineCells, palette, is3D]
+  // Geohash-precision LOD aggregation cells (F-map-geohash-lod) — the factory
+  // returns fills before labels across enabled levels, so count labels keep the
+  // final text slot above all geohash badge fills.
+  const geohashLodLayers = useMemo(
+    () => { const result = LeadoLayerFactory.geohashLodOverlayLayers(coarseCells, fineCells, palette); return result; },
+    [coarseCells, fineCells, palette, is3D]
   );
   // Gated pulse ring (F-map-pulse) — a distinct overlay layer, only present
   // while PulseGate's setInterval is actively ticking; null (and the interval
@@ -704,13 +844,10 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // Not memoized: dynamicLayers is already a fresh array every render (it
   // must reflect the per-frame clock), so wrapping this concat in its own
   // useMemo would just add bookkeeping cost with no memoization benefit.
-  // Additive: recordLayer, densityLayer, pulseLayer, and the geohash-LOD
-  // layer pairs each overlay on top of the static/dynamic set whenever
-  // present — none ever replaces another. geohashCoarseLayers/
-  // geohashFineLayers each contribute a Layer[] (badge + label) rather than a
-  // single Layer, so this list mixes single layers and layer arrays before
-  // flattening one level to the flat Layer[] deck.gl/MapLibreCanvas expect.
-  const overlayLayersRaw: (Layer | Layer[] | null)[] = [recordLayer, densityLayer, geohashCoarseLayers, geohashFineLayers, pulseLayer];
+  // Additive: recordLayer, densityLayer, geohash LOD, and pulseLayer each
+  // overlay on top of the static/dynamic set whenever present — none ever
+  // replaces another.
+  const overlayLayersRaw: (Layer | Layer[] | null)[] = [recordLayer, densityLayer, geohashLodLayers, pulseLayer];
   const overlayLayers = overlayLayersRaw
     .filter((layer): layer is Layer | Layer[] => { return layer !== null; })
     .flat();
@@ -723,6 +860,84 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   // doesn't affect click-picking, only visual stacking.
   const layers = [countryHitAreaLayer, ...baseLayers, countrySelectionHighlightLayer, highlightLayer, drilldownScopeLayerMemo, ...dynamicLayers, ...overlayLayers]
     .filter((layer) => { return layer !== null; });
+  const layerIdSignature = useMemo(
+    () => {
+      const result = layers.map((layer) => { return layer.id; }).join(' ');
+      return result;
+    },
+    [layers]
+  );
+  const previousLayerIdSignatureRef = useRef<string | null>(null);
+  const [layerSignatureChangeCount, setLayerSignatureChangeCount] = useState(0);
+  useEffect(() => {
+    if (previousLayerIdSignatureRef.current === null) {
+      previousLayerIdSignatureRef.current = layerIdSignature;
+      return;
+    }
+    if (previousLayerIdSignatureRef.current === layerIdSignature) {
+      return;
+    }
+    previousLayerIdSignatureRef.current = layerIdSignature;
+    setLayerSignatureChangeCount((count) => { return count + 1; });
+  }, [layerIdSignature]);
+  const frameDiagnosticEnabledRef = useRef(mapPerfDiagnosticsEnabled());
+  const frameDiagnosticSeqRef = useRef(0);
+  const [frameDiagnosticRequestSeq, setFrameDiagnosticRequestSeq] = useState(0);
+  const [frameDiagnostic, setFrameDiagnostic] = useState<MapFrameDiagnosticType>(EMPTY_FRAME_DIAGNOSTIC);
+  useEffect(() => {
+    if (!frameDiagnosticEnabledRef.current) {
+      return undefined;
+    }
+    const requestFrameDiagnostic = (): void => {
+      setFrameDiagnosticRequestSeq((seq) => { return seq + 1; });
+    };
+    window.addEventListener(MAP_FRAME_DIAGNOSTIC_EVENT, requestFrameDiagnostic);
+    return () => {
+      window.removeEventListener(MAP_FRAME_DIAGNOSTIC_EVENT, requestFrameDiagnostic);
+    };
+  }, []);
+  useEffect(() => {
+    if (!frameDiagnosticEnabledRef.current || stagePhase !== 'ready') {
+      setFrameDiagnostic(EMPTY_FRAME_DIAGNOSTIC);
+      return undefined;
+    }
+    let cancelled = false;
+    const seq = frameDiagnosticSeqRef.current + 1;
+    frameDiagnosticSeqRef.current = seq;
+    const mode = is3D ? '3d' : '2d';
+    const deltas: number[] = [];
+    let previous = performance.now();
+    const startedAt = previous;
+    const tick = (now: number): void => {
+      if (cancelled) { return; }
+      deltas.push(now - previous);
+      previous = now;
+      if (deltas.length >= MAP_FRAME_DIAGNOSTIC_SAMPLE_COUNT || now - startedAt >= MAP_FRAME_DIAGNOSTIC_MAX_DURATION_MS) {
+        setFrameDiagnostic(summarizeMapFrameDeltas(
+          mode,
+          seq,
+          deltas,
+          deltas.length < MAP_FRAME_DIAGNOSTIC_SAMPLE_COUNT
+        ));
+        return;
+      }
+      window.requestAnimationFrame(tick);
+    };
+    window.requestAnimationFrame(tick);
+    return () => { cancelled = true; };
+  }, [frameDiagnosticRequestSeq, is3D, layerIdSignature, stagePhase]);
+  const viewportLngIntervalsDiagnostic = useMemo(
+    () => {
+      if (viewportGeometry === null) {
+        return '';
+      }
+      const result = viewportGeometry.lngIntervals
+        .map((interval) => { return `${interval.minLng.toFixed(6)}:${interval.maxLng.toFixed(6)}`; })
+        .join(',');
+      return result;
+    },
+    [viewportGeometry]
+  );
   // Only the 3D branch renders through deck's own <DeckGL views=...>; 2D
   // renders through MapLibreCanvas instead (see the render below), so this
   // view is only ever constructed for the globe.
@@ -809,7 +1024,8 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   const globeController = useMemo(
     () => {return new DeckGlobeController(
       setViewStateFn,
-      () => { const result = pocketsRef.current; return result; }
+      () => { const result = pocketsRef.current; return result; },
+      () => { return stageSizeRef.current ?? { 'height': 600, 'width': 800 }; }
     );},
     [setViewStateFn]
   );
@@ -842,6 +1058,9 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       StageViewCache.invalidate();
       setViewState(INITIAL_VIEW_STATE);
       viewportRecordsCacheRef.current.clear();
+      setRecordCacheStats((prev) => {
+        return { ...prev, 'size': 0 };
+      });
       setViewportRecords([]);
       setViewportRecordsInfo(null);
       return;
@@ -850,6 +1069,9 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     if (datasetGeneration !== prevGeneration) {
       StageViewCache.invalidate();
       viewportRecordsCacheRef.current.clear();
+      setRecordCacheStats((prev) => {
+        return { ...prev, 'size': 0 };
+      });
       setViewportRecords([]);
       setViewportRecordsInfo(null);
     }
@@ -863,7 +1085,49 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
   }, [datasetGeneration, stagePhase, is3D, globeController, mapController]);
 
   return (
-    <div ref={stageRef} style={CONTAINER_STYLE}>
+    <div
+      data-map-drilldown-point-count={drilldownMapScope?.points.length ?? 0}
+      data-map-geohash-coarse-cell-count={coarseCells.length}
+      data-map-geohash-coarse-enabled={String(geohashLod.coarse)}
+      data-map-geohash-fine-cell-count={fineCells.length}
+      data-map-geohash-fine-enabled={String(geohashLod.fine)}
+      data-map-frame-average-ms={frameDiagnostic.averageMs}
+      data-map-frame-max-ms={frameDiagnostic.maxMs}
+      data-map-frame-mode={frameDiagnostic.mode}
+      data-map-frame-over-budget-count={frameDiagnostic.overBudgetCount}
+      data-map-frame-p95-ms={frameDiagnostic.p95Ms}
+      data-map-frame-samples={frameDiagnostic.samples}
+      data-map-frame-seq={frameDiagnostic.seq}
+      data-map-frame-timed-out={String(frameDiagnostic.timedOut)}
+      data-map-heatmap-enabled={String(layerVisibility.heatmap)}
+      data-map-layer-signature-change-count={layerSignatureChangeCount}
+      data-map-layer-ids={layerIdSignature}
+      data-map-mode={is3D ? '3d' : '2d'}
+      data-map-pick-target-id={pickTarget?.id ?? ''}
+      data-map-pick-target-x={pickTarget?.x ?? ''}
+      data-map-pick-target-y={pickTarget?.y ?? ''}
+      data-map-persistence-saved-at={persistenceStatus.savedAt ?? ''}
+      data-map-persistence-state-version={persistenceStatus.stateVersion ?? ''}
+      data-map-persistence-status={persistenceStatus.status}
+      data-map-pocket-count={pocketsMap.size}
+      data-map-record-cache-hit-count={recordCacheStats.hits}
+      data-map-record-cache-max={VIEWPORT_RECORD_CACHE_MAX}
+      data-map-record-cache-miss-count={recordCacheStats.misses}
+      data-map-record-cache-request-count={recordCacheStats.requests}
+      data-map-record-cache-size={recordCacheStats.size}
+      data-map-record-cache-trim-count={recordCacheStats.trims}
+      data-map-record-lod-enabled={String(recordLodEnabled)}
+      data-map-selected-pocket-id={selectedPocketId ?? ''}
+      data-map-stage-phase={stagePhase}
+      data-map-surface='leadography-map'
+      data-map-viewport-center-lng={viewportGeometry?.normalizedCenterLng.toFixed(6) ?? ''}
+      data-map-viewport-lng-interval-count={viewportGeometry?.lngIntervals.length ?? 0}
+      data-map-viewport-lng-intervals={viewportLngIntervalsDiagnostic}
+      data-map-visible-pocket-count={visiblePocketIds.length}
+      data-map-zoom={viewState.zoom.toFixed(6)}
+      ref={stageRef}
+      style={CONTAINER_STYLE}
+    >
       {is3D ? (
         <DeckGL
           controller={true}
@@ -886,7 +1150,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
           viewState={viewState}
         />
       )}
-      <MapLegend disabled={isLocked} />
+      <MapLegend arcSummary={associationSummary} disabled={isLocked} />
       <MapStatRail />
       {viewportRecordsInfo !== null && viewportRecordsInfo.returned < viewportRecordsInfo.total && (
         <MapOverlayControl position='left' topPx={RECORD_LOD_CHIP_TOP_PX}>

@@ -39,6 +39,7 @@ import { shallowEqual } from '../../src/app/react/shallowEqual.js';
 
 function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 10,
     'country': 'US',
     'daypart': null,
@@ -53,7 +54,47 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Pr
     'sampleIris': ['urn:leadography:record:click:abc123'],
     'score': 0.9,
     'source': null,
+    'sourceRows': [],
     'tier': 'scale',
+    ...overrides
+  };
+}
+
+function makeEvidencePayload(overrides: Partial<Protocol.EvidencePayloadType>): Protocol.EvidencePayloadType {
+  return {
+    'campaignIds': [],
+    'confidence': 0.5,
+    'duplicateCount': 0,
+    'inputs': {},
+    'lat': 1,
+    'lng': 1,
+    'pocketId': 'geo:us:tx:dallas',
+    'profitAction': null,
+    'profitDiscovery': null,
+    'profitMetrics': null,
+    'sampleIris': [],
+    'sampleSize': 10,
+    'sourceRows': [],
+    'thresholdCrossed': 'scale',
+    'tier': 'scale',
+    'truthDelta': {
+      'approvedPostbacks': 0,
+      'clicks': 0,
+      'complaints': 0,
+      'crmDuplicates': 0,
+      'crmValidContacts': 0,
+      'leads': 0,
+      'margin': null,
+      'netRevenue': 0,
+      'payout': 0,
+      'platformReportedConversions': 0,
+      'postbacks': 0,
+      'rejectedPostbacks': 0,
+      'spend': 0,
+      'truthGap': 0,
+      'truthGapRate': 0,
+      'unsubscribes': 0
+    },
     ...overrides
   };
 }
@@ -100,7 +141,6 @@ function makeReadyState(machine: AppMachine, overrides: Partial<AppStateType> = 
   return {
     ...initial,
     'recordCount': 1,
-    'stage': stage,
     'variant': 'ready',
     ...overrides,
     'stage': overrides.stage ?? stage
@@ -153,7 +193,7 @@ test('RESET_DRILLDOWN restores the default drilldown config and empty grouping s
 
   assert.equal(state.drilldownConfig.granularity?.date, 'week');
 
-  state = machine.reduce(state, { 'groupBy': ['occurredAtUtc'], 'queryId': 'q-group', 'type': 'SET_GROUP_BY' }).state;
+  state = machine.reduce(state, { 'groupBy': ['occurredAtEpochMs'], 'queryId': 'q-group', 'type': 'SET_GROUP_BY' }).state;
   state = machine.reduce(state, { 'queryId': 'dd-reset-config-test', 'type': 'RESET_DRILLDOWN' }).state;
   assert.deepEqual(state.drilldownConfig, DrillDownConfig.DEFAULT);
   assert.deepEqual(state.groupBy, []);
@@ -448,17 +488,17 @@ test('DRILLDOWN_RESULT keeps date-range groups in the drilldown tree without dup
       {
         'counters': payload.counters,
         'grouped': null,
-        'property': 'occurredAtUtc',
+        'property': 'occurredAtEpochMs',
         'recordCount': 3,
-        'richValue': { 'after': '2024-01-01T00:00:00.000Z', 'before': '2024-02-01T00:00:00.000Z' },
+        'richValue': { 'after': 1_704_067_200_000, 'before': 1_706_745_600_000 },
         'value': null
       },
       {
         'counters': payload.counters,
         'grouped': null,
-        'property': 'occurredAtUtc',
+        'property': 'occurredAtEpochMs',
         'recordCount': 5,
-        'richValue': { 'after': '2024-02-01T00:00:00.000Z', 'before': '2024-03-01T00:00:00.000Z' },
+        'richValue': { 'after': 1_706_745_600_000, 'before': 1_709_251_200_000 },
         'value': null
       }
     ],
@@ -488,10 +528,10 @@ test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query
     ...state,
     'drilldownDiscovery': {
       'availableProperties': [{
-        'bounds': { 'max': '2024-03-31T00:00:00.000Z', 'min': '2024-01-01T00:00:00.000Z', 'type': 'date' },
+        'bounds': { 'max': 1_711_843_200_000, 'min': 1_704_067_200_000, 'type': 'date' },
         'cardinality': 90,
         'coverage': 1,
-        'name': 'occurredAtUtc',
+        'name': 'occurredAtEpochMs',
         'nullCount': 0,
         'type': 'date'
       }],
@@ -503,8 +543,8 @@ test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query
     'recordCount': 90
   };
 
-  const start = new Date('2024-02-01T00:00:00.000Z').getTime();
-  const end = new Date('2024-02-29T00:00:00.000Z').getTime();
+  const start = 1_706_745_600_000;
+  const end = 1_709_164_800_000;
   const step = machine.reduce(state, {
     'end': end,
     'property': null,
@@ -517,9 +557,9 @@ test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query
   assert.equal(step.state.drilldownStatus.status, 'loading');
   assert.equal(step.state.drilldownPendingQueryId, 'dd-date-filter');
   assert.deepEqual(step.state.drilldownConfig.filter, [{
-    'max': '2024-02-29T00:00:00.000Z',
-    'min': '2024-02-01T00:00:00.000Z',
-    'property': 'occurredAtUtc',
+    'max': end,
+    'min': start,
+    'property': 'occurredAtEpochMs',
     'type': 'date'
   }]);
 
@@ -529,8 +569,42 @@ test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query
     'scope': DrilldownScope.all()
   });
   const result = machine.reduce(step.state, { 'payload': payload, 'queryId': 'dd-date-filter', 'type': 'DRILLDOWN_RESULT' });
-  assert.deepEqual(DrilldownScope.dateWindowFromConfig(result.state.drilldownConfig), { 'end': end, 'property': 'occurredAtUtc', 'start': start });
+  assert.deepEqual(DrilldownScope.dateWindowFromConfig(result.state.drilldownConfig), { 'end': end, 'property': 'occurredAtEpochMs', 'start': start });
   assert.equal(result.state.loadedDateWindow, null);
+});
+
+test('SET_DRILLDOWN_DATE_RANGE ignores non-canonical date properties', () => {
+  const machine = new AppMachine();
+  const state = makeReadyState(machine, {
+    'drilldownDiscovery': {
+      'availableProperties': [{
+        'bounds': { 'max': 1_711_843_200_000, 'min': 1_704_067_200_000, 'type': 'date' },
+        'cardinality': 90,
+        'coverage': 1,
+        'name': 'occurredAtEpochMs',
+        'nullCount': 0,
+        'type': 'date'
+      }],
+      'recommendedGrouping': ['country'],
+      'selectedGrouping': ['country'],
+      'totalRecords': 90
+    },
+    'drilldownScope': DrilldownScope.all(),
+    'recordCount': 90
+  });
+
+  const result = machine.reduce(state, {
+    'end': 1_709_164_800_000,
+    'property': 'occurredAtUtc',
+    'queryId': 'dd-raw-date-filter',
+    'start': 1_706_745_600_000,
+    'type': 'SET_DRILLDOWN_DATE_RANGE'
+  });
+
+  assert.equal(result.effects.length, 0);
+  assert.deepEqual(result.state.drilldownConfig, state.drilldownConfig);
+  assert.deepEqual(DrilldownScope.dateWindowFromConfig(result.state.drilldownConfig), { 'end': null, 'property': null, 'start': null });
+  assert.equal(result.state.drilldownStatus.status, 'idle');
 });
 
 test('EVIDENCE_RESULT drops a stale, out-of-order response and retains the latest query\'s evidence', () => {
@@ -541,14 +615,19 @@ test('EVIDENCE_RESULT drops a stale, out-of-order response and retains the lates
   state = machine.reduce(state, { 'pocketId': 'geo:us:ca:la', 'queryId': 'ev-q2', 'type': 'SELECT_POCKET' }).state;
   assert.deepEqual(state.evidence, { 'queryId': 'ev-q2', 'status': 'loading' });
 
-  const q2Evidence: Protocol.EvidencePayloadType = {
-    'confidence': 0.5, 'duplicateCount': 0, 'inputs': {}, 'lat': 1, 'lng': 1,
-    'pocketId': 'geo:us:ca:la', 'sampleSize': 10, 'thresholdCrossed': 'scale', 'tier': 'scale'
-  };
-  const q1Evidence: Protocol.EvidencePayloadType = {
-    'confidence': 0.99, 'duplicateCount': 99, 'inputs': {}, 'lat': 99, 'lng': 99,
-    'pocketId': 'geo:us:tx:dallas', 'sampleSize': 999, 'thresholdCrossed': 'poison', 'tier': 'poison'
-  };
+  const q2Evidence = makeEvidencePayload({
+    'pocketId': 'geo:us:ca:la'
+  });
+  const q1Evidence = makeEvidencePayload({
+    'confidence': 0.99,
+    'duplicateCount': 99,
+    'lat': 99,
+    'lng': 99,
+    'pocketId': 'geo:us:tx:dallas',
+    'sampleSize': 999,
+    'thresholdCrossed': 'poison',
+    'tier': 'poison'
+  });
 
   state = machine.reduce(state, { 'payload': q2Evidence, 'queryId': 'ev-q2', 'type': 'EVIDENCE_RESULT' }).state;
   assert.equal(state.evidence.status, 'loaded');
@@ -617,11 +696,11 @@ test('insightStatus: RUN_INSIGHT → loading, a stale INSIGHT_RESULT is dropped,
   assert.deepEqual(state.insightStatus, { 'queryId': 'ins-q2', 'status': 'loading' });
 
   // q1's result, arriving late, must not resolve q2's in-flight status.
-  state = machine.reduce(state, { 'columns': [], 'queryId': 'ins-q1', 'ready': true, 'rows': [], 'type': 'INSIGHT_RESULT' }).state;
+  state = machine.reduce(state, { 'columns': [], 'preset': 'rotten-publishers', 'queryId': 'ins-q1', 'ready': true, 'rows': [], 'type': 'INSIGHT_RESULT' }).state;
   assert.deepEqual(state.insightStatus, { 'queryId': 'ins-q2', 'status': 'loading' }, 'a stale insight result must not resolve a superseded query\'s loading status');
   assert.equal(state.insightResult, null);
 
-  state = machine.reduce(state, { 'columns': ['country'], 'queryId': 'ins-q2', 'ready': true, 'rows': [{ 'country': 'US' }], 'type': 'INSIGHT_RESULT' }).state;
+  state = machine.reduce(state, { 'columns': ['country'], 'preset': 'geo-daypart-pockets', 'queryId': 'ins-q2', 'ready': true, 'rows': [{ 'country': 'US' }], 'type': 'INSIGHT_RESULT' }).state;
   assert.deepEqual(state.insightStatus, { 'status': 'ready' });
   assert.equal(state.insightResult?.rows.length, 1);
 });

@@ -19,18 +19,22 @@
  *      the unresolvable partition and remain absent from the plottable one.
  *
  * Three seeds are tested. Worker state is cleared between seeds.
- * No deck.gl layers are instantiated — assertions are on pocket coordinates
- * and the pure GeoFilter helper only.
  *
  * Run: npx tsx --test tests/e2e/map-render-e2e.test.ts
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
+import type { BasemapStyleMapType } from '../../src/app/map/BasemapStyleTheme.js';
 
+import { BasemapStyleTheme } from '../../src/app/map/BasemapStyleTheme.js';
 import { GeoFilter } from '../../src/app/map/GeoFilter.js';
+import { GeohashLodLayerOrder } from '../../src/app/map/GeohashLodLayerOrder.js';
+import { PlaybackFrameGate } from '../../src/app/map/PlaybackFrameGate.js';
+import { MapRenderContext } from '../../src/interfaces/MapRenderContext.js';
 import {
   buildInProcessTransport,
   ingestBundleWithPockets,
@@ -49,6 +53,64 @@ const MAX_SINGLE_COORD_FRACTION = 0.5;
 
 // ── Coordinate key ────────────────────────────────────────────────────────────
 
+type MockStyleLayerType = {
+  readonly 'id': string;
+};
+
+function source(relativePath: string): string {
+  return readFileSync(new URL(`../../${relativePath}`, import.meta.url), 'utf8');
+}
+
+class MockBasemap {
+  readonly #layers: MockStyleLayerType[];
+  readonly #sources: Set<string>;
+  readonly addedLayers: { readonly 'beforeId': string | undefined; readonly 'id': string }[] = [];
+  readonly layoutWrites: { readonly 'layerId': string; readonly 'propertyName': string; readonly 'value': unknown }[] = [];
+  readonly paintWrites: { readonly 'layerId': string; readonly 'propertyName': string; readonly 'value': unknown }[] = [];
+  readonly zoomWrites: { readonly 'layerId': string; readonly 'maxZoom': number; readonly 'minZoom': number }[] = [];
+
+  constructor(layers: readonly MockStyleLayerType[], sources: readonly string[]) {
+    this.#layers = [...layers];
+    this.#sources = new Set(sources);
+  }
+
+  addLayer: BasemapStyleMapType['addLayer'] = (layer, beforeId) => {
+    const insertionIndex = beforeId === undefined
+      ? -1
+      : this.#layers.findIndex((entry) => { return entry.id === beforeId; });
+    if (insertionIndex >= 0) {
+      this.#layers.splice(insertionIndex, 0, { 'id': layer.id });
+    } else {
+      this.#layers.push({ 'id': layer.id });
+    }
+    this.addedLayers.push({ 'beforeId': beforeId, 'id': layer.id });
+  };
+
+  getLayer: BasemapStyleMapType['getLayer'] = (layerId) => {
+    return this.#layers.find((layer) => { return layer.id === layerId; });
+  };
+
+  getSource: BasemapStyleMapType['getSource'] = (sourceId) => {
+    return this.#sources.has(sourceId) ? { 'id': sourceId } : undefined;
+  };
+
+  getStyle: BasemapStyleMapType['getStyle'] = () => {
+    return { 'layers': this.#layers };
+  };
+
+  setLayerZoomRange: BasemapStyleMapType['setLayerZoomRange'] = (layerId, minZoom, maxZoom) => {
+    this.zoomWrites.push({ 'layerId': layerId, 'maxZoom': maxZoom, 'minZoom': minZoom });
+  };
+
+  setLayoutProperty: BasemapStyleMapType['setLayoutProperty'] = (layerId, propertyName, value) => {
+    this.layoutWrites.push({ 'layerId': layerId, 'propertyName': propertyName, 'value': value });
+  };
+
+  setPaintProperty: BasemapStyleMapType['setPaintProperty'] = (layerId, propertyName, value) => {
+    this.paintWrites.push({ 'layerId': layerId, 'propertyName': propertyName, 'value': value });
+  };
+}
+
 /** Rounded to 1 degree — distinct country centroids and geohash cells
  *  are always at least 1 degree apart, giving a reliable location identity. */
 function coordKey(p: Protocol.GeoSegmentMetricsType): string {
@@ -58,9 +120,26 @@ function coordKey(p: Protocol.GeoSegmentMetricsType): string {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('map-render-e2e', () => {
+  it('MapRenderContext.sameQueryContext requires the exact echoed request identity', () => {
+    const context: Protocol.MapQueryContextType = {
+      'datasetGeneration': 3,
+      'dateWindowKey': 'occurredAtEpochMs|1704067200000|1711843200000',
+      'filterKey': 'filters:country=US',
+      'mapMode': '3d',
+      'requestSeq': 11,
+      'viewportKey': '3d|800x600|10|20|z3'
+    };
+
+    assert.equal(MapRenderContext.sameQueryContext(context, { ...context }), true);
+    assert.equal(MapRenderContext.sameQueryContext(context, { ...context, 'requestSeq': 12 }), false);
+    assert.equal(MapRenderContext.sameQueryContext(context, { ...context, 'viewportKey': '3d|800x600|10|21|z3' }), false);
+    assert.equal(MapRenderContext.sameQueryContext(context, { ...context, 'datasetGeneration': 4 }), false);
+  });
+
   it('GeoFilter.partition correctly separates plottable from none without mutating source', () => {
     // Pure unit check — no worker needed.
     const base: Protocol.GeoSegmentMetricsType = {
+      'campaignIds': [],
       'count': 1,
       'country': 'US',
       'daypart': null,
@@ -75,6 +154,7 @@ describe('map-render-e2e', () => {
       'sampleIris': [],
       'score': 0.5,
       'source': 'everflow',
+      'sourceRows': [],
       'tier': 'scale'
     };
     const noneP: Protocol.GeoSegmentMetricsType = {
@@ -110,6 +190,117 @@ describe('map-render-e2e', () => {
 
     // Partition covers the whole input — nothing lost.
     assert.equal(plottable.length + unresolvable.length, all.length, 'partition is total');
+  });
+
+  it('geohash LOD overlay order renders all fills before all labels', () => {
+    const ids = GeohashLodLayerOrder.resolve(1, 1).map((entry) => { return GeohashLodLayerOrder.layerId(entry); });
+
+    assert.deepEqual(ids, [
+      'geohash-lod-coarse',
+      'geohash-lod-fine',
+      'geohash-lod-coarse-label',
+      'geohash-lod-fine-label'
+    ]);
+  });
+
+  it('severity pulse is the final map attention overlay', () => {
+    const leadoMap = source('src/app/map/LeadoMap.tsx');
+
+    assert.match(leadoMap, /const overlayLayersRaw:[^=]+=\s*\[recordLayer, densityLayer, geohashLodLayers, pulseLayer\]/);
+  });
+
+  it('map geometry consumers use measured stage dimensions and resize observers', () => {
+    const leadoMap = source('src/app/map/LeadoMap.tsx');
+    const mapLibreCanvas = source('src/app/map/MapLibreCanvas.tsx');
+    const mapLegend = source('src/app/map/MapLegend.tsx');
+    const geohashLod = source('src/app/map/GeohashLodProjector.ts');
+    const deckMapController = source('src/app/dpad/DeckMapController.ts');
+    const deckGlobeController = source('src/app/dpad/DeckGlobeController.ts');
+
+    assert.match(leadoMap, /getBoundingClientRect\(\)/);
+    assert.match(leadoMap, /new ResizeObserver\(measure\)/);
+    assert.match(leadoMap, /'height': stageSize\.height/);
+    assert.match(leadoMap, /'width': stageSize\.width/);
+    assert.match(leadoMap, /stageSizeRef\.current/);
+    assert.doesNotMatch(leadoMap, /window\.inner(?:Width|Height)/);
+
+    assert.match(mapLibreCanvas, /new ResizeObserver/);
+    assert.match(mapLibreCanvas, /map\.resize\(\)/);
+
+    assert.match(mapLegend, /parentElement\?\.getBoundingClientRect\(\)\.height/);
+    assert.match(mapLegend, /new ResizeObserver\(measure\)/);
+    assert.doesNotMatch(mapLegend, /window\.innerHeight/);
+
+    assert.match(geohashLod, /viewport: Protocol\.MapViewportGeometryType/);
+    assert.doesNotMatch(geohashLod, /window\.inner(?:Width|Height)/);
+
+    assert.match(deckMapController, /#getViewportSize/);
+    assert.match(deckMapController, /this\.#getViewportSize\(\)/);
+    assert.match(deckGlobeController, /#getViewportSize/);
+    assert.match(deckGlobeController, /this\.#getViewportSize\(\)/);
+  });
+
+  it('BasemapStyleTheme inserts relief without requiring a park layer', () => {
+    const map = new MockBasemap(
+      [
+        { 'id': 'background' },
+        { 'id': 'water' },
+        { 'id': 'label_country_1' }
+      ],
+      ['ne2_shaded']
+    );
+
+    BasemapStyleTheme.applyToMap(map, null);
+
+    assert.deepEqual(map.addedLayers, [{ 'beforeId': 'water', 'id': 'relief_shaded' }]);
+    assert.ok(map.paintWrites.some((write) => {
+      return write.layerId === 'relief_shaded' && write.propertyName === 'raster-opacity';
+    }));
+    assert.ok(map.layoutWrites.some((write) => {
+      return write.layerId === 'relief_shaded' && write.propertyName === 'visibility' && write.value === 'visible';
+    }));
+  });
+
+  it('camera commands stay queued until a stage controller is active', () => {
+    const mainStage = source('src/app/stage/MainStage.tsx');
+
+    assert.match(mainStage, /pendingCameraCommandRef = useRef<typeof cameraCommand>\(null\)/);
+    assert.match(mainStage, /pendingCameraCommandRef\.current = cameraCommandRef\.current/);
+    assert.match(mainStage, /const ctrl = stageControllerRef\.current\?\.active\(\)/);
+    assert.match(mainStage, /rafId = requestAnimationFrame\(flush\)/);
+    assert.match(mainStage, /CAMERA_ACTIONS\[command\.action\]\(ctrl\)/);
+    assert.match(mainStage, /pendingCameraCommandRef\.current\?\.nonce === command\.nonce/);
+    assert.match(mainStage, /pendingCameraCommandRef\.current = null/);
+  });
+
+  it('playback animation state publication is throttled below rAF cadence', () => {
+    const playbackHook = source('src/app/map/usePlaybackController.ts');
+
+    assert.equal(PlaybackFrameGate.shouldPublish(1049, 1000), false);
+    assert.equal(PlaybackFrameGate.shouldPublish(1050, 1000), true);
+    assert.equal(PlaybackFrameGate.shouldPublish(1100, 1000), true);
+    assert.match(playbackHook, /PlaybackFrameGate\.shouldPublish\(nowRealMs, lastStatePublishRealMsRef\.current\)/);
+    assert.match(playbackHook, /lastStatePublishRealMsRef\.current = nowRealMs/);
+  });
+
+  it('heatmap source remains raw while marker nodes use grouped display pockets', () => {
+    const leadoMap = source('src/app/map/LeadoMap.tsx');
+    const layerFactory = source('src/app/map/LeadoLayerFactory.ts');
+
+    assert.match(leadoMap, /const plottablePockets = useMemo\(\s*\(\) => \{ const result = GeoFilter\.partition\(displayPockets\)\.plottable; return result; \}/);
+    assert.match(leadoMap, /const heatmapPockets = useMemo\(\s*\(\) => \{ const result = GeoFilter\.partition\(pockets\)\.plottable; return result; \}/);
+    assert.match(layerFactory, /'heatmapPockets': PocketType\[\];/);
+    assert.match(layerFactory, /LeadoLayerFactory\.heatmap\(args\.heatmapPockets, pal, args\.renderBasemap\)/);
+  });
+
+  it('heatmap semantics are explicit and the retired pre-bake path is absent', () => {
+    const layerFactory = source('src/app/map/LeadoLayerFactory.ts');
+    const mapLegend = source('src/app/map/MapLegend.tsx');
+
+    assert.match(layerFactory, /'id': 'heat-scale'/);
+    assert.match(layerFactory, /'id': 'heat-poison'/);
+    assert.match(mapLegend, /Density — independent scale and poison ramps/);
+    assert.doesNotMatch(layerFactory, /HeatmapBaker/);
   });
 
   for (const seed of SEEDS) {

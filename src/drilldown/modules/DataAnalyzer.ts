@@ -6,6 +6,7 @@ import type {
   PropertyInfoType
 } from '../types/index.js';
 
+import { CanonicalDate } from '../../time/CanonicalDate.js';
 import { Utils } from './utils.js';
 
 type BoundsAccumulatorType = {
@@ -21,8 +22,7 @@ function finiteNumberOf(value: unknown): number | null {
 }
 
 function dateMsOf(value: unknown): number | null {
-  const ms = value instanceof Date ? value.getTime() : new Date(String(value)).getTime();
-  return Number.isFinite(ms) ? ms : null;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 
 class Bounds {
@@ -49,12 +49,26 @@ function boundsOf(type: PropertyInfoType['type'], acc: BoundsAccumulatorType): P
   }
   if (type === 'date' && acc.dateMin !== null && acc.dateMax !== null) {
     return {
-      'max': new Date(acc.dateMax).toISOString(),
-      'min': new Date(acc.dateMin).toISOString(),
+      'max': acc.dateMax,
+      'min': acc.dateMin,
       'type': 'date'
     };
   }
   return undefined;
+}
+
+function typeOfProperty(path: string, value: unknown): string {
+  if (typeof value === 'number' && path.endsWith('EpochMs')) {
+    return 'date';
+  }
+  return Utils.detectType(value);
+}
+
+function distributionKeyOf(type: string, value: unknown): string {
+  if (type === 'date' && typeof value === 'number') {
+    return CanonicalDate.isoFromEpochMs(value) ?? String(value);
+  }
+  return String(value);
 }
 
 /**
@@ -109,11 +123,9 @@ export class DataAnalyzer {
         continue;
       }
 
-      const strValue = String(value);
-
+      firstType ??= typeOfProperty(path, value);
+      const strValue = distributionKeyOf(firstType, value);
       distribution.set(strValue, (distribution.get(strValue) ?? 0) + 1);
-
-      firstType ??= Utils.detectType(value);
       Bounds.update(bounds, firstType, value);
     }
 

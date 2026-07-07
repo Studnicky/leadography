@@ -19,8 +19,8 @@ const CONTAINER_STYLE: React.CSSProperties = {
   'gridTemplateRows': 'repeat(3, 32px)',
   'position': 'absolute',
   'right': '12px',
-  'top': '52px',
-  'zIndex': 10
+  'top': '96px',
+  'zIndex': 20
 };
 
 const BTN_STYLE: React.CSSProperties = {

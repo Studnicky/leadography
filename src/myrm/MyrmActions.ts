@@ -24,6 +24,7 @@ import { DrilldownScope } from '../app/drilldown/DrilldownScope.js';
 import { ColorSeed } from '../app/theme/ColorSeed.js';
 import { DrillDownConfig } from '../drilldown/schema/DrillDownConfig.js';
 import { GenConfigEntity } from '../schemas/config/GenConfigEntity.js';
+import { CanonicalDate } from '../time/CanonicalDate.js';
 
 type LookupFn = (pocketId: string) => { 'lat': number; 'lng': number } | null;
 type MakeIdFn = () => string;
@@ -191,8 +192,8 @@ function tableViewPatch(value: unknown): Partial<TableViewStateType> | null {
 class NullableDateMs {
   static parse(value: unknown): number | null {
     if (value === null) {return null;}
-    if (typeof value !== 'string') {return NaN;}
-    return new Date(value).getTime();
+    const result = CanonicalDate.epochMs(value);
+    return result === null ? NaN : result;
   }
 }
 

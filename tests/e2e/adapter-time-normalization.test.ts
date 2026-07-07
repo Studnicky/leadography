@@ -159,8 +159,8 @@ test('adapter decode normalizes timestamp fields at ingest', () => {
       continue;
     }
 
-    assert.equal(outcome.value.occurredAt, testCase.expected, `${testCase.id} must normalize occurredAt`);
-    assert.equal(outcome.value.occurredAtUtc, testCase.expected, `${testCase.id} must emit occurredAtUtc during decode`);
+    assert.equal(outcome.value['occurredAt'], testCase.expected, `${testCase.id} must normalize occurredAt`);
+    assert.equal(outcome.value['occurredAtUtc'], testCase.expected, `${testCase.id} must emit occurredAtUtc during decode`);
   }
 });
 
@@ -178,10 +178,10 @@ test('adapter decode normalizes scalar fields through schema-selected normalizer
   });
   assert.equal(googleOutcome.ok, true);
   if (googleOutcome.ok === true) {
-    assert.equal(googleOutcome.value.currency, 'USD');
-    assert.equal(googleOutcome.value.device, 'mobile');
-    assert.equal(googleOutcome.value.saleValue, 2345.67);
-    assert.equal(googleOutcome.value.spend, 1234.56);
+    assert.equal(googleOutcome.value['currency'], 'USD');
+    assert.equal(googleOutcome.value['device'], 'mobile');
+    assert.equal(googleOutcome.value['saleValue'], 2345.67);
+    assert.equal(googleOutcome.value['spend'], 1234.56);
   }
 
   const highlevel = AdapterRegistry.byId({ 'id': 'highlevel' });
@@ -201,12 +201,12 @@ test('adapter decode normalizes scalar fields through schema-selected normalizer
   });
   assert.equal(highlevelOutcome.ok, true);
   if (highlevelOutcome.ok === true) {
-    assert.equal(highlevelOutcome.value.emailValid, true);
-    assert.equal(highlevelOutcome.value.latitude, 38.8977);
-    assert.equal(highlevelOutcome.value.leadId, 'contact-3');
-    assert.equal(highlevelOutcome.value.longitude, -77.0365);
-    assert.equal(highlevelOutcome.value.phoneValid, false);
-    assert.equal(highlevelOutcome.value.saleValue, 1234.5);
+    assert.equal(highlevelOutcome.value['emailValid'], true);
+    assert.equal(highlevelOutcome.value['latitude'], 38.8977);
+    assert.equal(highlevelOutcome.value['leadId'], 'contact-3');
+    assert.equal(highlevelOutcome.value['longitude'], -77.0365);
+    assert.equal(highlevelOutcome.value['phoneValid'], false);
+    assert.equal(highlevelOutcome.value['saleValue'], 1234.5);
   }
 
   const everflow = AdapterRegistry.byId({ 'id': 'everflow' });
@@ -224,8 +224,8 @@ test('adapter decode normalizes scalar fields through schema-selected normalizer
   });
   assert.equal(everflowOutcome.ok, true);
   if (everflowOutcome.ok === true) {
-    assert.equal(everflowOutcome.value.payout, 10.25);
-    assert.equal(everflowOutcome.value.revenue, 20.5);
-    assert.equal(everflowOutcome.value.status, 'rejected');
+    assert.equal(everflowOutcome.value['payout'], 10.25);
+    assert.equal(everflowOutcome.value['revenue'], 20.5);
+    assert.equal(everflowOutcome.value['status'], 'rejected');
   }
 });

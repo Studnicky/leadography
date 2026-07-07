@@ -57,8 +57,7 @@ const PHONE_AREAS = ['206', '213', '305', '312', '404', '480', '602', '702', '71
 const SEED_OFFSET = 0x4D_43_48_50; // "MCHP"
 
 const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localMs = epochMs + utcOffsetMinutes * 60_000;
-  const localHour = new Date(localMs).getUTCHours();
+  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
   return localHour >= 18 && localHour <= 22;
 };
 

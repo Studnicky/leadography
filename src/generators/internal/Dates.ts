@@ -7,6 +7,9 @@
 
 import type { Rng } from './Rng.js';
 
+import { CanonicalDate } from '../../time/CanonicalDate.js';
+import { LocalTime } from '../../time/LocalTime.js';
+
 export namespace Dates {
 
   /** The set of date/time string formats a generator may emit per vendor convention. */
@@ -20,9 +23,15 @@ export namespace Dates {
     | 'sql'
     | 'us_slash';
 
-  const pad = (n: number, width: number): string => {
-    const padded = String(n).padStart(width, '0');
-    return padded;
+  const part = (iso: string, start: number, end: number): string => {
+    return iso.slice(start, end);
+  };
+
+  export const localHour = (input: {
+    readonly 'epochMs': number;
+    readonly 'offsetMinutes': number;
+  }): number => {
+    return LocalTime.derive({ 'epochMs': input.epochMs, 'utcOffsetMinutes': input.offsetMinutes }).localHour;
   };
 
   /**
@@ -42,8 +51,7 @@ export namespace Dates {
   /**
    * Formats epochMs as a date/time string in the requested style.
    * offsetMinutes is the UTC offset in minutes (e.g. -420 for UTC-7).
-   * All date arithmetic uses Date(epochMs) with UTC getters to stay
-   * portable across environments with different local timezones.
+   * All date arithmetic uses canonical epoch/ISO helpers, not Date objects.
    */
   export const format = (input: {
     readonly 'epochMs': number;
@@ -51,13 +59,13 @@ export namespace Dates {
     readonly 'rng': Rng.ApiType;
     readonly 'style': StyleType;
   }): string => {
-    const d = new Date(input.epochMs);
-    const yyyy = pad(d.getUTCFullYear(), 4);
-    const mm = pad(d.getUTCMonth() + 1, 2);
-    const dd = pad(d.getUTCDate(), 2);
-    const hh = pad(d.getUTCHours(), 2);
-    const mi = pad(d.getUTCMinutes(), 2);
-    const ss = pad(d.getUTCSeconds(), 2);
+    const iso = CanonicalDate.isoFromEpochMs(input.epochMs) ?? '1970-01-01T00:00:00.000Z';
+    const yyyy = part(iso, 0, 4);
+    const mm = part(iso, 5, 7);
+    const dd = part(iso, 8, 10);
+    const hh = part(iso, 11, 13);
+    const mi = part(iso, 14, 16);
+    const ss = part(iso, 17, 19);
 
     if (input.style === 'epoch_ms') {
       return String(input.epochMs);
@@ -82,17 +90,17 @@ export namespace Dates {
     }
     // iso_offset — apply the UTC offset and format with sign
     const localMs = input.epochMs + input.offsetMinutes * 60_000;
-    const ld = new Date(localMs);
-    const lyyyy = pad(ld.getUTCFullYear(), 4);
-    const lmm = pad(ld.getUTCMonth() + 1, 2);
-    const ldd = pad(ld.getUTCDate(), 2);
-    const lhh = pad(ld.getUTCHours(), 2);
-    const lmi = pad(ld.getUTCMinutes(), 2);
-    const lss = pad(ld.getUTCSeconds(), 2);
+    const localIso = CanonicalDate.isoFromEpochMs(localMs) ?? '1970-01-01T00:00:00.000Z';
+    const lyyyy = part(localIso, 0, 4);
+    const lmm = part(localIso, 5, 7);
+    const ldd = part(localIso, 8, 10);
+    const lhh = part(localIso, 11, 13);
+    const lmi = part(localIso, 14, 16);
+    const lss = part(localIso, 17, 19);
     const absOff = Math.abs(input.offsetMinutes);
     const sign = input.offsetMinutes <= 0 ? '-' : '+';
-    const offHH = pad(Math.floor(absOff / 60), 2);
-    const offMM = pad(absOff % 60, 2);
+    const offHH = String(Math.floor(absOff / 60)).padStart(2, '0');
+    const offMM = String(absOff % 60).padStart(2, '0');
     return `${lyyyy}-${lmm}-${ldd}T${lhh}:${lmi}:${lss}${sign}${offHH}:${offMM}`;
   };
 

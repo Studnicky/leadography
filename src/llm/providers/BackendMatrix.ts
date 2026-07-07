@@ -45,6 +45,18 @@ const PRIORITY_ORDER: readonly ProviderIdType[] = [
 
 const DESKTOP_ONLY: readonly ProviderIdType[] = ['gemini-nano', 'web-llm', 'ollama'];
 
+const BACKEND_DISPLAY: Readonly<Record<ProviderIdType, string>> = {
+  'anthropic': 'Anthropic',
+  'cerebras': 'Cerebras',
+  'gemini-api': 'Gemini API',
+  'gemini-nano': 'Gemini Nano',
+  'groq': 'Groq',
+  'mistral': 'Mistral',
+  'ollama': 'Ollama (local)',
+  'openrouter': 'OpenRouter',
+  'web-llm': 'WebLLM (in-browser)'
+};
+
 const hasKey = (keys: Partial<Record<ProviderIdType, string>>, id: ProviderIdType): boolean => {
   const k = keys[id];
   return typeof k === 'string' && k.length > 0;
@@ -80,6 +92,18 @@ export class BackendMatrix {
       BackendMatrix.#detectOpenRouter(keys, preferredModels),
       BackendMatrix.#detectOllama(keys, preferredModels)
     ]);
+  }
+
+  static disabled(): readonly BackendAvailabilityType[] {
+    return BROWSER_VISIBLE.map((id) => {
+      return {
+        'displayName': BACKEND_DISPLAY[id],
+        'hint': 'LLM access is disabled. Re-check backends to probe availability.',
+        'id': id,
+        'needsAction': null,
+        'runnable': false
+      };
+    });
   }
 
   static pickBest(

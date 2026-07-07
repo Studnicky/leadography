@@ -60,6 +60,7 @@ export class Services {
   static build(opts?: { 'embedder'?: EmbedderInterface; 'logger'?: Logger }): DagServices.Interface {
     const geoMap = new GeohashTzMap();
     const embedder: EmbedderInterface = opts?.embedder ?? new StubEmbedder();
+    const adapters = AdapterRegistry.createClassifier();
 
     const geo: DagServices.GeoServiceInterface = {
       'centroid': function(countryCode: string) {
@@ -96,7 +97,7 @@ export class Services {
     };
 
     return {
-      'adapters': AdapterRegistry,
+      'adapters': adapters,
       'coinsort': {
         'classify': function(row: Record<string, unknown>) {
           const result = COINSORT_VALIDATOR.classify(row, DETECTION_SCHEMAS);

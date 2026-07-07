@@ -50,6 +50,7 @@ const CONNECTOR_REFRESH_INTERVALS = [
 
 const PLATFORM_OPTIONS = PLATFORMS.map(p => {return { 'label': p.label, 'value': p.id };});
 const COUNTRY_OPTIONS = COUNTRY_CODES.map(code => {return { 'label': `${code} — ${CountryName.label(code)}`, 'value': code };});
+const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { 'hour': '2-digit', 'minute': '2-digit' });
 
 // ── Advanced disclosure ───────────────────────────────────────────────────────
 
@@ -71,7 +72,7 @@ function _Advanced({ children }: { 'children': React.ReactNode }): React.JSX.Ele
 
 function formatRunTime(ms: number | null): string {
   if (ms === null) { return 'not scheduled'; }
-  return new Date(ms).toLocaleTimeString([], { 'hour': '2-digit', 'minute': '2-digit' });
+  return TIME_FORMAT.format(ms);
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────

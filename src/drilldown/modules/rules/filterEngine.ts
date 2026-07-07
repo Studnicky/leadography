@@ -11,26 +11,18 @@ import { valueConverter } from './valueConverter.js';
 
 function itemPassesDateFilter(item: DataRecordType, filter: DateRangeFilterRuleType): boolean {
   const value = Utils.getPropertyValue(item, filter.property);
-  const dateValue = new Date(String(value));
+  const dateValue = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : null;
 
-  if (isNaN(dateValue.getTime())) {
+  if (dateValue === null) {
     return false;
   }
 
-  if (filter.min !== undefined) {
-    const minDate = new Date(filter.min);
-
-    if (dateValue < minDate) {
-      return false;
-    }
+  if (filter.min !== undefined && dateValue < filter.min) {
+    return false;
   }
 
-  if (filter.max !== undefined) {
-    const maxDate = new Date(filter.max);
-
-    if (dateValue > maxDate) {
-      return false;
-    }
+  if (filter.max !== undefined && dateValue > filter.max) {
+    return false;
   }
 
   return true;

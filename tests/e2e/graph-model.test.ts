@@ -14,7 +14,7 @@ function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Pr
     pocketId: 'pocket-1', tier: 'scale', count: 100, country: 'US',
     lat: 40.71, lng: -74.0, geoType: 'provided',
     h3Cell: 'dr5regegr', daypart: null, device: null,
-    campaignIds: [], offer: null, page: null, source: null, score: 0.8, sampleIris: [],
+    campaignIds: [], offer: null, page: null, source: null, score: 0.8, sampleIris: [], sourceRows: [],
     ...overrides,
   };
 }

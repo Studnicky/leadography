@@ -19,11 +19,12 @@
  *   5b. explain-bad-data Ollama scenario — real Ollama asks Myrm to explain the
  *       bad data; asserts non-empty answer and ≤7-step budget.
  *   6. Parameterized MyrmActions.toEvents table — exhaustive capability-to-FSM-event
- *      mapping; covers EVERY capability in MyrmCapabilities.registry (12 query
- *      capabilities → [], 17 command capabilities × valid args + edge variants).
- *      No Ollama, deterministic, 59 scenarios total.
+ *      mapping; covers query capabilities as no-op command inputs and command
+ *      capabilities as AppEvent outputs with edge variants.
+ *      No Ollama, deterministic command-path scenarios.
  *
- * Ollama-backed test blocks: 6 (sections 2 [3 questions], 3, 4, 5b). Pure tests: 59.
+ * Ollama-backed test blocks: 6 (sections 2 [3 questions], 3, 4, 5b). Pure tests
+ * cover the command mapper and deterministic fallback routes.
  *
  * Run: npx tsx --test tests/e2e/myrm-e2e.test.ts
  * Requirements: Ollama running locally with llama3.2:3b pulled.
@@ -93,12 +94,12 @@ test('insightList + drilldown query after ingest — real query path', { 'timeou
   );
   assert.equal(result.type, 'query:result', 'drilldown query must respond with query:result');
   assert.ok(result.payload !== null, 'drilldown query must return a payload after ingest');
-  if (result.payload !== null) {
-    assert.equal(result.payload.scope.kind, 'pocket', 'drilldown payload must echo the pocket scope');
-    assert.equal(result.payload.scope.pocketId, firstPocket.pocketId, 'drilldown payload must target the requested pocket');
-    assert.ok(Array.isArray(result.payload.sampleIris), 'drilldown payload.sampleIris must be an array');
-    assert.ok(result.payload.counters.totalCount >= 0, 'drilldown payload counters must be populated');
-  }
+  assert.ok(result.payload !== null && 'scope' in result.payload, 'drilldown query must return a drilldown payload');
+  const payload = result.payload;
+  assert.equal(payload.scope.kind, 'pocket', 'drilldown payload must echo the pocket scope');
+  assert.equal(payload.scope.pocketId, firstPocket.pocketId, 'drilldown payload must target the requested pocket');
+  assert.ok(Array.isArray(payload.sampleIris), 'drilldown payload.sampleIris must be an array');
+  assert.ok(payload.counters.totalCount >= 0, 'drilldown payload counters must be populated');
 });
 
 // ── Section 2: Parameterized question scenarios (real Ollama) ─────────────────
@@ -320,10 +321,8 @@ test(
 
 // ── Section 6: Exhaustive MyrmActions.toEvents table (pure, no Ollama) ────────
 //
-// Covers EVERY capability in MyrmCapabilities.registry:
-//   • All 12 query capabilities → [] (not in dispatch map; no side-effects)
-//   • All 17 command capabilities × valid args (correct event shape) AND
-//     edge variants (missing/wrong-typed required fields → [])
+// Covers query capabilities as no-op command inputs and command capabilities as
+// AppEvent outputs with edge variants.
 //   • Unknown capability → []
 //
 // No `as any` or unsafe casts — discriminated union narrowed via type guard branches.
@@ -396,6 +395,13 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
     'capability': 'list-pockets',
     'args': {},
     'label': 'query capability list-pockets → [] (query, not dispatched as command)',
+    'lookup': noCoordLookup,
+    'verify': (events) => { assert.equal(events.length, 0); }
+  },
+  {
+    'capability': 'map-diagnostics',
+    'args': {},
+    'label': 'query capability map-diagnostics → [] (query, not dispatched as command)',
     'lookup': noCoordLookup,
     'verify': (events) => { assert.equal(events.length, 0); }
   },
@@ -1155,8 +1161,8 @@ const TO_EVENTS_TABLE: ReadonlyArray<{
       if (e0 === undefined || e0.type !== 'SET_DRILLDOWN_DATE_RANGE') {
         assert.fail('events[0] must be SET_DRILLDOWN_DATE_RANGE');
       }
-      assert.equal(e0.start, new Date('2024-01-01').getTime());
-      assert.equal(e0.end, new Date('2024-03-31').getTime());
+      assert.equal(e0.start, 1704067200000);
+      assert.equal(e0.end, 1711843200000);
       assert.equal(e0.property, null);
     }
   },

@@ -72,8 +72,7 @@ const TAG_PREFIXES: Record<string, string> = {
 };
 
 const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localMs = epochMs + utcOffsetMinutes * 60_000;
-  const localHour = new Date(localMs).getUTCHours();
+  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
   return localHour >= 18 && localHour <= 22;
 };
 

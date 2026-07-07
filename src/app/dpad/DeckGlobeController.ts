@@ -4,6 +4,8 @@ import { LinearInterpolator } from '@deck.gl/core';
 
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 
+import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
+import { GlobePanGeometry } from './GlobePanGeometry.js';
 import { MajorityFit } from './MajorityFit.js';
 
 type ViewStateType = GlobeViewState | MapViewState;
@@ -12,11 +14,10 @@ type ViewStateType = GlobeViewState | MapViewState;
 // actually consumes.
 type PocketPoint = Parameters<typeof MajorityFit.compute>[0][number];
 
-const DEG_PER_PX = 0.3;
+const CANVAS_W = 800;
+const CANVAS_H = 600;
 const GLOBE_FIT_ZOOM = 0.4;
 const TRANSITION_MS = 250;
-const LAT_MAX = 85;
-const LAT_MIN = -85;
 
 class Plottable {
   static filter(pockets: readonly PocketPoint[]): PocketPoint[] {
@@ -64,23 +65,36 @@ export class DeckGlobeController implements ViewControllerInterface {
 
   readonly #setViewState: (updater: (prev: ViewStateType) => ViewStateType) => void;
   readonly #getPockets: () => readonly PocketPoint[];
+  readonly #getViewportSize: () => { readonly 'height': number; readonly 'width': number };
 
   constructor(
     setViewState: (updater: (prev: ViewStateType) => ViewStateType) => void,
-    getPockets: () => readonly PocketPoint[]
+    getPockets: () => readonly PocketPoint[],
+    getViewportSize: () => { readonly 'height': number; readonly 'width': number }
   ) {
     this.#setViewState = setViewState;
     this.#getPockets = getPockets;
+    this.#getViewportSize = getViewportSize;
   }
 
   pan(dxPx: number, dyPx: number): void {
     this.#setViewState((prev) => {
-      const newLat = Math.max(LAT_MIN, Math.min(LAT_MAX, prev.latitude - dyPx * DEG_PER_PX));
-      const newLng = normalizeLng(prev.longitude + dxPx * DEG_PER_PX);
+      const size = this.#getViewportSize();
+      const width = size.width > 0 ? size.width : CANVAS_W;
+      const height = size.height > 0 ? size.height : CANVAS_H;
+      const geometry = MapViewportGeometry.fromViewState({
+        'height': height,
+        'latitude': prev.latitude,
+        'longitude': prev.longitude,
+        'mode': '3d',
+        'width': width,
+        'zoom': prev.zoom
+      });
+      const next = GlobePanGeometry.pan(prev, geometry, dxPx, dyPx);
       return {
         ...prev,
-        'latitude': newLat,
-        'longitude': newLng,
+        'latitude': next.latitude,
+        'longitude': next.longitude,
         'transitionDuration': TRANSITION_MS,
         'transitionInterpolator': new LinearInterpolator(['longitude', 'latitude'])
       };
@@ -107,9 +121,8 @@ export class DeckGlobeController implements ViewControllerInterface {
    * pocket mass fills the view: doubling the majority radius drops zoom by
    * one level (`log2`, the same doubling-per-level convention `zoomBy` uses
    * above) relative to `GLOBE_FIT_ZOOM`, the whole-world reference zoom used
-   * for the empty-data fallback. A handful of outlier pockets on the far
-   * side of the globe no longer force the camera out to a near-whole-earth
-   * view just to include them.
+   * for the empty-data fallback. Sparse outlier pockets on the far side of
+   * the globe stay outside the fit when they are not part of the majority.
    */
   fit(): void {
     const pts = Plottable.filter(this.#getPockets());

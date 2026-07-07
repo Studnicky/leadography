@@ -15,6 +15,15 @@ import { DualSlider } from '../ui/DualSlider.js';
 import { Spinner } from '../ui/Spinner.js';
 import { TimelineChart } from './TimelineChart.js';
 
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  'day': 'numeric',
+  'hour': 'numeric',
+  'minute': '2-digit',
+  'month': 'numeric',
+  'second': '2-digit',
+  'year': 'numeric'
+});
+
 export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const isLocked = locked ?? false;
   const { drilldownStatus, playCursorMs, playState, timeline, timelineStatus } = useAppSelector(
@@ -63,7 +72,7 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
 
   const { range } = timeline;
   const isPlaying = playState === 'playing';
-  const dateLabel = new Date(playCursorMs).toLocaleString();
+  const dateLabel = DATE_TIME_FORMAT.format(playCursorMs);
   const transportLabel = isPlaying ? 'Pause timeline' : 'Play timeline';
 
   return (

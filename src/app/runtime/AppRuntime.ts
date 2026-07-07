@@ -10,6 +10,7 @@
  */
 
 import type { EffectHandlerMapType, EffectInterpreter } from '@studnicky/fsm';
+import type { LogLevelStringType } from '@studnicky/logger/types';
 
 import { ConsoleTransport, Logger } from '@studnicky/logger';
 
@@ -38,14 +39,27 @@ import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
 
-// ── Worker log forwarding ─────────────────────────────────────────────────────
-// Level threshold for worker records printed on the main-thread console.
+// ── Runtime log forwarding ────────────────────────────────────────────────────
 // Numeric levels: trace=0, debug=1, info=2, warn=3, error=4.
-// Default = 2 (info). Lower to 1 (debug) or 0 (trace) to enable pipeline detail.
-const WORKER_LOG_THRESHOLD = 2;
+const DEFAULT_APP_LOG_LEVEL: LogLevelStringType = 'warn';
+const DEFAULT_WORKER_LOG_THRESHOLD = 3;
+
+const APP_LOG_LEVEL_DISPATCH: Readonly<Record<string, LogLevelStringType>> = {
+  'debug': 'debug',
+  'error': 'error',
+  'info': 'info',
+  'silent': 'silent',
+  'trace': 'trace',
+  'warn': 'warn'
+};
 
 const WORKER_LOG_LEVEL_NUM: Readonly<Record<string, number>> = {
-  'debug': 1, 'error': 4, 'info': 2, 'trace': 0, 'warn': 3
+  'debug': 1,
+  'error': 4,
+  'info': 2,
+  'silent': 5,
+  'trace': 0,
+  'warn': 3
 };
 
 // Dispatch map: level name → bound console method. trace maps to console.debug
@@ -57,6 +71,18 @@ const WORKER_LOG_DISPATCH: Readonly<Record<string, (line: string) => void>> = {
   'trace': (line) => { globalThis.console.debug('[worker]', line); },
   'warn': (line) => { globalThis.console.warn('[worker]', line); }
 };
+
+function runtimeLogLevel(): LogLevelStringType {
+  const state = globalThis as typeof globalThis & { readonly '__leadographyAppLogLevel'?: string };
+  const queryLevel = typeof globalThis.location === 'undefined'
+    ? null
+    : new URLSearchParams(globalThis.location.search).get('appLogLevel');
+  return APP_LOG_LEVEL_DISPATCH[state.__leadographyAppLogLevel ?? queryLevel ?? ''] ?? DEFAULT_APP_LOG_LEVEL;
+}
+
+function workerLogThreshold(level: LogLevelStringType): number {
+  return WORKER_LOG_LEVEL_NUM[level] ?? DEFAULT_WORKER_LOG_THRESHOLD;
+}
 
 class WorkerMsgToEvent {
   static map(msg: Protocol.WorkerToUiMsgType): AppEventType | null {
@@ -92,7 +118,7 @@ class WorkerMsgToEvent {
       return { 'hits': msg.hits, 'queryId': msg.queryId, 'type': 'SEMANTIC_RESULT' };
     }
     if (msg.type === 'insight:result') {
-      return { 'auto': msg.auto, 'columns': msg.columns, 'preset': msg.preset, 'queryId': msg.queryId, 'ready': msg.ready, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
+      return { ...(msg.auto === undefined ? {} : { 'auto': msg.auto }), 'columns': msg.columns, 'preset': msg.preset, 'queryId': msg.queryId, 'ready': msg.ready, 'rows': msg.rows, 'type': 'INSIGHT_RESULT' };
     }
     if (msg.type === 'insight:catalog') {
       return { 'presets': msg.presets, 'queryId': msg.queryId, 'type': 'INSIGHT_CATALOG' };
@@ -173,7 +199,7 @@ class WorkerMsgToEvent {
       return { 'anomalies': msg.anomalies, 'type': 'ANOMALIES_DETECTED' };
     }
     if (msg.type === 'experiment:result') {
-      return { 'analysis': msg.analysis, 'auto': msg.auto, 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
+      return { 'analysis': msg.analysis, ...(msg.auto === undefined ? {} : { 'auto': msg.auto }), 'queryId': msg.queryId, 'rows': msg.rows, 'type': 'EXPERIMENT_RESULT' };
     }
     if (msg.type === 'myrm:context') {
       return { 'turns': msg.turns, 'type': 'MYRM_CONTEXT' };
@@ -205,6 +231,7 @@ export class AppRuntime {
   private _tripsSignature: string | null;
   private _stateUnsubscribe: (() => void) | null;
   private _started: boolean;
+  private readonly _workerLogThreshold: number;
 
   constructor() {
     this._started = false;
@@ -214,7 +241,9 @@ export class AppRuntime {
     this._timelineSignature = null;
     this._tripsSignature = null;
     this._stateUnsubscribe = null;
-    const logger = Logger.create({ 'level': 'debug', 'transports': [ConsoleTransport.create()] });
+    const logLevel = runtimeLogLevel();
+    this._workerLogThreshold = workerLogThreshold(logLevel);
+    const logger = Logger.create({ 'level': logLevel, 'transports': [ConsoleTransport.create({ 'level': logLevel })] });
     this._bus = new LoggingEventBus<AppBusTopicMapType>(logger);
     this._worker = new WorkerClient();
     this._queryClient = new WorkerQueryClient(this._worker);
@@ -295,8 +324,8 @@ export class AppRuntime {
     // Bridge worker → bus
     this._worker.onMessage((msg) => {
       if (msg.type === 'log') {
-        const levelNum = WORKER_LOG_LEVEL_NUM[msg.level] ?? WORKER_LOG_THRESHOLD;
-        if (levelNum >= WORKER_LOG_THRESHOLD) {
+        const levelNum = WORKER_LOG_LEVEL_NUM[msg.level] ?? this._workerLogThreshold;
+        if (levelNum >= this._workerLogThreshold) {
           const dispatch = WORKER_LOG_DISPATCH[msg.level];
           if (dispatch !== undefined) {
             dispatch(msg.line);

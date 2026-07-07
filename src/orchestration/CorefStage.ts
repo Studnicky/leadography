@@ -26,6 +26,7 @@ import type { EntityCandidateType } from '../semantic/types/EntityCandidateType.
 
 import { CorrelationEntity } from '../semantic/CorrelationEntity.js';
 import { EntityCandidateIndex } from '../semantic/EntityCandidateIndex.js';
+import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
 
 // ── Module-private helpers ───────────────────────────────────────────────────
@@ -105,7 +106,7 @@ export namespace CorefStage {
 
     let sameAsCount = 0;
     let ambiguousCount = 0;
-    const generatedAtIso = new Date().toISOString();
+    const generatedAtIso = CanonicalDate.isoFromEpochMs(Date.now()) ?? '';
 
     let batchStart = 0;
     while (batchStart < total) {

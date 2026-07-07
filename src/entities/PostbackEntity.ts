@@ -26,6 +26,7 @@ import {
 import { ConversionIdPrimitive } from '../schemas/ConversionIdPrimitive.js';
 import { CurrencyPrimitive } from '../schemas/CurrencyPrimitive.js';
 import { DevicePrimitive } from '../schemas/DevicePrimitive.js';
+import { EpochMsPrimitive } from '../schemas/EpochMsPrimitive.js';
 import { EventNamePrimitive } from '../schemas/EventNamePrimitive.js';
 import { MarginPrimitive } from '../schemas/MarginPrimitive.js';
 import { PayoutPrimitive } from '../schemas/PayoutPrimitive.js';
@@ -46,6 +47,12 @@ const PostbackSpecific = {
       'default': null,
       'description': 'Timestamp when the conversion was approved by the advertiser or network. Marks the event as billable.',
       'x-jt-predicate': LeadographyIris.approvedAtPred
+    },
+    'approvedAtEpochMs': {
+      'anyOf': [{ '$ref': EpochMsPrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': 'approvedAt as UTC epoch milliseconds, normalized at ingest for approval-latency scoring.',
+      'x-jt-predicate': LeadographyIris.approvedAtEpochMsPred
     },
     'conversionId': {
       'anyOf': [{ '$ref': ConversionIdPrimitive.$id }, { 'type': 'null' }],
@@ -87,6 +94,12 @@ const PostbackSpecific = {
       'default': null,
       'description': 'Timestamp when the conversion was rejected or reversed. Null for approved conversions. Triggers a payout clawback.',
       'x-jt-predicate': LeadographyIris.rejectedAtPred
+    },
+    'rejectedAtEpochMs': {
+      'anyOf': [{ '$ref': EpochMsPrimitive.$id }, { 'type': 'null' }],
+      'default': null,
+      'description': 'rejectedAt as UTC epoch milliseconds, normalized at ingest for downstream numeric filtering.',
+      'x-jt-predicate': LeadographyIris.rejectedAtEpochMsPred
     },
     'revenue': {
       'anyOf': [{ '$ref': RevenuePrimitive.$id }, { 'type': 'null' }],

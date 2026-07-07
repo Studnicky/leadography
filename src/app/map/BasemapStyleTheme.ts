@@ -13,11 +13,12 @@
  *
  * Terrain/bathymetry relief: `positron` declares a `ne2_shaded` raster source
  * (OpenFreeMap's own hosted copy of Natural Earth II shaded relief) but never
- * wires a layer to it — {@link ensureReliefLayer} adds one, inserted between
- * `background` and `park`/`water`. `background` itself is fully transparent
- * (`paintBackground` — the shared stage container behind the canvas owns the
- * actual land color as CSS, see that function's doc), so the raster is what's
- * actually visible for land: {@link paintRelief} hue-rotates `ne2_shaded`'s
+ * wires a layer to it — {@link ensureReliefLayer} adds one after
+ * `background`, anchored to the first loaded non-background style layer.
+ * `background` itself is fully transparent (`paintBackground` — the shared
+ * stage container behind the canvas owns the actual land color as CSS, see
+ * that function's doc), so the raster is what's actually visible for land:
+ * {@link paintRelief} hue-rotates `ne2_shaded`'s
  * own colors onto the live palette's resolved land hue (measured baseline
  * documented at {@link RELIEF_BASELINE_HUE_DEG}) rather than desaturating it
  * to neutral gray, so the shading reads as darker/lighter *shades of the
@@ -64,14 +65,38 @@
  * @module
  */
 
-import type { Map } from 'maplibre-gl';
-
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 
 import { MapPaletteRoles } from './MapPaletteRoles.js';
 
 type RoleType = 'background' | 'boundary' | 'land' | 'ocean' | 'relief' | 'text';
-type PaintFn = (map: Map, layerId: string, palette: PaletteArtifactType['rgba'] | null) => void;
+type BasemapStyleLayerType = {
+  readonly 'id': string;
+};
+type BasemapStyleType = {
+  readonly 'layers': readonly BasemapStyleLayerType[];
+};
+type ReliefLayerType = {
+  readonly 'id': typeof RELIEF_LAYER_ID;
+  readonly 'paint': {
+    readonly 'raster-brightness-max': typeof RELIEF_BRIGHTNESS_MAX;
+    readonly 'raster-brightness-min': typeof RELIEF_BRIGHTNESS_MIN;
+    readonly 'raster-opacity': typeof RELIEF_OPACITY;
+    readonly 'raster-saturation': typeof RELIEF_SATURATION;
+  };
+  readonly 'source': typeof RELIEF_SOURCE_ID;
+  readonly 'type': 'raster';
+};
+export type BasemapStyleMapType = {
+  readonly 'addLayer': (layer: ReliefLayerType, beforeId?: string) => void;
+  readonly 'getLayer': (layerId: string) => unknown;
+  readonly 'getSource': (sourceId: string) => unknown;
+  readonly 'getStyle': () => BasemapStyleType | undefined;
+  readonly 'setLayerZoomRange': (layerId: string, minZoom: number, maxZoom: number) => void;
+  readonly 'setLayoutProperty': (layerId: string, propertyName: string, value: unknown) => void;
+  readonly 'setPaintProperty': (layerId: string, propertyName: string, value: unknown) => void;
+};
+type PaintFn = (map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null) => void;
 
 // OpenFreeMap's own source id/URL for Natural Earth II shaded relief —
 // declared in every `positron` style fetch but unused by any of its 55
@@ -132,8 +157,8 @@ function reliefHueRotateDeg(palette: PaletteArtifactType['rgba'] | null): number
   return result;
 }
 
-/** Adds the relief raster layer once, between `background` and `park`, if the loaded style has the `ne2_shaded` source (every `positron`/`dark` OpenFreeMap style does) and the layer isn't already present. */
-function ensureReliefLayer(map: Map): void {
+/** Adds the relief raster layer once after `background` when the loaded style has the `ne2_shaded` source and the relief layer is not already present. */
+function ensureReliefLayer(map: BasemapStyleMapType): void {
   if (map.getLayer(RELIEF_LAYER_ID) !== undefined) { return; }
   if (map.getSource(RELIEF_SOURCE_ID) === undefined) { return; }
   const style = map.getStyle();
@@ -191,7 +216,7 @@ const LAYER_ROLE: Record<string, RoleType> = {
 // of a color computed in JS and threaded through palette resolution/stamping
 // into a WebGL paint call removes the entire class of desync bug that path
 // was prone to (stale cssVars, palette nulling on mode switch, etc.).
-function paintBackground(map: Map, layerId: string): void {
+function paintBackground(map: BasemapStyleMapType, layerId: string): void {
   map.setPaintProperty(layerId, 'background-opacity', 0);
 }
 
@@ -209,7 +234,7 @@ const BOUNDARY_LINE_WIDTH: Record<string, number> = {
   'boundary_disputed': 1.3
 };
 
-function paintBoundary(map: Map, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
+function paintBoundary(map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
   map.setPaintProperty(layerId, 'line-color', MapPaletteRoles.landLineCss(palette));
   map.setPaintProperty(layerId, 'line-opacity', 1);
   const width = BOUNDARY_LINE_WIDTH[layerId];
@@ -232,7 +257,7 @@ function paintBoundary(map: Map, layerId: string, palette: PaletteArtifactType['
 const ICE_FILL_OPACITY = 0.55;
 const ICE_LAYER_IDS = new Set(['landcover_glacier', 'landcover_ice_shelf']);
 
-function paintLand(map: Map, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
+function paintLand(map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
   map.setPaintProperty(layerId, 'fill-color', MapPaletteRoles.landCss(palette));
   if (ICE_LAYER_IDS.has(layerId)) {
     map.setPaintProperty(layerId, 'fill-opacity', ICE_FILL_OPACITY);
@@ -242,7 +267,7 @@ function paintLand(map: Map, layerId: string, palette: PaletteArtifactType['rgba
 // Translucent rather than opaque so `relief_shaded`'s bathymetry-adjacent
 // shading (painted below `water` — see module doc) shows through as depth
 // texture within the ocean color, instead of the raster being fully hidden.
-function paintOcean(map: Map, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
+function paintOcean(map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
   map.setPaintProperty(layerId, 'fill-color', MapPaletteRoles.oceanCss(palette));
   map.setPaintProperty(layerId, 'fill-opacity', OCEAN_FILL_OPACITY);
 }
@@ -257,7 +282,7 @@ function paintOcean(map: Map, layerId: string, palette: PaletteArtifactType['rgb
 // {@link paintOcean}), and land is the dominant context since none of the
 // layers above it there dilute it the way `water`'s fill dilutes the ocean
 // side.
-function paintRelief(map: Map, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
+function paintRelief(map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
   map.setPaintProperty(layerId, 'raster-opacity', RELIEF_OPACITY);
   map.setPaintProperty(layerId, 'raster-saturation', RELIEF_SATURATION);
   map.setPaintProperty(layerId, 'raster-brightness-min', RELIEF_BRIGHTNESS_MIN);
@@ -291,7 +316,7 @@ const LABEL_MIN_ZOOM: Record<string, number> = {
 // labels visible at every zoom level above their LABEL_MIN_ZOOM floor.
 const LABEL_MAX_ZOOM = 24;
 
-function paintText(map: Map, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
+function paintText(map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null): void {
   map.setPaintProperty(layerId, 'text-color', MapPaletteRoles.foregroundCss(palette));
   map.setPaintProperty(layerId, 'text-halo-color', MapPaletteRoles.backgroundCss(palette));
   const minZoom = LABEL_MIN_ZOOM[layerId];
@@ -317,7 +342,7 @@ export class BasemapStyleTheme {
    * and again on every later palette change (F-U-9: the basemap repaints on
    * `SET_THEME` exactly like the rest of the UI).
    */
-  static applyToMap(map: Map, palette: PaletteArtifactType['rgba'] | null): void {
+  static applyToMap(map: BasemapStyleMapType, palette: PaletteArtifactType['rgba'] | null): void {
     ensureReliefLayer(map);
     const style = map.getStyle();
     if (style === undefined) { return; }

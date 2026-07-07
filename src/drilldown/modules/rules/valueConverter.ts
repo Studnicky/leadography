@@ -1,27 +1,16 @@
 /**
  * Provides type conversion utilities for matching operations.
- * Converts unknown values to strict numeric or timestamp representations.
+ * Converts unknown values to strict numeric representations.
  */
 export const valueConverter = {
   /**
-   * Converts a value to a Date timestamp in milliseconds.
-   * @param value - Value to convert (Date, number, or date string)
+   * Converts a canonical epoch-ms value to a timestamp in milliseconds.
+   * @param value - Canonical epoch-ms number.
    * @returns Timestamp in milliseconds, or null if invalid
    */
   'toDateTimestamp': function (value: unknown): null | number {
-    if (value instanceof Date) {
-      const ts = value.getTime();
-
-      return isNaN(ts) ? null : ts;
-    }
     if (typeof value === 'number') {
-      return isNaN(value) ? null : value;
-    }
-    if (typeof value === 'string') {
-      const date = new Date(value);
-      const ts = date.getTime();
-
-      return isNaN(ts) ? null : ts;
+      return Number.isFinite(value) ? Math.trunc(value) : null;
     }
 
     return null;

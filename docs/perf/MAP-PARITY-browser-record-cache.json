@@ -1,0 +1,804 @@
+{
+  "console": [
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13363",
+      "text": "fsm start — empty {data: Object, level: 2, metadata: Object, time: 1783441986363}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "No available adapters.",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "No available adapters.",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "[.WebGL-0x124004d9600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"worker.run\",\"message\":\"worker module loaded\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441986692}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "[.WebGL-0x124004dea00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "[.WebGL-0x124004dea00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "[.WebGL-0x124004d9600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm exit empty {data: Object, level: 1, metadata: Object, time: 1783441987176}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm transition empty → ingesting on GENERATE_INGEST {data: Object, level: 1, metadata: Object, time: 1783441987176}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm enter ingesting {data: Object, level: 1, metadata: Object, time: 1783441987176}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/:0:0",
+      "text": "No available adapters.",
+      "type": "warning"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.upload\",\"message\":\"upload received uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987395}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"service-container.prepare-load\",\"message\":\"prepare-load start\",\"status\":\"in_progress\"},\"level\":2,\"metadata\":{},\"time\":1783441987395}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"service-container.prepare-load\",\"message\":\"prepare-load done\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987484}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.upload\",\"message\":\"upload received uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987484}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"queueLength\":0,\"taskId\":1,\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.finalize-queued\",\"message\":\"finalize task queued uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987486}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"load\",\"queueLength\":0,\"taskId\":1,\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.load-queued\",\"message\":\"load task queued uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987486}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.finalize-done\",\"message\":\"finalize task done uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987489}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"pipeline.flow-start\",\"message\":\"flow start dag=ingest-upload\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987489}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"queueLength\":0,\"taskId\":1,\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.finalize-queued\",\"message\":\"finalize task queued uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987490}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"load\",\"queueLength\":0,\"taskId\":1,\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.load-queued\",\"message\":\"load task queued uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987490}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.finalize-done\",\"message\":\"finalize task done uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987490}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"pipeline.flow-start\",\"message\":\"flow start dag=ingest-upload\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441987490}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"elapsed\":0,\"outcome\":\"completed\",\"spans\":{\"durationMs\":0}},\"event\":\"pipeline.flow-end\",\"message\":\"flow end dag=ingest-upload outcome=completed (0ms)\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441994176}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"backward\":0,\"countryNoTz\":0,\"noGeo\":0,\"total\":2666,\"withCoords\":2666},\"event\":\"enrich-geo.summary\",\"message\":\"enrich-geo summary total=2666 withCoords=2666 backward=0 noGeo=0 countryNoTz=0\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441994177}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"queueLength\":0,\"taskId\":1,\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.finalize-queued\",\"message\":\"finalize task queued uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441994177}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"load\",\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.load-done\",\"message\":\"load task done uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441994180}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"elapsed\":0,\"outcome\":\"completed\",\"spans\":{\"durationMs\":0}},\"event\":\"pipeline.flow-end\",\"message\":\"flow end dag=ingest-upload outcome=completed (0ms)\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995354}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"backward\":390,\"countryNoTz\":0,\"noGeo\":56,\"total\":446,\"withCoords\":0},\"event\":\"enrich-geo.summary\",\"message\":\"enrich-geo summary total=446 withCoords=0 backward=390 noGeo=56 countryNoTz=0\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995354}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"queueLength\":0,\"taskId\":1,\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.finalize-queued\",\"message\":\"finalize task queued uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995355}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"load\",\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.load-done\",\"message\":\"load task done uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995355}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"diagnostics\",\"taskId\":1,\"uploadId\":\"deferred-reattribution-demo-1783441987395-google\"},\"event\":\"worker.diagnostics-queued\",\"message\":\"diagnostics task queued uploadId=deferred-reattribution-demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995376}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"service-container.prepare-reify\",\"message\":\"prepare-reify start\",\"status\":\"in_progress\"},\"level\":2,\"metadata\":{},\"time\":1783441995376}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"service-container.prepare-embed\",\"message\":\"prepare-embed start\",\"status\":\"in_progress\"},\"level\":2,\"metadata\":{},\"time\":1783441995376}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"diagnostics\",\"uploadId\":\"deferred-reattribution-demo-1783441987395-google\"},\"event\":\"worker.diagnostics-done\",\"message\":\"diagnostics task done uploadId=deferred-reattribution-demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995376}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"service-container.prepare-reify\",\"message\":\"prepare-reify done\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995376}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"diagnostics\",\"taskId\":2,\"uploadId\":\"deferred-reattribution-demo-1783441987395-everflow\"},\"event\":\"worker.diagnostics-queued\",\"message\":\"diagnostics task queued uploadId=deferred-reattribution-demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995570}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"diagnostics\",\"uploadId\":\"deferred-reattribution-demo-1783441987395-everflow\"},\"event\":\"worker.diagnostics-done\",\"message\":\"diagnostics task done uploadId=deferred-reattribution-demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441995572}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{},\"event\":\"service-container.prepare-embed\",\"message\":\"prepare-embed done\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441997856}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"entityCount\":446,\"quadCount\":12107,\"rejectCount\":0,\"spans\":{\"durationMs\":0}},\"event\":\"reify-stage.complete\",\"message\":\"reify done entities=446 quads=12107 rejects=0\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441997999}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"entityCount\":2666,\"quadCount\":70672,\"rejectCount\":0,\"spans\":{\"durationMs\":0}},\"event\":\"reify-stage.complete\",\"message\":\"reify done entities=2666 quads=70672 rejects=0\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783441998657}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"spans\":{\"durationMs\":0},\"vectorCount\":446},\"event\":\"embed-stage.complete\",\"message\":\"embed done vectors=446\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008103}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"ambiguousCount\":91,\"sameAsCount\":1693,\"spans\":{\"durationMs\":0}},\"event\":\"coref-stage.complete\",\"message\":\"coref done sameAs=1693 ambiguous=91\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008232}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"graph-sync\",\"taskId\":1,\"uploadId\":\"graph-sync-1\"},\"event\":\"worker.graph-sync-queued\",\"message\":\"graph-sync task queued uploadId=graph-sync-1\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008250}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"semantic-sync\",\"taskId\":1,\"uploadId\":\"semantic-sync-1\"},\"event\":\"worker.semantic-sync-queued\",\"message\":\"semantic-sync task queued uploadId=semantic-sync-1\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008250}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm exit ingesting {data: Object, level: 1, metadata: Object, time: 1783442008706}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm transition ingesting → ready on EMBED_COMPLETE {data: Object, level: 1, metadata: Object, time: 1783442008706}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm enter ready {data: Object, level: 1, metadata: Object, time: 1783442008706}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"graph-sync\",\"uploadId\":\"graph-sync-1\"},\"event\":\"worker.graph-sync-done\",\"message\":\"graph-sync task done uploadId=graph-sync-1\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008319}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"semantic-sync\",\"uploadId\":\"semantic-sync-1\"},\"event\":\"worker.semantic-sync-done\",\"message\":\"semantic-sync task done uploadId=semantic-sync-1\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008319}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"uploadId\":\"demo-1783441987395-google\"},\"event\":\"worker.finalize-done\",\"message\":\"finalize task done uploadId=demo-1783441987395-google\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442008319}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"spans\":{\"durationMs\":0},\"vectorCount\":2666},\"event\":\"embed-stage.complete\",\"message\":\"embed done vectors=2666\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442027572}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"ambiguousCount\":2,\"sameAsCount\":10934,\"spans\":{\"durationMs\":0}},\"event\":\"coref-stage.complete\",\"message\":\"coref done sameAs=10934 ambiguous=2\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442033765}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"semantic-sync\",\"taskId\":2,\"uploadId\":\"semantic-sync-2\"},\"event\":\"worker.semantic-sync-queued\",\"message\":\"semantic-sync task queued uploadId=semantic-sync-2\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442033798}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm exit ready {data: Object, level: 1, metadata: Object, time: 1783442033909}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm transition ready → ingesting on REIFY_COMPLETE {data: Object, level: 1, metadata: Object, time: 1783442033909}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm enter ingesting {data: Object, level: 1, metadata: Object, time: 1783442033910}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm exit ingesting {data: Object, level: 1, metadata: Object, time: 1783442034008}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm transition ingesting → ready on EMBED_COMPLETE {data: Object, level: 1, metadata: Object, time: 1783442034008}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js:102:13323",
+      "text": "fsm enter ready {data: Object, level: 1, metadata: Object, time: 1783442034008}",
+      "type": "debug"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"semantic-sync\",\"uploadId\":\"semantic-sync-2\"},\"event\":\"worker.semantic-sync-done\",\"message\":\"semantic-sync task done uploadId=semantic-sync-2\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442033843}",
+      "type": "info"
+    },
+    {
+      "location": "http://127.0.0.1:52685/assets/index-bRf5qId7.js:6:291889",
+      "text": "[worker] {\"data\":{\"context\":{\"label\":\"finalize\",\"uploadId\":\"demo-1783441987395-everflow\"},\"event\":\"worker.finalize-done\",\"message\":\"finalize task done uploadId=demo-1783441987395-everflow\",\"status\":\"success\"},\"level\":2,\"metadata\":{},\"time\":1783442033843}",
+      "type": "info"
+    }
+  ],
+  "durationMs": 97302,
+  "errors": [],
+  "frames": [],
+  "mapLibreStyle": "local-geohash-targeted-style",
+  "modes": [],
+  "network": [
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/drilldown-engine-CENb3IQR.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/leadography-schemas-VSOSkn5G.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-JTD--CvF.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/react-vendor-DWg48Hx5.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/maplibre-DNVN2dqC.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/index-C8e1BDhV.css"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/index-bRf5qId7.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/ui-kit-BYS5ay67.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/myrm-engine-DDbsRB2G.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/deck-map-rendering-CKlCbNYA.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/dagonizer-D-b54HTg.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/llm-adapters-xkl8HDNh.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/iridis-engine-CfqVuzXg.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/graph-rendering-DC2yQKrF.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/charts-C5HLN0aX.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/maplibre-D_JbRPzt.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-CLicO8s9.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/demo-generation-Baju6U8b.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/worker-CH33HOOT.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/llm-adapters-chXw2_CG.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/drilldown-engine-CsgzVTp1.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/leadography-schemas-PV8B-OqX.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-DzA0AVbI.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/dagonizer-B95Bczn4.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/myrm-engine-CE4wS5Gp.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/sqlite-vector-BnP4KqIV.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/source-sans-3-latin-400-normal-DQi5PRDE.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/roboto-mono-latin-400-normal-GekRknry.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/source-sans-3-latin-500-normal-DiWS0tcR.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/roboto-latin-600-normal-CzqH9ZEY.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/roboto-mono-latin-500-normal-pxIOXZmA.woff2"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "https://tiles.openfreemap.org/styles/positron"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/CampaignCommitPlannerWorker-N902QEAW.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/FinalizeDerivedStateWorker-CfSMpS0E.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/FinalizeDerivedStateWorker-DBy1eR6W.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/CampaignCommitPlannerWorker-DpTQQq1L.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/PocketRescoreWorker-Dfudbt2p.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/PocketRescoreWorker-C_u_PoJn.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/PocketRescoreWorker-C_u_PoJn.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/PocketRescoreWorker-C_u_PoJn.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/PocketRescoreWorker-C_u_PoJn.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-BKTH2Blu.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-BKTH2Blu.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-BKTH2Blu.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/vendor-BKTH2Blu.js"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "type": "response",
+      "url": "http://127.0.0.1:52685/assets/source-sans-3-latin-600-normal-DeckBYAU.woff2"
+    }
+  ],
+  "payload": null,
+  "snapshots": [
+    {
+      "diagnostic": {
+        "geohashCoarseCellCount": 0,
+        "geohashCoarseEnabled": false,
+        "geohashFineCellCount": 0,
+        "geohashFineEnabled": false,
+        "layerSignatureChangeCount": 4,
+        "layerIds": [
+          "country-hit-area",
+          "heat-scale",
+          "heat-poison",
+          "pocket-arcs",
+          "pocket-nodes",
+          "drilldown-scope",
+          "timeline-centroids",
+          "severity-pulse"
+        ],
+        "mode": "2d",
+        "pickTargetId": "ZA::2::mobile::k9g::none",
+        "pickTargetX": 376,
+        "pickTargetY": 389,
+        "pocketCount": 847,
+        "recordCacheHitCount": 0,
+        "recordCacheMax": 32,
+        "recordCacheMissCount": 0,
+        "recordCacheRequestCount": 0,
+        "recordCacheSize": 0,
+        "recordCacheTrimCount": 0,
+        "recordLodEnabled": false,
+        "selectedPocketId": null,
+        "stagePhase": "ready",
+        "viewportCenterLng": 14.0625,
+        "viewportLngIntervalCount": 2,
+        "viewportLngIntervals": "-163.671875:180.000000,-180.000000:-168.203125",
+        "visiblePocketCount": 843,
+        "zoom": 0.469485
+      },
+      "label": "record-cache-after-demo-load"
+    },
+    {
+      "diagnostic": {
+        "geohashCoarseCellCount": 0,
+        "geohashCoarseEnabled": false,
+        "geohashFineCellCount": 0,
+        "geohashFineEnabled": false,
+        "layerSignatureChangeCount": 5,
+        "layerIds": [
+          "country-hit-area",
+          "heat-scale",
+          "heat-poison",
+          "pocket-arcs",
+          "pocket-nodes",
+          "drilldown-scope",
+          "timeline-centroids",
+          "record-points",
+          "severity-pulse"
+        ],
+        "mode": "2d",
+        "pickTargetId": null,
+        "pickTargetX": 0,
+        "pickTargetY": 0,
+        "pocketCount": 847,
+        "recordCacheHitCount": 0,
+        "recordCacheMax": 32,
+        "recordCacheMissCount": 1,
+        "recordCacheRequestCount": 1,
+        "recordCacheSize": 1,
+        "recordCacheTrimCount": 0,
+        "recordLodEnabled": true,
+        "selectedPocketId": null,
+        "stagePhase": "ready",
+        "viewportCenterLng": 27.212024,
+        "viewportLngIntervalCount": 1,
+        "viewportLngIntervals": "26.490476:27.933572",
+        "visiblePocketCount": 1,
+        "zoom": 8.413897
+      },
+      "label": "record-cache-inserted"
+    }
+  ],
+  "viewport": {
+    "height": 900,
+    "width": 1440
+  },
+  "workerMessages": [
+    {
+      "direction": "outbound",
+      "message": {
+        "context": {
+          "datasetGeneration": 4,
+          "dateWindowKey": "||",
+          "filterKey": "{\"country\":null,\"device\":null,\"geo\":null,\"kind\":\"filters\",\"projection\":null,\"source\":null,\"tier\":null}",
+          "mapMode": "2d",
+          "requestSeq": 39,
+          "viewportKey": "2d|700|545|-34.549717|-33.619196|27.212024|26.490476:27.933572"
+        },
+        "dateWindow": {
+          "end": null,
+          "property": null,
+          "start": null
+        },
+        "scope": {
+          "country": null,
+          "device": null,
+          "geo": null,
+          "kind": "pockets",
+          "pocketIds": [
+            "ZA::2::mobile::k9g::none"
+          ],
+          "projection": null,
+          "source": null,
+          "tier": null
+        },
+        "viewport": {
+          "height": 545,
+          "key": "2d|700|545|-34.549717|-33.619196|27.212024|26.490476:27.933572",
+          "latMax": -33.6191959978638,
+          "latMin": -34.54971696081706,
+          "lngIntervals": [
+            {
+              "minLng": 26.49047648254418,
+              "maxLng": 27.933572126751642
+            }
+          ],
+          "mode": "2d",
+          "normalizedCenterLng": 27.21202430464814,
+          "strategy": "mercator-bbox",
+          "width": 700
+        },
+        "queryId": "c97abee4-f3d7-4c59-ba77-70aeaecd876e",
+        "type": "records:viewport"
+      },
+      "timeMs": 79919,
+      "type": "records:viewport",
+      "workerUrl": "http://127.0.0.1:52685/assets/worker-CH33HOOT.js"
+    },
+    {
+      "direction": "inbound",
+      "message": {
+        "level": "debug",
+        "line": "{\"data\":{\"context\":{\"type\":\"records:viewport\"},\"event\":\"worker.dispatch\",\"message\":\"message received type=records:viewport\",\"status\":\"success\"},\"level\":1,\"metadata\":{},\"time\":1783442071243}",
+        "type": "log"
+      },
+      "timeMs": 85201,
+      "type": "log",
+      "workerUrl": "http://127.0.0.1:52685/assets/worker-CH33HOOT.js"
+    },
+    {
+      "direction": "inbound",
+      "message": {
+        "context": {
+          "datasetGeneration": 4,
+          "dateWindowKey": "||",
+          "filterKey": "{\"country\":null,\"device\":null,\"geo\":null,\"kind\":\"filters\",\"projection\":null,\"source\":null,\"tier\":null}",
+          "mapMode": "2d",
+          "requestSeq": 39,
+          "viewportKey": "2d|700|545|-34.549717|-33.619196|27.212024|26.490476:27.933572"
+        },
+        "points": [
+          {
+            "campaign": "7243067697",
+            "id": "demo-1783441987395-google:222",
+            "lat": -33.933901,
+            "lng": 27.741575,
+            "occurredAtUtc": "2025-11-07T00:00:00.000Z",
+            "source": "google",
+            "tier": "uncertain"
+          },
+          {
+            "campaign": "7243067697",
+            "id": "demo-1783441987395-google:223",
+            "lat": -33.933901,
+            "lng": 27.741575,
+            "occurredAtUtc": "2025-11-07T00:00:00.000Z",
+            "source": "google",
+            "tier": "uncertain"
+          }
+        ],
+        "queryId": "c97abee4-f3d7-4c59-ba77-70aeaecd876e",
+        "returned": 2,
+        "total": 2,
+        "type": "records:viewport:result"
+      },
+      "timeMs": 85201,
+      "type": "records:viewport:result",
+      "workerUrl": "http://127.0.0.1:52685/assets/worker-CH33HOOT.js"
+    }
+  ]
+}

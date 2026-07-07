@@ -231,7 +231,13 @@ function EncodingSwitchRow({ checked, disabled = false, id, label, meaning, onCh
 }
 
 /** Encodings tab content — real Switch toggles for every independently-renderable overlay layer (F-M-legend-2), plus the descriptive-only rows for per-datum properties of the always-present nodes layer. */
-function EncodingsSection({ disabled = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+function EncodingsSection({
+  arcSummary = null,
+  disabled = false
+}: {
+  readonly 'arcSummary'?: Protocol.ArcAssociationSummaryType | null;
+  readonly 'disabled'?: boolean;
+}): React.JSX.Element {
   const { geohashLod, layerVisibility, trips, tripsPending, tripsVisible } = useAppSelector(
     (s) => {return { 'geohashLod': s.geohashLod, 'layerVisibility': s.layerVisibility, 'trips': s.trips, 'tripsPending': s.tripsPending, 'tripsVisible': s.tripsVisible };},
     shallowEqual
@@ -253,6 +259,9 @@ function EncodingsSection({ disabled = false }: { readonly 'disabled'?: boolean 
   const tripsMeaning = tripsVisible && trips.length === 0
     ? 'No click→lead pairs in this dataset'
     : 'Click → lead conversion path';
+  const arcMeaning = arcSummary !== null && arcSummary.omittedCandidateCount > 0
+    ? `Campaign association — showing ${arcSummary.returned.toLocaleString()} strongest of ${arcSummary.candidateCount.toLocaleString()} candidate edges`
+    : 'Campaign association — pockets joined by shared campaign';
 
   return (
     <div className='flex flex-col gap-2.5'>
@@ -262,7 +271,7 @@ function EncodingsSection({ disabled = false }: { readonly 'disabled'?: boolean 
           checked={layerVisibility.arcs}
           id='legend-encoding-arcs'
           label='Arc'
-          meaning='Campaign association — pockets joined by shared campaign'
+          meaning={arcMeaning}
           onCheckedChange={(checked) => { dispatch({ 'layer': 'arcs', 'type': 'SET_LAYER_VISIBILITY', 'visible': checked }); }}
           symbol={ARC_SYMBOL}
         />
@@ -280,7 +289,7 @@ function EncodingsSection({ disabled = false }: { readonly 'disabled'?: boolean 
           checked={layerVisibility.heatmap}
           id='legend-encoding-heatmap'
           label='Heatmap'
-          meaning='Density — tier scale to tier poison gradient'
+          meaning='Density — independent scale and poison ramps'
           onCheckedChange={(checked) => { dispatch({ 'layer': 'heatmap', 'type': 'SET_LAYER_VISIBILITY', 'visible': checked }); }}
           symbol={HEATMAP_SYMBOL}
         />
@@ -319,7 +328,13 @@ function EncodingsSection({ disabled = false }: { readonly 'disabled'?: boolean 
 }
 
 /** Collapsible, tabbed legend overlay for the deck.gl map canvas (2D and 3D modes). */
-export function MapLegend({ disabled = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+export function MapLegend({
+  arcSummary = null,
+  disabled = false
+}: {
+  readonly 'arcSummary'?: Protocol.ArcAssociationSummaryType | null;
+  readonly 'disabled'?: boolean;
+}): React.JSX.Element {
   const [open, setOpen] = useState<boolean>(() => { return _legendOpenStore.get() ?? true; });
   const [activeTab, setActiveTab] = useState<LegendTabType>(() => { return _legendTabStore.get() ?? 'tiers'; });
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -429,7 +444,7 @@ export function MapLegend({ disabled = false }: { readonly 'disabled'?: boolean 
             <TierScopeSection disabled={disabled} />
             </TabsContent>
             <TabsContent className='m-0 p-2.5' value='encodings'>
-            <EncodingsSection disabled={disabled} />
+            <EncodingsSection arcSummary={arcSummary} disabled={disabled} />
             </TabsContent>
           </Tabs>
         </CollapsibleContent>

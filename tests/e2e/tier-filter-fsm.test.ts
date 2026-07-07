@@ -43,6 +43,7 @@ function pocket(
   overrides: Partial<Protocol.GeoSegmentMetricsType> = {}
 ): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 10,
     'country': 'US',
     'daypart': null,
@@ -57,6 +58,7 @@ function pocket(
     'sampleIris': [],
     'score': 0.5,
     'source': null,
+    'sourceRows': [],
     'tier': tier,
     ...overrides
   };

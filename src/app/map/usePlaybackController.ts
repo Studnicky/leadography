@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { PlaybackFrameGate } from './PlaybackFrameGate.js';
 import { TimelineHelpers } from './TimelineHelpers.js';
 
 const SEEK_THROTTLE_MS = 200;
@@ -24,6 +25,7 @@ export function usePlaybackController(): { 'animTimeMs': number } {
 
   const rafRef = useRef<number | null>(null);
   const lastSeekRealMsRef = useRef<number>(0);
+  const lastStatePublishRealMsRef = useRef<number>(0);
   const lastBucketIdxRef = useRef<number>(0);
   const animTimeMsRef = useRef<number>(playCursorMs);
 
@@ -69,7 +71,10 @@ export function usePlaybackController(): { 'animTimeMs': number } {
         return;
       }
 
-      setAnimTimeMs(animTimeMsRef.current);
+      if (PlaybackFrameGate.shouldPublish(nowRealMs, lastStatePublishRealMsRef.current)) {
+        lastStatePublishRealMsRef.current = nowRealMs;
+        setAnimTimeMs(animTimeMsRef.current);
+      }
 
       // Throttled SEEK dispatch (~5 Hz)
       if (nowRealMs - lastSeekRealMsRef.current >= SEEK_THROTTLE_MS) {
