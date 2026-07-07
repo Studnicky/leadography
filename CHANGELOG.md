@@ -8,6 +8,12 @@
 
 ### Fixed
 
+## [1.1.10] - 2026-07-07
+
+### Changed
+
+- GitHub Pages deployment uses current Node 24-compatible action releases.
+
 ## [1.1.9] - 2026-07-07
 
 ### Added
