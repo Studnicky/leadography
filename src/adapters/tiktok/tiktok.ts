@@ -66,7 +66,7 @@ export namespace Tiktok {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestamp(row['Date']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.adDate(row['Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Date missing or unparseable' };
       }

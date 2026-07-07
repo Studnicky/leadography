@@ -73,7 +73,7 @@ export namespace Highlevel {
 
   export const adapter: AdapterModule.Type = {
     'decode': ({ row }) => {
-      const occurredAt = CanonicalFieldParser.timestamp(row['Created']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.highlevelCreated(row['Created']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'HighLevel row missing Created timestamp' };
       }

@@ -74,7 +74,7 @@ export namespace Taboola {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestamp(row['date']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.sqlDateTime(row['date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'date missing or unparseable' };
       }

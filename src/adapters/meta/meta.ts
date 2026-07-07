@@ -82,7 +82,7 @@ export namespace Meta {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestamp(row['Reporting starts']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.adDate(row['Reporting starts']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Reporting starts missing or unparseable' };
       }

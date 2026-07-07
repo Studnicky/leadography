@@ -57,6 +57,16 @@ const CASES: readonly CaseType[] = [
     }
   },
   {
+    'expected': '2024-05-01T00:00:00.000Z',
+    'id': 'highlevel',
+    'row': {
+      'Contact Id': 'contact-2',
+      'Created': '05/01/2024',
+      'DND': 'false',
+      'Pipeline Stage': 'Qualified'
+    }
+  },
+  {
     'expected': '2024-05-01T12:34:56.000Z',
     'id': 'hubspot',
     'row': {
@@ -64,6 +74,16 @@ const CASES: readonly CaseType[] = [
       'Email Validation Status': 'true',
       'Lead Status': 'NEW',
       'Record ID': 'record-1'
+    }
+  },
+  {
+    'expected': '2024-05-01T00:00:00.000Z',
+    'id': 'hubspot',
+    'row': {
+      'Create Date': '2024-05-01',
+      'Email Validation Status': 'true',
+      'Lead Status': 'OPEN',
+      'Record ID': 'record-2'
     }
   },
   {
@@ -85,6 +105,45 @@ const CASES: readonly CaseType[] = [
       'Klaviyo ID': 'k-1',
       'Last Open': '2024-05-01T12:34:56Z',
       'Suppression Reason': 'NEWSLETTER'
+    }
+  },
+  {
+    'expected': '2024-05-01T00:00:00.000Z',
+    'id': 'cake',
+    'row': {
+      'Approval Date': '2024-05-01T12:34:56.000Z',
+      'Conversion Date': '05/01/2024',
+      'Conversion Status': 'Approved',
+      'Price Paid': '12.34'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'everflow',
+    'row': {
+      'Click Date': '2024-05-01 12:34:56',
+      'Conversion Date': '',
+      'Conversion ID': 'conversion-1',
+      'Transaction ID': 'transaction-1'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'redtrack',
+    'row': {
+      'campaign_id': 'campaign-1',
+      'clickid': 'click-1',
+      'datetime': '2024-05-01T08:34:56-04:00',
+      'type': 'click'
+    }
+  },
+  {
+    'expected': '2024-05-01T12:34:56.000Z',
+    'id': 'tune',
+    'row': {
+      'Stat.conversion_status': 'approved',
+      'Stat.datetime': '2024-05-01 12:34:56',
+      'Stat.payout': '12.34'
     }
   }
 ] as const;

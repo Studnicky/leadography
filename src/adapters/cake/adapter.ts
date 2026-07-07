@@ -63,7 +63,7 @@ export namespace Adapter {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestamp(row['Conversion Date']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Conversion Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'CAKE: Conversion Date is missing or unparseable' };
       }
@@ -71,7 +71,7 @@ export namespace Adapter {
       if (payout === null) {
         return { 'ok': false, 'reason': 'CAKE: Price Paid is missing or unparseable' };
       }
-      const approvedAt = CanonicalFieldParser.timestamp(row['Approval Date']);
+      const approvedAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Approval Date']);
       return {
         'ok': true,
         'recordType': 'postback_fact',

@@ -77,7 +77,7 @@ export namespace Adapter {
       const isClickRow = conversionDate === undefined || conversionDate === null || conversionDate === '';
 
       if (isClickRow) {
-        const occurredAt = CanonicalFieldParser.timestamp(row['Click Date']);
+        const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Click Date']);
         if (occurredAt === null) {
           return { 'ok': false, 'reason': 'Everflow: Click Date is missing or unparseable for click row' };
         }
@@ -128,7 +128,7 @@ export namespace Adapter {
       }
 
       // postback_fact path
-      const occurredAt = CanonicalFieldParser.timestamp(conversionDate);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(conversionDate);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Everflow: Conversion Date is missing or unparseable' };
       }
@@ -136,7 +136,7 @@ export namespace Adapter {
       if (payout === null) {
         return { 'ok': false, 'reason': 'Everflow: Payout is missing or unparseable' };
       }
-      const approvedAt = CanonicalFieldParser.timestamp(row['Approval Date']);
+      const approvedAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Approval Date']);
       return {
         'ok': true,
         'recordType': 'postback_fact',

@@ -59,7 +59,7 @@ export namespace Mailchimp {
       if (email === null) {
         return { 'ok': false, 'reason': 'Mailchimp row missing Email Address' };
       }
-      const occurredAt = CanonicalFieldParser.timestamp(row['OPTIN_TIME']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.isoInstant(row['OPTIN_TIME']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Mailchimp row missing OPTIN_TIME' };
       }

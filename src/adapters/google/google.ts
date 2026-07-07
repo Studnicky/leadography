@@ -94,7 +94,7 @@ export namespace Google {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestamp(row['Day']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.isoDate(row['Day']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Day missing or unparseable' };
       }

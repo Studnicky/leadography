@@ -64,7 +64,7 @@ export namespace Adapter {
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
       const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestamp(row['Stat.datetime']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.tuneDateTime(row['Stat.datetime']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'TUNE: Stat.datetime is missing or unparseable' };
       }
@@ -72,7 +72,7 @@ export namespace Adapter {
       if (payout === null) {
         return { 'ok': false, 'reason': 'TUNE: Stat.payout is missing or unparseable' };
       }
-      const approvedAt = CanonicalFieldParser.timestamp(row['Stat.approved_at']);
+      const approvedAt = CanonicalFieldParser.timestampNormalizers.tuneDateTime(row['Stat.approved_at']);
       return {
         'ok': true,
         'recordType': 'postback_fact',

@@ -79,7 +79,7 @@ export namespace Hubspot {
 
   export const adapter: AdapterModule.Type = {
     'decode': ({ row }) => {
-      const occurredAt = CanonicalFieldParser.timestamp(row['Create Date']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.hubspotCreateDate(row['Create Date']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'HubSpot row missing Create Date' };
       }

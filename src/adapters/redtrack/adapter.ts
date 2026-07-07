@@ -64,7 +64,7 @@ export namespace Adapter {
       const rawType = row['type'];
       const isClick = rawType === 'click';
       const recordType = isClick ? 'click_fact' : 'postback_fact';
-      const occurredAt = CanonicalFieldParser.timestamp(row['datetime']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.redtrackDateTime(row['datetime']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'RedTrack: datetime is missing or unparseable' };
       }
@@ -72,7 +72,7 @@ export namespace Adapter {
       if (!isClick && payout === null) {
         return { 'ok': false, 'reason': 'RedTrack: payout is missing or unparseable for conversion row' };
       }
-      const approvedAt = isClick ? null : CanonicalFieldParser.timestamp(row['approved_at']);
+      const approvedAt = isClick ? null : CanonicalFieldParser.timestampNormalizers.redtrackDateTime(row['approved_at']);
       return {
         'ok': true,
         'recordType': recordType,

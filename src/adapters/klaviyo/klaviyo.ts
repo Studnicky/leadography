@@ -62,7 +62,8 @@ export namespace Klaviyo {
       if (email === null) {
         return { 'ok': false, 'reason': 'Klaviyo row missing Email' };
       }
-      const occurredAt = CanonicalFieldParser.timestamp(row['Last Open']) ?? CanonicalFieldParser.timestamp(row['Last Click']);
+      const occurredAt = CanonicalFieldParser.timestampNormalizers.isoInstant(row['Last Open'])
+        ?? CanonicalFieldParser.timestampNormalizers.isoInstant(row['Last Click']);
       if (occurredAt === null) {
         return { 'ok': false, 'reason': 'Klaviyo row missing usable timestamp (Last Open or Last Click)' };
       }
