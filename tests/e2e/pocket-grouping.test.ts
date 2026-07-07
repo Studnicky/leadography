@@ -16,6 +16,7 @@ import type { Protocol } from '../../src/app/worker/protocol.js';
 
 function pocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
   return {
+    'campaignIds': [],
     'count': 1,
     'country': 'US',
     'daypart': null,
@@ -30,6 +31,7 @@ function pocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.Ge
     'sampleIris': [],
     'score': 0,
     'source': null,
+    'sourceRows': [],
     'tier': 'scale',
     ...overrides
   };

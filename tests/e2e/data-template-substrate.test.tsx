@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { renderToStaticMarkup } from 'react-dom/server';
+import React from 'react';
 
 import type { TableViewStateType } from '../../src/app/machine/TableViewStateType.js';
 
@@ -125,12 +126,31 @@ test('bottom drawer export rows follow the active report tab', () => {
     'value': null
   };
   state.rejects = [{ 'raw': { 'source': 'google' }, 'reason': 'invalid row', 'rowIndex': 7, 'uploadId': 'upload-1' }];
+  state.pockets.set('pocket-1', {
+    'campaignIds': [],
+    'count': 4,
+    'country': 'US',
+    'daypart': null,
+    'device': null,
+    'geoType': 'provided',
+    'h3Cell': 'dr5regegr',
+    'lat': 40.71,
+    'lng': -74,
+    'offer': null,
+    'page': null,
+    'pocketId': 'pocket-1',
+    'sampleIris': [],
+    'score': 0.8,
+    'source': 'google',
+    'sourceRows': [],
+    'tier': 'scale'
+  });
 
-  state.ui = { 'bottomTab': 'pockets' };
+  state.ui = { ...state.ui, 'bottomTab': 'pockets' };
   assert.equal(BottomDrawerExportRows.fromState(state).filenameBase, 'pockets');
   assert.ok('pocketId' in BottomDrawerExportRows.fromState(state).rows[0]!);
 
-  state.ui = { 'bottomTab': 'rejects' };
+  state.ui = { ...state.ui, 'bottomTab': 'rejects' };
   const rejects = BottomDrawerExportRows.fromState(state);
   assert.equal(rejects.filenameBase, 'rejects');
   assert.deepEqual(rejects.rows, [{ 'reason': 'invalid row', 'rowIndex': 7, 'source': 'google', 'uploadId': 'upload-1' }]);

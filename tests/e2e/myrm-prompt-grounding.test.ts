@@ -57,6 +57,18 @@ function makeState(overrides?: {
   });
 }
 
+function makeClassifiedState(capabilityNames: readonly string[], question: string): MyrmState {
+  const state = makeState({ 'question': question });
+  state.skillClassification = {
+    'capabilityNames': capabilityNames,
+    'hits': capabilityNames.map((capabilityName, index) => {
+      return { 'capabilityName': capabilityName, 'cosineScore': 1 - index * 0.01, 'score': 1 - index * 0.01 };
+    }),
+    'method': 'vector'
+  };
+  return state;
+}
+
 // ── F-Y-6 — pending confirmations surfaced in the prompt ───────────────────────
 
 describe('MyrmPrompts.pendingConfirmationsBlock', () => {
@@ -183,7 +195,7 @@ describe('MyrmPrompts.visualizationPolicy', () => {
   });
 
   it('narrows the step prompt to the registry-derived capability shortlist for the question', () => {
-    const prompt = MyrmPrompts.step(makeState({ 'question': 'show campaign spread over time on the globe' }), { 'forceFinal': false });
+    const prompt = MyrmPrompts.step(makeClassifiedState(['show-timeline'], 'show campaign spread over time on the globe'), { 'forceFinal': false });
     assert.match(prompt, /Visualization Policy/);
     assert.match(prompt, /Capability: show-timeline/);
     assert.match(prompt, /Use show-timeline/);
@@ -227,7 +239,7 @@ describe('MyrmSkillIndex registry-derived frontmatter', () => {
         'vector': doc.capabilityName === 'set-theme' ? [1, 0] : [0, 1]
       };
     });
-    const classification = MyrmSkillIndex.classifyVector('make it black and red', [1, 0], vectors, { 'topK': 3 });
+    const classification = MyrmSkillIndex.classifyVector([1, 0], vectors, { 'topK': 3 });
     assert.equal(classification.method, 'vector');
     assert.equal(classification.capabilityNames[0], 'set-theme');
   });

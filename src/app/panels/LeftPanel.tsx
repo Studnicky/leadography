@@ -39,6 +39,35 @@ export function LeftPanel({ disabled = false }: LeftPanelPropsType): React.JSX.E
     <div className='flex min-w-0 flex-col h-full'>
       <ScrollArea className='flex-1 min-h-0 min-w-0'>
 
+        {/* Drilldown */}
+        <AccordionSection
+          label='Current readout'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='This card shows the active drilldown scope and the filters currently shaping the readout.'
+        >
+          <DrilldownReadoutPanel disabled={disabled} />
+          <DrilldownFiltersPanel disabled={disabled} />
+        </AccordionSection>
+
+        <AccordionSection
+          label='Active groups'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='This card controls the grouping order and grouping toggles for the current data view.'
+        >
+          <DrilldownControlsPanel disabled={disabled} />
+        </AccordionSection>
+
+        <AccordionSection
+          label='Drilldown config'
+          defaultOpen={true}
+          headingLevel='h2'
+          helpContext='This card tunes the drilldown behavior that shapes the current data view.'
+        >
+          <DrilldownConfigPanel disabled={disabled} />
+        </AccordionSection>
+
         {/* Upload */}
         <AccordionSection
           label='Bring your own export'
@@ -69,46 +98,6 @@ export function LeftPanel({ disabled = false }: LeftPanelPropsType): React.JSX.E
           helpContext='Generate synthetic lead traffic data from real advertising platform schemas — the fastest way to see the app populated without bringing your own files. A one-click sample loads a curated dataset; the advanced knobs below (platforms, row count, gzip, target countries, geo clustering, approval rates, payout/revenue ranges, blank-fill rate) are optional. All settings are FSM-bound and can be set by Myrm.'
         >
           <DemoDataPanel disabled={disabled} />
-        </AccordionSection>
-
-        {/* Drilldown readout */}
-        <AccordionSection
-          label='Current readout'
-          defaultOpen={true}
-          headingLevel='h2'
-          helpContext='This shows the active drilldown scope, the current record and group counts, and the retained-record readout. It stays separate from the editable filters, grouping, and configuration below.'
-        >
-          <DrilldownReadoutPanel disabled={disabled} />
-        </AccordionSection>
-
-        {/* Drilldown filters */}
-        <AccordionSection
-          label='Active filters'
-          defaultOpen={true}
-          headingLevel='h2'
-          helpContext='Edit the active scope here. The scope filters decide which pockets are in play, and the exact-value filters narrow by discovered values.'
-        >
-          <DrilldownFiltersPanel disabled={disabled} />
-        </AccordionSection>
-
-        {/* Drilldown groups */}
-        <AccordionSection
-          label='Active groups'
-          defaultOpen={true}
-          headingLevel='h2'
-          helpContext='Edit the active grouping shape here. The recommended grouping, active grouping order, and grouping field toggles live here.'
-        >
-          <DrilldownControlsPanel disabled={disabled} />
-        </AccordionSection>
-
-        {/* Drilldown config */}
-        <AccordionSection
-          label='Drilldown config'
-          defaultOpen={true}
-          headingLevel='h2'
-          helpContext='Tune how drilldown behaves here. Type controls shape discovered values, sort order controls result ordering, and exclusions keep specific fields out of auto-grouping.'
-        >
-          <DrilldownConfigPanel disabled={disabled} />
         </AccordionSection>
 
       </ScrollArea>

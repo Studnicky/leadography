@@ -750,7 +750,7 @@ function scheduleLiveSemanticSync(
       return;
     }
     if (keywordDocs.length > 0) {
-      keywordIndex.addAll(keywordDocs);
+      KeywordIndex.upsertAll(keywordIndex, keywordDocs);
     }
   }, `semantic-sync-${semanticVersion}`);
 }
@@ -824,7 +824,7 @@ async function appendToSemanticQuerySnapshot(
   keywordDocs: readonly { 'id': string; 'text': string }[]
 ): Promise<SemanticQuerySnapshotType> {
   if (keywordDocs.length > 0) {
-    snapshot.keywordIndex.addAll(keywordDocs);
+    KeywordIndex.upsertAll(snapshot.keywordIndex, keywordDocs);
   }
   if (items.length > 0) {
     await snapshot.vecStore.upsert(collection, items);
@@ -1436,6 +1436,25 @@ function createKeywordIndexOptions(): {
     'idField': 'id',
     'storeFields': ['id', 'text']
   };
+}
+
+class KeywordIndex {
+  static upsertAll(
+    index: MiniSearch<{ 'id': string; 'text': string }>,
+    docs: readonly { 'id': string; 'text': string }[]
+  ): void {
+    const byId = new Map<string, { 'id': string; 'text': string }>();
+    for (const doc of docs) {
+      byId.set(doc.id, doc);
+    }
+    for (const doc of byId.values()) {
+      if (index.has(doc.id)) {
+        index.replace(doc);
+      } else {
+        index.add(doc);
+      }
+    }
+  }
 }
 
 /**
@@ -3795,7 +3814,7 @@ async function refreshKeywordIndex(services: DagServices.Interface): Promise<voi
   commitSemanticRuntimeState(semanticSnapshot, nextSnapshotPromise, () => {
     keywordIndex.removeAll();
     if (docs.length > 0) {
-      keywordIndex.addAll(docs);
+      KeywordIndex.upsertAll(keywordIndex, docs);
     }
   });
 }
@@ -4100,7 +4119,6 @@ function schedulePostFinalizeTail(
     readonly 'deferredReattributionPromise'?: Promise<void>;
     readonly 'embedResult': EmbedStage.RunResultType;
     readonly 'generation': IngestGeneration;
-    readonly 'persistenceTicket': WorkerPersistenceTicketType;
     readonly 'reifyResult': ReifyStage.RunResultType;
     readonly 'uploadId': string;
   }
@@ -4114,7 +4132,6 @@ function schedulePostFinalizeTail(
     deferredReattributionPromise,
     embedResult,
     generation,
-    persistenceTicket,
     reifyResult,
     uploadId
   } = args;
@@ -4149,6 +4166,7 @@ function schedulePostFinalizeTail(
       undefined,
       `uploadId=${uploadId}`
     );
+    const persistenceTicket = captureWorkerPersistenceTicket();
 
     ctx.postMessage({ 'type': 'embed:complete', 'vectorCount': embedResult.vectorCount + pocketVectorCount } satisfies Protocol.EmbedCompleteMsgType);
 
@@ -5229,7 +5247,6 @@ class IngestAndPost {
     })();
 
     if (finalized === undefined) {
-      const persistenceTicket = captureWorkerPersistenceTicket();
       schedulePostFinalizeTail({
         container,
         'corefResult': { 'ambiguousCount': 0, 'sameAsCount': 0 },
@@ -5239,7 +5256,6 @@ class IngestAndPost {
         'deferredReattributionPromise': deferredReattributionPromise,
         'embedResult': { 'keywordDocs': [], 'vectorCount': 0 },
         generation,
-        'persistenceTicket': persistenceTicket,
         'reifyResult': { 'entityCount': 0, 'quadCount': 0, 'rejectCount': 0, 'rejects': [] },
         uploadId
       });
@@ -5251,8 +5267,6 @@ class IngestAndPost {
       embedResult,
       corefResult
     } = finalized;
-    const persistenceTicket = captureWorkerPersistenceTicket();
-
     ctx.postMessage({ 'type': 'pipeline:ready', 'vectorCount': embedResult.vectorCount } satisfies Protocol.PipelineReadyMsgType);
     setStage('persist');
     schedulePostFinalizeTail({
@@ -5264,7 +5278,6 @@ class IngestAndPost {
       'deferredReattributionPromise': deferredReattributionPromise,
       embedResult,
       generation,
-      'persistenceTicket': persistenceTicket,
       reifyResult,
       uploadId
     });

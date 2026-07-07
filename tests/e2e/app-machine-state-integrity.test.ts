@@ -28,6 +28,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
+import type { AppStateType } from '../../src/app/machine/AppStateType.js';
 
 import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
@@ -93,6 +94,19 @@ function makeDrilldownPayload(opts: {
   };
 }
 
+function makeReadyState(machine: AppMachine, overrides: Partial<AppStateType> = {}): AppStateType {
+  const initial = machine.getInitialState();
+  const stage: AppStateType['stage'] = { ...initial.stage, 'phase': 'ready' };
+  return {
+    ...initial,
+    'recordCount': 1,
+    'stage': stage,
+    'variant': 'ready',
+    ...overrides,
+    'stage': overrides.stage ?? stage
+  };
+}
+
 // ── F-PERF-1 (reducer half): batched, bounded REJECT_ROW ─────────────────────
 
 test('REJECT_ROW appends every row in the batch, not just one per dispatch', () => {
@@ -111,21 +125,20 @@ test('REJECT_ROW caps state.rejects at a fixed size instead of growing unbounded
   let state = machine.getInitialState();
 
   // Simulate a long, high-reject-rate ingest: dispatch well past the cap.
-  for (let batch = 0; batch < 60; batch += 1) {
+  for (let batch = 0; batch < 120; batch += 1) {
     const rows = Array.from({ 'length': 10 }, (_, i) => { return makeReject({ 'rowIndex': batch * 10 + i }); });
     state = machine.reduce(state, { 'rows': rows, 'type': 'REJECT_ROW' }).state;
   }
 
-  // 600 rejects were dispatched; the array must stay bounded, and it must
-  // have kept the MOST RECENT ones (not silently dropped new data for old).
-  assert.equal(state.rejects.length, 500);
-  assert.equal(state.rejects[0]?.rowIndex, 100, 'oldest 100 rows must have aged out, keeping the most recent 500');
-  assert.equal(state.rejects[499]?.rowIndex, 599, 'the very last dispatched row must be retained');
+  // The array stays bounded and keeps the most recent rows.
+  assert.equal(state.rejects.length, 1000);
+  assert.equal(state.rejects[0]?.rowIndex, 200, 'oldest 200 rows must have aged out, keeping the most recent 1000');
+  assert.equal(state.rejects[999]?.rowIndex, 1199, 'the very last dispatched row must be retained');
 });
 
 test('RESET_DRILLDOWN restores the default drilldown config and empty grouping state', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
   const drilldownConfig = {
     ...DrillDownConfig.DEFAULT,
     'granularity': { 'date': 'week' as const }
@@ -150,11 +163,10 @@ test('RESET_DRILLDOWN restores the default drilldown config and empty grouping s
 test('SET_GROUP_BY queries drilldown when records are loaded', () => {
   const machine = new AppMachine();
   const scope = DrilldownScope.country('US');
-  const initial = {
-    ...machine.getInitialState(),
+  const initial = makeReadyState(machine, {
     'drilldownScope': scope,
     'recordCount': 12
-  };
+  });
 
   const { effects, state } = machine.reduce(initial, { 'groupBy': ['source', 'device'], 'queryId': 'q-group-loaded', 'type': 'SET_GROUP_BY' });
 
@@ -176,7 +188,7 @@ test('SET_GROUP_BY queries drilldown when records are loaded', () => {
 
 test('DRILLDOWN_RESULT syncs the drilldownConfig to the discovered grouping while preserving the existing knobs', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
   const drilldownConfig = {
     ...DrillDownConfig.DEFAULT,
     'granularity': { 'date': 'week' as const }
@@ -374,7 +386,7 @@ test('a relevant dispatch (AGGREGATE_DELTA) changes only the pockets/recordCount
 
 test('DRILLDOWN_RESULT drops a stale, out-of-order response and retains the latest query\'s tree', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   // Two drilldowns fired in quick succession (e.g. clicking a second pocket
   // before the first pocket's worker response lands) — q2 is the latest.
@@ -413,9 +425,9 @@ test('DRILLDOWN_RESULT drops a stale, out-of-order response and retains the late
   assert.equal(state.drilldownTree?.recordCount, 10);
 });
 
-test('DRILLDOWN_RESULT derives dateWindow from date-range drilldown groups and RESET_DRILLDOWN clears it', () => {
+test('DRILLDOWN_RESULT keeps date-range groups in the drilldown tree without duplicating date-window state', () => {
   const machine = new AppMachine();
-  const state0 = machine.getInitialState();
+  const state0 = makeReadyState(machine);
   const scope: Protocol.DrilldownScopeType = { 'kind': 'pocket', 'pocketId': '{"country":"ZZ","daypart":0,"device":"desktop","geohash":"000","page":null}' };
 
   const pending = machine.reduce(state0, {
@@ -461,18 +473,17 @@ test('DRILLDOWN_RESULT derives dateWindow from date-range drilldown groups and R
     'type': 'DRILLDOWN_RESULT'
   });
 
-  assert.deepEqual(result.state.dateWindow, {
-    'end': new Date('2024-02-29T23:59:59.999Z').getTime(),
-    'start': new Date('2024-01-01T00:00:00.000Z').getTime()
-  });
+  assert.equal(result.state.loadedDateWindow, state0.loadedDateWindow);
+  assert.deepEqual(DrilldownScope.dateWindowFromConfig(result.state.drilldownConfig), { 'end': null, 'property': null, 'start': null });
+  assert.equal(result.state.drilldownTree?.grouped?.length, 2);
 
   const reset = machine.reduce(result.state, { 'queryId': 'dd-reset-date-test', 'type': 'RESET_DRILLDOWN' }).state;
-  assert.deepEqual(reset.dateWindow, { 'end': null, 'start': null });
+  assert.deepEqual(DrilldownScope.dateWindowFromConfig(reset.drilldownConfig), { 'end': null, 'property': null, 'start': null });
 });
 
 test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query path', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
   state = {
     ...state,
     'drilldownDiscovery': {
@@ -518,12 +529,13 @@ test('SET_DRILLDOWN_DATE_RANGE applies a date filter through the drilldown query
     'scope': DrilldownScope.all()
   });
   const result = machine.reduce(step.state, { 'payload': payload, 'queryId': 'dd-date-filter', 'type': 'DRILLDOWN_RESULT' });
-  assert.deepEqual(result.state.dateWindow, { 'end': end, 'start': start });
+  assert.deepEqual(DrilldownScope.dateWindowFromConfig(result.state.drilldownConfig), { 'end': end, 'property': 'occurredAtUtc', 'start': start });
+  assert.equal(result.state.loadedDateWindow, null);
 });
 
 test('EVIDENCE_RESULT drops a stale, out-of-order response and retains the latest query\'s evidence', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'pocketId': 'geo:us:tx:dallas', 'queryId': 'ev-q1', 'type': 'SELECT_POCKET' }).state;
   state = machine.reduce(state, { 'pocketId': 'geo:us:ca:la', 'queryId': 'ev-q2', 'type': 'SELECT_POCKET' }).state;
@@ -555,7 +567,7 @@ test('EVIDENCE_RESULT drops a stale, out-of-order response and retains the lates
 
 test('drilldownStatus: RUN_DRILLDOWN → loading, DRILLDOWN_RESULT → ready, a stale error is dropped', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
   assert.deepEqual(state.drilldownStatus, { 'status': 'idle' });
 
   state = machine.reduce(state, {
@@ -577,9 +589,9 @@ test('drilldownStatus: RUN_DRILLDOWN → loading, DRILLDOWN_RESULT → ready, a 
   assert.deepEqual(state.drilldownStatus, { 'status': 'ready' }, 'an error for an already-resolved query must be dropped, not applied');
 });
 
-test('drilldownStatus: a genuine in-flight error flips status to error, and RESET_DRILLDOWN resets it to idle when no records are loaded', () => {
+test('drilldownStatus: a genuine in-flight error flips status to error, and RESET_DRILLDOWN starts a fresh all-records query', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, {
     'drilldownConfig': DrillDownConfig.DEFAULT, 'queryId': 'dl-q1', 'scope': { 'kind': 'pocket', 'pocketId': 'geo:us:tx:dallas' }, 'type': 'RUN_DRILLDOWN'
@@ -587,13 +599,15 @@ test('drilldownStatus: a genuine in-flight error flips status to error, and RESE
   state = machine.reduce(state, { 'message': 'worker threw', 'projection': 'drilldown', 'queryId': 'dl-q1', 'type': 'QUERY_ERROR' }).state;
   assert.deepEqual(state.drilldownStatus, { 'message': 'worker threw', 'status': 'error' });
 
-  state = machine.reduce(state, { 'queryId': 'dd-reset-error-test', 'type': 'RESET_DRILLDOWN' }).state;
-  assert.deepEqual(state.drilldownStatus, { 'status': 'idle' });
+  const reset = machine.reduce(state, { 'queryId': 'dd-reset-error-test', 'type': 'RESET_DRILLDOWN' });
+  state = reset.state;
+  assert.deepEqual(state.drilldownStatus, { 'queryId': 'dd-reset-error-test', 'status': 'loading' });
+  assert.equal(reset.effects.length, 1);
 });
 
 test('insightStatus: RUN_INSIGHT → loading, a stale INSIGHT_RESULT is dropped, the matching one resolves to ready', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'params': undefined, 'preset': 'rotten-publishers', 'queryId': 'ins-q1', 'type': 'RUN_INSIGHT' }).state;
   assert.deepEqual(state.insightStatus, { 'queryId': 'ins-q1', 'status': 'loading' });
@@ -614,7 +628,7 @@ test('insightStatus: RUN_INSIGHT → loading, a stale INSIGHT_RESULT is dropped,
 
 test('askStatus: ASK_SEMANTIC → loading, SEMANTIC_RESULT → ready, QUERY_ERROR → error', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'queryId': 'ask-q1', 'queryText': 'top platforms', 'topK': undefined, 'type': 'ASK_SEMANTIC' }).state;
   assert.deepEqual(state.askStatus, { 'queryId': 'ask-q1', 'status': 'loading' });
@@ -631,7 +645,7 @@ test('askStatus: ASK_SEMANTIC → loading, SEMANTIC_RESULT → ready, QUERY_ERRO
 
 test('timelineStatus: REQUEST_TIMELINE → loading, TIMELINE_RESULT → ready, a stale result is dropped', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'queryId': 'tl-q1', 'type': 'REQUEST_TIMELINE' }).state;
   assert.deepEqual(state.timelineStatus, { 'queryId': 'tl-q1', 'status': 'loading' });
@@ -648,7 +662,7 @@ test('timelineStatus: REQUEST_TIMELINE → loading, TIMELINE_RESULT → ready, a
 
 test('timelineStatus: a TIMELINE_RESULT arriving while already ready (a worker recalc repost) is accepted, not dropped as stale', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'queryId': 'tl-q1', 'type': 'REQUEST_TIMELINE' }).state;
   state = machine.reduce(state, { 'buckets': [], 'queryId': 'tl-q1', 'range': { 'maxMs': 100, 'minMs': 0 }, 'type': 'TIMELINE_RESULT' }).state;
@@ -671,7 +685,7 @@ test('timelineStatus: a TIMELINE_RESULT arriving while already ready (a worker r
 
 test('experimentStatus: RUN_EXPERIMENT → loading, EXPERIMENT_RESULT → ready, QUERY_ERROR clears experimentPending too', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'analysis': 'holdout', 'params': {}, 'queryId': 'exp-q1', 'type': 'RUN_EXPERIMENT' }).state;
   assert.deepEqual(state.experimentStatus, { 'queryId': 'exp-q1', 'status': 'loading' });
@@ -689,7 +703,7 @@ test('experimentStatus: RUN_EXPERIMENT → loading, EXPERIMENT_RESULT → ready,
 
 test('evidence: QUERY_ERROR flips status to error only when it matches the currently-loading queryId', () => {
   const machine = new AppMachine();
-  let state = machine.getInitialState();
+  let state = makeReadyState(machine);
 
   state = machine.reduce(state, { 'pocketId': 'geo:us:tx:dallas', 'queryId': 'ev-q1', 'type': 'SELECT_POCKET' }).state;
   // A stale error (wrong queryId) is dropped — evidence stays loading.

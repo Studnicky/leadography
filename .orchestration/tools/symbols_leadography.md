@@ -1,34 +1,34 @@
 # Symbol Index: leadography
 > Searchable symbol lookup — definitions, locations, visibility
-> Generated: 2026-07-06T17:27:53.718Z | SHA: a17e1ae | Source: src
+> Generated: 2026-07-06T18:37:10.071Z | SHA: 673f07c | Source: src
 ---
 
-## Functions (4412)
+## Functions (4417)
 | Name | File | Line | Visibility | Export |
 | --- | --- | --- | --- | --- |
 | _Advanced | src/app/panels/DemoDataPanel.tsx | 56 | public | none |
-| _applyLabelOverrides | src/app/panels/TuningPanel.tsx | 138 | public | none |
+| _applyLabelOverrides | src/app/panels/TuningPanel.tsx | 143 | public | none |
 | _asArray | src/schemas/SchemaIntrospect.ts | 41 | public | none |
 | _askReadyText | src/app/myrm/ProjectionNarration.ts | 67 | public | none |
 | _asNumber | src/schemas/SchemaIntrospect.ts | 36 | public | none |
 | _asRecord | src/schemas/SchemaIntrospect.ts | 24 | public | none |
 | _asString | src/schemas/SchemaIntrospect.ts | 31 | public | none |
 | _axialToPixel | src/app/theme/ColorSeedPicker.tsx | 53 | public | none |
-| _buildDualSetConfig | src/app/panels/TuningPanel.tsx | 211 | public | none |
+| _buildDualSetConfig | src/app/panels/TuningPanel.tsx | 216 | public | none |
 | _buildFieldDescriptor | src/schemas/SchemaIntrospect.ts | 120 | public | none |
-| _buildSetConfig | src/app/panels/TuningPanel.tsx | 179 | public | none |
+| _buildSetConfig | src/app/panels/TuningPanel.tsx | 184 | public | none |
 | _cellDisplay | src/app/panels/ExperimentsPanel.tsx | 137 | public | none |
 | _clearConnectorTimer | src/app/runtime/AppRuntime.ts | 360 | private | none |
 | _clip | src/myrm/MyrmMemory.ts | 22 | public | none |
 | _collectMergedProps | src/schemas/SchemaIntrospect.ts | 99 | public | none |
-| _ConfigGroupSection | src/app/panels/TuningPanel.tsx | 631 | public | none |
+| _ConfigGroupSection | src/app/panels/TuningPanel.tsx | 677 | public | none |
 | _currencyCell | src/app/panels/ExperimentsPanel.tsx | 78 | public | none |
 | _decodeNode | src/orchestration/GraphQuery.ts | 676 | private | none |
 | _deriveControl | src/schemas/SchemaIntrospect.ts | 53 | public | none |
 | _drilldownReadyText | src/app/myrm/ProjectionNarration.ts | 73 | public | none |
 | _enumCell | src/app/panels/ExperimentsPanel.tsx | 87 | public | none |
 | _eventSummary | src/myrm/MyrmMemory.ts | 82 | public | none |
-| _expectedImpact | src/app/panels/TuningPanel.tsx | 492 | public | none |
+| _expectedImpact | src/app/panels/TuningPanel.tsx | 497 | public | none |
 | _experimentReadyText | src/app/myrm/ProjectionNarration.ts | 87 | public | none |
 | _experimentStartText | src/app/myrm/ProjectionNarration.ts | 47 | public | none |
 | _fifo | src/myrm/MyrmMemory.ts | 136 | public | none |
@@ -37,19 +37,19 @@
 | _findRecordNeighbors | src/orchestration/GraphQuery.ts | 561 | private | none |
 | _formatArgs | src/myrm/MyrmMemory.ts | 96 | public | none |
 | _formatArgs | src/app/panels/MyrmPanel.tsx | 154 | public | none |
-| _formatCurrency | src/app/panels/TuningPanel.tsx | 468 | public | none |
+| _formatCurrency | src/app/panels/TuningPanel.tsx | 473 | public | none |
 | _formatScalar | src/myrm/MyrmMemory.ts | 71 | public | none |
-| _formatTime | src/app/panels/TuningPanel.tsx | 580 | public | none |
-| _getConfigValue | src/app/panels/TuningPanel.tsx | 151 | public | none |
+| _formatTime | src/app/panels/TuningPanel.tsx | 588 | public | none |
+| _getConfigValue | src/app/panels/TuningPanel.tsx | 156 | public | none |
 | _handleFull | src/orchestration/GraphQuery.ts | 420 | private | none |
 | _handleSubmit | src/app/panels/MyrmPanel.tsx | 1131 | public | none |
-| _humanizeGroupKey | src/app/panels/TuningPanel.tsx | 146 | public | none |
+| _humanizeGroupKey | src/app/panels/TuningPanel.tsx | 151 | public | none |
 | _humanizeKey | src/schemas/SchemaIntrospect.ts | 46 | public | none |
 | _ingestLabel | src/app/myrm/useActiveTasks.ts | 29 | public | none |
 | _insightReadyText | src/app/myrm/ProjectionNarration.ts | 93 | public | none |
 | _insightStartText | src/app/myrm/ProjectionNarration.ts | 40 | public | none |
 | _isLeadTier | src/app/panels/ExperimentsPanel.tsx | 173 | public | none |
-| _isRateField | src/app/panels/TuningPanel.tsx | 231 | public | none |
+| _isRateField | src/app/panels/TuningPanel.tsx | 236 | public | none |
 | _isRecord | src/storage/ThemePreference.ts | 29 | public | none |
 | _isRecord | src/myrm/MyrmMemory.ts | 18 | public | none |
 | _isRecord | src/app/panels/MyrmPanel.tsx | 126 | public | none |
@@ -61,13 +61,13 @@
 | _noReadyText | src/app/myrm/ProjectionNarration.ts | 105 | public | none |
 | _normalize | src/storage/ThemePreference.ts | 40 | public | none |
 | _noStartText | src/app/myrm/ProjectionNarration.ts | 51 | public | none |
-| _numStep | src/app/panels/TuningPanel.tsx | 226 | public | none |
-| _patchSignal | src/app/panels/TuningPanel.tsx | 164 | public | none |
+| _numStep | src/app/panels/TuningPanel.tsx | 231 | public | none |
+| _patchSignal | src/app/panels/TuningPanel.tsx | 169 | public | none |
 | _percentCell | src/app/panels/ExperimentsPanel.tsx | 74 | public | none |
 | _phaseNarration | src/app/panels/MyrmPanel.tsx | 194 | public | none |
 | _pocketLimit | src/app/myrm/MyrmPrompts.ts | 44 | public | none |
 | _predicateLabel | src/app/panels/SchemaMappingPanel.tsx | 65 | public | none |
-| _profitActionCounts | src/app/panels/TuningPanel.tsx | 477 | public | none |
+| _profitActionCounts | src/app/panels/TuningPanel.tsx | 482 | public | none |
 | _progressCounts | src/app/myrm/useActiveTasks.ts | 21 | public | none |
 | _projectionValueOf | src/app/panels/ExperimentsPanel.tsx | 162 | public | none |
 | _ReadoutStat | src/app/panels/DrilldownControlsPanel.tsx | 672 | public | none |
@@ -113,4 +113,4 @@
 | <arrow> | src/semantic/InMemoryVecStore.ts | 145 | public | none |
 | <arrow> | src/semantic/InMemoryVecStore.ts | 207 | public | none |
 | <arrow> | src/semantic/ProvenanceEntity.ts | 105 | public | none |
-… [truncated: showing ~1993 of 113090 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1993 of 113286 estimated tokens; raise --max-tokens to see more]

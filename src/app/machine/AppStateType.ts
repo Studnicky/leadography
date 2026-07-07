@@ -105,6 +105,8 @@ export type AppUiStateType = {
   'bottomTab': BottomTabType;
   /** Sticky session evidence that the operator used the drilldown controls. */
   'drilldownInteracted': boolean;
+  /** Current left-rail drilldown focus target, driven by the FSM controller. */
+  'leftRailFocus': 'filters' | null;
   /** Sticky session evidence that a bottom drawer tab has been opened. */
   'visitedBottomTabs': Partial<Record<BottomTabType, true>>;
 };

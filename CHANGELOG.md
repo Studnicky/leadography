@@ -8,6 +8,21 @@
 
 ### Fixed
 
+## [1.1.6] - 2026-07-06
+
+### Changed
+
+- Left-panel drilldown controls stay in the existing readout, group, and config cards, with the active drilldown header fixed in the bottom drawer across all tabs.
+- The sample-data button changes to an add-more-data prompt once records already exist.
+- Default FSM retention caps increase for rejects, insight history, experiment history, workflow audit, and budget activation runs.
+- Map bottom controls keep the date-range scrubber, playback transport, and click-lead toggle in a centered width split, with the timeline chart matching the transport bar width.
+
+### Fixed
+
+- Sidebar and bottom-drawer control handles sit in the vertical and horizontal middles of their gutters.
+- Toasts cap active count and stack in a denser viewport to avoid overwhelming the user.
+- Graph legend server-rendered tests avoid browser layout-effect warnings while preserving browser-side viewport measurement.
+
 ## [1.1.5] - 2026-07-06
 
 ### Added

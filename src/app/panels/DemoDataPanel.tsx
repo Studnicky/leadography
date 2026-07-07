@@ -82,6 +82,7 @@ type DemoDataPanelPropsType = {
 
 export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): React.JSX.Element {
   const gc = useAppSelector((s) => { const result = s.genConfig; return result; });
+  const recordCount = useAppSelector((s) => { const result = s.recordCount; return result; });
   const connectorRefresh = useAppSelector((s) => { const result = s.connectorRefresh; return result; });
   const isIngesting = useAppSelector((s) => {return s.variant === 'ingesting';});
   const isLocked = disabled || isIngesting;
@@ -124,8 +125,8 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           dispatch({ 'genConfig': GenConfigEntity.GOOD_SAMPLE, 'type': 'GEN_CONFIG_CHANGE' });
           dispatch({ 'type': 'GENERATE_INGEST' });
         }}
-      >
-        {isLocked ? 'Disabled while setup is running' : 'Try it now — add sample data'}
+        >
+        {isLocked ? 'Disabled while setup is running' : recordCount > 0 ? 'Try it better — add more data' : 'Try it now — add sample data'}
       </Button>
 
       <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5 space-y-2">
