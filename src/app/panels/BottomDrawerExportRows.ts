@@ -12,6 +12,7 @@ import { ProfitActions } from '../ops/ProfitActions.js';
 import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { ServerJobManifestBuilder } from '../ops/ServerJobManifestBuilder.js';
 import { Humanize } from '../vocab/Humanize.js';
+import { DrilldownExportRows } from './DrilldownExportRows.js';
 
 export type BottomDrawerExportSpecType = {
   readonly 'columns'?: readonly string[];
@@ -95,7 +96,7 @@ function windowedRows<T>(
   const windowedCellIds = context.windowedCellIds;
   const result = rows.filter((row) => {
     const pocket = pocketOf(row);
-    return pocket !== undefined && windowedCellIds.has(pocket.h3Cell);
+    return pocket !== undefined && windowedCellIds.has(pocket.geohashCell);
   });
   return result;
 }
@@ -293,7 +294,7 @@ class PocketExportRow {
       'evidencePacket': PocketExportRow.evidencePacket(pocket, context),
       'geoType': pocket.geoType,
       'groupBy': context.groupBy === undefined ? null : context.groupBy.join('|'),
-      'h3Cell': pocket.h3Cell,
+      'geohashCell': pocket.geohashCell,
       'lat': pocket.lat,
       'lng': pocket.lng,
       'offer': pocket.offer,
@@ -507,6 +508,8 @@ export class BottomDrawerExportRows {
         return { 'filenameBase': 'anomalies', 'rows': scopedAnomalies(state, context).map(AnomalyExportRow.from) };
       case 'data-gaps':
         return { 'columns': DATA_GAP_COLUMNS, 'filenameBase': 'data-gaps', 'rows': DataGapExportRows.from(state, context) };
+      case 'drilldown':
+        return { 'filenameBase': 'drilldown', 'rows': DrilldownExportRows.fromTree(state.drilldownTree) };
       case 'enrichments': {
         const insights = InsightExportRows.from(state, context);
         const experiments = ExperimentExportRows.from(state.experimentHistory, state, context);

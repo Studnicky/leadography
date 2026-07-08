@@ -17,6 +17,7 @@ import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldM
 import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { DrilldownFilterControl } from '../drilldown/DrilldownFilterControl.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
@@ -48,10 +49,6 @@ type SortOptionType = {
   readonly 'label': string;
 };
 
-type FilterValueOptionType = {
-  readonly 'count': number;
-  readonly 'value': string;
-};
 type OpenCardinalityDimensionType = Exclude<SharedDataFilterDimensionType, 'tier'>;
 
 const GROUP_COUNT_KEY = '$groupCount';
@@ -113,46 +110,6 @@ function replaceSort(base: DrillDownConfig.Type, key: string | null, direction: 
     return rest;
   }
   return { ...base, 'sort': [{ 'direction': direction, 'property': key }] };
-}
-
-function sortFilterValues(values: readonly FilterValueOptionType[], selected: readonly string[]): string[] {
-  const order = new Map<string, number>();
-  values.forEach((option, index) => { order.set(option.value, index); });
-  return [...selected].sort((a, b) => {
-    const aIndex = order.get(a) ?? Number.MAX_SAFE_INTEGER;
-    const bIndex = order.get(b) ?? Number.MAX_SAFE_INTEGER;
-    if (aIndex !== bIndex) {
-      return aIndex - bIndex;
-    }
-    return a.localeCompare(b);
-  });
-}
-
-class ValueFilter {
-  static update(base: DrillDownConfig.Type, property: string, values: readonly string[]): DrillDownConfig.Type {
-    const nextFilters = (base.filter ?? []).filter((filter) => {
-      return filter.type !== 'value' || filter.property !== property;
-    });
-    if (values.length === 0) {
-      if (nextFilters.length === 0) {
-        const { 'filter': _ignored, ...rest } = base;
-        return rest;
-      }
-      return { ...base, 'filter': nextFilters };
-    }
-    return {
-      ...base,
-      'filter': [
-        ...nextFilters,
-        {
-          'operator': 'include',
-          'property': property,
-          'type': 'value',
-          'values': [...values]
-        }
-      ]
-    };
-  }
 }
 
 function propertyHasValueMatch(property: DrilldownPropertyType, pattern: RegExp): boolean {
@@ -443,8 +400,8 @@ function _FilterRow({
         placeholder={disabled ? 'No discovered values' : 'Filter values'}
         values={values}
         onChange={(next) => {
-          const nextValues = sortFilterValues(options, next);
-          onChange(ValueFilter.update(config, property.name, nextValues));
+          const nextValues = DrilldownFilterControl.sortSelectedValues(options, next);
+          onChange(DrilldownFilterControl.updateValueFilter(config, property.name, nextValues));
         }}
       />
       {disabled ? (

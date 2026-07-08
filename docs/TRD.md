@@ -10,8 +10,8 @@ apps**.
 This document is grounded in a direct source audit of the referenced workspace
 projects. Where it names a module, that module has been read and its public API
 verified; paths and symbols are real, not aspirational. The end-to-end wiring is
-in [ARCHITECTURE.md](./ARCHITECTURE.md); the ingestion model is in
-[INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
+in [ARCHITECTURE.md](./ARCHITECTURE.md); open implementation work is tracked in
+[TODO.md](./TODO.md).
 
 ## Architecture stance
 
@@ -155,8 +155,8 @@ Lift the pure bucket-key generators (zero external deps) from
 `quadrascope/packages/dimensions/src/extractors/spatial/internals/`:
 
 - `Geohash.encode(lat, lon, precision)` — geohash cell key for coarse regional heat.
-- `H3.encode(lat, lon, resolution)` — H3 hexagon key for pocket display
-  (pairs with deck.gl's `H3HexagonLayer` — future layer).
+- `H3.encode(lat, lon, resolution)` — optional production geo-index key for
+  server-backed geospatial operations, not the current map renderer contract.
 
 For the time axis, the ported `Time.isoToDay` (ISO → `YYYY-MM-DD`) and
 `Time.isoToHourBin` cover daypart keys. The full
@@ -236,7 +236,7 @@ sample rows through `ShapeObservationAccumulator` + `SchemaInducer` to induce a 
 schema and offer it in the left-rail panel for the operator to confirm; the `DecisionNode`
 LLM `detect-model` fallback covers the still-ambiguous case. Skip `EntityIndex.build()`
 (Node FS, tied to squashage's IRI policy); identity comes from deterministic IRIs
-([INGEST-PIPELINE](./INGEST-PIPELINE.md) REQ-ONT-6), not an href map.
+(stable semantic hash seeds over canonical record fields), not an href map.
 
 ### 6. Join & storage — TieredGraphStore
 
@@ -347,9 +347,9 @@ the permissive library stack with a fresh `LeadoMap` component:
 Two layers, authored natively in `src/entities` (json-tology schemas) and
 `src/domain` (domain wrappers), validated via `@studnicky/json-tology`:
 
-- **Canonical record entities** — one per record kind defined in
-  [INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md) (`spend_fact`, `click_fact`,
-  `lead_fact`, `postback_fact`, `quality_fact`): `SpendEntity`, `ClickEntity`,
+- **Canonical record entities** — one per record kind in the canonical ingest model
+  (`spend_fact`, `click_fact`, `lead_fact`, `postback_fact`, `quality_fact`):
+  `SpendEntity`, `ClickEntity`,
   `LeadEntity`, `PostbackEntity`, `QualityEntity`, alongside the existing
   `CampaignEntity`. (`SpendEntity` … `PostbackEntity` and `CampaignEntity` already
   exist; `QualityEntity` is greenfield.)
@@ -361,8 +361,7 @@ timestamp plus timezone-local derivations; explicit confidence fields; nullable
 quality metrics without coercing false certainty; a WGS-84 geo-point pattern
 (`{ latitude: [−90,90], longitude: [−180,180] }`, the constraint pattern from
 shortslop's `geo-point.entity.ts`) rather than loose lat/lon bags. Canonical record
-kinds and field lists are specified in
-[INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
+kinds and field lists are owned by the json-tology entity schemas in `src/entities`.
 
 ## Scoring design
 

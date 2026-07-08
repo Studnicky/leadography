@@ -15,10 +15,10 @@
 [![not just a dashboard](https://img.shields.io/badge/not%20just-a%20dashboard-DB5C7C)](public/llms.txt)
 [![signals](https://img.shields.io/badge/signals-intelligence%20pipeline-5C7CDB)](docs/TRD.md)
 [![postback truth](https://img.shields.io/badge/postback%20truth-%3E%20platform%20CPL-E0B04A)](docs/PRD.md)
-[![drilldown](https://img.shields.io/badge/drilldown-source%20of%20truth-BB5CDB)](docs/DRILLDOWN.md)
-[![market position](https://img.shields.io/badge/market-positioned-5CDBBB)](docs/PRODUCT-ANALYSIS.md)
+[![drilldown](https://img.shields.io/badge/drilldown-source%20of%20truth-BB5CDB)](docs/TODO.md)
+[![market position](https://img.shields.io/badge/market-positioned-5CDBBB)](docs/PRD.md)
 [![weather map](https://img.shields.io/badge/weather%20map-data%20murmurs-7CDB5C)](README.md)
-[![Myrm gaze](https://img.shields.io/badge/watcher%27s%20gaze-nothing%20hides-5CDBBB)](docs/MYRM-SIGNAL-TRAIL.md)
+[![Myrm gaze](https://img.shields.io/badge/watcher%27s%20gaze-nothing%20hides-5CDBBB)](docs/ARCHITECTURE.md)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-5C7CDB?logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-map--first-5CDBBB?logo=react&logoColor=111827)](src/app/App.tsx)
 [![Vite](https://img.shields.io/badge/Vite-GitHub%20Pages-BB5CDB?logo=vite&logoColor=white)](.github/workflows/pages.yml)
@@ -76,7 +76,7 @@ The current app ships the full contest pipeline: CSV/JSON/NDJSON ingest, demo-da
 
 Against the challenge goals, Leadography is meeting the core bar: it is a live, hosted, map-first media-buying tool; it targets a real ITM operator problem; it works from realistic exports; it surfaces non-obvious traffic-quality findings; and the README documents what it does, why this problem matters, and the next-stage vision. The remaining gaps are the productization layer after the contest: live connectors, server-backed ingest, multi-user persistence, scheduled imports, and deeper per-signal evidence inspection.
 
-The market scan is in [docs/PRODUCT-ANALYSIS.md](docs/PRODUCT-ANALYSIS.md). Short version: attribution suites, marketing data hubs, affiliate trackers, and geospatial BI tools each own adjacent territory, but Leadography's wedge is the combination of postback/CRM truth, traffic-pocket scoring, local-time geography, one drilldown control plane, and Myrm as an evidence-bound operator guide.
+The consolidated open-work ledger is in [docs/TODO.md](docs/TODO.md). Short version: attribution suites, marketing data hubs, affiliate trackers, and geospatial BI tools each own adjacent territory, but Leadography's wedge is the combination of postback/CRM truth, traffic-pocket scoring, local-time geography, one drilldown control plane, and Myrm as an evidence-bound operator guide.
 
 Current verification commands:
 
@@ -85,11 +85,10 @@ npm run typecheck:app
 npm run typecheck
 npm run typecheck:tests
 npm run test
-npm run test:browser-map
 npm run build
 ```
 
-Focused UI substrate coverage is in `tests/e2e/*substrate*.test.*`. The current browser acceptance, UI remediation ownership, and unresolved QA gates live in [docs/FRONTEND.md](docs/FRONTEND.md). Map-specific render and perf gates live in [docs/MAP-RENDERING-AUDIT.md](docs/MAP-RENDERING-AUDIT.md). The focused map browser gate is `npm run test:browser-map`; it builds the production bundle and verifies real 2D MapLibre/deck and 3D deck globe canvas/WebGL instantiation, renderer-ready budgets, heatmap toggle persistence, graph transition control visibility, and data-backed desktop layer stacks across the responsive viewport matrix.
+Focused UI substrate coverage is in `tests/e2e/*substrate*.test.*`. The current browser acceptance, UI remediation ownership, unresolved QA gates, and map-specific render/perf gates live in [docs/TODO.md](docs/TODO.md). Browser/map UI behavior (2D MapLibre/deck and 3D deck globe canvas/WebGL instantiation, renderer-ready budgets, heatmap toggle persistence, graph transition control visibility, data-backed desktop layer stacks across the responsive viewport matrix) is verified by manually driving the production build in a real browser rather than by a scripted acceptance harness.
 
 ## Run / deploy
 
@@ -100,7 +99,7 @@ npm run build     # production build → dist/
 npm run preview   # preview the dist/ build locally
 ```
 
-**GitHub Pages** — after `git@github.com:Studnicky/leadography.git` exists, run:
+**GitHub Pages** — the repository is configured to deploy through GitHub Actions. To repair or recreate the Pages setup, run:
 
 ```bash
 bash scripts/setup-github-pages.sh Studnicky/leadography
@@ -131,20 +130,12 @@ The build uses `base: './'` (relative) so asset paths work whether the site is s
 ## Documentation
 
 - `docs/CHALLENGE.md` — the It's Today Media build challenge, recorded: scope, deadline, judging, and how Leadography answers it
-- `docs/PITCH.md` — executive pitch: the problem, why it isn't already solved, and what a judge sees in five minutes
 - `docs/PRD.md` — product requirements for the contest build and the product wedge behind it
 - `docs/TRD.md` — technical design grounded in a verified workspace reuse audit, with the assembled stack by pipeline stage
 - `docs/ARCHITECTURE.md` — how the pieces fit together end-to-end, with the MVP-core vs extensibility boundary
-- `docs/INGEST-PIPELINE.md` — ingest pipeline requirements (tooling standards, `REQ-*` spec) and the fine-grained Dagonizer DAG topology
-- `docs/GRAPH-STORE.md` — graph backend design: hot/cold responsibility split, named-graph layout, store tiers, write/read paths, identity joins, provenance
-- `docs/FRONTEND.md` — map-first operator UI design: client-only React SPA, Web-Worker pipeline, deck.gl map, state model, surfaces, provenance affordances, browser acceptance gates, and UI remediation ownership
-- `docs/INGESTION-RESEARCH.md` — external source-system research, canonical ingest model, and cartographer-derived streaming ingest design
-- `docs/DRILLDOWN.md` — drilldown data lifecycle and synchronization across map, graph, charts, tables, and Myrm
-- `docs/MAP-PARITY-EXECUTION-PLAN.md` — active execution plan for 2D/3D map parity, accuracy, Drilldown synchronization, performance, and Myrm integration
-- `docs/MYRM-DESIGN.md` — Myrm's on-screen appearance, mood states, and theme-driven sprite contract
-- `docs/PRODUCT-ANALYSIS.md` — goal-fit assessment, market alternatives, strengths, weaknesses, and unique positioning
+- `docs/TODO.md` — current open-work ledger: only what remains incomplete, no resolved-work narrative
 
-Audit logs, handoff notes, and build-phase scratch docs are kept in git history rather than the current documentation tree. Current remediation gates live in the active architecture, frontend, drilldown, map audit, and map parity execution documents. Human-facing run, deploy, usage, current-state, and future-phase guidance lives here in the README.
+Audit logs, handoff notes, build-phase scratch docs, and removed planning docs are kept in git history rather than the current documentation tree. Current remediation gates live in [docs/TODO.md](docs/TODO.md). Human-facing run, deploy, usage, current-state, and future-phase guidance lives here in the README.
 
 ## Demo data
 

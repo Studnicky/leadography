@@ -75,5 +75,4 @@ Three areas, in the contest's own framing:
 
 Submission checklist mapped to deliverables: live demo → the hosted map-first web
 app ([PRD](./PRD.md)); repository → this repo; README → [README.md](../README.md)
-with the three required sections, backed by [PITCH.md](./PITCH.md) for "why this
-problem."
+with the three required sections and product framing in [PRD](./PRD.md).

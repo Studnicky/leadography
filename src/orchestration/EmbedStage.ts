@@ -8,64 +8,14 @@ import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
 
-import { CampaignEntity } from '../entities/CampaignEntity.js';
-import { ClickEntity } from '../entities/ClickEntity.js';
-import { LeadEntity } from '../entities/LeadEntity.js';
-import { PostbackEntity } from '../entities/PostbackEntity.js';
-import { QualityEntity } from '../entities/QualityEntity.js';
-import { SpendEntity } from '../entities/SpendEntity.js';
 import { EmbeddingText } from '../semantic/EmbeddingText.js';
 import { EmbedInputHash } from '../semantic/EmbedInputHash.js';
+import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
+import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { Log } from './Log.js';
 
-// ── Module-private types ─────────────────────────────────────────────────────
-
-type EntitySchema = Record<string, unknown> & { '$id': string };
-
-// ── Module-private schema dispatch ────────────────────────────────────────────
-
-const SCHEMA_BY_TYPE: ReadonlyMap<string, EntitySchema> = new Map<string, EntitySchema>([
-  ['campaign_fact', CampaignEntity.Schema],
-  ['click_fact', ClickEntity.Schema],
-  ['lead_fact', LeadEntity.Schema],
-  ['postback_fact', PostbackEntity.Schema],
-  ['quality_fact', QualityEntity.Schema],
-  ['spend_fact', SpendEntity.Schema]
-]);
-
-function collectRequiredKeys(schema: EntitySchema): string[] {
-  const keys: string[] = [];
-  const allOf = schema['allOf'];
-  if (Array.isArray(allOf)) {
-    for (const block of allOf) {
-      if (typeof block === 'object' && block !== null) {
-        const blockRequired = (block as Record<string, unknown>)['required'];
-        if (Array.isArray(blockRequired)) {
-          for (const k of blockRequired) {
-            if (typeof k === 'string') {
-              keys.push(k);
-            }
-          }
-        }
-      }
-    }
-  }
-  const topRequired = schema['required'];
-  if (Array.isArray(topRequired)) {
-    for (const k of topRequired) {
-      if (typeof k === 'string') {
-        keys.push(k);
-      }
-    }
-  }
-  return keys;
-}
-
-const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(SCHEMA_BY_TYPE.entries()).map(([recordType, schema]) => {
-    return [recordType, collectRequiredKeys(schema)] as const;
-  })
-);
+const SCHEMA_BY_TYPE = EntitySchemaByType.map;
+const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
 
 class RequiredFields {
   static build(

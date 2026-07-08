@@ -40,7 +40,7 @@ function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protoc
     'daypart': null,
     'device': 'mobile',
     'geoType': 'derived',
-    'h3Cell': '8928308280fffff',
+    'geohashCell': '8928308280fffff',
     'lat': 32.7767,
     'lng': -96.797,
     'offer': null,

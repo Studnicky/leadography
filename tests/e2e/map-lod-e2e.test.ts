@@ -77,7 +77,7 @@ function makePocket(pocketId: string): Protocol.GeoSegmentMetricsType {
     'daypart': null,
     'device': null,
     'geoType': 'derived',
-    'h3Cell': 'dr5',
+    'geohashCell': 'dr5',
     'lat': 40,
     'lng': -74,
     'offer': null,
@@ -155,7 +155,7 @@ test('records:viewport returns the individual records for a real geohash pocket,
   const queryClient = buildQueryClient(transport);
 
   const pockets = await ingestBundleWithPockets(transport, { 'count': 150, 'seed': 20260702 });
-  const geoPocket = pockets.find((p) => { return p.count > 0 && p.h3Cell !== '000'; });
+  const geoPocket = pockets.find((p) => { return p.count > 0 && p.geohashCell !== '000'; });
   assert.ok(geoPocket !== undefined, 'ingest must produce at least one real (non-sentinel) geo pocket');
   const pocket = geoPocket!;
 

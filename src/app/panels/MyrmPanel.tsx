@@ -58,6 +58,7 @@ import { Button } from '../ui/button.js';
 import { Collapsible } from '../ui/Collapsible.js';
 import { CollapsibleContent } from '../ui/CollapsibleContent.js';
 import { CollapsibleTrigger } from '../ui/CollapsibleTrigger.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
 import { Select } from '../ui/Select.js';
@@ -164,18 +165,23 @@ function _statusLabel(b: BackendAvailabilityType): string {
 
 /** Compact readiness indicator — a colored icon in place of a text status bubble. */
 function _StatusIcon({ backend }: { 'backend': BackendAvailabilityType }): React.JSX.Element {
+  const label = _statusLabel(backend);
   if (backend.runnable) {
     return (
-      <span role='img' aria-label={_statusLabel(backend)} title={_statusLabel(backend)} className='shrink-0 flex items-center'>
-        <CheckCircle2Icon className='h-3.5 w-3.5 text-[var(--tier-scale)]' />
-      </span>
+      <HelpTooltip content={label}>
+        <span role='img' aria-label={label} className='shrink-0 flex items-center'>
+          <CheckCircle2Icon className='h-3.5 w-3.5 text-[var(--tier-scale)]' />
+        </span>
+      </HelpTooltip>
     );
   }
   const colorClass = backend.needsAction !== null ? 'text-[var(--severity-medium)]' : 'text-[var(--foreground-faint)]';
   return (
-    <span role='img' aria-label={_statusLabel(backend)} title={_statusLabel(backend)} className='shrink-0 flex items-center'>
-      <XCircleIcon className={`h-3.5 w-3.5 ${colorClass}`} />
-    </span>
+    <HelpTooltip content={label}>
+      <span role='img' aria-label={label} className='shrink-0 flex items-center'>
+        <XCircleIcon className={`h-3.5 w-3.5 ${colorClass}`} />
+      </span>
+    </HelpTooltip>
   );
 }
 
@@ -354,18 +360,19 @@ function _ConfigTab({ disabled }: { 'disabled': boolean }): React.JSX.Element {
           <Label className='type-section flex-1'>
             <TermHint term='llm'>LLM</TermHint> backend
           </Label>
-          <Button
-            type='button'
-            variant='ghost'
-            size='icon'
-            disabled={disabled || loading}
-            onClick={() => { recheck(true); }}
-            aria-label='Re-check backends'
-            title='Re-check backends'
-            className='h-8 w-8 shrink-0'
-          >
-            <RefreshCwIcon className={loading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
-          </Button>
+          <HelpTooltip content='Re-check backends'>
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              disabled={disabled || loading}
+              onClick={() => { recheck(true); }}
+              aria-label='Re-check backends'
+              className='h-8 w-8 shrink-0'
+            >
+              <RefreshCwIcon className={loading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
+            </Button>
+          </HelpTooltip>
         </div>
         <div className='flex items-center gap-2 px-0.5'>
           <Label htmlFor='myrm-no-llm-toggle' className='type-label flex-1'>
@@ -502,7 +509,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     if (windowedCells.cellIds === null) {
       return rows;
     }
-    const result = rows.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
+    const result = rows.filter((pocket) => { return windowedCells.cellIds?.has(pocket.geohashCell) ?? true; });
     return result;
   }, [state.pockets, windowedCells.cellIds]);
   const agentRef = useRef<MyrmAgent | null>(null);
@@ -1187,6 +1194,9 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
                           <span className='type-label'>{p.name}</span>{': '}
                           {p.acceptedCount.toLocaleString()} accepted, {p.rejectCount.toLocaleString()} rejected
                           {' '}— {Math.max(0, p.throughputRps).toFixed(1)} rows/s (processed {p.rowsProcessed.toLocaleString()})
+                          {p.llm !== undefined && (p.llm.retryCount > 0 || p.llm.degradedCount > 0)
+                            ? ` — LLM retries ${p.llm.retryCount.toLocaleString()}, degraded ${p.llm.degradedCount.toLocaleString()}`
+                            : ''}
                         </li>
                       );
                     })}

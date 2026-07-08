@@ -132,7 +132,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
       if (windowedCells.cellIds === null) {
         return scopeFiltered;
       }
-      const result = scopeFiltered.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
+      const result = scopeFiltered.filter((pocket) => { return windowedCells.cellIds?.has(pocket.geohashCell) ?? true; });
       return result;
     },
     [drilldownScope, pocketsMap, windowedCells.cellIds]

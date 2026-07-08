@@ -27,6 +27,7 @@ import { AskPanel } from './AskPanel.js';
 import { BottomDrawerExportRows } from './BottomDrawerExportRows.js';
 import { DataGapPanel } from './DataGapPanel.js';
 import { DataExportButton } from './DataExportButton.js';
+import { DrilldownPanel } from './DrilldownPanel.js';
 import { ExperimentsPanel } from './ExperimentsPanel.js';
 import { PocketsPanel } from './PocketsPanel.js';
 import { ReadoutTab } from './ReadoutTab.js';
@@ -157,6 +158,7 @@ export function BottomTabBar({ disabled = false }: BottomTabBarPropsType): React
       </nav>
       <div className='flex-1 overflow-y-auto p-0'>
         <TabsContent className={TAB_CONTENT_CLASS} value='pockets'><PocketsPanel /></TabsContent>
+        <TabsContent className={TAB_CONTENT_CLASS} value='drilldown'><DrilldownPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='enrichments'><EnrichmentsPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='rejects'><RejectPanel /></TabsContent>
         <TabsContent className={TAB_CONTENT_CLASS} value='data-gaps'><DataGapPanel /></TabsContent>

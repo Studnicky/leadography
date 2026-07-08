@@ -132,7 +132,7 @@ export class PocketGrouping {
       'daypart': null,
       'device': null,
       'geoType': 'derived',
-      'h3Cell': '',
+      'geohashCell': '',
       'lat': lat / totalWeight,
       'lng': lng / totalWeight,
       'offer': null,

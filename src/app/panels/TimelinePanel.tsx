@@ -12,6 +12,7 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { DualSlider } from '../ui/DualSlider.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Spinner } from '../ui/Spinner.js';
 import { TimelineChart } from './TimelineChart.js';
 
@@ -90,28 +91,30 @@ export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: bool
         />
       </div>
       <MapOverlayControl embedded className='w-full min-w-0'>
-        <Button
-          disabled={isLocked}
-          aria-label={transportLabel}
-          onClick={() => { if (isLocked) { return; } dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
-          size='icon'
-          title={transportLabel}
-          type='button'
-          variant='ghost'
-        >
-          {isPlaying ? '⏸' : '▶'}
-        </Button>
-        <Button
-          disabled={isLocked}
-          aria-label='Stop timeline'
-          onClick={() => { if (isLocked) { return; } dispatch({ 'type': 'STOP_PLAYBACK' }); }}
-          size='icon'
-          title='Stop timeline'
-          type='button'
-          variant='ghost'
-        >
-          ⏹
-        </Button>
+        <HelpTooltip content={transportLabel}>
+          <Button
+            disabled={isLocked}
+            aria-label={transportLabel}
+            onClick={() => { if (isLocked) { return; } dispatch({ 'type': isPlaying ? 'PAUSE' : 'PLAY' }); }}
+            size='icon'
+            type='button'
+            variant='ghost'
+          >
+            {isPlaying ? '⏸' : '▶'}
+          </Button>
+        </HelpTooltip>
+        <HelpTooltip content='Stop timeline'>
+          <Button
+            disabled={isLocked}
+            aria-label='Stop timeline'
+            onClick={() => { if (isLocked) { return; } dispatch({ 'type': 'STOP_PLAYBACK' }); }}
+            size='icon'
+            type='button'
+            variant='ghost'
+          >
+            ⏹
+          </Button>
+        </HelpTooltip>
         <DualSlider
           className='w-32 sm:w-40'
           max={range.maxMs}

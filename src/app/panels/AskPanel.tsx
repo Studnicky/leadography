@@ -24,6 +24,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Input } from '../ui/input.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Table } from '../ui/Table.js';
@@ -198,26 +199,28 @@ function SemanticHitRow({ dispatch, drilldownConfig, groupBy, hit }: SemanticHit
     <li className="py-1.5 type-label">
       <span>
         {target !== undefined ? (
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto p-0 type-label font-semibold hover:!text-[var(--primary)]"
-            title="Select pocket and fly to on map"
-            onClick={() => {
-              dispatch({ 'pocketId': target.pocketId, 'queryId': `ask-${String(Date.now())}`, 'type': 'SELECT_POCKET' });
-              ProjectionDrilldown.runPocket({
-                'config': drilldownConfig,
-                'dispatch': dispatch,
-                'groupBy': groupBy,
-                'pocketId': target.pocketId,
-                'projection': { 'field': 'semanticHitId', 'panel': 'insights', 'values': [hit.id] },
-                'queryIdPrefix': 'ask-pocket'
-              });
-              dispatch({ 'lat': target.lat, 'lng': target.lng, 'type': 'FLY_TO', 'zoom': 6 });
-            }}
-          >
-            {hit.id}
-          </Button>
+          <HelpTooltip content='Select pocket and fly to on map'>
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 type-label font-semibold hover:!text-[var(--primary)]"
+              aria-label='Select pocket and fly to on map'
+              onClick={() => {
+                dispatch({ 'pocketId': target.pocketId, 'queryId': `ask-${String(Date.now())}`, 'type': 'SELECT_POCKET' });
+                ProjectionDrilldown.runPocket({
+                  'config': drilldownConfig,
+                  'dispatch': dispatch,
+                  'groupBy': groupBy,
+                  'pocketId': target.pocketId,
+                  'projection': { 'field': 'semanticHitId', 'panel': 'insights', 'values': [hit.id] },
+                  'queryIdPrefix': 'ask-pocket'
+                });
+                dispatch({ 'lat': target.lat, 'lng': target.lng, 'type': 'FLY_TO', 'zoom': 6 });
+              }}
+            >
+              {hit.id}
+            </Button>
+          </HelpTooltip>
         ) : hit.id} — score: <span className="type-value">{hit.score.toFixed(3)}</span>
       </span>
       {hit.embeddingText !== undefined && (

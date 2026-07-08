@@ -88,7 +88,7 @@ export class GraphModel {
       pocketNodes.push({
         'count': p.count,
         'iri': p.pocketId,
-        'label': `${p.tier} · ${p.h3Cell.slice(0, 6)}`,
+        'label': `${p.tier} · ${p.geohashCell.slice(0, 6)}`,
         'lat': p.lat,
         'lng': p.lng,
         'nodeType': 'pocket',

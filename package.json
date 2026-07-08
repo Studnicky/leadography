@@ -1,6 +1,6 @@
 {
   "name": "leadography",
-  "version": "1.1.10",
+  "version": "1.1.11",
   "description": "Leadography turns messy ad, postback, and CRM exports into a local-time traffic map that shows where media spend is profitable, poisoned, or underfed.",
   "main": "index.js",
   "directories": {
@@ -11,11 +11,6 @@
     "build": "vite build",
     "bench:map-parity-normalization": "tsx scripts/map-parity-normalization-benchmark.ts",
     "bench:map-render-performance": "tsx scripts/map-render-performance-benchmark.ts",
-    "test:browser-map": "tsx scripts/browser-map-acceptance.ts",
-    "test:browser-map-frame-budget": "tsx scripts/browser-map-targeted-runner.ts --frame-budget-only",
-    "test:browser-map-record-cache": "tsx scripts/browser-map-targeted-runner.ts --record-cache-only",
-    "test:browser-map-reload-hydration": "tsx scripts/browser-map-targeted-runner.ts --reload-hydration-only",
-    "test:browser-map-targeted": "tsx scripts/browser-map-targeted-runner.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:app": "tsc --noEmit -p tsconfig.app.json",

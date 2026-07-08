@@ -13,49 +13,12 @@ import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
+import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
 import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
 
-// ── Module-private types ─────────────────────────────────────────────────────
-
-type EntitySchema = Record<string, unknown> & { '$id': string };
-
-// ── Required-key collection ────────────────────────────────────────────────────
-
-function collectRequiredKeys(schema: EntitySchema): string[] {
-  const keys: string[] = [];
-  const allOf = schema['allOf'];
-  if (Array.isArray(allOf)) {
-    for (const block of allOf) {
-      if (typeof block === 'object' && block !== null) {
-        const blockRequired = (block as Record<string, unknown>)['required'];
-        if (Array.isArray(blockRequired)) {
-          for (const k of blockRequired) {
-            if (typeof k === 'string') {
-              keys.push(k);
-            }
-          }
-        }
-      }
-    }
-  }
-  const topRequired = schema['required'];
-  if (Array.isArray(topRequired)) {
-    for (const k of topRequired) {
-      if (typeof k === 'string') {
-        keys.push(k);
-      }
-    }
-  }
-  return keys;
-}
-
-const REQUIRED_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(EntitySchemaByType.map.entries()).map(([recordType, schema]) => {
-    return [recordType, collectRequiredKeys(schema)] as const;
-  })
-);
+const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
 
 class RequiredFields {
   static build(
@@ -171,6 +134,14 @@ export namespace ReifyStage {
 
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
         const requiredFields = RequiredFields.build(rec, requiredKeys);
+
+        // Persisted so a later IRI recomputation (e.g. Query.recordIriFor's
+        // graph-drilldown scope filter) reads the SAME sourceLocator used here
+        // instead of guessing a fallback — retainedIndex (this record's
+        // position within its pocket's sample ring) never matches rowIndex
+        // (its position across the whole reify batch).
+        rec['sourceFileId'] = sourceFileId;
+        rec['sourceRowNumber'] = rowIndex;
 
         const recordIri = services.iriMint.forRecord({
           'recordType': recordType,

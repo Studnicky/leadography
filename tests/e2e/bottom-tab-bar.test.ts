@@ -16,7 +16,7 @@ import { ReadoutTab } from '../../src/app/panels/ReadoutTab.js';
 
 test('ReadoutTab.ORDERED: exactly the bottom tabs in display order', () => {
   const values = ReadoutTab.ORDERED.map((tab) => {return tab.value;});
-  assert.deepEqual(values, ['pockets', 'enrichments', 'rejects', 'data-gaps', 'anomalies', 'tuning']);
+  assert.deepEqual(values, ['pockets', 'drilldown', 'enrichments', 'rejects', 'data-gaps', 'anomalies', 'tuning']);
 });
 
 test('ReadoutTab.ORDERED: no duplicate values or labels', () => {

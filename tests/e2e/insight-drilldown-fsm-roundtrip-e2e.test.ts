@@ -209,7 +209,7 @@ test('drilldown FSM round trip: a real result lands and is not clobbered by a su
   // Prefer a pocket whose geohash isn't the unresolved '000' sentinel (a
   // separate, tracked gap — see drilldown-cap-eviction-e2e.test.ts) so this
   // test isolates the clobber question from the graph-membership question.
-  const candidatePocket = [...state.pockets.values()].find((p) => { return p.h3Cell !== '000'; })
+  const candidatePocket = [...state.pockets.values()].find((p) => { return p.geohashCell !== '000'; })
     ?? [...state.pockets.values()][0];
   assert.ok(candidatePocket !== undefined, 'must have at least one pocket');
 

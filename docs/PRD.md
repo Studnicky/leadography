@@ -17,10 +17,10 @@ copilot. The job is to help a performance marketer answer three questions:
 - Which geo, daypart, device, source, landing-page, and offer combinations
   deserve more budget?
 
-The problem framing and business case live in [PITCH.md](./PITCH.md); the contest
-this targets is recorded in [CHALLENGE.md](./CHALLENGE.md). This document defines
-*what* the contest build does. The *how* is in [TRD.md](./TRD.md) and
-[ARCHITECTURE.md](./ARCHITECTURE.md).
+The contest target is recorded in [CHALLENGE.md](./CHALLENGE.md). This document
+defines *what* the contest build does. The *how* is in [TRD.md](./TRD.md) and
+[ARCHITECTURE.md](./ARCHITECTURE.md), and open work is tracked in
+[TODO.md](./TODO.md).
 
 ## Product thesis
 
@@ -97,8 +97,7 @@ A single hosted, map-first web app. The contest demo must show the system can:
 - **center** — map with geo aggregation and pocket overlays. The renderer uses
   `ScatterplotLayer` (scored points), `ArcLayer` (proximity arcs between pockets),
   two `HeatmapLayer` passes for scale-vs-poison density (scale pockets green, poison
-  pockets red, both weighted by score), and `TripsLayer` (click→lead motion). Future
-  layers: `H3HexagonLayer` for hex pockets coloured by score.
+  pockets red, both weighted by score), and `TripsLayer` (click→lead motion).
 - **left rail** — upload, schema mapping, filters
 - **right rail** — flagged pockets, evidence, recommendations
 - **left-rail Drilldown** — immediate controls for group, sort, filter, and scope
@@ -142,8 +141,8 @@ plus geo, device, landing-page, and offer where available.
 Optional quality/value fields: revenue, approved/rejected status, email/SMS
 validity, unsubscribe, complaint, downstream conversion event, payout, margin.
 
-Source-system shapes, canonical record kinds, and join-key strategy are detailed
-in [INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
+Source-system shapes, canonical record kinds, and join-key strategy are specified
+in [TRD.md](./TRD.md) and assembled in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Core pipeline
 
@@ -171,7 +170,7 @@ Explain → Visualize`
 
 - map-first scored-point view of profitable vs toxic traffic (renderer:
   `ScatterplotLayer` + `ArcLayer` + dual `HeatmapLayer` for scale-vs-poison
-  density + `TripsLayer` click→lead motion; `H3HexagonLayer` is future)
+  density + `TripsLayer` click→lead motion)
 - time-of-day overlays adjusted to local timezone
 - "scale pockets" list and "poison pockets" list
 - drilldown table for campaigns, creatives, pages, and offers

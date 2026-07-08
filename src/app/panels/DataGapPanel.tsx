@@ -28,6 +28,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
@@ -197,24 +198,26 @@ function PocketGroupedGaps({ drilldownConfig, groupBy, lowSamplePocketIds, rows 
         return (
           <li key={section.key} className='py-1.5 text-[12px]'>
             <div className='flex items-center gap-2 mb-1'>
-              <Button
-                type='button'
-                variant='link'
-                className='h-auto p-0 type-value font-semibold hover:!text-[var(--primary)]'
-                title={`${section.key} — run drilldown for this pocket`}
-                onClick={() => {
-                  ProjectionDrilldown.runPocket({
-                    'config': drilldownConfig,
-                    'dispatch': dispatch,
-                    'groupBy': groupBy,
-                    'pocketId': section.key,
-                    'projection': { 'field': 'pocketId', 'panel': 'data-gaps', 'values': [section.key] },
-                    'queryIdPrefix': 'gap-pocket'
-                  });
-                }}
-              >
-                {pocket !== undefined ? PocketLabel.format(pocket) : section.key}
-              </Button>
+              <HelpTooltip content={`${section.key} — run drilldown for this pocket`}>
+                <Button
+                  type='button'
+                  variant='link'
+                  className='h-auto p-0 type-value font-semibold hover:!text-[var(--primary)]'
+                  aria-label={`${section.key} — run drilldown for this pocket`}
+                  onClick={() => {
+                    ProjectionDrilldown.runPocket({
+                      'config': drilldownConfig,
+                      'dispatch': dispatch,
+                      'groupBy': groupBy,
+                      'pocketId': section.key,
+                      'projection': { 'field': 'pocketId', 'panel': 'data-gaps', 'values': [section.key] },
+                      'queryIdPrefix': 'gap-pocket'
+                    });
+                  }}
+                >
+                  {pocket !== undefined ? PocketLabel.format(pocket) : section.key}
+                </Button>
+              </HelpTooltip>
               <LowSampleBadge lowSamplePocketIds={lowSamplePocketIds} pocketId={section.key} />
             </div>
             <ul className='pl-3 divide-y divide-[var(--border-subtle)]'>
@@ -283,9 +286,11 @@ function GenericGroupedGaps({ drilldownConfig, group, lowSamplePocketIds, rows, 
                 <div className='flex min-w-0 items-start justify-between gap-2'>
                   <div className='min-w-0'>
                     <div className='flex items-center gap-2'>
-                      <span className='type-value font-semibold truncate' title={row.gap.pocketId}>
-                        {row.pocket !== undefined ? PocketLabel.format(row.pocket) : row.gap.pocketId}
-                      </span>
+                      <HelpTooltip content={row.gap.pocketId}>
+                        <span aria-label={row.gap.pocketId} className='type-value font-semibold truncate'>
+                          {row.pocket !== undefined ? PocketLabel.format(row.pocket) : row.gap.pocketId}
+                        </span>
+                      </HelpTooltip>
                       <LowSampleBadge lowSamplePocketIds={lowSamplePocketIds} pocketId={row.gap.pocketId} />
                     </div>
                     <div className='text-[var(--foreground-muted)]'>{row.gap.reason}</div>

@@ -92,7 +92,7 @@ function makePocket(
     'daypart': null,
     'device': null,
     'geoType': 'derived',
-    'h3Cell': Geohash.encode(lat, lng, 3),
+    'geohashCell': Geohash.encode(lat, lng, 3),
     'lat': lat,
     'lng': lng,
     'offer': null,

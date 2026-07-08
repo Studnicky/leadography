@@ -23,7 +23,7 @@ function pocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.Ge
     'daypart': null,
     'device': null,
     'geoType': 'provided',
-    'h3Cell': '',
+    'geohashCell': '',
     'lat': 0,
     'lng': 0,
     'offer': null,

@@ -18,6 +18,7 @@ import { CountryCentroid } from '../../geo/CountryCentroid.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { ContextualHelp } from '../templates/disclosure/ContextualHelp.js';
 import { CategoricalColor } from '../theme/CategoricalColor.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
@@ -51,6 +52,15 @@ const CONNECTOR_REFRESH_INTERVALS = [
 const PLATFORM_OPTIONS = PLATFORMS.map(p => {return { 'label': p.label, 'value': p.id };});
 const COUNTRY_OPTIONS = COUNTRY_CODES.map(code => {return { 'label': `${code} — ${CountryName.label(code)}`, 'value': code };});
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { 'hour': '2-digit', 'minute': '2-digit' });
+
+function _AdvancedFieldLabel({ help, label }: { readonly 'help': string; readonly 'label': string }): React.JSX.Element {
+  return (
+    <div className='flex items-center gap-1'>
+      <Label className='type-section'>{label}</Label>
+      <ContextualHelp content={help} label={`Explain ${label}`} mode='field' />
+    </div>
+  );
+}
 
 // ── Advanced disclosure ───────────────────────────────────────────────────────
 
@@ -238,11 +248,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
 
         <div className="space-y-3">
           {/* Total rows */}
-          <div title="How many synthetic records to generate in total, split across the selected platforms.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Total rows
-              </Label>
+              <_AdvancedFieldLabel help='How many synthetic records to generate in total, split across the selected platforms.' label='Total rows' />
               <span className="type-value">{gc.count.toLocaleString()}</span>
             </div>
             <input
@@ -259,10 +267,10 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Seed */}
-          <div title="Deterministic random seed — the same seed and row count always reproduce identical output.">
-            <Label className="type-section mb-1 block">
-              Seed
-            </Label>
+          <div>
+            <div className='mb-1'>
+              <_AdvancedFieldLabel help='Deterministic random seed — the same seed and row count always reproduce identical output.' label='Seed' />
+            </div>
             <Input
               type='number'
               min={0}
@@ -300,11 +308,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Geo cluster probability */}
-          <div title="Chance that generated records cluster into fewer geo regions instead of spreading evenly across all target countries.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Geo cluster prob
-              </Label>
+              <_AdvancedFieldLabel help='Chance that generated records cluster into fewer geo regions instead of spreading evenly across all target countries.' label='Geo cluster prob' />
               <span className="type-value">{gc.geoClusterProb.toFixed(2)}</span>
             </div>
             <input
@@ -321,11 +327,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Geo tier bias */}
-          <div title="Skews which geo cluster a record lands in toward higher-tier (denser, higher-value) regions.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Geo tier bias
-              </Label>
+              <_AdvancedFieldLabel help='Skews which geo cluster a record lands in toward higher-tier (denser, higher-value) regions.' label='Geo tier bias' />
               <span className="type-value">{gc.geoTierBias.toFixed(2)}</span>
             </div>
             <input
@@ -342,11 +346,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Anchor jitter */}
-          <div title="Random scatter, in degrees, applied around each record's geo anchor point — higher values spread records further from the anchor.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Anchor jitter (°)
-              </Label>
+              <_AdvancedFieldLabel help="Random scatter, in degrees, applied around each record's geo anchor point — higher values spread records further from the anchor." label='Anchor jitter (°)' />
               <span className="type-value">{gc.anchorJitterDeg.toFixed(2)}</span>
             </div>
             <input
@@ -363,11 +365,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Empty rate min/max */}
-          <div title="Range for how many optional fields are left blank per row, simulating real-world data gaps.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Empty rate
-              </Label>
+              <_AdvancedFieldLabel help='Range for how many optional fields are left blank per row, simulating real-world data gaps.' label='Empty rate' />
               <span className="type-value">
                 {gc.emptyRateMin.toFixed(2)} – {gc.emptyRateMax.toFixed(2)}
               </span>
@@ -389,11 +389,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Blank fill rate */}
-          <div title="What percentage of optional fields the generator leaves empty — the same 'leave optional fields blank' concept as Empty rate, expressed as one fixed percentage instead of a per-run random range.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Blank fill
-              </Label>
+              <_AdvancedFieldLabel help="What percentage of optional fields the generator leaves empty — the same 'leave optional fields blank' concept as Empty rate, expressed as one fixed percentage instead of a per-run random range." label='Blank fill' />
               <span className="type-value">
                 {gc.blankFillRate === null ? '10%' : `${Math.round(gc.blankFillRate * 100)}%`}
               </span>
@@ -412,11 +410,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Approval rates */}
-          <div title="Simulated buyer approval rate for Tier A countries (US) — the fraction of submitted leads accepted.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Approval Tier A (US)
-              </Label>
+              <_AdvancedFieldLabel help='Simulated buyer approval rate for Tier A countries (US) — the fraction of submitted leads accepted.' label='Approval Tier A (US)' />
               <span className="type-value">{gc.approvalRateTierA.toFixed(2)}</span>
             </div>
             <input
@@ -432,11 +428,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
             />
           </div>
 
-          <div title="Simulated buyer approval rate for Tier B countries (CA/GB/AU) — the fraction of submitted leads accepted.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Approval Tier B (CA/GB/AU)
-              </Label>
+              <_AdvancedFieldLabel help='Simulated buyer approval rate for Tier B countries (CA/GB/AU) — the fraction of submitted leads accepted.' label='Approval Tier B (CA/GB/AU)' />
               <span className="type-value">{gc.approvalRateTierB.toFixed(2)}</span>
             </div>
             <input
@@ -453,11 +447,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Payout range */}
-          <div title="Range for the affiliate payout per approved lead (cost per lead) assigned to generated records.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Payout ($)
-              </Label>
+              <_AdvancedFieldLabel help='Range for the affiliate payout per approved lead (cost per lead) assigned to generated records.' label='Payout ($)' />
               <span className="type-value">
                 {gc.payoutMin.toFixed(0)} – {gc.payoutMax.toFixed(0)}
               </span>
@@ -479,11 +471,9 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           </div>
 
           {/* Revenue range */}
-          <div title="Range for the gross revenue attributed to each approved lead in generated records.">
+          <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="type-section">
-                Revenue ($)
-              </Label>
+              <_AdvancedFieldLabel help='Range for the gross revenue attributed to each approved lead in generated records.' label='Revenue ($)' />
               <span className="type-value">
                 {gc.revenueMin.toFixed(0)} – {gc.revenueMax.toFixed(0)}
               </span>

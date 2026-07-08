@@ -141,7 +141,7 @@ export type AppEventType =
   | { 'section': 'filters'; 'type': 'FOCUS_LEFT_RAIL'; }
   | {
     'preselectPocketId'?: string;
-    'tab': 'anomalies' | 'data-gaps' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';
+    'tab': 'anomalies' | 'data-gaps' | 'drilldown' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';
     'type': 'SET_BOTTOM_TAB';
   }
   | { 'id': string; 'patch': Partial<TableViewStateType>; 'type': 'TABLE_VIEW_CHANGED'; }

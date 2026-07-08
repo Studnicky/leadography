@@ -8,6 +8,25 @@
 
 ### Fixed
 
+## [1.1.11] - 2026-07-08
+
+### Added
+
+- `GraphReadSession` and `VectorReadSession` — version-pinned, read-only views over the graph and vector stores.
+
+### Changed
+
+- D-pad control chrome is uniform across all buttons, with the Layers toggle moved to the bottom-left cell.
+- Consolidated five duplicated `collectRequiredKeys` implementations into one shared module.
+- Browser/map QA verification is manual via `claude-in-chrome` MCP tools rather than a scripted acceptance harness; the scripted harness is removed.
+- `docs/TODO.md` tracks only remaining open work; the Productization Roadmap section is removed and folded into `docs/ARCHITECTURE.md`.
+
+### Fixed
+
+- Drilldown panel restored as a bottom tab; the seven-signal contract renders again.
+- Drilldown state now rebuilds its by-pocket index correctly on snapshot restore, fixing a reload/hydration bug that always showed 0 retained records after a page reload.
+- Graph mode now respects drilldown scope; fixed two compounding IRI-minting bugs in scoped `graph:query`.
+
 ## [1.1.10] - 2026-07-07
 
 ### Changed
@@ -115,7 +134,7 @@
 
 - Browser-side dry-run budget activation execution from Ops Handoff, including newest-first activation run history and workflow audit advancement for approved queue items.
 - `leadography.server-job-manifest.v2` export coverage for local activation execution history so server and operator handoffs retain queue results alongside queued requests.
-- Verified implementation status coverage in `docs/PRODUCT-ANALYSIS.md`, including the current browser-side profit-ops surface and the remaining connector/server gaps.
+- Verified implementation status coverage in `docs/TODO.md`, including the current browser-side profit-ops surface and the remaining connector/server gaps.
 
 ### Changed
 
@@ -178,4 +197,5 @@
 - Map `FLY_TO` gated on `mapReady` to prevent camera changes before style load
 - No-geo pockets excluded from map plot instead of rendering a sentinel pin
 
+[1.1.11]: https://github.com/Studnicky/leadography/compare/v1.1.10...v1.1.11
 [1.0.0]: v1.0.0

@@ -145,7 +145,7 @@ describe('map-render-e2e', () => {
       'daypart': null,
       'device': null,
       'geoType': 'derived',
-      'h3Cell': 'abcd',
+      'geohashCell': 'abcd',
       'lat': 40,
       'lng': -74,
       'offer': null,
@@ -160,7 +160,7 @@ describe('map-render-e2e', () => {
     const noneP: Protocol.GeoSegmentMetricsType = {
       ...base,
       'geoType': 'none',
-      'h3Cell': '0000',
+      'geohashCell': '0000',
       'lat': 0,
       'lng': 0,
       'pocketId': 'test-none'
