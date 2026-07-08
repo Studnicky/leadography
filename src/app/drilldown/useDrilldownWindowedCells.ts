@@ -91,7 +91,7 @@ export function applyDrilldownWindowedCells<T>(
   if (cellIds === null) { return [...rows]; }
   const result = rows.filter((row) => {
     const pocket = pocketOf(row);
-    return pocket !== undefined && cellIds.has(pocket.h3Cell);
+    return pocket !== undefined && cellIds.has(pocket.geohashCell);
   });
   return result;
 }

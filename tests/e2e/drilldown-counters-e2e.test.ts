@@ -341,6 +341,23 @@ describe('DrilldownSerializer — per-node counters sum bottom-up', () => {
     }
     assertParentEqualsSumOfChildren(payload.groupRoot, 'two-level(platform,recordType)');
   });
+
+  it('every grouped node carries signal metrics with sample size aligned to its subtree record count', async () => {
+    const res = await queryClient.query(
+      { 'drilldownConfig': { 'propertyPriority': ['recordType'] }, 'queryVariant': 'drilldown', 'scope': pocketScope(targetPocket.pocketId) },
+      30_000
+    );
+    const payload = asDrilldownPayload(res.payload);
+    assert.ok(payload !== null, 'drilldown query must return a DrilldownPayloadType');
+    assert.ok(payload.groupRoot !== null, 'the target pocket must have decodable records');
+
+    const children = payload.groupRoot.grouped ?? [];
+    assert.ok(children.length > 0, 'grouping must produce children');
+    for (const child of children) {
+      assert.ok(child.signals !== null && child.signals !== undefined, 'each grouped node must carry signal metrics');
+      assert.equal(child.signals?.sampleSize, child.recordCount, 'signal sample size must match the node record count');
+    }
+  });
 });
 
 // ── Suite 3: leaf classification by recordType ─────────────────────────────────

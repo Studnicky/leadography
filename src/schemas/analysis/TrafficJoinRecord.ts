@@ -100,8 +100,8 @@ export namespace TrafficJoinRecord {
         'description': 'Google Click Identifier resolved from the IdentityBlock. Used to match Google Ads clicks to downstream conversions when the platform-native clickId is absent.',
         'type': ['string', 'null']
       },
-      'h3Cell': {
-        'description': 'Uber H3 hexagonal cell identifier (resolution 4) assigned to this record during geo enrichment. Null when coordinates could not be resolved. This is the geo dimension used to assign the record to a pocket bucket.',
+      'geohashCell': {
+        'description': 'Geohash cell identifier assigned to this record during geo enrichment. Null when coordinates could not be resolved. This is the geo dimension used to assign the record to a pocket bucket.',
         'type': ['string', 'null']
       },
       'impressions': {
@@ -258,7 +258,7 @@ export namespace TrafficJoinRecord {
       'eventName',
       'fbclid',
       'gclid',
-      'h3Cell',
+      'geohashCell',
       'impressions',
       'iri',
       'landingPageUrl',

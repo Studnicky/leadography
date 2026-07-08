@@ -71,9 +71,9 @@ export function Dpad({ legendControl }: DpadPropsType): React.JSX.Element {
       <DpadButton label='Pan left' onClick={() => { call((c) => { c.pan(-PAN_STEP, 0); }); }}>←</DpadButton>
       <DpadButton label='Center on data' onClick={() => { call((c) => { c.center(); }); }}>⊙</DpadButton>
       <DpadButton label='Pan right' onClick={() => { call((c) => { c.pan(PAN_STEP, 0); }); }}>→</DpadButton>
-      <DpadButton label='Fit all data' onClick={() => { call((c) => { c.fit(); }); }}>⊞</DpadButton>
-      <DpadButton label='Pan down' onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }}>↓</DpadButton>
       {legendControl ?? <div />}
+      <DpadButton label='Pan down' onClick={() => { call((c) => { c.pan(0, PAN_STEP); }); }}>↓</DpadButton>
+      <DpadButton label='Fit all data' onClick={() => { call((c) => { c.fit(); }); }}>⊞</DpadButton>
     </div>
   );
 }

@@ -26,15 +26,35 @@ type RetryOptions = {
   readonly 'maxAttempts'?: number;
   /** Cap on backoff delay in ms. Default: 5 000. */
   readonly 'maxBackoffMs'?: number;
+  /** Optional observer invoked before each retry attempt. */
+  readonly 'onRetry'?: (event: RetryObservedEventType) => void;
+  /** Optional observer invoked when the wrapper degrades instead of throwing. */
+  readonly 'onDegrade'?: (event: DegradeObservedEventType) => void;
   /** Optional TokenBucket rate limiter; awaited before each call attempt. */
   readonly 'tokenBucket'?: TokenBucket;
+};
+
+type RetryReasonType = 'retryable-error';
+type DegradeReasonType = 'aborted' | 'attempts-exhausted' | 'circuit-open' | 'non-retryable-error' | 'unknown-error';
+
+type RetryObservedEventType = {
+  readonly 'attemptNumber': number;
+  readonly 'backoffMs': number;
+  readonly 'maxAttempts': number;
+  readonly 'reason': RetryReasonType;
+};
+
+type DegradeObservedEventType = {
+  readonly 'attemptCount': number;
+  readonly 'maxAttempts': number;
+  readonly 'reason': DegradeReasonType;
 };
 
 /** Sentinel returned by attemptCall when the caller should retry. */
 type AttemptResult =
   | { readonly 'outcome': 'success'; readonly 'response': ChatResponseType }
-  | { readonly 'outcome': 'retry' }
-  | { readonly 'outcome': 'degrade' };
+  | { readonly 'outcome': 'retry'; readonly 'reason': RetryReasonType }
+  | { readonly 'outcome': 'degrade'; readonly 'reason': DegradeReasonType };
 
 /** Minimal usage block for every degraded response. */
 const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
@@ -81,6 +101,8 @@ export class ResilientLlmClient implements LlmClientInterface {
   readonly #maxAttempts: number;
   readonly #baseBackoffMs: number;
   readonly #maxBackoffMs: number;
+  readonly #onRetry: ((event: RetryObservedEventType) => void) | undefined;
+  readonly #onDegrade: ((event: DegradeObservedEventType) => void) | undefined;
 
   constructor(
     inner: LlmClientInterface,
@@ -93,6 +115,8 @@ export class ResilientLlmClient implements LlmClientInterface {
     this.#maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     this.#baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
     this.#maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+    this.#onRetry = options.onRetry;
+    this.#onDegrade = options.onDegrade;
   }
 
   /**
@@ -113,20 +137,22 @@ export class ResilientLlmClient implements LlmClientInterface {
       return { 'outcome': 'success', 'response': response };
     } catch (err) {
       if (err instanceof CircuitBreakerOpenError) {
-        return { 'outcome': 'degrade' };
+        return { 'outcome': 'degrade', 'reason': 'circuit-open' };
       }
       if (err instanceof LlmError) {
         return err.classification.retryable
-          ? { 'outcome': 'retry' }
-          : { 'outcome': 'degrade' };
+          ? { 'outcome': 'retry', 'reason': 'retryable-error' }
+          : { 'outcome': 'degrade', 'reason': 'non-retryable-error' };
       }
-      return { 'outcome': 'degrade' };
+      return { 'outcome': 'degrade', 'reason': 'unknown-error' };
     }
   }
 
   async chat(request: ChatRequestType): Promise<ChatResponseType> {
+    let attemptsUsed = 0;
     try {
       for (let attempt = 0; attempt < this.#maxAttempts; attempt++) {
+        attemptsUsed = attempt + 1;
         // Exponential backoff before every retry (not the first attempt).
         // Throws AbortError when signal fires — caught by the method-level catch.
         if (attempt > 0) {
@@ -149,16 +175,43 @@ export class ResilientLlmClient implements LlmClientInterface {
           return result.response;
         }
         if (result.outcome === 'degrade') {
+          this.#onDegrade?.({
+            'attemptCount': attemptsUsed,
+            'maxAttempts': this.#maxAttempts,
+            'reason': result.reason
+          });
           return DEGRADED_RESPONSE;
         }
-        // outcome === 'retry' — continue loop
+        const nextAttempt = attempt + 2;
+        if (nextAttempt <= this.#maxAttempts) {
+          const backoffMs = Math.min(
+            this.#baseBackoffMs * 2 ** attempt,
+            this.#maxBackoffMs
+          );
+          this.#onRetry?.({
+            'attemptNumber': nextAttempt,
+            'backoffMs': backoffMs,
+            'maxAttempts': this.#maxAttempts,
+            'reason': result.reason
+          });
+        }
       }
     } catch {
       // Signal aborted during backoff or token wait — degrade gracefully.
+      this.#onDegrade?.({
+        'attemptCount': attemptsUsed,
+        'maxAttempts': this.#maxAttempts,
+        'reason': 'aborted'
+      });
       return DEGRADED_RESPONSE;
     }
 
     // All attempts exhausted — return degraded response.
+    this.#onDegrade?.({
+      'attemptCount': attemptsUsed,
+      'maxAttempts': this.#maxAttempts,
+      'reason': 'attempts-exhausted'
+    });
     return DEGRADED_RESPONSE;
   }
 }

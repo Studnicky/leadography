@@ -32,6 +32,7 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Input } from '../ui/input.js';
 import { Spinner } from '../ui/Spinner.js';
 import { BottomDrawerExportRows } from './BottomDrawerExportRows.js';
@@ -557,11 +558,15 @@ function discoveryPeerRows(pocket: Protocol.GeoSegmentMetricsType): readonly Rea
     return group.peers.map((peer) => {
       const shared = peer.sharedDimensions.length > 0 ? ` · ${peer.sharedDimensions.join(', ')}` : '';
       return (
-        <li key={`${group.label}-${peer.pocketId}`} className="type-hint truncate" title={`${peer.reason} ${peer.graphPath}${shared}`}>
-          <span className="type-value">{group.label}</span>
-          {': '}{peer.pocketId}
-          {' · score '}{(peer.score * 100).toFixed(0)}%
-          {' · '}{peer.graphPath}
+        <li key={`${group.label}-${peer.pocketId}`} className="type-hint">
+          <HelpTooltip content={`${peer.reason} ${peer.graphPath}${shared}`}>
+            <span aria-label={`${peer.reason} ${peer.graphPath}${shared}`} className='block truncate'>
+              <span className="type-value">{group.label}</span>
+              {': '}{peer.pocketId}
+              {' · score '}{(peer.score * 100).toFixed(0)}%
+              {' · '}{peer.graphPath}
+            </span>
+          </HelpTooltip>
         </li>
       );
     });
@@ -704,18 +709,21 @@ function PocketRow({ drilldownConfig, drilldownScope, groupBy, isSelected, pocke
         <div className="flex min-w-0 flex-wrap gap-1 pt-0.5">
           {evidenceMetrics.map((metric) => {
             return (
-              <span
-                key={metric.key}
-                title={metric.title}
-                className="type-hint rounded border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-1.5 py-0.5 text-[var(--foreground-muted)]"
-              >
-                {metric.label}: <span className="type-value">{metric.value}</span>
-              </span>
+              <HelpTooltip key={metric.key} content={metric.title}>
+                <span
+                  aria-label={metric.title}
+                  className="type-hint rounded border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-1.5 py-0.5 text-[var(--foreground-muted)]"
+                >
+                  {metric.label}: <span className="type-value">{metric.value}</span>
+                </span>
+              </HelpTooltip>
             );
           })}
         </div>
       )}
-      <span className="type-hint truncate" title={primaryGraphPath}>Evidence path: {primaryGraphPath}</span>
+      <HelpTooltip content={primaryGraphPath}>
+        <span aria-label={primaryGraphPath} className="type-hint truncate">Evidence path: {primaryGraphPath}</span>
+      </HelpTooltip>
       {discovery !== null && <span className="type-hint truncate">Graph/vector discovery: {discovery}</span>}
       {discoveryRows.length > 0 && (
         <ul className="flex flex-col gap-0.5">
@@ -758,21 +766,25 @@ function PocketRow({ drilldownConfig, drilldownScope, groupBy, isSelected, pocke
           defaultValue={workflow?.note ?? ''}
           onBlur={(event) => { setWorkflowNote(event.currentTarget.value); }}
         />
-        <Button
-          type="button"
-          size="compact"
-          variant="outline"
-          disabled={!canQueueActivation}
-          title={activationReadiness === 'ready' ? 'Queue the dry-run budget activation handoff.' : BudgetActivationManifestBuilder.blocker(profitAction.action) ?? 'Approve the action before queueing.'}
-          onClick={queueActivation}
-        >
-          Queue
-        </Button>
+        <HelpTooltip content={activationReadiness === 'ready' ? 'Queue the dry-run budget activation handoff.' : BudgetActivationManifestBuilder.blocker(profitAction.action) ?? 'Approve the action before queueing.'}>
+          <Button
+            type="button"
+            size="compact"
+            variant="outline"
+            disabled={!canQueueActivation}
+            aria-label={activationReadiness === 'ready' ? 'Queue the dry-run budget activation handoff.' : BudgetActivationManifestBuilder.blocker(profitAction.action) ?? 'Approve the action before queueing.'}
+            onClick={queueActivation}
+          >
+            Queue
+          </Button>
+        </HelpTooltip>
       </div>
       {auditSummary !== null && (
-        <div className="type-hint truncate text-[var(--foreground-muted)]" title={auditSummary}>
-          Audit: {auditSummary}
-        </div>
+        <HelpTooltip content={auditSummary}>
+          <div aria-label={auditSummary} className="type-hint truncate text-[var(--foreground-muted)]">
+            Audit: {auditSummary}
+          </div>
+        </HelpTooltip>
       )}
     </li>
   );

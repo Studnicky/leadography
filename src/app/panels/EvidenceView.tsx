@@ -19,6 +19,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
@@ -237,7 +238,13 @@ function TruthDeltaView({ sampleIris, sourceRows, truthDelta }: TruthDeltaViewPr
           <span className='type-label'>Evidence IRIs</span>
           <ul className="mt-0.5 flex flex-col gap-0.5">
             {displayedIris.map((iri) => {
-              return <li key={iri} className="type-hint truncate" title={iri}>{iri}</li>;
+              return (
+                <li key={iri} className="type-hint">
+                  <HelpTooltip content={iri}>
+                    <span aria-label={iri} className='block truncate'>{iri}</span>
+                  </HelpTooltip>
+                </li>
+              );
             })}
           </ul>
         </div>
@@ -248,7 +255,13 @@ function TruthDeltaView({ sampleIris, sourceRows, truthDelta }: TruthDeltaViewPr
           <ul className="mt-0.5 flex flex-col gap-0.5">
             {displayedSourceRows.map((row) => {
               const label = `${row.sourceFileId}:${row.sourceRowNumber.toString()}`;
-              return <li key={label} className="type-hint truncate" title={label}>{label}</li>;
+              return (
+                <li key={label} className="type-hint">
+                  <HelpTooltip content={label}>
+                    <span aria-label={label} className='block truncate'>{label}</span>
+                  </HelpTooltip>
+                </li>
+              );
             })}
           </ul>
         </div>
@@ -306,7 +319,11 @@ function ProfitEvidenceView({ campaignIds, graphPaths, profitAction, profitDisco
         {campaignIds.length > 0 && (
           <>
             <dt className='type-label'>Campaigns</dt>
-            <dd className='type-value truncate' title={campaignIds.join(', ')}>{campaignIds.slice(0, 6).join(', ')}</dd>
+            <dd className='type-value'>
+              <HelpTooltip content={campaignIds.join(', ')}>
+                <span aria-label={campaignIds.join(', ')} className='block truncate'>{campaignIds.slice(0, 6).join(', ')}</span>
+              </HelpTooltip>
+            </dd>
           </>
         )}
       </dl>
@@ -317,7 +334,13 @@ function ProfitEvidenceView({ campaignIds, graphPaths, profitAction, profitDisco
             {graphPaths.slice(0, 7).map((path) => {
               const peer = peers.find((candidate) => { return path.startsWith(`${candidate.pocketId}:`); });
               const title = peer === undefined ? path : `${peer.reason} ${peer.sharedDimensions.join(', ')}`;
-              return <li key={path} className="type-hint truncate" title={title}>{path}</li>;
+              return (
+                <li key={path} className="type-hint">
+                  <HelpTooltip content={title}>
+                    <span aria-label={title} className='block truncate'>{path}</span>
+                  </HelpTooltip>
+                </li>
+              );
             })}
           </ul>
         </div>

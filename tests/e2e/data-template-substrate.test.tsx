@@ -88,11 +88,27 @@ test('drilldown export rows are shared by drawer actions and drilldown tables', 
       'property': 'source',
       'recordCount': 4,
       'richValue': null,
+      'signals': {
+        'confidence': 0.75,
+        'sampleSize': 4,
+        'signals': {
+          'cadence': 0.5,
+          'contamination': 0.1,
+          'delayedValue': 0.2,
+          'monetization': 0.8,
+          'platformTruth': 0.6,
+          'suppression': 0.05,
+          'validity': 0.7
+        },
+        'tier': 'watchlist',
+        'trafficQuality': 0.65
+      },
       'value': 'google'
     }],
     'property': null,
     'recordCount': 10,
     'richValue': null,
+    'signals': null,
     'value': null
   });
 
@@ -104,6 +120,17 @@ test('drilldown export rows are shared by drawer actions and drilldown tables', 
     'margin': 0.68,
     'records': 4,
     'share': 0.4,
+    'signalCadence': 0.5,
+    'signalConfidence': 0.75,
+    'signalContamination': 0.1,
+    'signalDelayedValue': 0.2,
+    'signalMonetization': 0.8,
+    'signalPlatformTruth': 0.6,
+    'signalSampleSize': 4,
+    'signalScore': 0.65,
+    'signalSuppression': 0.05,
+    'signalTier': 'watchlist',
+    'signalValidity': 0.7,
     'spend': 8
   });
 });
@@ -118,11 +145,13 @@ test('bottom drawer export rows follow the active report tab', () => {
       'property': 'source',
       'recordCount': 4,
       'richValue': null,
+      'signals': null,
       'value': 'google'
     }],
     'property': null,
     'recordCount': 10,
     'richValue': null,
+    'signals': null,
     'value': null
   };
   state.rejects = [{ 'raw': { 'source': 'google' }, 'reason': 'invalid row', 'rowIndex': 7, 'uploadId': 'upload-1' }];
@@ -133,7 +162,7 @@ test('bottom drawer export rows follow the active report tab', () => {
     'daypart': null,
     'device': null,
     'geoType': 'provided',
-    'h3Cell': 'dr5regegr',
+    'geohashCell': 'dr5regegr',
     'lat': 40.71,
     'lng': -74,
     'offer': null,

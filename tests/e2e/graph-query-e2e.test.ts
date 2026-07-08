@@ -37,6 +37,7 @@ import { ClickEntity } from '../../src/entities/ClickEntity.js';
 import { LeadEntity } from '../../src/entities/LeadEntity.js';
 import { PostbackEntity } from '../../src/entities/PostbackEntity.js';
 import { SpendEntity } from '../../src/entities/SpendEntity.js';
+import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { Generators } from '../../src/generators/index.js';
 import { GraphQuery } from '../../src/orchestration/GraphQuery.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
@@ -44,6 +45,7 @@ import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { LeadographyIris } from '../../src/ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../../src/ontology/LeadographyRegistry.js';
+import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
 
 // ── IRI aliases ───────────────────────────────────────────────────────────────
 
@@ -728,5 +730,46 @@ describe('GraphQuery — T8 real reified graph, nonexistent entity returns empty
     assert.ok(Array.isArray(subgraph.edges), 'edges must be an array');
     assert.equal(subgraph.nodes.length, 1,   'only root returned for unknown entity');
     assert.equal(subgraph.edges.length, 0,   'no edges for unknown entity');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// T9 — Scoped full-graph query returns nodes proportional to the scoped record
+// count through the REAL worker pipeline (reify → graph:query), not just a
+// handful. Regression test for a bug where a scoped graph:query recomputed
+// each record's IRI via a guessed sourceFileId/sourceRowNumber fallback that
+// never matched the IRI ReifyStage actually minted, so `allowedRecordIris`
+// held IRIs that didn't exist in the graph store and nearly every record was
+// silently dropped from the returned subgraph.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe('GraphQuery — T9 pocket-scoped graph:query through the real worker pipeline', () => {
+  it('returns node count proportional to the scoped pocket\'s record count, not a handful', async () => {
+    const transport = await buildInProcessTransport();
+    await sendClear(transport);
+
+    const pockets = await ingestBundleWithPockets(transport, { 'count': 200, 'seed': 424242 });
+    const scoredPocket = pockets
+      .filter((p) => { return p.count >= 5; })
+      .sort((a, b) => { return b.count - a.count; })[0];
+    assert.ok(scoredPocket !== undefined, 'test needs at least one pocket with >= 5 records');
+
+    const queryClient = buildQueryClient(transport);
+    const result = await queryClient.graph({
+      'depth':           1,
+      'drilldownConfig': DrillDownConfig.DEFAULT,
+      'entityIri':       GraphQuery.FULL_GRAPH_SENTINEL,
+      'scope':           { 'kind': 'pocket', 'pocketId': scoredPocket.pocketId }
+    }, 30_000);
+
+    // Every scoped record becomes its own node at minimum (plus shared
+    // campaign/offer hub nodes on top) — node count must not collapse to a
+    // small constant regardless of how many records are actually in scope.
+    assert.ok(
+      result.subgraph.nodes.length >= scoredPocket.count * 0.8,
+      `expected at least 80% of the pocket's ${String(scoredPocket.count)} records to appear as ` +
+      `graph nodes, got ${String(result.subgraph.nodes.length)} nodes total — IRI recomputation for ` +
+      'the scoped filter likely diverged from the IRI ReifyStage actually minted'
+    );
   });
 });

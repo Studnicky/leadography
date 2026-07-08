@@ -67,10 +67,13 @@ import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
 import { MyrmSkillIndex } from '../myrm/MyrmSkillIndex.js';
+import { DrilldownSignalMetrics } from '../nodes/score/DrilldownSignalMetrics.js';
+import { ScoreRecordDeltas } from '../nodes/score/ScoreRecordDeltas.js';
 import { CanonicalDateField } from '../interfaces/CanonicalDateField.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
+import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { TrafficJoinProjector } from '../schemas/analysis/TrafficJoinProjector.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { BucketScore } from '../scoring/BucketScore.js';
@@ -1424,33 +1427,11 @@ type DrilldownRecordFilterMsgType = {
   readonly 'scope': Protocol.DrilldownScopeType;
 };
 
-function collectRequiredKeys(schema: Record<string, unknown>): string[] {
-  const keys: string[] = [];
-  const properties = schema['properties'];
-  if (typeof properties === 'object' && properties !== null) {
-    for (const propertySchema of Object.values(properties)) {
-      if (typeof propertySchema !== 'object' || propertySchema === null) { continue; }
-      const nestedRequired = (propertySchema as Record<string, unknown>)['required'];
-      if (!Array.isArray(nestedRequired)) { continue; }
-      for (const key of nestedRequired) {
-        if (typeof key === 'string') { keys.push(key); }
-      }
-    }
-  }
-  const topRequired = schema['required'];
-  if (Array.isArray(topRequired)) {
-    for (const key of topRequired) {
-      if (typeof key === 'string') { keys.push(key); }
-    }
-  }
-  return keys;
-}
-
-const REQUIRED_GRAPH_KEYS_BY_TYPE: ReadonlyMap<string, readonly string[]> = new Map(
-  Array.from(EntitySchemaByType.map.entries()).map(([recordType, schema]) => {
-    return [recordType, collectRequiredKeys(schema)] as const;
-  })
-);
+// Must compute the EXACT same required-key set ReifyStage.ts used to mint
+// each record's graph IRI, or Query.recordIriFor recomputes a different IRI
+// than records were actually reified under, silently dropping them from every
+// scoped graph:query result. See RequiredKeysByType's module doc.
+const REQUIRED_GRAPH_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
 
 /**
  * Latest applied scoring config. Starts at `ConfigEntity.CONFIG_DEFAULTS` (the
@@ -2327,6 +2308,11 @@ function postPersistenceStatus(
  */
 let activeLlmConfig: LlmWorkerConfigType | null = null;
 
+type LlmRetryTelemetryType = {
+  'degradedCount': number;
+  'retryCount': number;
+};
+
 /**
  * Constructs a live `LlmClientInterface` from the worker's active LLM config.
  *
@@ -2341,7 +2327,13 @@ let activeLlmConfig: LlmWorkerConfigType | null = null;
  *     Both degrade gracefully rather than crashing the pipeline.
  */
 class WorkerLlmFactory {
-  static create(config: LlmWorkerConfigType | null): NoopLlmClient | ResilientLlmClient {
+  static create(
+    config: LlmWorkerConfigType | null,
+    options: {
+      'contextLabel'?: string;
+      'telemetry'?: LlmRetryTelemetryType;
+    } = {}
+  ): NoopLlmClient | ResilientLlmClient {
     if (config === null) {
       return new NoopLlmClient();
     }
@@ -2357,7 +2349,40 @@ class WorkerLlmFactory {
       return new ResilientLlmClient(adapter, circuit, {
         'baseBackoffMs': 200,
         'maxAttempts': 3,
-        'maxBackoffMs': 5_000
+        'maxBackoffMs': 5_000,
+        'onDegrade': (event) => {
+          if (options.telemetry !== undefined) {
+            options.telemetry.degradedCount += 1;
+          }
+          logger.warn(Log.entry({
+            'component': 'worker',
+            'context': {
+              'attemptCount': event.attemptCount,
+              'contextLabel': options.contextLabel ?? 'worker-llm',
+              'maxAttempts': event.maxAttempts,
+              'reason': event.reason
+            },
+            'message': `llm degraded for ${options.contextLabel ?? 'worker-llm'} (${event.reason})`,
+            'operation': 'llm-degrade'
+          }));
+        },
+        'onRetry': (event) => {
+          if (options.telemetry !== undefined) {
+            options.telemetry.retryCount += 1;
+          }
+          logger.debug(Log.entry({
+            'component': 'worker',
+            'context': {
+              'attemptNumber': event.attemptNumber,
+              'backoffMs': event.backoffMs,
+              'contextLabel': options.contextLabel ?? 'worker-llm',
+              'maxAttempts': event.maxAttempts,
+              'reason': event.reason
+            },
+            'message': `llm retry scheduled for ${options.contextLabel ?? 'worker-llm'} attempt ${String(event.attemptNumber)}/${String(event.maxAttempts)}`,
+            'operation': 'llm-retry'
+          }));
+        },
       });
     } catch {
       return new NoopLlmClient();
@@ -2888,7 +2913,7 @@ function bucketToPocket(
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
     'device': bucket.dimensionKey.device,
     'geoType': coord.geoType,
-    'h3Cell': bucket.dimensionKey.geohash,
+    'geohashCell': bucket.dimensionKey.geohash,
     'lat': coord.lat,
     'lng': coord.lng,
     'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
@@ -3208,15 +3233,14 @@ async function restoreSampleRuntimeState(
     activeSampleRuntimeState = createEmptySampleRuntimeState();
     return;
   }
-  const recordIds = buildSampleRecordIdSet(records);
   const pocketIds = new Set(Object.keys(metrics));
   const derivedState = await ParallelFinalizeDeriver.derive({
-    'candidateSampleRecords': [],
-    'existingSampleRecordIds': recordIds,
+    'candidateSampleRecords': records,
+    'existingSampleRecordIds': new Set<string>(),
     'existingSampleRecordIriIndex': new Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>(),
     'existingSampleRecordPocketIriIndex': new Map<string, ReadonlySet<string>>(),
     'existingSampleRecordPocketRecordsIndex': new Map<string, GeoSegmentMetrics.SampleRecordsType>(),
-    'existingSampleRecords': records,
+    'existingSampleRecords': [],
     'metrics': metrics,
     'pocketIds': pocketIds,
     'recordClamp': records.length
@@ -4251,11 +4275,7 @@ function schedulePostFinalizeTail(
 
 /**
  * Classifies raw records into `Protocol.DrilldownCountersType` deltas and sums
- * them bottom-up while serializing the `GroupNodeType` tree. The classifier
- * mirrors `ScoreRecordNode.computeDeltas` (click/lead/postback/approved/
- * rejected/spend/revenue) for the subset of counters the drilldown tree
- * needs — it is a standalone mirror rather than a shared import so the live
- * scoring path is untouched.
+ * them bottom-up while serializing the `GroupNodeType` tree.
  */
 class DrilldownSerializer {
   private static readonly EMPTY_COUNTERS: Protocol.DrilldownCountersType = {
@@ -4272,44 +4292,21 @@ class DrilldownSerializer {
   /** Classify one raw record into its counter deltas. */
   private static classify(record: DataRecordType): Protocol.DrilldownCountersType {
     const rawRecordType = record['recordType'];
-    const rawStatus = record['status'];
-    const rawClicks = record['clicks'];
-    const rawSpend = record['spend'];
-    const rawRevenue = record['revenue'];
-
     const recordType = typeof rawRecordType === 'string' ? rawRecordType : null;
-    const status = typeof rawStatus === 'string' ? rawStatus : null;
-    const clicks = typeof rawClicks === 'number' && rawClicks > 0 ? rawClicks : 0;
-    const spend = typeof rawSpend === 'number' && rawSpend > 0 ? rawSpend : 0;
-    const revenue = typeof rawRevenue === 'number' && rawRevenue > 0 ? rawRevenue : 0;
-
-    const isPostbackFact = recordType === 'postback_fact';
-    const isQualityFact = recordType === 'quality_fact';
-    const isSpendFact = recordType === 'spend_fact';
-    const isApproved = status === 'approved';
-    const isRejected = status === 'rejected';
-
-    const clickDelta = (() => {
-      if (recordType === 'click_fact') { return 1; }
-      if (isSpendFact) { return clicks; }
-      return 0;
-    })();
-    const leadDelta = recordType === 'lead_fact' ? 1 : 0;
-    const postbackDelta = isPostbackFact ? 1 : 0;
-    const approvedDelta = (isPostbackFact || isQualityFact) && isApproved ? 1 : 0;
-    const rejectedDelta = (isPostbackFact || isQualityFact) && isRejected ? 1 : 0;
-    const spendDelta = isSpendFact ? spend : 0;
-    const revenueDelta = isPostbackFact ? revenue : 0;
+    if (recordType === null) {
+      return { ...DrilldownSerializer.EMPTY_COUNTERS, 'totalCount': 1 };
+    }
+    const delta = ScoreRecordDeltas.fromCanonicalRecord(record, recordType);
 
     return {
-      'approvedCount': approvedDelta,
-      'clickCount': clickDelta,
-      'leadCount': leadDelta,
-      'postbackCount': postbackDelta,
-      'rejectedCount': rejectedDelta,
-      'revenue': revenueDelta,
-      'spend': spendDelta,
-      'totalCount': 1
+      'approvedCount': delta.approvedDelta,
+      'clickCount': delta.clickDelta,
+      'leadCount': delta.leadDelta,
+      'postbackCount': delta.postbackDelta,
+      'rejectedCount': delta.rejectedDelta,
+      'revenue': delta.revenueDelta,
+      'spend': delta.spendDelta,
+      'totalCount': delta.totalDelta
     };
   }
 
@@ -4354,7 +4351,17 @@ class DrilldownSerializer {
    * `recordCount` is derived from `counters.totalCount` so both figures stay
    * consistent for every node shape, including nodes with both siblings set.
    */
-  static serialize(node: GroupNodeType): Protocol.DrilldownGroupNodeType {
+  static serialize(node: GroupNodeType, config: ConfigEntity.Type): Protocol.DrilldownGroupNodeType {
+    return DrilldownSerializer.serializeWithRecords(node, config).node;
+  }
+
+  private static serializeWithRecords(
+    node: GroupNodeType,
+    config: ConfigEntity.Type
+  ): {
+    'node': Protocol.DrilldownGroupNodeType;
+    'records': DataRecordType[];
+  } {
     let valueStr: null | string = null;
     if (node.value !== null) {
       valueStr = typeof node.value === 'string'
@@ -4363,23 +4370,30 @@ class DrilldownSerializer {
     }
 
     let counters = DrilldownSerializer.classifyAll(node.ungrouped);
+    const records = node.ungrouped === null ? [] : [...node.ungrouped];
     let grouped: Protocol.DrilldownGroupNodeType[] | null = null;
     if (node.grouped !== null) {
       grouped = [];
       for (const child of node.grouped) {
-        const serializedChild = DrilldownSerializer.serialize(child);
-        grouped.push(serializedChild);
-        counters = DrilldownSerializer.sumCounters(counters, serializedChild.counters);
+        const childResult = DrilldownSerializer.serializeWithRecords(child, config);
+        grouped.push(childResult.node);
+        records.push(...childResult.records);
+        counters = DrilldownSerializer.sumCounters(counters, childResult.node.counters);
       }
     }
+    const signals = DrilldownSignalMetrics.fromRecords(records, config);
 
     return {
-      'counters': counters,
-      'grouped': grouped,
-      'property': node.property,
-      'recordCount': counters.totalCount,
-      'richValue': node.value,
-      'value': valueStr
+      'node': {
+        'counters': counters,
+        'grouped': grouped,
+        'property': node.property,
+        'recordCount': counters.totalCount,
+        'richValue': node.value,
+        'signals': signals,
+        'value': valueStr
+      },
+      'records': records
     };
   }
 }
@@ -4455,6 +4469,7 @@ class IngestAndPost {
     'ctx': WorkerContextType;
     'forcedModel'?: string;
     'llmClient': LlmClientInterface;
+    'llmTelemetry'?: LlmRetryTelemetryType;
     'services': DagServices.Interface;
     'source': SourcePayload.Type;
     'stageConfig': StageConfig.ResolvedType;
@@ -4498,6 +4513,7 @@ class IngestAndPost {
       'ctx': WorkerContextType;
       'forcedModel'?: string;
       'llmClient': LlmClientInterface;
+      'llmTelemetry'?: LlmRetryTelemetryType;
       'services': DagServices.Interface;
       'source': SourcePayload.Type;
       'stageConfig': StageConfig.ResolvedType;
@@ -4555,6 +4571,7 @@ class IngestAndPost {
       'ctx': WorkerContextType;
       'forcedModel'?: string;
       'llmClient': LlmClientInterface;
+      'llmTelemetry'?: LlmRetryTelemetryType;
       'services': DagServices.Interface;
       'source': SourcePayload.Type;
       'stageConfig': StageConfig.ResolvedType;
@@ -4922,6 +4939,14 @@ class IngestAndPost {
     ctx.postMessage({
       'progress': {
         'acceptedCount': finalizedRecordCount,
+        ...(opts.llmTelemetry !== undefined
+          ? {
+              'llm': {
+                'degradedCount': opts.llmTelemetry.degradedCount,
+                'retryCount': opts.llmTelemetry.retryCount
+              }
+            }
+          : {}),
         'rejectCount': finalizedRejects.length,
         'rowsProcessed': finalizedRowsProcessed,
         'throughputRps': finalizedRowsProcessed / (finalizedElapsedMs / 1000),
@@ -5456,7 +5481,9 @@ class Upload {
         if (isCsv) {
           const inducedRows = SampleCsv.parse(text, 20);
           if (inducedRows.length > 0) {
-            const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+            const llmClient = WorkerLlmFactory.create(activeLlmConfig, {
+              'contextLabel': `schema-induction:${msg.uploadId}`
+            });
             const inductionResult = await InductionPass.run({
               'adapters': services.adapters,
               'fileName': msg.file.name,
@@ -5485,12 +5512,17 @@ class Upload {
     // Construct an LLM client from the latest config received from the main
     // thread. Degrades to NoopLlmClient when no config is present or when
     // instantiation throws (e.g. gemini-nano / web-llm require main-thread APIs).
-    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const llmTelemetry: LlmRetryTelemetryType = { 'degradedCount': 0, 'retryCount': 0 };
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig, {
+      'contextLabel': `upload:${msg.uploadId}`,
+      'telemetry': llmTelemetry
+    });
 
     enqueueIngest(() => IngestAndPost.run({
       'checkpointStore': checkpointStore,
       'ctx': ctx,
       'llmClient': llmClient,
+      'llmTelemetry': llmTelemetry,
       'services': services,
       'source': source,
       'stageConfig': stageConfig,
@@ -5523,7 +5555,11 @@ class ConfirmSource {
     const services = activeContainer.services();
     const stageConfig = StageConfig.resolve();
     const generation = ingestGeneration;
-    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const llmTelemetry: LlmRetryTelemetryType = { 'degradedCount': 0, 'retryCount': 0 };
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig, {
+      'contextLabel': `confirm-source:${msg.uploadId}`,
+      'telemetry': llmTelemetry
+    });
     const checkpointStore = await openCheckpointStore();
     if (!isCurrentGeneration(generation)) {
       return;
@@ -5534,6 +5570,7 @@ class ConfirmSource {
       'ctx': ctx,
       'forcedModel': msg.model,
       'llmClient': llmClient,
+      'llmTelemetry': llmTelemetry,
       'services': services,
       'source': pending.source,
       'stageConfig': stageConfig,
@@ -5568,7 +5605,11 @@ class ConfirmMapping {
     const services = activeContainer.services();
     const stageConfig = StageConfig.resolve();
     const generation = ingestGeneration;
-    const llmClient = WorkerLlmFactory.create(activeLlmConfig);
+    const llmTelemetry: LlmRetryTelemetryType = { 'degradedCount': 0, 'retryCount': 0 };
+    const llmClient = WorkerLlmFactory.create(activeLlmConfig, {
+      'contextLabel': `confirm-mapping:${msg.uploadId}`,
+      'telemetry': llmTelemetry
+    });
     const checkpointStore = await openCheckpointStore();
     if (!isCurrentGeneration(generation)) {
       return;
@@ -5594,6 +5635,7 @@ class ConfirmMapping {
       'ctx': ctx,
       'forcedModel': InducedAdapter.ADAPTER_ID,
       'llmClient': llmClient,
+      'llmTelemetry': llmTelemetry,
       'services': inducedServices,
       'source': pending.source,
       'stageConfig': stageConfig,
@@ -6396,7 +6438,7 @@ class Query {
 
     return {
       'discovery': discoveryResult,
-      'groupRoot': DrilldownSerializer.serialize(tree),
+      'groupRoot': DrilldownSerializer.serialize(tree, snapshot.config),
       'mapPoints': mapPoints,
       'retainedCount': records.length
     };

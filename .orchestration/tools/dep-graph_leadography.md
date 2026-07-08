@@ -1,6 +1,6 @@
 # Dependency Graph: leadography
 > Import relationships, reverse dependencies, and cycle analysis
-> Generated: 2026-07-07T13:14:05.029Z | SHA: 18e95567 | Source: src
+> Generated: 2026-07-08T00:43:43.327Z | SHA: 72ae577c | Source: src
 ---
 
 ## Cycles
@@ -125,8 +125,13 @@
 - **external:** @deck.gl/core
 
 ## src/app/dpad/Dpad.tsx
-- **imports:** src/app/stage/useStageController.ts, src/app/ui/Tooltip.tsx, src/app/ui/TooltipContent.tsx, src/app/ui/TooltipTrigger.tsx, src/app/ui/button.tsx, src/interfaces/ViewControllerInterface.ts
-- **imported-by:** src/app/stage/MainStage.tsx
+- **imports:** src/app/dpad/DpadButtonChrome.ts, src/app/stage/useStageController.ts, src/app/ui/Tooltip.tsx, src/app/ui/TooltipContent.tsx, src/app/ui/TooltipTrigger.tsx, src/app/ui/button.tsx, src/interfaces/ViewControllerInterface.ts
+- **imported-by:** src/app/graph/GraphExplorer.tsx, src/app/map/LeadoMap.tsx
+- **external:** react
+
+## src/app/dpad/DpadButtonChrome.ts
+- **imports:** (none)
+- **imported-by:** src/app/dpad/Dpad.tsx, src/app/graph/GraphLegend.tsx, src/app/map/MapLegend.tsx
 - **external:** react
 
 ## src/app/dpad/GlobePanGeometry.ts
@@ -141,8 +146,4 @@
 
 ## src/app/drilldown/DrilldownDateWindow.ts
 - **imports:** src/drilldown/schema/DrillDownConfig.ts, src/interfaces/CanonicalDateField.ts
-- **imported-by:** src/app/drilldown/useDrilldownWindowedCells.ts, src/app/map/MapDrilldownScope.ts
-- **external:** (none)
-
-## src/app/drilldown/DrilldownScope.ts
-… [truncated: showing ~1965 of 64729 estimated tokens; raise --max-tokens to see more]
+… [truncated: showing ~1985 of 65339 estimated tokens; raise --max-tokens to see more]

@@ -17,10 +17,11 @@ import type React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
-import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { MapStatRailActions } from './MapStatRailActions.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { GeoFilter } from './GeoFilter.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
 
@@ -59,24 +60,26 @@ type StatItemPropsType = {
   readonly 'color'?: string;
   readonly 'label': string;
   readonly 'onClick': () => void;
-  readonly 'title': string;
+  readonly 'tooltip': string;
   readonly 'value': number;
 };
 
-function StatItem({ color, label, onClick, title, value }: StatItemPropsType): React.JSX.Element {
+function StatItem({ color, label, onClick, tooltip, value }: StatItemPropsType): React.JSX.Element {
   return (
-    <Button
-      type='button'
-      variant='link'
-      onClick={onClick}
-      title={title}
-      className='h-auto p-0 flex items-baseline gap-1 whitespace-nowrap no-underline hover:no-underline'
-    >
-      <span className='text-xs font-semibold' style={color !== undefined ? { 'color': color } : undefined}>
-        {value.toLocaleString()}
-      </span>
-      <span className='text-[10px] text-[var(--foreground-muted)]'>{label}</span>
-    </Button>
+    <HelpTooltip content={tooltip}>
+      <Button
+        type='button'
+        variant='link'
+        onClick={onClick}
+        aria-label={tooltip}
+        className='h-auto p-0 flex items-baseline gap-1 whitespace-nowrap no-underline hover:no-underline'
+      >
+        <span className='text-xs font-semibold' style={color !== undefined ? { 'color': color } : undefined}>
+          {value.toLocaleString()}
+        </span>
+        <span className='text-[10px] text-[var(--foreground-muted)]'>{label}</span>
+      </Button>
+    </HelpTooltip>
   );
 }
 
@@ -93,46 +96,10 @@ export function MapStatRail(): React.JSX.Element | null {
 
   const stats = PocketStats.compute(pockets);
 
-  const runFilterScope = (scope: Protocol.DrilldownScopeType, queryIdPrefix: string): void => {
-    dispatch({
-      'drilldownConfig': DrilldownScope.configForGrouping(groupBy, drilldownConfig),
-      'queryId': `${queryIdPrefix}-${Date.now()}`,
-      'scope': scope,
-      'type': 'RUN_DRILLDOWN'
-    });
-  };
-
-  const isolateTier = (tier: Protocol.LeadTierType): void => {
-    const current = DrilldownScope.filterState(drilldownScope);
-    runFilterScope(DrilldownScope.fromFilterState({
-      ...current,
-      'tier': {
-        'poison': tier === 'poison',
-        'scale': tier === 'scale',
-        'uncertain': tier === 'uncertain',
-        'watchlist': tier === 'watchlist'
-      }
-    }), `dd-stat-tier-${tier}`);
-  };
-
-  const isolateResolvedGeo = (): void => {
-    const current = DrilldownScope.filterState(drilldownScope);
-    runFilterScope(DrilldownScope.fromFilterState({
-      ...current,
-      'geo': new Set([GeoFilter.GEO_RESOLVED])
-    }), 'dd-stat-mapped');
-  };
-
-  const isolateUnresolvedGeo = (): void => {
-    const current = DrilldownScope.filterState(drilldownScope);
-    runFilterScope(DrilldownScope.fromFilterState({
-      ...current,
-      'geo': new Set([GeoFilter.GEO_UNRESOLVED])
-    }), 'dd-stat-unresolved');
-  };
-
-  const showAllPockets = (): void => {
-    dispatch({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+  const dispatchEvents = (events: readonly ReturnType<typeof MapStatRailActions.mappedLeads>[number][]): void => {
+    for (const event of events) {
+      dispatch(event);
+    }
   };
 
   return (
@@ -141,31 +108,39 @@ export function MapStatRail(): React.JSX.Element | null {
         <StatItem
           label='mapped leads'
           value={stats.mappedLeads}
-          title='View mapped pockets'
-          onClick={() => { isolateResolvedGeo(); showAllPockets(); }}
+          tooltip='View mapped pockets'
+          onClick={() => {
+            dispatchEvents(MapStatRailActions.mappedLeads({ drilldownConfig, drilldownScope, groupBy }));
+          }}
         />
         <span className='text-[var(--border)]'>|</span>
         <StatItem
           color='var(--tier-scale)'
           label='profitable'
           value={stats.profitableLeads}
-          title='View profitable (scale-tier) pockets'
-          onClick={() => { isolateTier('scale'); showAllPockets(); }}
+          tooltip='View profitable (scale-tier) pockets'
+          onClick={() => {
+            dispatchEvents(MapStatRailActions.profitableLeads({ drilldownConfig, drilldownScope, groupBy }));
+          }}
         />
         <span className='text-[var(--border)]'>|</span>
         <StatItem
           color='var(--tier-poison)'
           label='poison'
           value={stats.poisonLeads}
-          title='View poison-tier pockets'
-          onClick={() => { isolateTier('poison'); showAllPockets(); }}
+          tooltip='View poison-tier pockets'
+          onClick={() => {
+            dispatchEvents(MapStatRailActions.poisonLeads({ drilldownConfig, drilldownScope, groupBy }));
+          }}
         />
         <span className='text-[var(--border)]'>|</span>
         <StatItem
           label='unknown region'
           value={stats.unresolvedPockets}
-          title='View pockets with unresolved geo'
-          onClick={() => { isolateUnresolvedGeo(); showAllPockets(); }}
+          tooltip='View pockets with unresolved geo'
+          onClick={() => {
+            dispatchEvents(MapStatRailActions.unresolvedPockets({ drilldownConfig, drilldownScope, groupBy }));
+          }}
         />
       </div>
     </MapOverlayControl>

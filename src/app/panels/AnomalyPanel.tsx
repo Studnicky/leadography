@@ -29,6 +29,7 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { SummaryBadgeList } from '../vocab/SummaryBadgeList.js';
@@ -140,25 +141,29 @@ function AnomalyRow({ anomaly, dispatch, drilldownConfig, groupBy, pocket }: Ano
       <div className='flex items-center justify-between gap-2'>
         <div className='flex items-center gap-2'>
           <TaxonomyBadge className={SEVERITY_BADGE_CLASS[anomaly.severity]} label={anomaly.severity} />
+          <HelpTooltip content={`${anomaly.pocketId} — select pocket and fly to on map`}>
+            <Button
+              type='button'
+              variant='link'
+              onClick={handleSelectPocket}
+              aria-label={`${anomaly.pocketId} — select pocket and fly to on map`}
+              className='h-auto p-0 type-value font-semibold hover:!text-[var(--primary)]'
+            >
+              {pocket !== undefined ? PocketLabel.format(pocket) : anomaly.pocketId}
+            </Button>
+          </HelpTooltip>
+        </div>
+        <HelpTooltip content='Ask Myrm to explain this anomaly'>
           <Button
             type='button'
             variant='link'
-            onClick={handleSelectPocket}
-            className='h-auto p-0 type-value font-semibold hover:!text-[var(--primary)]'
-            title={`${anomaly.pocketId} — select pocket and fly to on map`}
+            onClick={handleExplain}
+            aria-label='Ask Myrm to explain this anomaly'
+            className='h-auto p-0 type-label hover:!text-[var(--primary)] hover:no-underline shrink-0'
           >
-            {pocket !== undefined ? PocketLabel.format(pocket) : anomaly.pocketId}
+            Explain
           </Button>
-        </div>
-        <Button
-          type='button'
-          variant='link'
-          onClick={handleExplain}
-          className='h-auto p-0 type-label hover:!text-[var(--primary)] hover:no-underline shrink-0'
-          title='Ask Myrm to explain this anomaly'
-        >
-          Explain
-        </Button>
+        </HelpTooltip>
       </div>
       <span className='type-label'>{Humanize.label(anomaly.metric)} ({anomaly.category})</span>
       <div className='type-label mt-0.5'>{anomaly.reason}</div>

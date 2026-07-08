@@ -155,7 +155,7 @@ function ProposalForm({ disabled, proposal, vendorSelection }: ProposalFormProps
                     <SelectContent>
                       <SelectItem value={SKIP_VALUE}>— skip —</SelectItem>
                       {PREDICATE_OPTIONS.map(opt => {return (
-                        <SelectItem key={opt} title={opt} value={opt}>{_predicateLabel(opt)}</SelectItem>
+                        <SelectItem key={opt} value={opt}>{_predicateLabel(opt)}</SelectItem>
                       );})}
                     </SelectContent>
                   </Select>

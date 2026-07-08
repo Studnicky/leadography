@@ -373,7 +373,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
       if (windowedCells.cellIds === null) {
         return scopePockets;
       }
-      const result = scopePockets.filter((pocket) => { return windowedCells.cellIds?.has(pocket.h3Cell) ?? true; });
+      const result = scopePockets.filter((pocket) => { return windowedCells.cellIds?.has(pocket.geohashCell) ?? true; });
       return result;
     },
     [scopePockets, windowedCells.cellIds]

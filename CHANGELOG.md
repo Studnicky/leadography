@@ -115,7 +115,7 @@
 
 - Browser-side dry-run budget activation execution from Ops Handoff, including newest-first activation run history and workflow audit advancement for approved queue items.
 - `leadography.server-job-manifest.v2` export coverage for local activation execution history so server and operator handoffs retain queue results alongside queued requests.
-- Verified implementation status coverage in `docs/PRODUCT-ANALYSIS.md`, including the current browser-side profit-ops surface and the remaining connector/server gaps.
+- Verified implementation status coverage in `docs/TODO.md`, including the current browser-side profit-ops surface and the remaining connector/server gaps.
 
 ### Changed
 

@@ -19,6 +19,7 @@ import { DataValueCell } from '../templates/data/DataValueCell.js';
 import { ResultContextStrip } from '../templates/data/ResultContextStrip.js';
 import { TaxonomyBadge } from '../templates/vocab/TaxonomyBadge.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
@@ -70,44 +71,114 @@ function MetricCell({ label, term, value }: MetricCellPropsType): React.JSX.Elem
 }
 
 type SignalMetricsPropsType = {
-  'counters': Protocol.DrilldownCountersType;
+  'groupSignals': Protocol.DrilldownSignalMetricsType | null | undefined;
 };
 
-function SignalMetrics({ counters }: SignalMetricsPropsType): React.JSX.Element {
-  const cpl = DrilldownMetrics.cpl(counters);
-  const approvedRate = DrilldownMetrics.approvedRate(counters);
-  const margin = DrilldownMetrics.margin(counters);
+const SIGNAL_LABELS: ReadonlyArray<readonly [keyof NonNullable<Protocol.DrilldownSignalMetricsType['signals']>, string]> = [
+  ['cadence', 'Cadence'],
+  ['contamination', 'Contamination'],
+  ['delayedValue', 'Delayed value'],
+  ['monetization', 'Monetization'],
+  ['platformTruth', 'Platform truth'],
+  ['suppression', 'Suppression'],
+  ['validity', 'Validity']
+];
+
+function SignalMetrics({ groupSignals }: SignalMetricsPropsType): React.JSX.Element {
+  if (groupSignals === null || groupSignals === undefined) {
+    return (
+      <div
+        aria-label="Pocket signal metrics"
+        className='flex flex-wrap items-center gap-3 px-3 py-2 mb-2 rounded bg-[var(--surface-raised)] border border-[var(--border-subtle)]'
+      >
+        <span className='text-[12px] text-[var(--foreground-muted)]'>Signal metrics unavailable for this scope.</span>
+      </div>
+    );
+  }
 
   return (
     <div
       aria-label="Pocket signal metrics"
-      className='flex flex-wrap items-center gap-3 px-3 py-2 mb-2 rounded bg-[var(--surface-raised)] border border-[var(--border-subtle)]'
+      className='flex flex-col gap-3 px-3 py-2 mb-2 rounded bg-[var(--surface-raised)] border border-[var(--border-subtle)]'
     >
-      <MetricCell
-        label="CPL"
-        term="cpl"
-        value={cpl !== null ? DrilldownMetrics.formatCurrency(cpl) : null}
-      />
-      <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
-      <MetricCell
-        label="Spend"
-        term="spend"
-        value={counters.spend > 0 ? DrilldownMetrics.formatCurrency(counters.spend) : null}
-      />
-      <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
-      <MetricCell
-        label="Approved Rate"
-        term="approvedLeadRate"
-        value={approvedRate !== null ? DrilldownMetrics.formatRate(approvedRate) : null}
-      />
-      <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
-      <MetricCell
-        label="Margin"
-        term="margin"
-        value={margin !== null ? DrilldownMetrics.formatRate(margin) : null}
-      />
+      <div className='flex flex-wrap items-center gap-3'>
+        <MetricCell label="Tier" value={groupSignals.tier} />
+        <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
+        <MetricCell
+          label="Confidence"
+          value={groupSignals.confidence !== null ? DrilldownMetrics.formatRate(groupSignals.confidence) : null}
+        />
+        <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
+        <MetricCell
+          label="Score"
+          value={groupSignals.trafficQuality !== null ? DrilldownMetrics.formatRate(groupSignals.trafficQuality) : null}
+        />
+        <div className='w-px h-6 bg-[var(--border-subtle)] shrink-0' />
+        <MetricCell label="Sample" value={groupSignals.sampleSize.toLocaleString()} />
+      </div>
+      <div className='grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7'>
+        {SIGNAL_LABELS.map(([signalKey, label]) => {
+          const value = groupSignals.signals?.[signalKey] ?? null;
+          return (
+            <div key={signalKey} className='rounded border border-[var(--border-subtle)] px-2 py-1'>
+              <div className='text-[11px] text-[var(--foreground-muted)]'>{label}</div>
+              <div className='text-[12px] font-medium'>
+                {value !== null ? DrilldownMetrics.formatRate(value) : '—'}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
+}
+
+function GroupSignalSummary({ node }: { 'node': Protocol.DrilldownGroupNodeType }): React.JSX.Element | null {
+  const signalState = node.signals;
+  if (signalState === null || signalState === undefined) {
+    return null;
+  }
+  return (
+    <span className='mt-1 flex flex-wrap items-center gap-1 text-[11px] text-[var(--foreground-muted)]'>
+      <span>{signalState.tier ?? 'unrated'}</span>
+      <span>·</span>
+      <span>score {signalState.trafficQuality !== null ? DrilldownMetrics.formatRate(signalState.trafficQuality) : '—'}</span>
+      <span>·</span>
+      <span>conf {signalState.confidence !== null ? DrilldownMetrics.formatRate(signalState.confidence) : '—'}</span>
+      {SIGNAL_LABELS.map(([signalKey, label]) => {
+        const value = signalState.signals?.[signalKey] ?? null;
+        return (
+          <span key={signalKey} className='rounded border border-[var(--border-subtle)] px-1.5 py-0.5'>
+            {label}: {value !== null ? DrilldownMetrics.formatRate(value) : '—'}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function countGroupedNodes(node: Protocol.DrilldownGroupNodeType | null): number {
+  if (node === null) {
+    return 0;
+  }
+  const children = node.grouped ?? [];
+  let total = children.length;
+  for (const child of children) {
+    total += countGroupedNodes(child);
+  }
+  return total;
+}
+
+function countSignalNodes(node: Protocol.DrilldownGroupNodeType | null): number {
+  if (node === null) {
+    return 0;
+  }
+  const children = node.grouped ?? [];
+  let total = node.signals !== null && node.signals !== undefined ? 1 : 0;
+  for (const child of children) {
+    total += countSignalNodes(child);
+  }
+  return total;
 }
 
 type RetentionCapBannerPropsType = {
@@ -185,20 +256,24 @@ function GroupNode({ currentSort, depth, node, rootCount }: GroupNodePropsType):
         <td className='py-1 pr-2' style={{ 'paddingLeft': `${depth * 16}px` }}>
           <span className='inline-flex items-center gap-1'>
             {hasChildren && (
-              <Button
-                type="button"
-                variant='ghost'
-                aria-label={toggleLabel}
-                title={toggleLabel}
-                onClick={(e) => { e.stopPropagation(); setExpanded(p => {return !p;}); }}
-                className='h-auto w-3 shrink-0 p-0 text-[10px] text-[var(--foreground-muted)] hover:bg-transparent'
-              >
-                {expanded ? '▾' : '▸'}
-              </Button>
+              <HelpTooltip content={toggleLabel}>
+                <Button
+                  type="button"
+                  variant='ghost'
+                  aria-label={toggleLabel}
+                  onClick={(e) => { e.stopPropagation(); setExpanded(p => {return !p;}); }}
+                  className='h-auto w-3 shrink-0 p-0 text-[10px] text-[var(--foreground-muted)] hover:bg-transparent'
+                >
+                  {expanded ? '▾' : '▸'}
+                </Button>
+              </HelpTooltip>
             )}
             {!hasChildren && <span className='w-3 shrink-0' />}
-            <span className='type-label'>{propertyLabel}</span>
-            <span className='type-value'>{label}</span>
+            <span className='min-w-0 inline-flex flex-col align-middle'>
+              <span className='type-label'>{propertyLabel}</span>
+              <span className='type-value ml-1'>{label}</span>
+              <GroupSignalSummary node={node} />
+            </span>
           </span>
         </td>
         <td className='py-1 text-right'>
@@ -276,6 +351,9 @@ export function DrilldownPanel(): React.JSX.Element {
 
   const rootCount = drilldownTree?.recordCount ?? 0;
   const hasChildren = drilldownTree?.grouped !== null && drilldownTree?.grouped !== undefined && drilldownTree.grouped.length > 0;
+  const groupedNodeCount = countGroupedNodes(drilldownTree);
+  const signalNodeCount = countSignalNodes(drilldownTree);
+  const signalPayloadBytes = drilldownTree === null ? 0 : new TextEncoder().encode(JSON.stringify(drilldownTree)).length;
 
   // F-U-11: total is the pocket's full, uncapped count (fold accumulator);
   // retained is how many of those records actually made it into the graph
@@ -319,7 +397,7 @@ export function DrilldownPanel(): React.JSX.Element {
   );
   const utility = (
     <div className='flex flex-col gap-3'>
-      {drilldownCounters !== null && <SignalMetrics counters={drilldownCounters} />}
+      {drilldownCounters !== null && <SignalMetrics groupSignals={drilldownTree?.signals} />}
     </div>
   );
   const table = (
@@ -357,7 +435,13 @@ export function DrilldownPanel(): React.JSX.Element {
   );
 
   return (
-    <div className='space-y-3'>
+    <div
+      className='space-y-3'
+      data-drilldown-group-count={groupedNodeCount}
+      data-drilldown-record-count={rootCount}
+      data-drilldown-signal-node-count={signalNodeCount}
+      data-drilldown-signal-payload-bytes={signalPayloadBytes}
+    >
       {header}
       {utility}
       <div className='overflow-x-auto'>

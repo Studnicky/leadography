@@ -76,7 +76,7 @@ export namespace TrafficJoinProjector {
       'eventName': typeof raw['eventName'] === 'string' ? raw['eventName'] : null,
       'fbclid': typeof raw['fbclid'] === 'string' ? raw['fbclid'] : null,
       'gclid': typeof raw['gclid'] === 'string' ? raw['gclid'] : null,
-      'h3Cell': null,
+      'geohashCell': null,
       'impressions': null,
       'iri': iri,
       'landingPageUrl': null,

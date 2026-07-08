@@ -50,6 +50,7 @@ import { SelectValue } from '../ui/SelectValue.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { AccordionSection } from './AccordionSection.js';
+import { ContextualHelp } from '../templates/disclosure/ContextualHelp.js';
 import { DurationField } from './DurationField.js';
 import { IngestLoadState } from './IngestLoadState.js';
 import { TuningConfig } from './TuningConfig.js';
@@ -167,6 +168,15 @@ type TuningFieldPropsType = {
   'field': SchemaIntrospect.FieldDescriptorType;
 };
 
+function _FieldLabel({ help, label }: { readonly 'help': string; readonly 'label': string }): React.JSX.Element {
+  return (
+    <span className='flex items-center gap-1'>
+      <span className='type-label'>{label}</span>
+      <ContextualHelp content={help} label={`Explain ${label}`} mode='field' />
+    </span>
+  );
+}
+
 function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsType): React.JSX.Element {
   const value = TuningConfig.read(config, field.path);
   const ctrl = field.control;
@@ -183,12 +193,12 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
 
   if (ctrl.type === 'boolean') {
     return (
-      <div className="flex items-center gap-2 py-0.5" title={help}>
-          <Checkbox
-            checked={value as boolean}
-            onCheckedChange={(checked) => { dispatch(TuningConfig.set(field.path, checked === true, configRef.current)); }}
-          />
-        <Label className="type-label">{field.label}</Label>
+      <div className="flex items-center gap-2 py-0.5">
+        <Checkbox
+          checked={value as boolean}
+          onCheckedChange={(checked) => { dispatch(TuningConfig.set(field.path, checked === true, configRef.current)); }}
+        />
+        <_FieldLabel help={help} label={field.label} />
       </div>
     );
   }
@@ -203,9 +213,9 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
       const minMinutes = ctrl.min !== undefined ? DurationField.toMinutes(ctrl.min) : 0;
       const maxMinutes = ctrl.max !== undefined ? DurationField.toMinutes(ctrl.max) : undefined;
       return (
-        <div className="space-y-0.5 py-0.5" title={help}>
+        <div className="space-y-0.5 py-0.5">
           <div className="flex items-center justify-between">
-            <span className="type-label">{field.label}</span>
+            <_FieldLabel help={help} label={field.label} />
             <span className="type-value">{Humanize.duration(localNumber)}</span>
           </div>
           <Input
@@ -223,9 +233,9 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
     }
 
     return (
-      <div className="space-y-0.5 py-0.5" title={help}>
+      <div className="space-y-0.5 py-0.5">
         <div className="flex items-center justify-between">
-          <span className="type-label">{field.label}</span>
+          <_FieldLabel help={help} label={field.label} />
           <span className="type-value">
             {localNumber.toFixed(step < 1 ? 2 : 0)}
           </span>
@@ -258,8 +268,8 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
 
   if (ctrl.type === 'enum') {
     return (
-      <div className="space-y-0.5 py-0.5" title={help}>
-        <Label className="type-label">{field.label}</Label>
+      <div className="space-y-0.5 py-0.5">
+        <_FieldLabel help={help} label={field.label} />
         <Select value={value as string} onValueChange={(v) => { dispatch(TuningConfig.set(field.path, v, configRef.current)); }}>
           <SelectTrigger size='sm' className='w-full type-label'>
             <SelectValue />
@@ -274,8 +284,8 @@ function _TuningField({ config, configRef, dispatch, field }: TuningFieldPropsTy
 
   // string
   return (
-    <div className="space-y-0.5 py-0.5" title={help}>
-      <Label className="type-label">{field.label}</Label>
+    <div className="space-y-0.5 py-0.5">
+      <_FieldLabel help={help} label={field.label} />
       <Input
         type='text'
         value={value as string}
@@ -370,8 +380,14 @@ function _TuningDualSlider({ config, dispatch, groupKey, maxField, minField, sec
         }}
       />
       <div className='flex items-center justify-between type-hint'>
-        <span title={minField.description}>{minField.label}</span>
-        <span title={maxField.description}>{maxField.label}</span>
+        <span className='flex items-center gap-1'>
+          <span>{minField.label}</span>
+          <ContextualHelp content={minField.description} label={`Explain ${minField.label}`} mode='field' />
+        </span>
+        <span className='flex items-center gap-1'>
+          <span>{maxField.label}</span>
+          <ContextualHelp content={maxField.description} label={`Explain ${maxField.label}`} mode='field' />
+        </span>
       </div>
     </div>
   );

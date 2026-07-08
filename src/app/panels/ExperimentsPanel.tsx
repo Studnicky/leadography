@@ -43,6 +43,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { Spinner } from '../ui/Spinner.js';
 import { ExperimentAnalysisVocab } from '../vocab/ExperimentAnalysisVocab.js';
 import { Humanize } from '../vocab/Humanize.js';
@@ -539,28 +540,31 @@ function _AnalysisSection({ analysis, drilldownConfig, drilldownScope, groupBy, 
                         if (col.key === 'pocketId' && typeof val === 'string') {
                           const pocket = pockets.get(val);
                           return (
-                            <td key={col.key} className={`type-value py-1 pr-3 min-w-0 break-words ${col.widthClass}`} title={val}>
-                              <Button
-                                type='button'
-                                variant='link'
-                                className='h-auto p-0 type-value hover:!text-[var(--primary)]'
-                                onClick={() => {
-                                  dispatch({ 'pocketId': val, 'queryId': `exp-pocket-${Date.now()}`, 'type': 'SELECT_POCKET' });
-                                  ProjectionDrilldown.runPocket({
-                                    'config': drilldownConfig,
-                                    'dispatch': dispatch,
-                                    'groupBy': groupBy,
-                                    'pocketId': val,
-                                    'projection': { 'field': 'pocketId', 'panel': 'experiments', 'values': [val] },
-                                    'queryIdPrefix': 'exp-pocket'
-                                  });
-                                  if (pocket !== undefined) {
-                                    dispatch({ 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 });
-                                  }
-                                }}
-                              >
-                                {pocket !== undefined ? PocketLabel.format(pocket) : val}
-                              </Button>
+                            <td key={col.key} className={`type-value py-1 pr-3 min-w-0 break-words ${col.widthClass}`}>
+                              <HelpTooltip content={val}>
+                                <Button
+                                  type='button'
+                                  variant='link'
+                                  aria-label={val}
+                                  className='h-auto p-0 type-value hover:!text-[var(--primary)]'
+                                  onClick={() => {
+                                    dispatch({ 'pocketId': val, 'queryId': `exp-pocket-${Date.now()}`, 'type': 'SELECT_POCKET' });
+                                    ProjectionDrilldown.runPocket({
+                                      'config': drilldownConfig,
+                                      'dispatch': dispatch,
+                                      'groupBy': groupBy,
+                                      'pocketId': val,
+                                      'projection': { 'field': 'pocketId', 'panel': 'experiments', 'values': [val] },
+                                      'queryIdPrefix': 'exp-pocket'
+                                    });
+                                    if (pocket !== undefined) {
+                                      dispatch({ 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 });
+                                    }
+                                  }}
+                                >
+                                  {pocket !== undefined ? PocketLabel.format(pocket) : val}
+                                </Button>
+                              </HelpTooltip>
                             </td>
                           );
                         }

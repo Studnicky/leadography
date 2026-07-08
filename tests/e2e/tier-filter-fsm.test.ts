@@ -49,7 +49,7 @@ function pocket(
     'daypart': null,
     'device': null,
     'geoType': 'provided',
-    'h3Cell': 'h3-1',
+    'geohashCell': 'h3-1',
     'lat': 40,
     'lng': -100,
     'offer': null,

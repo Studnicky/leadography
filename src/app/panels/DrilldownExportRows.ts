@@ -47,6 +47,17 @@ export class DrilldownExportRows {
       'margin': DrilldownMetrics.margin(node.counters),
       'records': node.recordCount,
       'share': rootCount > 0 ? node.recordCount / rootCount : null,
+      'signalCadence': node.signals?.signals?.cadence ?? null,
+      'signalConfidence': node.signals?.confidence ?? null,
+      'signalContamination': node.signals?.signals?.contamination ?? null,
+      'signalDelayedValue': node.signals?.signals?.delayedValue ?? null,
+      'signalMonetization': node.signals?.signals?.monetization ?? null,
+      'signalPlatformTruth': node.signals?.signals?.platformTruth ?? null,
+      'signalSampleSize': node.signals?.sampleSize ?? node.recordCount,
+      'signalScore': node.signals?.trafficQuality ?? null,
+      'signalSuppression': node.signals?.signals?.suppression ?? null,
+      'signalTier': node.signals?.tier ?? null,
+      'signalValidity': node.signals?.signals?.validity ?? null,
       'spend': node.counters.spend
     };
   }

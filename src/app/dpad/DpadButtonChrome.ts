@@ -1,7 +1,7 @@
 import type React from 'react';
 
 export class DpadButtonChrome {
-  static readonly className = 'h-auto w-auto p-0 hover:bg-transparent';
+  static readonly className = 'h-auto w-auto p-0 has-[>svg]:px-0 hover:bg-transparent';
 
   static readonly style: React.CSSProperties = {
     'alignItems': 'center',
@@ -12,7 +12,9 @@ export class DpadButtonChrome {
     'cursor': 'pointer',
     'display': 'flex',
     'fontSize': '14px',
+    'height': '32px',
     'justifyContent': 'center',
-    'lineHeight': 1
+    'lineHeight': 1,
+    'width': '32px'
   };
 }

@@ -10,6 +10,7 @@ import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { DualSlider } from '../ui/DualSlider.js';
+import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
 import { CanonicalDate } from '../../time/CanonicalDate.js';
 
@@ -166,17 +167,18 @@ export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'
         onValueCommit={commitRange}
       />
       <span className='type-value min-w-[76px] shrink-0'>{DateWindowLabel.format(currentValue[1])}</span>
-      <Button
-        type='button'
-        variant='ghost'
-        size='sm'
-        className='h-7 w-7 p-0'
-        onClick={resetRange}
-        aria-label='Reset date range'
-        title='Reset date range'
-      >
-        <RotateCcwIcon className='h-3.5 w-3.5' />
-      </Button>
+      <HelpTooltip content='Reset date range'>
+        <Button
+          type='button'
+          variant='ghost'
+          size='sm'
+          className='h-7 w-7 p-0'
+          onClick={resetRange}
+          aria-label='Reset date range'
+        >
+          <RotateCcwIcon className='h-3.5 w-3.5' />
+        </Button>
+      </HelpTooltip>
     </MapOverlayControl>
   );
 }

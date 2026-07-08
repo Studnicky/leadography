@@ -4,8 +4,8 @@ This document shows how the pieces fit together: the end-to-end flow, the concre
 modules behind each stage, and the boundary between what ships for the contest and
 what the architecture leaves open for later. It is the synthesis of
 [PRD.md](./PRD.md) (what), [TRD.md](./TRD.md) (reuse audit), and
-[INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md) (ingest model). Every named module
-has been read in the workspace; this is the assembly, not a wish list.
+[TODO.md](./TODO.md) (open work). Every named module has been read in the
+workspace; this is the assembly, not a wish list.
 
 ## 1. Stance & flow
 
@@ -109,8 +109,8 @@ surface (`src/entities/SpendEntity.ts`, etc.).
 The greenfield ad record kinds (`spend_fact`, `click_fact`, `lead_fact`,
 `postback_fact`, `quality_fact`) — realized as the `SpendEntity` … `QualityEntity`
 schemas — do not exist as a set anywhere in the workspace and are authored natively
-in Leadography (`src/entities`, `src/domain`); the field lists are in
-[INGESTION-RESEARCH.md](./INGESTION-RESEARCH.md).
+in Leadography (`src/entities`, `src/domain`); the retained technical contract is
+in [TRD.md](./TRD.md).
 
 ## 5. Feature extraction — geo & dimensions
 
@@ -127,9 +127,9 @@ in Leadography (`src/entities`, `src/domain`); the field lists are in
   resolved IANA zone via `Intl.DateTimeFormat`.
 - **Spatial/temporal bucketing** lifts the pure internals from
   `quadrascope/packages/dimensions` — `Geohash.encode(lat, lon, precision)` for
-  coarse regional heat keys and `H3.encode(lat, lon, resolution)` for hexagonal
-  pocket keys (future: will feed deck.gl's `H3HexagonLayer`), plus the
-  ISO→`YYYY-MM-DD` and hour-bin patterns for the time axis.
+  coarse regional heat keys and pocket keys, plus the ISO→`YYYY-MM-DD` and
+  hour-bin patterns for the time axis. H3 remains a production geo-indexing
+  option, not the current map renderer contract.
 
 ## 6. Join, identity & storage — TieredGraphStore
 
@@ -249,8 +249,8 @@ search · MapLibre/deck.gl 2D map + deck.gl `_GlobeView` globe + panels · sampl
   same adapter interface, so it is a config swap.
 - Native vec0 KNN at scale — `SqliteVecStore` (`wa-sqlite`) ships as a headless/Node
   option (`vectorStore: 'sqlite'`); the in-browser in-memory semantic index is the
-  core (see [GRAPH-STORE](./GRAPH-STORE.md) §8a, [INGEST-PIPELINE](./INGEST-PIPELINE.md)
-  §8b). Native `vec0` KNN replaces the JS cosine scan for production scale.
+  core. Native `vec0` KNN replaces the JS cosine scan for production scale, with
+  implementation detail tracked in [TODO.md](./TODO.md).
 - Server-backed ingestion and performance — connector credentials, durable DAG queues,
   object storage, columnar history, materialized pocket cubes, precomputed map tiles,
   streaming deltas, and query caches. The browser-first contest build proves the loop;
@@ -265,27 +265,27 @@ requires reworking the core.
 
 ## 10. Canonical memory model
 
-The current app state already treats the graph explorer as a pointer-only view:
-graph payloads no longer live in the FSM, graph loading state is transient in the
-component tree, and the extra serialized graph/vector caches have been removed.
-The remaining memory boundary is the worker’s detached snapshot handoff.
+The app state treats the graph explorer as a pointer-only view: graph payloads
+never live in the FSM, graph loading state is transient in the component tree,
+and no extra serialized graph/vector caches sit in UI state.
 
-Target storage contract:
+`src/graph/GraphReadSession.ts` and `src/semantic/VectorReadSession.ts`
+provide version-pinned, read-only views over the graph and vector stores —
+an immutable `ReadSessionVersionType` marker, `.release()`, `.isCurrentFor()`,
+and a detached accessor captured once at `pin()` (unit tested in
+`tests/e2e/read-session-lifecycle.test.ts`).
 
-- Live graph/vector stores remain the canonical owners of payload data.
-- UI state keeps only logical pointers, selection keys, and phase metadata.
-- Worker publish/persist flows acquire a version-pinned read session or
-  immutable-page handle instead of cloning a detached store.
-- Serialization reads from that pinned view and releases it immediately after
-  commit.
-- Long-lived memoized serialized payloads are not reintroduced.
-
-Implementation sequence:
-
-1. Add version-pinned read-session APIs to graph and semantic stores.
-2. Switch worker publishers to consume read sessions instead of detached clones.
-3. Remove detached snapshot caches once the new contract is stable.
-4. Validate graph streaming, remount rehydration, and persistence replay.
+Remaining memory boundary: the worker's `AppendOnlyGraphPublisher` and
+`AppendOnlyVectorPublisher` still manage their own private clone-and-chain
+fields (`#commitSnapshot`, `#nextDetachedSnapshotPromise`,
+`#ownsDetachedSnapshot`) rather than consuming the read-session types above,
+and `activeGraphRuntimeState.detachedGraphStoreCache`/
+`activeSemanticRuntimeState.detachedSemanticSnapshotCache` still hold the
+detached clones those publishers hand off across the append→persist→sync
+path. Routing the publishers through `GraphReadSession`/`VectorReadSession`
+and removing those caches is a delicate rewrite of the exact code the
+F-PERF/aggregate-delta correctness tests exercise — scoped as a dedicated
+follow-up rather than rushed alongside unrelated work.
 
 Release-prep checks for this area:
 

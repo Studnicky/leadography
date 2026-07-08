@@ -41,9 +41,30 @@ const uiFiles = [
   'switch.tsx',
   'textarea.tsx'
 ];
+const appFilesWithoutNativeTitle = [
+  'map/MapStatRail.tsx',
+  'panels/AnomalyPanel.tsx',
+  'panels/AskPanel.tsx',
+  'panels/DataGapPanel.tsx',
+  'panels/DateRangeScrubber.tsx',
+  'panels/DemoDataPanel.tsx',
+  'panels/DrilldownPanel.tsx',
+  'panels/EvidenceView.tsx',
+  'panels/ExperimentsPanel.tsx',
+  'panels/MyrmPanel.tsx',
+  'panels/PocketsPanel.tsx',
+  'panels/SchemaMappingPanel.tsx',
+  'panels/TimelinePanel.tsx',
+  'panels/TuningPanel.tsx'
+];
 
 function readUiFile(fileName: string): string {
   const result = readFileSync(new URL(`../../src/app/ui/${fileName}`, import.meta.url), 'utf8');
+  return result;
+}
+
+function readAppFile(fileName: string): string {
+  const result = readFileSync(new URL(`../../src/app/${fileName}`, import.meta.url), 'utf8');
   return result;
 }
 
@@ -83,5 +104,12 @@ test('owned primitive files avoid native title-only help and mixed local .js imp
     const source = readUiFile(fileName);
     assert.equal(source.includes('title='), false, `${fileName} should not use native title help`);
     assert.equal(source.includes("from './") && source.includes(".js'"), false, `${fileName} should use UI-local extensionless imports`);
+  }
+});
+
+test('curated app surfaces avoid native title-only help after the accessibility sweep', () => {
+  for (const fileName of appFilesWithoutNativeTitle) {
+    const source = readAppFile(fileName);
+    assert.equal(/<[a-z][^>]*\btitle=/.test(source), false, `${fileName} should not use native title help`);
   }
 });

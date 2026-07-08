@@ -4,11 +4,12 @@
  * @module
  */
 
-type ReadoutTabValueType = 'anomalies' | 'data-gaps' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';
+type ReadoutTabValueType = 'anomalies' | 'data-gaps' | 'drilldown' | 'enrichments' | 'pockets' | 'rejects' | 'tuning';
 
 export class ReadoutTab {
   static readonly ORDERED: readonly { 'label': string; 'value': ReadoutTabValueType }[] = [
     { 'label': 'Pockets', 'value': 'pockets' },
+    { 'label': 'Drilldown', 'value': 'drilldown' },
     { 'label': 'Enrichments', 'value': 'enrichments' },
     { 'label': 'Rejects', 'value': 'rejects' },
     { 'label': 'Data Gaps', 'value': 'data-gaps' },

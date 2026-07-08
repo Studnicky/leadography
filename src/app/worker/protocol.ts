@@ -50,6 +50,7 @@
  */
 
 import type { Anomaly } from '../../alerts/Anomaly.js';
+import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { GroupNodeValueType, PropertyInfoType } from '../../drilldown/types/index.js';
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
@@ -145,7 +146,7 @@ export namespace Protocol {
     'daypart': null | string;
     'device': null | string;
     'geoType': GeoType;
-    'h3Cell': string;
+    'geohashCell': string;
     'lat': number;
     'lng': number;
     'offer': null | string;
@@ -175,6 +176,11 @@ export namespace Protocol {
   /** Per-upload ingest progress snapshot emitted by the worker. */
   export type IngestProgressType = {
     'acceptedCount': number;
+    /** Retry/degrade telemetry for the ingest pipeline's LLM fallback path. */
+    'llm'?: {
+      'degradedCount': number;
+      'retryCount': number;
+    };
     'rejectCount': number;
     'rowsProcessed': number;
     'throughputRps': number;
@@ -265,7 +271,16 @@ export namespace Protocol {
     'recordCount': number;
     /** Type-aware group value; use drilldown typeguards to narrow and format. */
     'richValue'?: GroupNodeValueType | null;
+    'signals'?: DrilldownSignalMetricsType | null;
     'value': null | string;
+  };
+
+  export type DrilldownSignalMetricsType = {
+    'confidence': number | null;
+    'sampleSize': number;
+    'signals': GeoSegmentMetrics.SignalsBreakdownType | null;
+    'tier': LeadTierType | null;
+    'trafficQuality': number | null;
   };
 
   export type DrilldownProjectionScopeType = {
