@@ -4,6 +4,14 @@
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.1.11] - 2026-07-08
+
+### Added
+
 - `GraphReadSession` and `VectorReadSession` — version-pinned, read-only views over the graph and vector stores.
 
 ### Changed
@@ -189,4 +197,5 @@
 - Map `FLY_TO` gated on `mapReady` to prevent camera changes before style load
 - No-geo pockets excluded from map plot instead of rendering a sentinel pin
 
+[1.1.11]: https://github.com/Studnicky/leadography/compare/v1.1.10...v1.1.11
 [1.0.0]: v1.0.0
