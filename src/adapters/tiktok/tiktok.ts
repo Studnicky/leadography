@@ -18,10 +18,34 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 export namespace Tiktok {
 
   const field = CanonicalFieldParser.scalarNormalizers;
+
+  const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+    { 'header': 'Ad group ID', 'key': 'adsetId' },
+    { 'header': 'Ad group name', 'key': 'adsetName' },
+    { 'header': 'Ad ID', 'key': 'adId' },
+    { 'header': 'Ad name', 'key': 'adName' },
+    { 'header': 'Campaign ID', 'key': 'campaignId' },
+    { 'header': 'Campaign name', 'key': 'campaignName' },
+    { 'header': 'City', 'key': 'city' },
+    { 'header': 'Clicks', 'key': 'clicks' },
+    { 'header': 'Conversions', 'key': 'reportedConversions' },
+    { 'header': 'Cost', 'key': 'spend' },
+    { 'header': 'Cost per conversion' },
+    { 'header': 'Country', 'key': 'country' },
+    { 'header': 'CPM' },
+    { 'header': 'CTR (%)' },
+    { 'header': 'Date', 'key': 'occurredAt', 'transform': (raw) => String(raw ?? '').substring(0, 10) },
+    { 'header': 'Device', 'key': 'device' },
+    { 'header': 'Impressions', 'key': 'impressions' },
+    { 'header': 'Placement type', 'key': 'placement' },
+    { 'header': 'Region', 'key': 'region' }
+  ];
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['Ad group ID', LeadographyIris.adsetIdPred],
@@ -57,6 +81,7 @@ export namespace Tiktok {
         'ok': true,
         'recordType': 'spend_fact',
         'value': {
+          ...DecodeDefaults.SPEND_RECORD_NULL_DEFAULTS,
           'accountId': null,
           'adId': field.nullableString(row['Ad ID']),
           'adName': field.nullableString(row['Ad name']),
@@ -65,39 +90,20 @@ export namespace Tiktok {
           'campaignId': field.nullableString(row['Campaign ID']),
           'campaignName': field.nullableString(row['Campaign name']),
           'city': field.nullableString(row['City']),
-          'clickId': null,
           'clicks': field.number(row['Clicks']),
           'country': field.nullableString(row['Country']),
           'currency': null,
           'device': field.nullableString(row['Device']),
-          'fbclid': null,
-          'gclid': null,
           'impressions': field.number(row['Impressions']),
-          'landingPageUrl': null,
-          'latitude': null,
-          'leadId': null,
-          'localHour': null,
-          'localWeekday': null,
-          'longitude': null,
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'placement': field.nullableString(row['Placement type']),
           'platform': 'tiktok',
-          'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
           'region': field.nullableString(row['Region']),
           'reportedConversions': field.number(row['Conversions']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
-          'sourceSystem': null,
-          'spend': spend,
-          'subid': null,
-          'timezone': null,
-          'transactionId': null,
-          'ttclid': null
+          'spend': spend
         }
       };
     },
@@ -105,30 +111,7 @@ export namespace Tiktok {
       'required': ['Cost per conversion', 'CPM', 'CTR (%)'],
       'type': 'object'
     },
-    'encode': (input) => {
-      const record = input.record;
-      return {
-        'Ad group ID': String(record['adsetId'] ?? ''),
-        'Ad group name': String(record['adsetName'] ?? ''),
-        'Ad ID': String(record['adId'] ?? ''),
-        'Ad name': String(record['adName'] ?? ''),
-        'Campaign ID': String(record['campaignId'] ?? ''),
-        'Campaign name': String(record['campaignName'] ?? ''),
-        'City': String(record['city'] ?? ''),
-        'Clicks': String(record['clicks'] ?? ''),
-        'Conversions': String(record['reportedConversions'] ?? ''),
-        'Cost': String(record['spend'] ?? ''),
-        'Cost per conversion': '',
-        'Country': String(record['country'] ?? ''),
-        'CPM': '',
-        'CTR (%)': '',
-        'Date': String(record['occurredAt'] ?? '').substring(0, 10),
-        'Device': String(record['device'] ?? ''),
-        'Impressions': String(record['impressions'] ?? ''),
-        'Placement type': String(record['placement'] ?? ''),
-        'Region': String(record['region'] ?? '')
-      };
-    },
+    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
     'fieldMap': FIELD_MAP,
     'id': 'tiktok',
     'recordTypes': ['spend_fact']

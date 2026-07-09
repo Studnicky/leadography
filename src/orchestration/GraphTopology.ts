@@ -26,8 +26,8 @@ export type DiscoveredEdgeType = {
 };
 
 const OFFER_DIMENSION_CLASS = 'urn:leadography:dimension:offer' as const;
-const OWL_SAME_AS = `${LeadographyIris.OWL}sameAs` as const;
-const PROV_WAS_DERIVED_FROM = LeadographyIris.provWasDerivedFrom;
+export const OWL_SAME_AS = `${LeadographyIris.OWL}sameAs` as const;
+export const PROV_WAS_DERIVED_FROM = LeadographyIris.provWasDerivedFrom;
 
 const DIMENSION_HUBS: readonly HubSpecType[] = [
   {

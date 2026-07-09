@@ -30,6 +30,7 @@ import type { Protocol } from '../worker/protocol.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
 import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
+import { ReasonCategory } from '../lib/ReasonCategory.js';
 import { tableView } from '../react/tableView.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -86,7 +87,7 @@ const DEFAULT_TABLE_VIEW: TableViewStateType = {
 const columnHelper = createColumnHelper<Protocol.RejectedRowType>();
 
 const REJECT_COLUMNS = [
-  columnHelper.accessor(row => { const result = reasonCategory(row.reason); return result; }, {
+  columnHelper.accessor(row => { const result = ReasonCategory.of(row.reason, '…'); return result; }, {
     'filterFn': 'equalsString',
     'id': 'reasonCategory'
   }),
@@ -101,23 +102,6 @@ const REJECT_COLUMNS = [
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-/**
- * Extract a short category label from a reason string.
- * Reasons take the form "category: detail …" — the category is taken as
- * everything before the first colon when the colon falls within 60 chars.
- * Long reasons without a colon are truncated at 60 chars.
- */
-function reasonCategory(reason: string): string {
-  const colonIdx = reason.indexOf(':');
-  if (colonIdx > 0 && colonIdx < 60) {
-    return reason.slice(0, colonIdx).trim();
-  }
-  if (reason.length > 60) {
-    return `${reason.slice(0, 57).trimEnd()}…`;
-  }
-  return reason;
-}
-
 type ReasonGroupType = {
   'count': number;
   'label': string;
@@ -126,7 +110,7 @@ type ReasonGroupType = {
 function groupByReason(rows: readonly Protocol.RejectedRowType[]): ReasonGroupType[] {
   const counts = new Map<string, number>();
   for (const row of rows) {
-    const label = reasonCategory(row.reason);
+    const label = ReasonCategory.of(row.reason, '…');
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return Array.from(counts.entries())
@@ -303,7 +287,7 @@ export function RejectPanel(): React.JSX.Element {
 
   const projectionFiltered = useMemo(() => {
     const result = ProjectionDrilldown.applyProjection(sharedFiltered, drilldownScope, 'rejects', {
-      'reason': (row) => { const result = reasonCategory(row.reason);
+      'reason': (row) => { const result = ReasonCategory.of(row.reason, '…');
         return result; }
     });
     return result;
@@ -350,7 +334,7 @@ export function RejectPanel(): React.JSX.Element {
       });
       return;
     }
-    const selectedRows = sharedFiltered.filter((row) => { return reasonCategory(row.reason) === label; });
+    const selectedRows = sharedFiltered.filter((row) => { return ReasonCategory.of(row.reason, '…') === label; });
     const projection: Protocol.DrilldownProjectionScopeType = { 'field': 'reason', 'panel': 'rejects', 'values': [label] };
     if (ProjectionDrilldown.pocketIdsFromRows(selectedRows, PocketIdOf.reject).length > 0) {
       ProjectionDrilldown.runPocketSet({

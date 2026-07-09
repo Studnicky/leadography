@@ -24,12 +24,10 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { DataFactory } from 'n3';
 
 import type { Protocol } from '../../src/app/worker/protocol.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { RdfTripleType } from '../../src/graph/types/RdfTripleType.js';
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 
@@ -44,6 +42,7 @@ import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { LeadographyIris } from '../../src/ontology/LeadographyIris.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 import { LeadographyRegistry } from '../../src/ontology/LeadographyRegistry.js';
 import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
 
@@ -107,15 +106,7 @@ function graphQueryHandle(
 
 const reifiedFixture: Promise<ReifiedFixtureType> = (async () => {
   const bundle = await Generators.generateBundle({ 'options': { 'count': 500, 'seed': 1337 } });
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId':     `${exp.platform}-test`,
-    'fileName':   exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType':   exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes':  exp.bytes.byteLength,
-    'source':     new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-test`);
 
   const services = Services.build();
   const { graphStore, sampleRecords } = await runIngest({

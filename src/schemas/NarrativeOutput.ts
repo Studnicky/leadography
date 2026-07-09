@@ -9,13 +9,9 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from './FromSchema.js';
 
-// ── Module-level AJV instance (one compile per module) ───────────────────────
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from './ValidatorFactory.js';
 
 // ── Namespace ────────────────────────────────────────────────────────────────
 
@@ -63,6 +59,6 @@ export namespace NarrativeOutput {
   export type Type = FromSchema<typeof Schema>;
 
   /** Type-guard — returns true when `value` is a valid `NarrativeOutput.Type`. */
-  export const validate = _ajv.compile<Type>(Schema);
+  export const validate = compileValidator<Type>(Schema);
 
 }

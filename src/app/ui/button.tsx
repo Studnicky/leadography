@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
 import { cn } from '../lib/cn';
+import { shrinkableTextChildren } from '../lib/ShrinkableTextChildren';
 import { ControlDensity } from './ControlDensity';
 
 const buttonVariants = cva(
@@ -37,15 +38,6 @@ const buttonVariants = cva(
     }
   }
 );
-
-function shrinkableTextChildren(children: React.ReactNode): React.ReactNode {
-  return React.Children.map(children, (child) => {
-    if (typeof child === 'string' || typeof child === 'number') {
-      return <span className='min-w-0 truncate'>{child}</span>;
-    }
-    return child;
-  });
-}
 
 const Button = React.forwardRef<
   HTMLButtonElement,

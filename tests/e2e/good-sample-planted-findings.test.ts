@@ -15,9 +15,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
-
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { Options } from '../../src/generators/internal/Options.js';
@@ -27,6 +24,7 @@ import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { GenConfigEntity } from '../../src/schemas/config/GenConfigEntity.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 test('good-sample: surfaces all three planted findings through the real generation path', async () => {
   const gc = GenConfigEntity.GOOD_SAMPLE;
@@ -61,15 +59,7 @@ test('good-sample: surfaces all three planted findings through the real generati
     });
   }));
 
-  const sources: SourcePayload.Type[] = exports_.map((exp) => ({
-    'fileId': `${exp.platform}-good-sample`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(exports_, (exp) => `${exp.platform}-good-sample`);
 
   const services = Services.build();
   const { graphStore, sampleRecords } = await runIngest({

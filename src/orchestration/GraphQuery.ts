@@ -52,48 +52,8 @@ import type { GraphStoreAdapterInterface } from '../graph/types/GraphStoreAdapte
 
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { GraphNodeCodec } from './GraphNodeCodec.js';
-import { GraphTopology } from './GraphTopology.js';
+import { GraphTopology, OWL_SAME_AS, PROV_WAS_DERIVED_FROM } from './GraphTopology.js';
 import type { DiscoveredEdgeType, GraphRecordFilterType, HubSpecType } from './GraphTopology.js';
-
-// ── IRI constants ─────────────────────────────────────────────────────────────
-
-const OWL_SAME_AS           = `${LeadographyIris.OWL}sameAs` as const;
-const PROV_WAS_DERIVED_FROM = LeadographyIris.provWasDerivedFrom;
-
-/** Dimension class IRI for the synthesized offer hub. */
-const OFFER_DIMENSION_CLASS = 'urn:leadography:dimension:offer' as const;
-
-const DIMENSION_HUBS: readonly HubSpecType[] = [
-  {
-    'classIri':       LeadographyIris.CampaignClass,
-    'iriPrefix':      `${LeadographyIris.CampaignClass}:`,
-    'predicate':      LeadographyIris.campaignIdPred,
-    'predicateLabel': 'campaign',
-    'recordType':     'campaign_fact'
-  },
-  {
-    'classIri':       OFFER_DIMENSION_CLASS,
-    'iriPrefix':      `${OFFER_DIMENSION_CLASS}:`,
-    'predicate':      LeadographyIris.offerIdPred,
-    'predicateLabel': 'offer'
-  }
-];
-
-const DIMENSION_HUB_BY_PREDICATE: ReadonlyMap<string, HubSpecType> = new Map(
-  DIMENSION_HUBS.map((spec) => {return [spec.predicate, spec];})
-);
-
-// ── Identity join-key predicate set (low-fan-out → DIRECT record↔record) ───────
-
-const IDENTITY_KEY_PREDICATES: ReadonlySet<string> = new Set([
-  LeadographyIris.clickIdPred,
-  LeadographyIris.fbclidPred,
-  LeadographyIris.gclidPred,
-  LeadographyIris.leadIdPred,
-  LeadographyIris.msclkidPred,
-  LeadographyIris.transactionIdPred,
-  LeadographyIris.ttclidPred
-]);
 
 // ── recordType → ontology class IRI dispatch map ──────────────────────────────
 
@@ -475,7 +435,7 @@ export class GraphQuery {
     for (const triple of srcTriples) {
       const predIri = triple.predicate.value;
 
-      const hubSpec = DIMENSION_HUB_BY_PREDICATE.get(predIri);
+      const hubSpec = GraphTopology.dimensionHubByPredicate().get(predIri);
       if (hubSpec !== undefined) {
         if (!GraphTopology.predicateAllowed(predIri, edgeFilter)) { continue; }
         const hubIri = `${hubSpec.iriPrefix}${triple.object.value}`;
@@ -483,7 +443,7 @@ export class GraphQuery {
         continue;
       }
 
-      if (IDENTITY_KEY_PREDICATES.has(predIri)) {
+      if (GraphTopology.identityKeyPredicates().has(predIri)) {
         if (!GraphTopology.predicateAllowed(predIri, edgeFilter)) { continue; }
         const key = `${predIri}|${triple.object.value}`;
         if (!identitySearches.has(key)) {

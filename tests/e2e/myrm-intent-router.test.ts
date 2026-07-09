@@ -31,29 +31,7 @@ import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { NoopLlmClient } from '../../src/llm/NoopLlmClient.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
-
-function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
-  return {
-    'campaignIds': [],
-    'count': 10,
-    'country': 'US',
-    'daypart': null,
-    'device': 'mobile',
-    'geoType': 'derived',
-    'geohashCell': '8928308280fffff',
-    'lat': 32.7767,
-    'lng': -96.797,
-    'offer': null,
-    'page': null,
-    'pocketId': 'geo:us:tx:dallas',
-    'sampleIris': [],
-    'score': 0.5,
-    'source': 'google',
-    'sourceRows': [],
-    'tier': 'watchlist',
-    ...overrides
-  };
-}
+import { makePocket } from './fixtures/pockets.js';
 
 const POCKETS: readonly Protocol.GeoSegmentMetricsType[] = [
   makePocket({

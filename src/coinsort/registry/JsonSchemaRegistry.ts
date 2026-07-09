@@ -18,6 +18,7 @@ import type { JsonSchemaRegistryConfigType } from '../types/JsonSchemaRegistryCo
 import type { SchemaCategoryType } from '../types/SchemaCategoryType.js';
 
 import { schemaCategories } from '../constants/schemaCategories.js';
+import { isNonEmptyId } from '../utils/isNonEmptyId.js';
 
 /**
  * In-memory JSON Schema registry with programmatic registration.
@@ -81,7 +82,7 @@ export class JsonSchemaRegistry implements JsonSchemaRegistryInterface {
 
     const schemaId = schema.$id;
 
-    if (typeof schemaId === 'string' && schemaId !== '') {
+    if (isNonEmptyId(schemaId)) {
       this.schemasById.set(schemaId, schema);
     }
   }
@@ -166,43 +167,20 @@ export class JsonSchemaRegistry implements JsonSchemaRegistryInterface {
    */
   public listCachedSchemas(opts?: ListCachedSchemasOptsType): string[] {
     const { category, version } = opts ?? {};
+
+    if (version !== undefined) {
+      return this.listSchemas(version, category);
+    }
+
     const names: string[] = [];
 
-    if (version === undefined) {
-      for (const versionMap of this.schemas.values()) {
-        for (const [cat, categoryMap] of versionMap.entries()) {
-          if (category === undefined || cat === category) {
-            for (const name of categoryMap.keys()) {
-              names.push(name);
-            }
+    for (const versionMap of this.schemas.values()) {
+      for (const [cat, categoryMap] of versionMap.entries()) {
+        if (category === undefined || cat === category) {
+          for (const name of categoryMap.keys()) {
+            names.push(name);
           }
         }
-      }
-
-      return names;
-    }
-
-    const versionMap = this.schemas.get(version);
-
-    if (versionMap === undefined) {
-      return names;
-    }
-
-    if (category !== undefined) {
-      const categoryMap = versionMap.get(category);
-
-      if (categoryMap !== undefined) {
-        for (const name of categoryMap.keys()) {
-          names.push(name);
-        }
-      }
-
-      return names;
-    }
-
-    for (const categoryMap of versionMap.values()) {
-      for (const name of categoryMap.keys()) {
-        names.push(name);
       }
     }
 

@@ -8,20 +8,13 @@ import type {
 } from '../../types/index.ts';
 
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
+import { makeColorSpaceGuard } from './makeColorSpaceGuard.ts';
 
 type OklchInput = OklchInterfaceType & {
   'a'?: number;
 };
 
-function isOklchInput(v: unknown): v is OklchInput {
-  if (typeof v !== 'object' || v === null) {return false;}
-  const o = v as Record<string, unknown>;
-  return typeof o['l'] === 'number'
-    && typeof o['c'] === 'number'
-    && typeof o['h'] === 'number'
-    && typeof o['r'] !== 'number'
-    && typeof o['s'] !== 'number';
-}
+const isOklchInput = makeColorSpaceGuard<OklchInput>(['l', 'c', 'h'], ['r', 's']);
 
 /**
  * Attempts to parse a single color record, returning `null` on failure.

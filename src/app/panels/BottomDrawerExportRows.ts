@@ -6,6 +6,7 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
+import { ReasonCategory } from '../lib/ReasonCategory.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { DataRequestPacketBuilder } from '../ops/DataRequestPacketBuilder.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
@@ -68,17 +69,6 @@ const DATA_GAP_PROJECTION_ACCESSORS = {
 function rawStringField(raw: Record<string, unknown>, key: string): string | null {
   const value = raw[key];
   return typeof value === 'string' && value !== '' ? value : null;
-}
-
-function reasonCategory(reason: string): string {
-  const colonIdx = reason.indexOf(':');
-  if (colonIdx > 0 && colonIdx < 60) {
-    return reason.slice(0, colonIdx).trim();
-  }
-  if (reason.length > 60) {
-    return `${reason.slice(0, 57).trimEnd()}...`;
-  }
-  return reason;
 }
 
 function isLeadTier(value: string): value is Protocol.LeadTierType {
@@ -247,7 +237,7 @@ function scopedRejects(state: AppStateType, context: BottomDrawerExportContextTy
     return rawStringField(row.raw, 'pocketId');
   });
   const projected = ProjectionDrilldown.applyProjection(filtered, state.drilldownScope, 'rejects', {
-    'reason': (row) => { return reasonCategory(row.reason); }
+    'reason': (row) => { return ReasonCategory.of(row.reason); }
   });
   const result = windowedRows(projected, context, (row) => { return pocketFromId(state, rawStringField(row.raw, 'pocketId')); });
   return result;

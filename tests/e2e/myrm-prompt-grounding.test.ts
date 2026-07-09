@@ -35,6 +35,7 @@ import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { MyrmCapabilities } from '../../src/myrm/MyrmCapabilities.js';
 import { MyrmSkillIndex } from '../../src/myrm/MyrmSkillIndex.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
+import { makeMyrmState } from './fixtures/myrmState.js';
 
 const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
 
@@ -43,16 +44,9 @@ function makeState(overrides?: {
   'pendingSourceConfirm'?: Map<string, SourceDetectionType>;
   'question'?: string;
 }): MyrmState {
-  return MyrmState.create({
-    'anomalies': [],
-    'config': ConfigEntity.CONFIG_DEFAULTS,
-    'conversation': [],
-    'drilldownConfig': DrillDownConfig.DEFAULT,
-    'drilldownScope': DrilldownScope.all(),
-    'groupBy': [],
+  return makeMyrmState({
     'pendingSchemaMapping': overrides?.pendingSchemaMapping ?? new Map(),
     'pendingSourceConfirm': overrides?.pendingSourceConfirm ?? new Map(),
-    'pockets': [],
     'question': overrides?.question ?? 'test'
   });
 }
@@ -273,20 +267,12 @@ describe('MyrmState.create is defensive against a caller omitting required InitT
 
 describe('MyrmState / MyrmAgent maxSteps is configurable', () => {
   it('MyrmState.create defaults maxSteps to 6 when omitted', () => {
-    const state = MyrmState.create({
-      'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [],
-      'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': DrilldownScope.all(), 'groupBy': [],
-      'pendingSchemaMapping': new Map(), 'pendingSourceConfirm': new Map(), 'pockets': [], 'question': 'x'
-    });
+    const state = makeMyrmState({ 'question': 'x' });
     assert.equal(state.maxSteps, 6);
   });
 
   it('MyrmState.create honors an explicit maxSteps override', () => {
-    const state = MyrmState.create({
-      'anomalies': [], 'config': ConfigEntity.CONFIG_DEFAULTS, 'conversation': [],
-      'drilldownConfig': DrillDownConfig.DEFAULT, 'drilldownScope': DrilldownScope.all(), 'groupBy': [], 'maxSteps': 2,
-      'pendingSchemaMapping': new Map(), 'pendingSourceConfirm': new Map(), 'pockets': [], 'question': 'x'
-    });
+    const state = makeMyrmState({ 'maxSteps': 2, 'question': 'x' });
     assert.equal(state.maxSteps, 2);
   });
 

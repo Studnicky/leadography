@@ -19,6 +19,7 @@ import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
 import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataGroup } from '../lib/DataGroup.js';
 import { DataSort } from '../lib/DataSort.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { NumericFormat } from '../lib/NumericFormat.js';
 import { BudgetActivationManifestBuilder } from '../ops/BudgetActivationManifestBuilder.js';
 import { ProfitActionPacketBuilder } from '../ops/ProfitActionPacketBuilder.js';
@@ -26,6 +27,7 @@ import { ProfitActions } from '../ops/ProfitActions.js';
 import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
+import { ProjectionSelect } from '../lib/ProjectionSelect.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
@@ -284,17 +286,6 @@ function workflowStatusClass(status: ProfitActionWorkflowStatusType, active: boo
   return map[status];
 }
 
-function formatCurrency(value: number): string {
-  if (value === 0) { return NumericFormat.currency(0, 0); }
-  const maximumFractionDigits = Math.abs(value) >= 100 ? 0 : 2;
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': maximumFractionDigits,
-    'style': 'currency'
-  });
-  return result;
-}
-
 function formatNullablePercent(value: number | null): string {
   return value === null ? '—' : NumericFormat.percent(value, 0);
 }
@@ -337,13 +328,13 @@ function moneyEvidenceMetrics(pocket: Protocol.GeoSegmentMetricsType): readonly 
       'key': 'margin',
       'label': 'Margin',
       'title': 'Revenue less attributed spend when both are available.',
-      'value': metrics.margin === null ? '—' : formatCurrency(metrics.margin)
+      'value': metrics.margin === null ? '—' : FormatCurrency.compactZero(metrics.margin)
     },
     {
       'key': 'spend',
       'label': 'Spend',
       'title': 'Attributed spend basis for this pocket.',
-      'value': formatCurrency(metrics.spend)
+      'value': FormatCurrency.compactZero(metrics.spend)
     }
   ];
 }
@@ -590,17 +581,17 @@ function ProfitLedgerSummary({ ledger }: { readonly 'ledger': ProfitLedgerType }
         <h3 className="type-section"><TermHint term="profitaction">Profit Leak Ledger</TermHint></h3>
         <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
           <span className="type-label">Expected impact</span>
-          <span className="type-value text-right">{formatCurrency(ledger.totalExpectedImpact)}</span>
+          <span className="type-value text-right">{FormatCurrency.compactZero(ledger.totalExpectedImpact)}</span>
           <span className="type-label">Spend basis</span>
-          <span className="type-value text-right">{formatCurrency(ledger.spendBasis)}</span>
+          <span className="type-value text-right">{FormatCurrency.compactZero(ledger.spendBasis)}</span>
           <span className="type-label">Save</span>
-          <span className="type-value text-right">{formatCurrency(ledger.save)}</span>
+          <span className="type-value text-right">{FormatCurrency.compactZero(ledger.save)}</span>
           <span className="type-label">Gain</span>
-          <span className="type-value text-right">{formatCurrency(ledger.gain)}</span>
+          <span className="type-value text-right">{FormatCurrency.compactZero(ledger.gain)}</span>
           <span className="type-label">Recover</span>
-          <span className="type-value text-right">{formatCurrency(ledger.recover)}</span>
+          <span className="type-value text-right">{FormatCurrency.compactZero(ledger.recover)}</span>
           <span className="type-label">Resolve</span>
-          <span className="type-value text-right">{formatCurrency(ledger.resolve)}</span>
+          <span className="type-value text-right">{FormatCurrency.compactZero(ledger.resolve)}</span>
         </div>
       </div>
       <ul className="divide-y divide-[var(--border-subtle)]">
@@ -609,9 +600,9 @@ function ProfitLedgerSummary({ ledger }: { readonly 'ledger': ProfitLedgerType }
             <li key={entry.action} className="py-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="type-label">{ProfitActions.label(entry.action)} · {entry.count.toLocaleString()}</span>
-                <span className="type-value">{formatCurrency(entry.expectedImpact)}</span>
+                <span className="type-value">{FormatCurrency.compactZero(entry.expectedImpact)}</span>
               </div>
-              <div className="type-hint text-right">{ProfitActions.impactLabel(entry.impactKind)} from {formatCurrency(entry.spendBasis)} basis</div>
+              <div className="type-hint text-right">{ProfitActions.impactLabel(entry.impactKind)} from {FormatCurrency.compactZero(entry.spendBasis)} basis</div>
             </li>
           );
         })}
@@ -703,7 +694,7 @@ function PocketRow({ drilldownConfig, drilldownScope, groupBy, isSelected, pocke
       </div>
       <div className="flex min-w-0 items-start justify-between gap-2">
         <span className="type-hint min-w-0 flex-1 truncate">{profitAction.reason}</span>
-        <span className="type-value shrink-0 text-right">{ProfitActions.impactLabel(profitAction.impactKind)} {formatCurrency(profitAction.expectedImpact)}</span>
+        <span className="type-value shrink-0 text-right">{ProfitActions.impactLabel(profitAction.impactKind)} {FormatCurrency.compactZero(profitAction.expectedImpact)}</span>
       </div>
       {evidenceMetrics.length > 0 && (
         <div className="flex min-w-0 flex-wrap gap-1 pt-0.5">
@@ -977,17 +968,19 @@ export function PocketsPanel(): React.JSX.Element {
   }, [drilldownScope, pocketFieldMap, pocketRows, windowedCells.cellIds]);
 
   function handleTierSelect(tier: string): void {
-    const rows = rowsWithoutTierScope.filter((pocket) => { return pocket.tier === tier; });
-    ProjectionDrilldown.runPocketSet({
+    ProjectionSelect.runFiltered({
+      'allRows': rowsWithoutTierScope,
       'config': drilldownConfig,
       'dispatch': dispatch,
+      'field': 'tier',
       'groupBy': groupBy,
+      'matches': (pocket) => { return pocket.tier === tier; },
+      'panel': 'pockets',
       'pocketIdOf': (pocket) => { const result = pocket.pocketId;
         return result; },
-      'projection': { 'field': 'tier', 'panel': 'pockets', 'values': [tier] },
       'queryIdPrefix': `pockets-${tier}`,
-      'rows': rows,
-      'sourceScope': drilldownScope
+      'sourceScope': drilldownScope,
+      'value': tier
     });
   }
 

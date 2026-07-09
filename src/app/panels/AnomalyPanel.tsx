@@ -23,6 +23,7 @@ import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drill
 import { DataGroup } from '../lib/DataGroup.js';
 import { DataSort } from '../lib/DataSort.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
+import { ProjectionSelect } from '../lib/ProjectionSelect.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
@@ -255,17 +256,19 @@ export function AnomalyPanel(): React.JSX.Element {
   }
 
   function handleMetricSelect(metric: Anomaly.Type['metric']): void {
-    const rows = scopeFiltered.filter((anomaly) => { return anomaly.metric === metric; });
-    ProjectionDrilldown.runPocketSet({
+    ProjectionSelect.runFiltered({
+      'allRows': scopeFiltered,
       'config': drilldownConfig,
       'dispatch': dispatch,
+      'field': 'metric',
       'groupBy': groupBy,
+      'matches': (anomaly) => { return anomaly.metric === metric; },
+      'panel': 'anomalies',
       'pocketIdOf': (anomaly) => { const result = anomaly.pocketId;
         return result; },
-      'projection': { 'field': 'metric', 'panel': 'anomalies', 'values': [metric] },
       'queryIdPrefix': `an-${metric}`,
-      'rows': rows,
-      'sourceScope': drilldownScope
+      'sourceScope': drilldownScope,
+      'value': metric
     });
   }
 

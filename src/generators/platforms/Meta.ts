@@ -51,79 +51,6 @@ export namespace Meta {
     ['Phoenix', 'Phoenix AZ']
   ]);
 
-  type ComboType = {
-    readonly 'device': Breakdown.DeviceType;
-    readonly 'geo': Breakdown.GeoEntryType;
-    readonly 'placement': string;
-  };
-
-  /**
-   * Sample up to `count` unique strings from a pool. Deduplicates by value.
-   * Returns at least one entry when the pool is non-empty.
-   */
-  const sampleUnique = (input: {
-    readonly 'count': number;
-    readonly 'pool': readonly string[];
-    readonly 'rng': Rng.ApiType;
-  }): string[] => {
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (let i = 0; i < input.count * 2 && result.length < input.count; i += 1) {
-      const val = input.rng.pick({ 'items': input.pool });
-      if (!seen.has(val)) {
-        seen.add(val);
-        result.push(val);
-      }
-    }
-    return result;
-  };
-
-  /**
-   * Sample up to `count` unique device types from Breakdown.DEVICE_POOL.
-   * Deduplicates by value; falls back to the last-picked device if all
-   * attempts exhaust the dedup budget.
-   */
-  const sampleDevices = (input: {
-    readonly 'count': number;
-    readonly 'rng': Rng.ApiType;
-  }): Breakdown.DeviceType[] => {
-    const seen = new Set<string>();
-    const result: Breakdown.DeviceType[] = [];
-    for (let i = 0; i < input.count * 2 && result.length < input.count; i += 1) {
-      const dev = input.rng.pick({ 'items': Breakdown.DEVICE_POOL });
-      if (!seen.has(dev)) {
-        seen.add(dev);
-        result.push(dev);
-      }
-    }
-    if (result.length === 0) {
-      result.push(input.rng.pick({ 'items': Breakdown.DEVICE_POOL }));
-    }
-    return result;
-  };
-
-  /**
-   * Build geo × device × placement combos capped at maxRowsPerCampaignDay.
-   */
-  const buildCombos = (input: {
-    readonly 'devices': Breakdown.DeviceType[];
-    readonly 'geos': Breakdown.GeoEntryType[];
-    readonly 'placements': string[];
-  }): ComboType[] => {
-    const combos: ComboType[] = [];
-    geoLoop: for (const geo of input.geos) {
-      for (const device of input.devices) {
-        for (const placement of input.placements) {
-          if (combos.length >= Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay) {
-            break geoLoop;
-          }
-          combos.push({ 'device': device, 'geo': geo, 'placement': placement });
-        }
-      }
-    }
-    return combos;
-  };
-
   const emitRows = async function* (input: {
     readonly 'options': ResolvedOptions.Type;
     readonly 'scenario': Scenario.DataType;
@@ -138,25 +65,8 @@ export namespace Meta {
     const campaigns = scenario.campaignsForPlatform('meta');
     const clicks = scenario.clicksForPlatform('meta');
 
-    // Build day-click map: `campaignId||isoDate` → mutable click array
-    const dayClickMap = new Map<string, Scenario.ClickType[]>();
-
-    for (let i = 0; i < clicks.length; i += 1) {
-      const click = clicks[i];
-      if (click === undefined) {
-        continue;
-      }
-      const dayStr = Dates.format({
-        'epochMs': click.epochMs,
-        'offsetMinutes': 0,
-        'rng': rng,
-        'style': 'iso_date'
-      });
-      const mapKey = `${click.campaignId}||${dayStr}`;
-      const prior = dayClickMap.get(mapKey) ?? [];
-      prior.push(click);
-      dayClickMap.set(mapKey, prior);
-    }
+    // Group clicks into `campaignId||isoDate` buckets.
+    const dayClickMap = Breakdown.groupClicksByDay({ 'clicks': clicks, 'rng': rng });
 
     const chaosP = options.chaos;
 
@@ -216,33 +126,42 @@ export namespace Meta {
           }
 
           // ── Sample breakdown dimensions ────────────────────────────────────
-          const sampledGeos: Breakdown.GeoEntryType[] = [];
-          for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-            sampledGeos.push(Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }));
-          }
+          const sampledGeos = Breakdown.sampleDimension<Breakdown.GeoEntryType>({
+            'attemptsCap': Breakdown.SAMPLING_LIMITS.geosPerCampaignDay,
+            'count': Breakdown.SAMPLING_LIMITS.geosPerCampaignDay,
+            'dedupe': false,
+            'pick': () => { const result = Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }); return result; }
+          });
           if (sampledGeos.length === 0) {
             sampledGeos.push(Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }));
           }
 
-          const sampledDevices = sampleDevices({
+          const sampledDevices = Breakdown.sampleDimension<Breakdown.DeviceType>({
+            'attemptsCap': Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay * 2,
             'count': Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay,
-            'rng': rng
+            'dedupe': true,
+            'pick': () => { const result = rng.pick({ 'items': Breakdown.DEVICE_POOL }); return result; }
           });
+          if (sampledDevices.length === 0) {
+            sampledDevices.push(rng.pick({ 'items': Breakdown.DEVICE_POOL }));
+          }
 
           // Build meta placement pool and sample unique placements
           const metaPlacements = ['feed', 'instagram_feed', 'stories', 'audience_network', 'reels'] as const;
-          const sampledPlacements = sampleUnique({
+          const sampledPlacements = Breakdown.sampleDimension<string>({
+            'attemptsCap': Breakdown.SAMPLING_LIMITS.placementsPerCampaignDay * 2,
             'count': Breakdown.SAMPLING_LIMITS.placementsPerCampaignDay,
-            'pool': metaPlacements,
-            'rng': rng
+            'dedupe': true,
+            'pick': () => { const result = rng.pick({ 'items': metaPlacements }); return result; }
           });
           if (sampledPlacements.length === 0) {
             sampledPlacements.push(Breakdown.placement({ 'platform': 'meta', 'rng': rng }) ?? 'feed');
           }
 
-          const combos = buildCombos({
+          const combos = Breakdown.buildBreakdownCombos({
             'devices': sampledDevices,
             'geos': sampledGeos,
+            'maxRows': Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay,
             'placements': sampledPlacements
           });
 

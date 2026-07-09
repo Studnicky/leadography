@@ -15,7 +15,6 @@
  * Default-preservation test:
  *   - Same seed + no config options → byte-identical output across two calls.
  *
- * Only permitted cast: `exp.format as SourcePayload.FormatHintType`.
  * No `as any` / `as unknown as` / `@ts-ignore` / eslint-disable.
  *
  * Run: npx tsx --test tests/e2e/generator-config-e2e.test.ts
@@ -23,13 +22,12 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -63,15 +61,7 @@ async function bundleIngest(opts: {
   };
   const bundle = await Generators.generateBundle(generatorInput);
 
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-cfg-e2e-${opts.seed}`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-cfg-e2e-${opts.seed}`);
 
   return runIngest({ 'sources': sources });
 }

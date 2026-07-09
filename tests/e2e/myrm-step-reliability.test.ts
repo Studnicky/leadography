@@ -21,9 +21,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { ChatResponseType } from '@studnicky/dagonizer/adapter';
-import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
-
 import type { Protocol } from '../../src/app/worker/protocol.js';
 import type { WorkerQueryClient } from '../../src/app/runtime/WorkerQueryClient.js';
 
@@ -35,57 +32,14 @@ import { MyrmStep } from '../../src/myrm/MyrmStep.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { NoopLlmClient } from '../../src/llm/NoopLlmClient.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
+import { makePocket } from './fixtures/pockets.js';
+import { makeSequenceLlm, makeTextLlm } from '../support/scriptedLlmClient.js';
 
-const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
 const MYRM_RUN_STATE = {
   'dataGaps': new Map(),
   'profitActionWorkflow': new Map(),
   'profitActionWorkflowAudit': []
 } as const;
-
-/** An LlmClientInterface that always resolves with the given raw text content. */
-function makeTextLlm(content: string): LlmClientInterface {
-  return makeSequenceLlm([content]);
-}
-
-function makeSequenceLlm(contents: readonly string[]): LlmClientInterface {
-  let index = 0;
-  return {
-    'chat': (): Promise<ChatResponseType> => {
-      const content = contents[Math.min(index, contents.length - 1)] ?? '';
-      index += 1;
-      const response: ChatResponseType = {
-        'finishReason': 'stop',
-        'message': { 'content': content, 'variant': 'text' },
-        'usage': ZERO_USAGE
-      };
-      return Promise.resolve(response);
-    }
-  };
-}
-
-function makePocket(overrides?: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
-  return {
-    'campaignIds': [],
-    'count': 10,
-    'country': 'US',
-    'daypart': null,
-    'device': null,
-    'geoType': 'derived',
-    'geohashCell': '8928308280fffff',
-    'lat': 32.7767,
-    'lng': -96.797,
-    'offer': null,
-    'page': null,
-    'pocketId': 'geo:us:tx:dallas',
-    'sampleIris': [],
-    'score': 0.31,
-    'source': null,
-    'sourceRows': [],
-    'tier': 'poison',
-    ...overrides
-  };
-}
 
 /** A WorkerQueryClient stub whose only exercised method is semantic(), returning the given hits. */
 function makeSemanticQueryClientStub(hits: readonly Protocol.SemanticHitType[]): WorkerQueryClient {

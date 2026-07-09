@@ -23,6 +23,11 @@ export namespace IriMint {
     'seedParts': string[];
   };
 
+  export type ForActivityWithBaseArgsType = {
+    'base': string;
+    'seedParts': string[];
+  };
+
   export type SourceLocatorType = {
     'sourceFileId': string;
     'sourceRowNumber': number;
@@ -40,15 +45,30 @@ export namespace IriMint {
    * Mint a deterministic activity IRI from an activityType and ordered seed parts.
    *
    * The seed parts are joined with `|` before hashing so that each element
-   * contributes distinctly to the hash (matching `ProvenanceEntity.ActivityIri`).
+   * contributes distinctly to the hash (matching `ProvenanceEntity.ActivityIri`,
+   * which calls `forActivityWithBase` directly).
    *
    * @returns `urn:leadography:<activityType>:<fnv1a-64-hex>`
    */
   export function forActivity(args: ForActivityArgsType): string {
     const { activityType, seedParts } = args;
+    return forActivityWithBase({ 'base': `urn:leadography:${activityType}`, 'seedParts': seedParts });
+  }
+
+  /**
+   * Mint a deterministic IRI by joining `seedParts` with `|`, hashing via
+   * `Hash64.value`, and appending the hash to `base`. Shared by `forActivity`
+   * and `ProvenanceEntity.ActivityIri.from`, whose only difference is which
+   * base prefix is used and whether `activityType` is included among the
+   * seed parts (vs. embedded directly in the base).
+   *
+   * @returns `<base>:<fnv1a-64-hex>`
+   */
+  export function forActivityWithBase(args: ForActivityWithBaseArgsType): string {
+    const { base, seedParts } = args;
     const seed = seedParts.join('|');
     const hash = Hash64.value(seed);
-    return `urn:leadography:${activityType}:${hash}`;
+    return `${base}:${hash}`;
   }
 
   /**

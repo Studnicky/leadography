@@ -20,10 +20,36 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 export namespace Meta {
 
   const field = CanonicalFieldParser.scalarNormalizers;
+
+  const truncatedDate = (raw: unknown): string => String(raw ?? '').substring(0, 10);
+
+  const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+    { 'header': 'Account name', 'key': 'accountId' },
+    { 'header': 'Ad ID', 'key': 'adId' },
+    { 'header': 'Ad name', 'key': 'adName' },
+    { 'header': 'Ad set ID', 'key': 'adsetId' },
+    { 'header': 'Ad set name', 'key': 'adsetName' },
+    { 'header': 'Amount spent (USD)', 'key': 'spend' },
+    { 'header': 'Campaign ID', 'key': 'campaignId' },
+    { 'header': 'Campaign name', 'key': 'campaignName' },
+    { 'header': 'Country', 'key': 'country' },
+    { 'header': 'DMA region' },
+    { 'header': 'Impression device', 'key': 'device' },
+    { 'header': 'Impressions', 'key': 'impressions' },
+    { 'header': 'Link clicks', 'key': 'clicks' },
+    { 'header': 'Placement', 'key': 'placement' },
+    { 'header': 'Region', 'key': 'region' },
+    { 'header': 'Reporting ends', 'key': 'occurredAt', 'transform': truncatedDate },
+    { 'header': 'Reporting starts', 'key': 'occurredAt', 'transform': truncatedDate },
+    { 'header': 'Result indicator' },
+    { 'header': 'Results', 'key': 'reportedConversions' }
+  ];
 
   /**
    * Resolve region from the Region column, falling back to the DMA region
@@ -73,6 +99,7 @@ export namespace Meta {
         'ok': true,
         'recordType': 'spend_fact',
         'value': {
+          ...DecodeDefaults.SPEND_RECORD_NULL_DEFAULTS,
           'accountId': field.nullableString(row['Account name']),
           'adId': field.nullableString(row['Ad ID']),
           'adName': field.nullableString(row['Ad name']),
@@ -81,27 +108,15 @@ export namespace Meta {
           'campaignId': field.nullableString(row['Campaign ID']),
           'campaignName': field.nullableString(row['Campaign name']),
           'city': null,
-          'clickId': null,
           'clicks': field.number(row['Link clicks']),
           'country': field.nullableString(row['Country']),
           'currency': 'USD',
           'device': field.nullableString(row['Impression device']),
-          'fbclid': null,
-          'gclid': null,
           'impressions': field.number(row['Impressions']),
-          'landingPageUrl': null,
-          'latitude': null,
-          'leadId': null,
-          'localHour': null,
-          'localWeekday': null,
-          'longitude': null,
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'placement': field.nullableString(row['Placement']),
           'platform': 'meta',
-          'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
           'region': regionFrom({
@@ -109,14 +124,7 @@ export namespace Meta {
             'region': row['Region']
           }),
           'reportedConversions': field.number(row['Results']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
-          'sourceSystem': null,
-          'spend': spend,
-          'subid': null,
-          'timezone': null,
-          'transactionId': null,
-          'ttclid': null
+          'spend': spend
         }
       };
     },
@@ -124,30 +132,7 @@ export namespace Meta {
       'required': ['Amount spent (USD)', 'Link clicks', 'Result indicator'],
       'type': 'object'
     },
-    'encode': (input) => {
-      const record = input.record;
-      return {
-        'Account name': String(record['accountId'] ?? ''),
-        'Ad ID': String(record['adId'] ?? ''),
-        'Ad name': String(record['adName'] ?? ''),
-        'Ad set ID': String(record['adsetId'] ?? ''),
-        'Ad set name': String(record['adsetName'] ?? ''),
-        'Amount spent (USD)': String(record['spend'] ?? ''),
-        'Campaign ID': String(record['campaignId'] ?? ''),
-        'Campaign name': String(record['campaignName'] ?? ''),
-        'Country': String(record['country'] ?? ''),
-        'DMA region': '',
-        'Impression device': String(record['device'] ?? ''),
-        'Impressions': String(record['impressions'] ?? ''),
-        'Link clicks': String(record['clicks'] ?? ''),
-        'Placement': String(record['placement'] ?? ''),
-        'Region': String(record['region'] ?? ''),
-        'Reporting ends': String(record['occurredAt'] ?? '').substring(0, 10),
-        'Reporting starts': String(record['occurredAt'] ?? '').substring(0, 10),
-        'Result indicator': '',
-        'Results': String(record['reportedConversions'] ?? '')
-      };
-    },
+    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
     'fieldMap': FIELD_MAP,
     'id': 'meta',
     'recordTypes': ['spend_fact']

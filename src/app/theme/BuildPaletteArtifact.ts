@@ -3,6 +3,7 @@ import type { CssVarsOutputInterfaceType } from './iridis/stylesheet/src/types/i
 import type { PaletteArtifactType } from './paletteTypes.js';
 
 import { CategoricalColor } from './CategoricalColor.js';
+import { ColorRecordToRgba } from './ColorRecordToRgba.js';
 import { serializeP3 } from './iridis/stylesheet/src/util/serializeP3.ts';
 import { MapTemperatureRoles } from './MapTemperatureRoles.js';
 
@@ -70,11 +71,7 @@ export function buildPaletteArtifact(state: PaletteStateInterface): PaletteArtif
   const rgba: Record<string, [number, number, number, number]> = {};
 
   for (const [role, record] of Object.entries(state.roles)) {
-    const r = Math.round(record.rgb.r * 255);
-    const g = Math.round(record.rgb.g * 255);
-    const b = Math.round(record.rgb.b * 255);
-    const a = Math.round(record.alpha * 255);
-    rgba[role] = [r, g, b, a];
+    rgba[role] = ColorRecordToRgba.of(record);
   }
 
   CategoricalColor.stampSeeds(rgba, state.colors);

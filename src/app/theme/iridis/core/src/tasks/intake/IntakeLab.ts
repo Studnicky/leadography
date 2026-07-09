@@ -8,6 +8,7 @@ import type {
 
 import { clamp01 } from '../../math/Clamp01.ts';
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
+import { makeColorSpaceGuard } from './makeColorSpaceGuard.ts';
 
 type LabInput = {
   'a': number;
@@ -15,17 +16,7 @@ type LabInput = {
   'l': number;
 };
 
-function isLabInput(v: unknown): v is LabInput {
-  if (typeof v !== 'object' || v === null) {return false;}
-  const o = v as Record<string, unknown>;
-  return typeof o['l'] === 'number'
-    && typeof o['a'] === 'number'
-    && typeof o['b'] === 'number'
-    && typeof o['r'] !== 'number'
-    && typeof o['s'] !== 'number'
-    && typeof o['c'] !== 'number'
-    && typeof o['h'] !== 'number';
-}
+const isLabInput = makeColorSpaceGuard<LabInput>(['l', 'a', 'b'], ['r', 's', 'c', 'h']);
 
 function labToRgb(l: number, a: number, b: number): [number, number, number] {
   const fy = (l + 16) / 116;

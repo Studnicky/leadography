@@ -19,15 +19,7 @@ import type { EvidencePayload } from './EvidencePayload.js';
 
 import { NarrativeOutput } from '../schemas/NarrativeOutput.js';
 import { buildTemplateNarrative } from './buildTemplateNarrative.js';
-
-// ── Tier names lookup ─────────────────────────────────────────────────────────
-
-const TIER_NAMES: Record<1 | 2 | 3 | 4, string> = {
-  '1': 'emerging',
-  '2': 'developing',
-  '3': 'established',
-  '4': 'saturated'
-};
+import { TIER_LABELS } from './TierLabels.js';
 
 // ── NarrativeComposer ─────────────────────────────────────────────────────────
 
@@ -120,7 +112,7 @@ export class NarrativeComposer {
       'data sources, graphs, or prior knowledge about this pocket beyond what is supplied.',
       '',
       'EVIDENCE:',
-      `Tier: ${tier} (${TIER_NAMES[tier]})`,
+      `Tier: ${tier} (${TIER_LABELS[tier]})`,
       `Confidence: ${(confidence * 100).toFixed(1)}%`,
       `Sample size: ${sampleSize}`,
       'Signals (0–1 scale):',

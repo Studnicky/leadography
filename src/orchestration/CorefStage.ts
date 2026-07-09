@@ -14,7 +14,6 @@
  * @module
  */
 
-import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
@@ -28,24 +27,7 @@ import { CorrelationEntity } from '../semantic/CorrelationEntity.js';
 import { EntityCandidateIndex } from '../semantic/EntityCandidateIndex.js';
 import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
-
-// ── Module-private helpers ───────────────────────────────────────────────────
-
-function quadsToTriples(quads: readonly QuadInterface[]): RdfTripleType[] {
-  const result: RdfTripleType[] = [];
-  const len = quads.length;
-  for (let i = 0; i < len; i++) {
-    const q = quads[i];
-    if (q === undefined) { continue; }
-    const { graph, object, predicate, subject } = q;
-    if (graph.termType === 'NamedNode') {
-      result.push({ 'graph': graph, 'object': object, 'predicate': predicate, 'subject': subject });
-    } else {
-      result.push({ 'object': object, 'predicate': predicate, 'subject': subject });
-    }
-  }
-  return result;
-}
+import { StageBatchHelpers } from './StageBatchHelpers.js';
 
 /** Top-K neighbours fetched per record for candidate generation. */
 const TOP_K = 5;
@@ -143,8 +125,8 @@ export namespace CorefStage {
               'subjectIri': iri,
               'targetIri': cand.iri
             });
-            for (const t of quadsToTriples(result.correlationQuads)) { batchTriples.push(t); }
-            for (const t of quadsToTriples(result.provenanceQuads)) { batchTriples.push(t); }
+            for (const t of StageBatchHelpers.quadsToTriples(result.correlationQuads)) { batchTriples.push(t); }
+            for (const t of StageBatchHelpers.quadsToTriples(result.provenanceQuads)) { batchTriples.push(t); }
             batchSameAsCount++;
           } else if (cand.score >= corefAmbiguousMin) {
             batchAmbiguousCount++;

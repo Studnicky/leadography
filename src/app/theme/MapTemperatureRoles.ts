@@ -29,6 +29,7 @@
 
 import type { ColorRecordInterfaceType, FramingType } from './iridis/core/src/types/index.ts';
 
+import { ColorRecordToRgba } from './ColorRecordToRgba.js';
 import { HueTemperature } from './HueTemperature.js';
 import { clamp } from './iridis/core/src/math/Clamp.ts';
 import { clamp01 } from './iridis/core/src/math/Clamp01.ts';
@@ -160,18 +161,6 @@ function pickLandOceanHues(colors: readonly ColorRecordInterfaceType[]): { 'land
   };
 }
 
-/** RGBA byte-tuple conversion, matching `CategoricalColor.ts`'s module-private `Rgba` helper. */
-class Rgba {
-  static of(record: ColorRecordInterfaceType): RgbaType {
-    return [
-      Math.round(record.rgb.r * 255),
-      Math.round(record.rgb.g * 255),
-      Math.round(record.rgb.b * 255),
-      Math.round(record.alpha * 255)
-    ];
-  }
-}
-
 /**
  * Guarantees `map-land`/`map-ocean` resolve to two distinguishable colors
  * drawn only from the active seed palette.
@@ -222,7 +211,7 @@ export class MapTemperatureRoles {
     const c = clamp.apply(0, 0.5, rangeValue(chromaRange, pick.bias));
 
     const record = colorRecordFactory.fromOklch(l, c, pick.hue, { 'alpha': 1 });
-    rgba[roleName] = Rgba.of(record);
+    rgba[roleName] = ColorRecordToRgba.of(record);
     recordByRole.set(roleName, record);
   }
 }

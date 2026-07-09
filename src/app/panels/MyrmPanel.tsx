@@ -32,6 +32,7 @@ import { PreferredModels } from '../../llm/providers/PreferredModels.js';
 import { MyrmMemory } from '../../myrm/MyrmMemory.js';
 import { MyrmMemoryPreference } from '../../storage/MyrmMemoryPreference.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
@@ -96,15 +97,6 @@ function topProfitPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Pr
     }
   }
   return top !== null && profitImpactOf(top) > 0 ? top : null;
-}
-
-function formatCurrency(value: number): string {
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
 }
 
 // ── Narration turn builder ────────────────────────────────────────────────────
@@ -928,7 +920,7 @@ export function MyrmPanel({ disabled = false }: { 'disabled'?: boolean }): React
     const narrationKey = `${top.pocketId}:${action.action}`;
     if (narratedProfitActionRef.current === narrationKey) { return; }
     narratedProfitActionRef.current = narrationKey;
-    appendEntries([_narrTurn(`Profit action ready: ${action.action} ${PocketLabel.format(top)} — expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)}. Open Pockets for graph/vector evidence and exportable packets.`)]);
+    appendEntries([_narrTurn(`Profit action ready: ${action.action} ${PocketLabel.format(top)} — expected to ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)}. Open Pockets for graph/vector evidence and exportable packets.`)]);
   }, [scopedPockets]);
 
   // 4j. Schema mapping proposal narration — suppressed for uploads already nudged by the

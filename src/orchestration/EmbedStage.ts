@@ -13,22 +13,10 @@ import { EmbedInputHash } from '../semantic/EmbedInputHash.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { Log } from './Log.js';
+import { StageBatchHelpers } from './StageBatchHelpers.js';
 
 const SCHEMA_BY_TYPE = EntitySchemaByType.map;
 const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
-
-class RequiredFields {
-  static build(
-    record: Record<string, unknown>,
-    requiredKeys: readonly string[]
-  ): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
-    for (const key of requiredKeys) {
-      result[key] = record[key];
-    }
-    return result;
-  }
-}
 
 class EmbRecord {
   static build(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
@@ -119,7 +107,7 @@ export namespace EmbedStage {
         }
 
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
-        const requiredFields = RequiredFields.build(rec, requiredKeys);
+        const requiredFields = StageBatchHelpers.requiredFields(rec, requiredKeys);
         const sfid = typeof rec['sourceFileId'] === 'string' ? rec['sourceFileId'] : '';
         const srn = typeof rec['sourceRowNumber'] === 'number' ? rec['sourceRowNumber'] : 0;
         const recordIri = services.iriMint.forRecord({

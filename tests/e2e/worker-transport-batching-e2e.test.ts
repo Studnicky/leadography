@@ -25,7 +25,6 @@
 
 import type { RejectCapture } from '../../src/dags/state/RejectCapture.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTransport.js';
 
 import assert from 'node:assert/strict';
@@ -39,6 +38,7 @@ import { runIngest } from '../../src/orchestration/runIngest.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { EntityCandidateIndex } from '../../src/semantic/EntityCandidateIndex.js';
 import { SpendAttribution } from '../../src/scoring/SpendAttribution.js';
+import { sourceFromExport } from './fixtures/sourcesFromBundle.js';
 
 function makeReject(rowIndex: number): RejectCapture.Type {
   return {
@@ -49,18 +49,6 @@ function makeReject(rowIndex: number): RejectCapture.Type {
     'rowIndex': rowIndex,
     'stage': 'validate-canonical',
     'timestamp': Date.now()
-  };
-}
-
-function toSource(exp: Awaited<ReturnType<typeof Generators.generateBundle>>[number], fileId: string): SourcePayload.Type {
-  return {
-    'fileId': fileId,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
   };
 }
 
@@ -177,10 +165,10 @@ test('aggregate:delta — overlapping-campaign uploads re-post EXACTLY the bucke
   // call worker.ts's private class, so the test cannot tautologically agree
   // with its own implementation.
   const groundTruthFirst = await runIngest({
-    'graph': false, 'services': Services.build(), 'sources': [toSource(everflowExp, 'truth-everflow')]
+    'graph': false, 'services': Services.build(), 'sources': [sourceFromExport(everflowExp, 'truth-everflow')]
   });
   const groundTruthSecond = await runIngest({
-    'graph': false, 'services': Services.build(), 'sources': [toSource(metaExp, 'truth-meta')]
+    'graph': false, 'services': Services.build(), 'sources': [sourceFromExport(metaExp, 'truth-meta')]
   });
   const mergedTruthAcc: { 'campaignCellClicks': Record<string, Record<string, number>>; 'campaignSpend': Record<string, number> } =
     { 'campaignCellClicks': {}, 'campaignSpend': {} };

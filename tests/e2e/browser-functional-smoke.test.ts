@@ -16,7 +16,6 @@ import { test } from 'node:test';
 import type { AppEffectType } from '../../src/app/machine/AppEffect.js';
 import type { AppEventType } from '../../src/app/machine/AppEvent.js';
 import type { AppStateType } from '../../src/app/machine/AppStateType.js';
-import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTransport.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
@@ -31,7 +30,8 @@ import {
   buildInProcessTransport,
   buildQueryClient,
   ingestBundleWithPockets,
-  sendClear
+  sendClear,
+  waitForMessage
 } from '../support/inProcessWorker.js';
 
 class LocalStorageMock {
@@ -68,27 +68,6 @@ function sendWorkerEffect(effects: readonly AppEffectType[]): SendWorkerEffectTy
   });
   assert.ok(effect !== undefined, 'expected reducer to emit a sendWorker effect');
   return effect;
-}
-
-function waitForMessage<T extends Protocol.WorkerToUiMsgType>(
-  transport: WorkerTransportInterface,
-  matches: (msg: Protocol.WorkerToUiMsgType) => msg is T,
-  timeoutMs: number
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`waitForMessage: timed out after ${timeoutMs.toString()} ms`));
-    }, timeoutMs);
-    const unsubscribe = transport.onMessage((msg) => {
-      if (!matches(msg)) {
-        return;
-      }
-      clearTimeout(timer);
-      unsubscribe();
-      resolve(msg);
-    });
-  });
 }
 
 function reduceAll(machine: AppMachine, initial: AppStateType, events: readonly AppEventType[]): AppStateType {
@@ -194,13 +173,9 @@ test('Browser functional smoke — ingest, graph, Ask, Myrm commands, timeline, 
   const askStep = machine.reduce(state, semanticEvent);
   state = askStep.state;
   transport.send(sendWorkerEffect(askStep.effects).message);
-  const semanticResult = await waitForMessage(
-    transport,
-    (msg): msg is Protocol.SemanticResultMsgType => {
-      return msg.type === 'semantic:result' && msg.queryId === semanticEvent.queryId;
-    },
-    30_000
-  );
+  const semanticResult = await waitForMessage(transport, 'semantic:result', (msg) => {
+    return msg.queryId === semanticEvent.queryId;
+  }, 30_000);
   state = reduceAll(machine, state, [
     { 'hits': semanticResult.hits, 'queryId': semanticResult.queryId, 'type': 'SEMANTIC_RESULT' },
     navigationEvent
@@ -238,13 +213,9 @@ test('Browser functional smoke — ingest, graph, Ask, Myrm commands, timeline, 
   const timelineStep = machine.reduce(state, { 'queryId': timelineQueryId, 'type': 'REQUEST_TIMELINE' });
   state = timelineStep.state;
   transport.send(sendWorkerEffect(timelineStep.effects).message);
-  const timelineResult = await waitForMessage(
-    transport,
-    (msg): msg is Protocol.TimelineResultMsgType => {
-      return msg.type === 'timeline:result' && msg.queryId === timelineQueryId;
-    },
-    30_000
-  );
+  const timelineResult = await waitForMessage(transport, 'timeline:result', (msg) => {
+    return msg.queryId === timelineQueryId;
+  }, 30_000);
   state = machine.reduce(state, {
     'buckets': timelineResult.buckets,
     'queryId': timelineQueryId,

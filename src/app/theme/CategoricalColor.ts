@@ -33,6 +33,7 @@
 
 import type { ColorRecordInterfaceType } from './iridis/core/src/types/index.ts';
 
+import { ColorRecordToRgba } from './ColorRecordToRgba.js';
 import { ColorSeed } from './ColorSeed.js';
 import { colorRecordFactory } from './iridis/core/src/math/ColorRecordFactory.ts';
 import { darken } from './iridis/core/src/math/Darken.ts';
@@ -64,29 +65,20 @@ function fnv1a(value: string): number {
   return hash >>> 0;
 }
 
-/** RGBA byte-tuple conversions, kept as one cohesive `noun.verb()` group rather than freestanding helpers. */
+/** RGBA lightness shading, kept as its own `noun.verb()` group rather than a freestanding helper. */
 class Rgba {
-  static of(record: ColorRecordInterfaceType): RgbaType {
-    return [
-      Math.round(record.rgb.r * 255),
-      Math.round(record.rgb.g * 255),
-      Math.round(record.rgb.b * 255),
-      Math.round(record.alpha * 255)
-    ];
-  }
-
   /** Lightness-shifts `rgba` by `deltaL` in OKLCH (positive lightens, negative darkens), via the same `lighten`/`darken` primitives iridis itself uses. `deltaL === 0` is a no-op. */
   static shade(rgba: RgbaType, deltaL: number): RgbaType {
     if (deltaL === 0) { return rgba; }
     const [r, g, b, a] = rgba;
     const record = colorRecordFactory.fromRgb(r / 255, g / 255, b / 255, { 'alpha': a / 255 });
     const adjusted = deltaL > 0 ? lighten.apply(record, deltaL) : darken.apply(record, -deltaL);
-    return Rgba.of(adjusted);
+    return ColorRecordToRgba.of(adjusted);
   }
 }
 
 /** Bootstrap fallback before any live palette has resolved: the app's own default seed set. */
-const FALLBACK_SEEDS: readonly RgbaType[] = ColorSeed.DEFAULT_SEEDS.map((hex) => { const result = Rgba.of(colorRecordFactory.fromHex(hex));
+const FALLBACK_SEEDS: readonly RgbaType[] = ColorSeed.DEFAULT_SEEDS.map((hex) => { const result = ColorRecordToRgba.of(colorRecordFactory.fromHex(hex));
   return result; });
 
 export class CategoricalColor {
@@ -101,7 +93,7 @@ export class CategoricalColor {
    */
   static stampSeeds(rgba: Record<string, RgbaType>, colors: readonly ColorRecordInterfaceType[]): void {
     for (let i = 0; i < colors.length; i++) {
-      rgba[`${SEED_KEY_PREFIX}${i}`] = Rgba.of(colors[i]!);
+      rgba[`${SEED_KEY_PREFIX}${i}`] = ColorRecordToRgba.of(colors[i]!);
     }
   }
 

@@ -21,10 +21,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { DagServices } from '../../src/dags/services/DagServices.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
@@ -33,6 +31,7 @@ import { EmbedStage } from '../../src/orchestration/EmbedStage.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { Services } from '../../src/orchestration/Services.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 import { StageConfig } from '../../src/orchestration/StageConfig.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -116,15 +115,10 @@ describe('staged reify+embed — parameterized scenario×batchSize loop', () => 
           'platforms': scenario.platforms
         });
 
-        const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-          'fileId': `${exp.platform}-s${scenario.seed}-c${scenario.count}-b${batchSize}`,
-          'fileName': exp.filename,
-          'formatHint': exp.format as SourcePayload.FormatHintType,
-          'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-          'sizeBytes': exp.bytes.byteLength,
-          'source': new Blob([bytesBlobPart(exp.bytes)]),
-          'uploadedAt': Date.now()
-        }));
+        const sources = sourcesFromBundle(
+          bundle,
+          (exp) => `${exp.platform}-s${scenario.seed}-c${scenario.count}-b${batchSize}`
+        );
 
         // ── Transparent instrumentation (Proxy over real TieredGraphStore) ────
         //

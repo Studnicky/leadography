@@ -35,31 +35,13 @@ import type { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
 import type { SqliteVecStore } from '../semantic/SqliteVecStore.js';
 import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
 
-import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
-import { SchemaValidator } from '../coinsort/validators/SchemaValidator.js';
-import { CountryCentroid } from '../geo/CountryCentroid.js';
-import { GeohashTzMap } from '../geo/GeohashTzMap.js';
 import { IriMint } from '../graph/IriMint.js';
-import { Decode } from '../llm/Decode.js';
-import { Route } from '../llm/Route.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
-import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
-import { LocalTime } from '../time/LocalTime.js';
-import { NumberLocale } from '../time/NumberLocale.js';
 import { Log } from './Log.js';
+import { LoadServices } from './LoadServices.js';
 import { StubEmbedder } from './StubEmbedder.js';
 
 // ── Module-level constants (light — pure JS, no I/O, no heavy construction) ──
-
-const DETECTION_SCHEMAS: Record<string, Record<string, unknown> & { '$id': string }> =
-  Object.fromEntries(
-    AdapterRegistry.all().map((a) => {
-      const schema = { ...a.detectionSchema, '$id': `urn:leadography:detection:${a.id}` };
-      return [a.id, schema] as const;
-    })
-  );
-
-const COINSORT_VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
 
 const SERVICE_CONFIG: DagServices.ConfigType = {
   'corefAmbiguousMin': ConfigEntity.CONFIG_DEFAULTS.identity.corefAmbiguousMin,
@@ -217,51 +199,13 @@ export class ServiceContainer {
       'status': 'in_progress'
     }));
 
-    const geoMap = new GeohashTzMap();
-
-    this.#geo = {
-      'centroid': function(countryCode: string) {
-        const result = CountryCentroid.lookup({ 'country': countryCode });
-        return result;
-      },
-      'countryFromLocale': function(locale: string): string | null {
-        try {
-          const parsed = new Intl.Locale(locale);
-          return parsed.region ?? null;
-        } catch {
-          return null;
-        }
-      },
-      'timezoneFromCoords': function(lat: number, lng: number): string | null {
-        try {
-          const result = geoMap.lookup(lat, lng);
-          return result.timezone;
-        } catch {
-          return null;
-        }
-      }
-    };
-
-    this.#time = {
-      'deriveLocal': LocalTime.derive,
-      'parseNumber': NumberLocale.parse
-    };
-
-    this.#llm = {
-      'decodeNumbered': Decode.fromNumbered,
-      'decodeToolCall': Decode.fromToolCall,
-      'routeDeterministic': Route.deterministic
-    };
-
-    this.#scoring = { 'evaluate': SourceEvaluator.evaluate };
-    this.#adapters = AdapterRegistry.createClassifier();
-
-    this.#coinsort = {
-      'classify': function(row: Record<string, unknown>) {
-        const result = COINSORT_VALIDATOR.classify(row, DETECTION_SCHEMAS);
-        return result;
-      }
-    };
+    const load = LoadServices.build();
+    this.#geo = load.geo;
+    this.#time = load.time;
+    this.#llm = load.llm;
+    this.#scoring = load.scoring;
+    this.#adapters = load.adapters;
+    this.#coinsort = load.coinsort;
 
     this.#loadPrepared = true;
     this.#logger?.info(Log.entry({

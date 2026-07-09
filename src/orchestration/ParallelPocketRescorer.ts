@@ -4,6 +4,8 @@ import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { SpendAttribution } from '../scoring/SpendAttribution.js';
 
 import { PocketRescoreJob } from './PocketRescoreJob.js';
+import { resolveWorkerCtor } from './resolveWorkerCtor.js';
+import { WorkerPool } from './WorkerPool.js';
 
 type PocketRescoreRequestType = Parameters<typeof PocketRescoreJob.run>[0];
 type PocketRescoreResponseType = ReturnType<typeof PocketRescoreJob.run>;
@@ -18,14 +20,6 @@ type PocketRescoreWorkerLikeType = {
 type PocketRescoreWorkerCtorType = new (url: URL, options: { 'type': 'module' }) => PocketRescoreWorkerLikeType;
 
 let pocketRescoreWorkerUrlPromise: Promise<string> | null = null;
-
-function resolveWorkerCtor(): PocketRescoreWorkerCtorType | null {
-  const globalValue = globalThis as unknown as { 'Worker'?: unknown };
-  if (typeof globalValue.Worker !== 'function') {
-    return null;
-  }
-  return globalValue.Worker as PocketRescoreWorkerCtorType;
-}
 
 function computeParallelism(): number {
   const globalValue = globalThis as unknown as {
@@ -114,106 +108,33 @@ function sliceCampaignAcc(
   };
 }
 
-class PocketRescoreWorkerPool {
-  readonly #idle: PocketRescoreWorkerLikeType[] = [];
-  readonly #WorkerCtor: PocketRescoreWorkerCtorType;
-  readonly #maxWorkers: number;
-  #created = 0;
-  readonly #waiters: ((worker: PocketRescoreWorkerLikeType) => void)[] = [];
+type PocketRescoreWorkerPoolType = WorkerPool<
+  PocketRescoreRequestType,
+  PocketRescoreResponseType,
+  PocketRescoreWorkerLikeType
+>;
 
-  constructor(WorkerCtor: PocketRescoreWorkerCtorType, maxWorkers: number) {
-    this.#WorkerCtor = WorkerCtor;
-    this.#maxWorkers = maxWorkers;
-  }
+let pocketRescoreWorkerPool: PocketRescoreWorkerPoolType | null = null;
 
-  async #spawn(): Promise<PocketRescoreWorkerLikeType> {
-    const workerUrl = await resolveWorkerUrl();
-    return new this.#WorkerCtor(
-      new URL(workerUrl, import.meta.url),
-      { 'type': 'module' }
-    );
-  }
-
-  async #acquire(): Promise<PocketRescoreWorkerLikeType> {
-    const idleWorker = this.#idle.pop();
-    if (idleWorker !== undefined) {
-      return idleWorker;
-    }
-    if (this.#created < this.#maxWorkers) {
-      this.#created += 1;
-      try {
-        return await this.#spawn();
-      } catch (error) {
-        this.#created -= 1;
-        throw error;
-      }
-    }
-    return await new Promise<PocketRescoreWorkerLikeType>((resolve) => {
-      this.#waiters.push(resolve);
-    });
-  }
-
-  #release(worker: PocketRescoreWorkerLikeType): void {
-    const waiter = this.#waiters.shift();
-    if (waiter !== undefined) {
-      waiter(worker);
-      return;
-    }
-    this.#idle.push(worker);
-  }
-
-  #discard(worker: PocketRescoreWorkerLikeType): void {
-    worker.terminate();
-    this.#created = Math.max(0, this.#created - 1);
-    const waiter = this.#waiters.shift();
-    if (waiter !== undefined) {
-      void this.#acquire().then(waiter);
-    }
-  }
-
-  async run(request: PocketRescoreRequestType): Promise<PocketRescoreResponseType> {
-    const worker = await this.#acquire();
-    return await new Promise<PocketRescoreResponseType>((resolve, reject) => {
-      let settled = false;
-      const settleSuccess = (response: PocketRescoreResponseType): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        worker.onmessage = null;
-        worker.onerror = null;
-        this.#release(worker);
-        resolve(response);
-      };
-      const settleFailure = (error: unknown): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        worker.onmessage = null;
-        worker.onerror = null;
-        this.#discard(worker);
-        reject(error);
-      };
-      worker.onerror = (event) => {
-        settleFailure(event);
-      };
-      worker.onmessage = (event) => {
-        settleSuccess(event.data);
-      };
-      worker.postMessage(request);
-    });
-  }
-}
-
-let pocketRescoreWorkerPool: PocketRescoreWorkerPool | null = null;
-
-function resolveWorkerPool(): PocketRescoreWorkerPool | null {
-  const WorkerCtor = resolveWorkerCtor();
+function resolveWorkerPool(): PocketRescoreWorkerPoolType | null {
+  const WorkerCtor = resolveWorkerCtor<PocketRescoreWorkerCtorType>();
   if (WorkerCtor === null) {
     return null;
   }
-  pocketRescoreWorkerPool ??= new PocketRescoreWorkerPool(WorkerCtor, computeParallelism());
+  pocketRescoreWorkerPool ??= new WorkerPool<
+    PocketRescoreRequestType,
+    PocketRescoreResponseType,
+    PocketRescoreWorkerLikeType
+  >(
+    async () => {
+      const workerUrl = await resolveWorkerUrl();
+      return new WorkerCtor(
+        new URL(workerUrl, import.meta.url),
+        { 'type': 'module' }
+      );
+    },
+    computeParallelism()
+  );
   return pocketRescoreWorkerPool;
 }
 

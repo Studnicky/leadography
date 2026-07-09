@@ -23,6 +23,7 @@ import { EvidencePayloadMapper, NarrativeComposer } from '../../narrative/index.
 import { TrafficPocketScore } from '../../schemas/analysis/TrafficPocketScore.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { BudgetActivationManifestBuilder } from '../ops/BudgetActivationManifestBuilder.js';
@@ -134,15 +135,6 @@ function drilldownDiscoverySummary(discovery: Protocol.DrilldownDiscoveryType): 
   return `grouping=${grouping}; fields=${fields.length > 0 ? fields.join(', ') : 'none'}`;
 }
 
-function formatCurrency(value: number): string {
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
-}
-
 function formatRate(value: number): string {
   const result = `${(value * 100).toFixed(0)}%`;
   return result;
@@ -154,10 +146,10 @@ function evidenceProfitSummary(payload: Protocol.EvidencePayloadType): string {
   const graphPaths = ProfitGraphPaths.forEvidence(payload);
   const parts: string[] = [];
   if (action !== null) {
-    parts.push(`profitAction=${action.action} expectedImpact=${formatCurrency(action.expectedImpact)} impactKind=${action.impactKind} confidence=${formatRate(action.confidence)} risk=${action.risk}`);
+    parts.push(`profitAction=${action.action} expectedImpact=${FormatCurrency.standard(action.expectedImpact)} impactKind=${action.impactKind} confidence=${formatRate(action.confidence)} risk=${action.risk}`);
   }
   if (metrics !== null) {
-    parts.push(`profitMetrics spend=${formatCurrency(metrics.spend)} revenue=${formatCurrency(metrics.revenue)} payout=${formatCurrency(metrics.payout)} margin=${metrics.margin === null ? 'n/a' : formatCurrency(metrics.margin)} truthGap=${formatRate(metrics.truthGapRate)} rejection=${formatRate(metrics.rejectionRate)} duplicate=${formatRate(metrics.duplicateRate)} suppression=${formatRate(metrics.suppressionRate)}`);
+    parts.push(`profitMetrics spend=${FormatCurrency.standard(metrics.spend)} revenue=${FormatCurrency.standard(metrics.revenue)} payout=${FormatCurrency.standard(metrics.payout)} margin=${metrics.margin === null ? 'n/a' : FormatCurrency.standard(metrics.margin)} truthGap=${formatRate(metrics.truthGapRate)} rejection=${formatRate(metrics.rejectionRate)} duplicate=${formatRate(metrics.duplicateRate)} suppression=${formatRate(metrics.suppressionRate)}`);
   }
   if (payload.campaignIds.length > 0) {
     parts.push(`campaignIds=${payload.campaignIds.slice(0, 8).join(',')}`);
@@ -277,6 +269,21 @@ function bestByDimension(
   return best;
 }
 
+/** Ranks scoped pockets by lead-weighted average score along one dimension, sets groupBy, and reports the winner. */
+function makeShowBestHandler(dimension: DimensionType): HandlerFnType {
+  return (_args, state, _deps): Promise<string> => {
+    const winner = bestByDimension(scopedPockets(state), dimension);
+    state.emittedEvents.push(
+      { 'groupBy': [dimension], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
+      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
+    );
+    const result = winner === null
+      ? `show-best-${dimension}: not enough ${dimension} data to rank scoped traffic`
+      : `show-best-${dimension}: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
+    return Promise.resolve(result);
+  };
+}
+
 function openPocket(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType): void {
   state.emittedEvents.push(...PocketNav.events(pocket, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
 }
@@ -394,7 +401,7 @@ function signalTotals(candidates: readonly DataGapCandidateType[]): string {
     return b[1].spendAtRisk - a[1].spendAtRisk;
   });
   return rows.slice(0, 3).map(([signal, total]) => {
-    return `${Humanize.label(signal)}=${formatCurrency(total.expectedValue)} expected/${formatCurrency(total.spendAtRisk)} at risk/${total.count.toLocaleString()} ${Pluralize.word(total.count, 'gap')}`;
+    return `${Humanize.label(signal)}=${FormatCurrency.standard(total.expectedValue)} expected/${FormatCurrency.standard(total.spendAtRisk)} at risk/${total.count.toLocaleString()} ${Pluralize.word(total.count, 'gap')}`;
   }).join('; ');
 }
 
@@ -411,12 +418,12 @@ function describeDataGapPlaybook(state: MyrmState): string {
   const totalSpendAtRisk = candidates.reduce((sum, candidate) => { return sum + (candidate.gap.spendAtRisk ?? 0); }, 0);
   const totals = signalTotals(candidates);
   const decision = top.gap.decisionUnlocked ?? 'resolve the blocked budget decision';
-  return `show-data-gap-playbook: upload or connect ${Humanize.label(top.gap.signal)} next for ${pocketLabel} (${top.gap.pocketId}); expectedValue=${formatCurrency(top.gap.expectedValue ?? 0)} spendAtRisk=${formatCurrency(top.gap.spendAtRisk ?? 0)} unlocks="${decision}" reason="${top.gap.reason}". Total unresolved gap value=${formatCurrency(totalExpectedValue)} across ${candidates.length.toLocaleString()} ${Pluralize.word(candidates.length, 'gap')} with ${formatCurrency(totalSpendAtRisk)} spend at risk. Top surfaces: ${totals || 'none'}`;
+  return `show-data-gap-playbook: upload or connect ${Humanize.label(top.gap.signal)} next for ${pocketLabel} (${top.gap.pocketId}); expectedValue=${FormatCurrency.standard(top.gap.expectedValue ?? 0)} spendAtRisk=${FormatCurrency.standard(top.gap.spendAtRisk ?? 0)} unlocks="${decision}" reason="${top.gap.reason}". Total unresolved gap value=${FormatCurrency.standard(totalExpectedValue)} across ${candidates.length.toLocaleString()} ${Pluralize.word(candidates.length, 'gap')} with ${FormatCurrency.standard(totalSpendAtRisk)} spend at risk. Top surfaces: ${totals || 'none'}`;
 }
 
 function describeProfitActionPocket(pocket: Protocol.GeoSegmentMetricsType): string {
   const action = ProfitActions.of(pocket);
-  return `show-profit-action-queue: top=${ProfitActions.labelLower(action.action)} ${PocketLabel.format(pocket)} (${pocket.pocketId}) expectedImpact=${formatCurrency(action.expectedImpact)} impactKind=${action.impactKind} confidence=${(action.confidence * 100).toFixed(0)}% reason=${action.reason}`;
+  return `show-profit-action-queue: top=${ProfitActions.labelLower(action.action)} ${PocketLabel.format(pocket)} (${pocket.pocketId}) expectedImpact=${FormatCurrency.standard(action.expectedImpact)} impactKind=${action.impactKind} confidence=${(action.confidence * 100).toFixed(0)}% reason=${action.reason}`;
 }
 
 function describeActionPlaybook(state: MyrmState, action: Protocol.ProfitActionKindType): string {
@@ -429,9 +436,9 @@ function describeActionPlaybook(state: MyrmState, action: Protocol.ProfitActionK
   const totalImpact = ranked.reduce((sum, pocket) => { return sum + ProfitActions.of(pocket).expectedImpact; }, 0);
   const candidates = ranked.slice(0, 3).map((pocket) => {
     const candidateAction = ProfitActions.of(pocket);
-    return `${PocketLabel.format(pocket)} (${pocket.pocketId}) ${formatCurrency(candidateAction.expectedImpact)}`;
+    return `${PocketLabel.format(pocket)} (${pocket.pocketId}) ${FormatCurrency.standard(candidateAction.expectedImpact)}`;
   }).join('; ');
-  return `show-${action}-playbook: ${ranked.length.toLocaleString()} ${Pluralize.word(ranked.length, 'candidate')} totaling ${formatCurrency(totalImpact)} expected impact. Top=${PocketLabel.format(top)} (${top.pocketId}) ${ProfitActions.impactLabel(topAction.impactKind)} ${formatCurrency(topAction.expectedImpact)} at ${(topAction.confidence * 100).toFixed(0)}% confidence; next=${actionPlaybookStep(action)}. Top candidates: ${candidates}`;
+  return `show-${action}-playbook: ${ranked.length.toLocaleString()} ${Pluralize.word(ranked.length, 'candidate')} totaling ${FormatCurrency.standard(totalImpact)} expected impact. Top=${PocketLabel.format(top)} (${top.pocketId}) ${ProfitActions.impactLabel(topAction.impactKind)} ${FormatCurrency.standard(topAction.expectedImpact)} at ${(topAction.confidence * 100).toFixed(0)}% confidence; next=${actionPlaybookStep(action)}. Top candidates: ${candidates}`;
 }
 
 function describeApprovedActionPockets(state: MyrmState): string {
@@ -445,7 +452,7 @@ function describeApprovedActionPockets(state: MyrmState): string {
   const workflow = state.profitActionWorkflow.get(top.pocketId);
   const action = ProfitActions.of(top);
   const owner = workflow?.owner === null || workflow?.owner === undefined ? 'unassigned' : workflow.owner;
-  return `show-approved-actions: approved=${approved.length.toLocaleString()} top=${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) expectedImpact=${formatCurrency(action.expectedImpact)} owner=${owner}`;
+  return `show-approved-actions: approved=${approved.length.toLocaleString()} top=${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) expectedImpact=${FormatCurrency.standard(action.expectedImpact)} owner=${owner}`;
 }
 
 function describeTruthGapPocket(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -454,7 +461,7 @@ function describeTruthGapPocket(pocket: Protocol.GeoSegmentMetricsType): string 
     return `show-truth-gap-playbook: ${PocketLabel.format(pocket)} (${pocket.pocketId}) has no truth-gap metrics in this snapshot`;
   }
   const action = ProfitActions.of(pocket);
-  return `show-truth-gap-playbook: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) truthGapRate=${(metrics.truthGapRate * 100).toFixed(0)}% rejectionRate=${(metrics.rejectionRate * 100).toFixed(0)}% duplicateRate=${(metrics.duplicateRate * 100).toFixed(0)}% expectedImpact=${formatCurrency(action.expectedImpact)} impact=${ProfitActions.impactLabel(action.impactKind)}`;
+  return `show-truth-gap-playbook: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) truthGapRate=${(metrics.truthGapRate * 100).toFixed(0)}% rejectionRate=${(metrics.rejectionRate * 100).toFixed(0)}% duplicateRate=${(metrics.duplicateRate * 100).toFixed(0)}% expectedImpact=${FormatCurrency.standard(action.expectedImpact)} impact=${ProfitActions.impactLabel(action.impactKind)}`;
 }
 
 function describeContaminationPocket(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -465,6 +472,33 @@ function describeContaminationPocket(pocket: Protocol.GeoSegmentMetricsType): st
     ? 'metrics=unavailable'
     : `rejectionRate=${(metrics.rejectionRate * 100).toFixed(0)}% duplicateRate=${(metrics.duplicateRate * 100).toFixed(0)}% suppressionRate=${(metrics.suppressionRate * 100).toFixed(0)}% truthGapRate=${(metrics.truthGapRate * 100).toFixed(0)}%`;
   return `show-contamination-playbook: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) contaminationLinks=${radius.length.toLocaleString()} ${metricText}`;
+}
+
+function describeBestPocket(pocket: Protocol.GeoSegmentMetricsType): string {
+  return `show-best-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()}`;
+}
+
+function describeWorstPocket(pocket: Protocol.GeoSegmentMetricsType): string {
+  const action = ProfitActions.of(pocket);
+  return `show-worst-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()} action=${ProfitActions.labelLower(action.action)} expectedImpact=${FormatCurrency.standard(action.expectedImpact)}`;
+}
+
+/** Ranks scoped pockets by a given metric, opens the top pocket, and reports it — shared by the ranked-pocket playbook capabilities. */
+function makeShowRankedPocketHandler(
+  capability: string,
+  rank: (pockets: readonly Protocol.GeoSegmentMetricsType[]) => Protocol.GeoSegmentMetricsType,
+  describe: (pocket: Protocol.GeoSegmentMetricsType) => string
+): HandlerFnType {
+  return (_args, state, _deps): Promise<string> => {
+    const pockets = scopedPockets(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve(`${capability}: no pockets match the current drilldown scope`);
+    }
+    const pocket = rank(pockets);
+    openPocket(state, pocket);
+    return Promise.resolve(describe(pocket));
+  };
 }
 
 /** Narrows a raw args['filters'] value to a well-formed QueryGraphFilterType array. */
@@ -712,64 +746,15 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return result;
   },
 
-  'show-best-country': (_args, state, _deps): Promise<string> => {
-    const winner = bestByDimension(scopedPockets(state), 'country');
-    state.emittedEvents.push(
-      { 'groupBy': ['country'], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
-      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
-    );
-    const result = winner === null
-      ? 'show-best-country: not enough country data to rank scoped traffic'
-      : `show-best-country: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
-    return Promise.resolve(result);
-  },
+  'show-best-country': makeShowBestHandler('country'),
 
-  'show-best-device': (_args, state, _deps): Promise<string> => {
-    const winner = bestByDimension(scopedPockets(state), 'device');
-    state.emittedEvents.push(
-      { 'groupBy': ['device'], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
-      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
-    );
-    const result = winner === null
-      ? 'show-best-device: not enough device data to rank scoped traffic'
-      : `show-best-device: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
-    return Promise.resolve(result);
-  },
+  'show-best-device': makeShowBestHandler('device'),
 
-  'show-best-pocket': (_args, state, _deps): Promise<string> => {
-    const pockets = scopedPockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve('show-best-pocket: no pockets match the current drilldown scope');
-    }
-    const pocket = bestPocket(pockets);
-    openPocket(state, pocket);
-    return Promise.resolve(`show-best-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()}`);
-  },
+  'show-best-pocket': makeShowRankedPocketHandler('show-best-pocket', bestPocket, describeBestPocket),
 
-  'show-best-source': (_args, state, _deps): Promise<string> => {
-    const winner = bestByDimension(scopedPockets(state), 'source');
-    state.emittedEvents.push(
-      { 'groupBy': ['source'], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
-      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
-    );
-    const result = winner === null
-      ? 'show-best-source: not enough source data to rank scoped traffic'
-      : `show-best-source: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
-    return Promise.resolve(result);
-  },
+  'show-best-source': makeShowBestHandler('source'),
 
-  'show-contamination-playbook': (_args, state, _deps): Promise<string> => {
-    const pockets = scopedPockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve('show-contamination-playbook: no pockets match the current drilldown scope');
-    }
-    const pocket = topContaminationPocket(pockets);
-    openPocket(state, pocket);
-    const result = Promise.resolve(describeContaminationPocket(pocket));
-    return result;
-  },
+  'show-contamination-playbook': makeShowRankedPocketHandler('show-contamination-playbook', topContaminationPocket, describeContaminationPocket),
 
   'show-cut-playbook': (_args, state, _deps): Promise<string> => {
     openActionPlaybook(state, 'cut');
@@ -801,17 +786,7 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return result;
   },
 
-  'show-profit-action-queue': (_args, state, _deps): Promise<string> => {
-    const pockets = scopedPockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve('show-profit-action-queue: no pockets match the current drilldown scope');
-    }
-    const pocket = topProfitActionPocket(pockets);
-    openPocket(state, pocket);
-    const result = Promise.resolve(describeProfitActionPocket(pocket));
-    return result;
-  },
+  'show-profit-action-queue': makeShowRankedPocketHandler('show-profit-action-queue', topProfitActionPocket, describeProfitActionPocket),
 
   'show-scale-playbook': (_args, state, _deps): Promise<string> => {
     openActionPlaybook(state, 'scale');
@@ -825,29 +800,9 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return result;
   },
 
-  'show-truth-gap-playbook': (_args, state, _deps): Promise<string> => {
-    const pockets = scopedPockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve('show-truth-gap-playbook: no pockets match the current drilldown scope');
-    }
-    const pocket = topTruthGapPocket(pockets);
-    openPocket(state, pocket);
-    const result = Promise.resolve(describeTruthGapPocket(pocket));
-    return result;
-  },
+  'show-truth-gap-playbook': makeShowRankedPocketHandler('show-truth-gap-playbook', topTruthGapPocket, describeTruthGapPocket),
 
-  'show-worst-pocket': (_args, state, _deps): Promise<string> => {
-    const pockets = scopedPockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve('show-worst-pocket: no pockets match the current drilldown scope');
-    }
-    const pocket = worstPocket(pockets);
-    openPocket(state, pocket);
-    const action = ProfitActions.of(pocket);
-    return Promise.resolve(`show-worst-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()} action=${ProfitActions.labelLower(action.action)} expectedImpact=${formatCurrency(action.expectedImpact)}`);
-  },
+  'show-worst-pocket': makeShowRankedPocketHandler('show-worst-pocket', worstPocket, describeWorstPocket),
 
   'queue-budget-activations': (_args, state, _deps): Promise<string> => {
     const pockets = approvedQueueablePockets(state);
@@ -872,7 +827,7 @@ const queryHandlers: Record<string, HandlerFnType> = {
       expectedImpact += action.expectedImpact;
     }
     state.emittedEvents.push({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' });
-    return Promise.resolve(`queue-budget-activations: queued ${pockets.length.toLocaleString()} approved cut/scale activations totaling ${formatCurrency(expectedImpact)} expected impact; opened Ops Handoff`);
+    return Promise.resolve(`queue-budget-activations: queued ${pockets.length.toLocaleString()} approved cut/scale activations totaling ${FormatCurrency.standard(expectedImpact)} expected impact; opened Ops Handoff`);
   },
 
   'provenance': async (args, _state, deps): Promise<string> => {

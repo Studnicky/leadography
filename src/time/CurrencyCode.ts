@@ -7,8 +7,11 @@
 
 export namespace CurrencyCode {
 
+  /** Character class of all recognised currency symbols. */
+  export const SYMBOL_CHARS = '$£¥₩₪€₹₽';
+
   /** Matches the first currency symbol found anywhere in the input string. */
-  const SYMBOL_RE = /(?<sym>[$£¥₩₪€₹₽])/u;
+  const SYMBOL_RE = new RegExp(`(?<sym>[${SYMBOL_CHARS}])`, 'u');
 
   /**
    * Dispatch map from currency symbol to ISO-4217 code.

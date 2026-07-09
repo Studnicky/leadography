@@ -9,19 +9,11 @@ import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { BudgetActivationManifestBuilder } from './BudgetActivationManifestBuilder.js';
 import { ProfitActions } from './ProfitActions.js';
 import { ProfitGraphPaths } from './ProfitGraphPaths.js';
-
-function formatCurrency(value: number): string {
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
-}
 
 export class ProfitActionPacketBuilder {
   static metricTable(pocket: Protocol.GeoSegmentMetricsType): Record<string, number | null> {
@@ -72,7 +64,7 @@ export class ProfitActionPacketBuilder {
       'recommendedBudgetDelta': BudgetActivationManifestBuilder.recommendedBudgetDelta(pocket),
       'risk': action.risk,
       'rowEvidence': ProfitActionPacketBuilder.rowEvidence(pocket),
-      'summaryRecommendation': `${ProfitActions.label(action.action)} ${PocketLabel.format(pocket)}; ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)} expected impact.`,
+      'summaryRecommendation': `${ProfitActions.label(action.action)} ${PocketLabel.format(pocket)}; ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)} expected impact.`,
       'workflow': workflow,
       'workflowAudit': audit
     };
@@ -106,7 +98,7 @@ export class ProfitActionPacketBuilder {
       'recommendation': action,
       'rowEvidence': ProfitActionPacketBuilder.rowEvidence(pocket),
       'sourceDispute': ProfitActionPacketBuilder.segment(pocket),
-      'summaryRecommendation': `Negotiate makegood for ${PocketLabel.format(pocket)}; ${formatCurrency(action.expectedImpact)} expected recoverable impact with ${(action.confidence * 100).toFixed(0)}% confidence.`,
+      'summaryRecommendation': `Negotiate makegood for ${PocketLabel.format(pocket)}; ${FormatCurrency.standard(action.expectedImpact)} expected recoverable impact with ${(action.confidence * 100).toFixed(0)}% confidence.`,
       'workflow': workflow,
       'workflowAudit': audit
     };

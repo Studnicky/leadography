@@ -27,15 +27,9 @@ import {
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { ChartStyle } from './ChartStyle.js';
 import { TimelineChartData } from './TimelineChartData.js';
 
-const TOOLTIP_STYLE: React.CSSProperties = {
-  'backgroundColor': 'var(--popover)',
-  'border': '1px solid var(--border)',
-  'borderRadius': 6,
-  'color': 'var(--popover-foreground)',
-  'fontSize': 11
-};
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
   'day': 'numeric',
   'hour': 'numeric',
@@ -78,7 +72,7 @@ export function TimelineChart({ buckets, onSeek, playCursorMs }: PropsType): Rea
           <XAxis dataKey="tMs" domain={['dataMin', 'dataMax']} hide type="number" />
           <YAxis hide />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
+            contentStyle={ChartStyle.TOOLTIP}
             formatter={(value) => {
               const n = typeof value === 'number' ? value : Number(value);
               return [Number.isFinite(n) ? n.toFixed(1) : '—', 'Activity'];

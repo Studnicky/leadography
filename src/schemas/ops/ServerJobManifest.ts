@@ -5,11 +5,11 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { BudgetActivationManifest } from './BudgetActivationManifest.js';
+import type { TierType } from '../Tier.js';
 
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
+import { _TIER } from '../Tier.js';
 
 export namespace ServerJobManifest {
   export type BudgetActivationRunEntryType = {
@@ -91,7 +91,7 @@ export namespace ServerJobManifest {
     readonly 'risk': 'high' | 'low' | 'medium';
     readonly 'score': number;
     readonly 'source': string | null;
-    readonly 'tier': 'poison' | 'scale' | 'uncertain' | 'watchlist';
+    readonly 'tier': TierType;
   };
 
   export type Type = {
@@ -215,7 +215,7 @@ export namespace ServerJobManifest {
                 'risk': { 'enum': ['high', 'low', 'medium'] },
                 'score': { 'maximum': 1, 'minimum': 0, 'type': 'number' },
                 'source': { 'type': ['string', 'null'] },
-                'tier': { 'enum': ['poison', 'scale', 'uncertain', 'watchlist'] }
+                'tier': { 'enum': _TIER }
               },
               'required': [
                 'action',
@@ -345,12 +345,7 @@ export namespace ServerJobManifest {
     'type': 'object'
   } as const;
 
-  const _validateFn = _ajv.compile(Schema);
-
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
   export function serialize(value: Type): string {
     if (!validate(value)) {

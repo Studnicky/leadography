@@ -18,15 +18,14 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── Platform metadata (live from registry — not hardcoded) ────────────────────
 
@@ -89,15 +88,7 @@ async function runScenarioIngest(options: {
     'platforms': options.platforms
   });
 
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-${options.seed}`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-${options.seed}`);
 
   const services = Services.build();
   const { graphStore, metrics, rejects, sampleRecords } = await runIngest({
@@ -254,15 +245,7 @@ for (const sc of SCENARIOS) {
       'platforms': sc.platforms
     });
 
-    const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-      'fileId': `${exp.platform}-${sc.seed}`,
-      'fileName': exp.filename,
-      'formatHint': exp.format as SourcePayload.FormatHintType,
-      'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-      'sizeBytes': exp.bytes.byteLength,
-      'source': new Blob([bytesBlobPart(exp.bytes)]),
-      'uploadedAt': Date.now()
-    }));
+    const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-${sc.seed}`);
 
     const services = Services.build();
     const { graphStore, metrics, rejects, sampleRecords } = await runIngest({

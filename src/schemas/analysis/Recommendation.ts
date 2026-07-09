@@ -11,26 +11,14 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from '../FromSchema.js';
 
-// ── Module-level AJV instance (one compile per module) ───────────────────────
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
+import { _TIER } from '../Tier.js';
 
 // ── Namespace ────────────────────────────────────────────────────────────────
 
 export namespace Recommendation {
-
-  // Private tuple — source of truth for the Tier enum; drives FromSchema inference.
-  const _TIER = ['poison', 'scale', 'uncertain', 'watchlist'] as const;
-
-  /** Named enum for the four traffic-quality tier bands. */
-  export const Tier = Object.freeze(
-    Object.fromEntries(_TIER.map((v) => {return [v, v];})) as { readonly [K in typeof _TIER[number]]: K }
-  );
-  export type TierType = typeof _TIER[number];
 
   export const Schema = {
     '$id': 'urn:leadography:analysis:recommendation',
@@ -166,12 +154,7 @@ export namespace Recommendation {
 
   export type Type = FromSchema<typeof Schema>;
 
-  const _validateFn = _ajv.compile(Schema);
-
   /** Type-guard — returns true when `value` is a valid `Recommendation.Type`. */
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
 }
