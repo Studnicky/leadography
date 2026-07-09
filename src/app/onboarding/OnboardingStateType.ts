@@ -8,7 +8,7 @@
  */
 
 export type OnboardingStateType = {
-  'completedStepIds': string[];
   'complete': boolean;
+  'completedStepIds': string[];
   'introShown': boolean;
 };

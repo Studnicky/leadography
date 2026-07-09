@@ -34,16 +34,6 @@ export namespace DataGap {
     'additionalProperties': false,
     'description': 'A single missing quality signal for a traffic pocket. Emitted when one of the seven composite-score dimensions cannot be computed because the required source data is absent or the sample size is too small. A pocket accumulating several DataGap records should be treated with lower confidence — its composite score reflects only the signals that were computable, and the true quality could be higher or lower than the partial score suggests.',
     'properties': {
-      'pocketId': {
-        'description': 'Stable identifier of the traffic pocket that has the data gap. Use to join with the corresponding TrafficSegment and TrafficPocketScore records. A single pocket may have multiple DataGap records — one per missing signal.',
-        'minLength': 1,
-        'type': 'string'
-      },
-      'reason': {
-        'description': 'Human-readable explanation of why this signal could not be computed for the pocket (e.g. "no spend or revenue data available", "leadCount is zero", "fewer than minBaselineSamples observations"). Helps the media buyer understand what additional data feed would close the gap.',
-        'minLength': 1,
-        'type': 'string'
-      },
       'decisionUnlocked': {
         'description': 'Plain-language budget decision that becomes possible when this missing signal is resolved.',
         'minLength': 1,
@@ -53,6 +43,16 @@ export namespace DataGap {
         'description': 'Estimated dollar value of resolving this data gap for the affected pocket, derived from exposed spend/revenue/payout and pocket confidence. Zero means the current upload does not contain enough money exposure to estimate value.',
         'minimum': 0,
         'type': 'number'
+      },
+      'pocketId': {
+        'description': 'Stable identifier of the traffic pocket that has the data gap. Use to join with the corresponding TrafficSegment and TrafficPocketScore records. A single pocket may have multiple DataGap records — one per missing signal.',
+        'minLength': 1,
+        'type': 'string'
+      },
+      'reason': {
+        'description': 'Human-readable explanation of why this signal could not be computed for the pocket (e.g. "no spend or revenue data available", "leadCount is zero", "fewer than minBaselineSamples observations"). Helps the media buyer understand what additional data feed would close the gap.',
+        'minLength': 1,
+        'type': 'string'
       },
       'signal': {
         'description': 'The specific quality signal that is missing. One of the seven dimensions in the composite score: "cadence" (click-delivery regularity), "contamination" (fraud and rejection rate), "delayedValue" (approval latency penalty), "monetization" (ROAS or CPL stability), "platformTruth" (platform vs postback agreement), "suppression" (unsubscribe and complaint rate), or "validity" (contact deliverability × approval rate).',

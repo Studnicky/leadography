@@ -17,39 +17,16 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 import { DecodeDefaults } from '../shared/DecodeDefaults.js';
-import { RowEncoder } from '../shared/RowEncoder.js';
 
 export namespace Meta {
 
   const field = CanonicalFieldParser.scalarNormalizers;
-
-  const truncatedDate = (raw: unknown): string => String(raw ?? '').substring(0, 10);
-
-  const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
-    { 'header': 'Account name', 'key': 'accountId' },
-    { 'header': 'Ad ID', 'key': 'adId' },
-    { 'header': 'Ad name', 'key': 'adName' },
-    { 'header': 'Ad set ID', 'key': 'adsetId' },
-    { 'header': 'Ad set name', 'key': 'adsetName' },
-    { 'header': 'Amount spent (USD)', 'key': 'spend' },
-    { 'header': 'Campaign ID', 'key': 'campaignId' },
-    { 'header': 'Campaign name', 'key': 'campaignName' },
-    { 'header': 'Country', 'key': 'country' },
-    { 'header': 'DMA region' },
-    { 'header': 'Impression device', 'key': 'device' },
-    { 'header': 'Impressions', 'key': 'impressions' },
-    { 'header': 'Link clicks', 'key': 'clicks' },
-    { 'header': 'Placement', 'key': 'placement' },
-    { 'header': 'Region', 'key': 'region' },
-    { 'header': 'Reporting ends', 'key': 'occurredAt', 'transform': truncatedDate },
-    { 'header': 'Reporting starts', 'key': 'occurredAt', 'transform': truncatedDate },
-    { 'header': 'Result indicator' },
-    { 'header': 'Results', 'key': 'reportedConversions' }
-  ];
 
   /**
    * Resolve region from the Region column, falling back to the DMA region
@@ -83,6 +60,28 @@ export namespace Meta {
     ['Result indicator', LeadographyIris.eventNamePred],
     ['Results', LeadographyIris.reportedConversionsPred]
   ]);
+
+  const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+    { 'column': 'Account name', 'field': 'accountId' },
+    { 'column': 'Ad ID', 'field': 'adId' },
+    { 'column': 'Ad name', 'field': 'adName' },
+    { 'column': 'Ad set ID', 'field': 'adsetId' },
+    { 'column': 'Ad set name', 'field': 'adsetName' },
+    { 'column': 'Amount spent (USD)', 'field': 'spend' },
+    { 'column': 'Campaign ID', 'field': 'campaignId' },
+    { 'column': 'Campaign name', 'field': 'campaignName' },
+    { 'column': 'Country', 'field': 'country' },
+    { 'column': 'DMA region', 'literal': '' },
+    { 'column': 'Impression device', 'field': 'device' },
+    { 'column': 'Impressions', 'field': 'impressions' },
+    { 'column': 'Link clicks', 'field': 'clicks' },
+    { 'column': 'Placement', 'field': 'placement' },
+    { 'column': 'Region', 'field': 'region' },
+    { 'column': 'Reporting ends', 'field': 'occurredAt', 'transform': 'dateOnly' },
+    { 'column': 'Reporting starts', 'field': 'occurredAt', 'transform': 'dateOnly' },
+    { 'column': 'Result indicator', 'literal': '' },
+    { 'column': 'Results', 'field': 'reportedConversions' }
+  ];
 
   export const adapter: AdapterModule.Type = {
     'decode': (input) => {
@@ -132,7 +131,7 @@ export namespace Meta {
       'required': ['Amount spent (USD)', 'Link clicks', 'Result indicator'],
       'type': 'object'
     },
-    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
     'fieldMap': FIELD_MAP,
     'id': 'meta',
     'recordTypes': ['spend_fact']

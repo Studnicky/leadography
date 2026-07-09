@@ -14,10 +14,12 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RowEnrichState } from './RowEnrichState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 // ── Output ports ─────────────────────────────────────────────────────────────
 
@@ -112,16 +114,6 @@ export class EnrichLocalTimeNode extends MonadicNode<RowEnrichState, Output> {
     super();
   }
 
-  static #route(derivedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
-    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
-    if (derivedItems.length > 0) {
-      entries.push(['derived', DagonizerBatch.from(derivedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
-  }
 
   async execute(
     batch: Batch<RowEnrichState>,
@@ -174,6 +166,9 @@ export class EnrichLocalTimeNode extends MonadicNode<RowEnrichState, Output> {
       derivedItems.push(item);
     }
 
-    return EnrichLocalTimeNode.#route(derivedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['derived', derivedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

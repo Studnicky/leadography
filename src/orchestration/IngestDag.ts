@@ -31,7 +31,7 @@ import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
-import { Batch as DagonizerBatch, DAGBuilder, Dagonizer, GatherStrategies, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { DAGBuilder, Dagonizer, Batch as DagonizerBatch, GatherStrategies, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';

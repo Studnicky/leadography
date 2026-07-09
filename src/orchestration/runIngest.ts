@@ -68,14 +68,14 @@ type RunIngestResultType = {
    * been combined, which may span calls, not just sources within one call.
    */
   'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
+  /** Absolute occurredAt window discovered across every loaded source. */
+  'dateWindow': { 'end': number | null; 'start': number | null } | null;
   /** Graph store from the services instance; may be empty in load-only mode. */
   'graphStore': TieredGraphStore;
   /** Merged geo-segment fold accumulator from all ingested files. */
   'metrics': GeoSegmentMetrics.FoldAccumulatorType;
   /** All captured parse/pipeline rejects from all files. */
   'rejects': RejectCapture.Type[];
-  /** Absolute occurredAt window discovered across every loaded source. */
-  'dateWindow': { 'end': number | null; 'start': number | null } | null;
   /**
    * Capped FIFO ring of decoded canonical records from all files (bounded to
    * stageConfig.recordClamp). For the deferred reify + embed stage (Wave 2).

@@ -1,13 +1,13 @@
 import { FinalizeDerivedStateJob } from './FinalizeDerivedStateJob.js';
-import { resolveWorkerCtor } from './resolveWorkerCtor.js';
-import { WorkerPool } from './WorkerPool.js';
+import { GenericWorkerPool } from './shared/GenericWorkerPool.js';
+import { resolveWorkerCtor } from './shared/resolveWorkerCtor.js';
 
 type FinalizeDerivedStateRequestType = Parameters<typeof FinalizeDerivedStateJob.profile>[0];
 type FinalizeDerivedStateResponseType = ReturnType<typeof FinalizeDerivedStateJob.profile>;
 
 type WorkerLikeType = {
-  onerror: ((event: unknown) => void) | null;
-  onmessage: ((event: { 'data': FinalizeDerivedStateResponseType }) => void) | null;
+  'onerror': ((event: unknown) => void) | null;
+  'onmessage': ((event: { 'data': FinalizeDerivedStateResponseType }) => void) | null;
   postMessage(message: FinalizeDerivedStateRequestType): void;
   terminate(): void;
 };
@@ -15,51 +15,50 @@ type WorkerLikeType = {
 type WorkerCtorType = new (url: URL, options: { 'type': 'module' }) => WorkerLikeType;
 let finalizeDerivedStateWorkerUrlPromise: Promise<string> | null = null;
 
-async function resolveWorkerUrl(): Promise<string> {
-  finalizeDerivedStateWorkerUrlPromise ??= import('./FinalizeDerivedStateWorker.ts?worker&url').then(({ default: workerUrl }) => {
-    return workerUrl;
-  });
-  return await finalizeDerivedStateWorkerUrlPromise;
+class WorkerUrl {
+  static async resolve(): Promise<string> {
+    finalizeDerivedStateWorkerUrlPromise ??= import('./FinalizeDerivedStateWorker.ts?worker&url').then(({ 'default': workerUrl }) => {
+      const result = workerUrl;
+      return result;
+    });
+    return await finalizeDerivedStateWorkerUrlPromise;
+  }
 }
 
-type FinalizeDerivedStateWorkerPoolType = WorkerPool<
+type FinalizeDerivedStateWorkerPoolType = GenericWorkerPool<
+  WorkerLikeType,
   FinalizeDerivedStateRequestType,
-  FinalizeDerivedStateResponseType,
-  WorkerLikeType
+  FinalizeDerivedStateResponseType
 >;
 
 let finalizeDerivedStateWorkerPool: FinalizeDerivedStateWorkerPoolType | null = null;
 
-function resolveWorkerPool(): FinalizeDerivedStateWorkerPoolType | null {
-  const WorkerCtor = resolveWorkerCtor<WorkerCtorType>();
-  if (WorkerCtor === null) {
-    return null;
-  }
-  finalizeDerivedStateWorkerPool ??= new WorkerPool<
-    FinalizeDerivedStateRequestType,
-    FinalizeDerivedStateResponseType,
-    WorkerLikeType
-  >(
-    async () => {
-      const workerUrl = await resolveWorkerUrl();
+class WorkerPool {
+  static resolve(): FinalizeDerivedStateWorkerPoolType | null {
+    const WorkerCtor = resolveWorkerCtor<WorkerCtorType>();
+    if (WorkerCtor === null) {
+      return null;
+    }
+    finalizeDerivedStateWorkerPool ??= new GenericWorkerPool(async () => {
+      const workerUrl = await WorkerUrl.resolve();
       return new WorkerCtor(
         new URL(workerUrl, import.meta.url),
         { 'type': 'module' }
       );
-    },
-    2
-  );
-  return finalizeDerivedStateWorkerPool;
+    }, 2);
+    return finalizeDerivedStateWorkerPool;
+  }
 }
 
 export class ParallelFinalizeDeriver {
   static async derive(request: FinalizeDerivedStateRequestType): Promise<FinalizeDerivedStateResponseType> {
-    const workerPool = resolveWorkerPool();
+    const workerPool = WorkerPool.resolve();
     if (workerPool === null) {
       return FinalizeDerivedStateJob.profile(request);
     }
     return await workerPool.run(request).catch(() => {
-      return FinalizeDerivedStateJob.profile(request);
+      const result = FinalizeDerivedStateJob.profile(request);
+      return result;
     });
   }
 }

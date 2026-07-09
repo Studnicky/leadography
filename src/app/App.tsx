@@ -1,18 +1,19 @@
-import { PanelBottomCloseIcon, PanelBottomOpenIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
 import type React from 'react';
+
+import { PanelBottomCloseIcon, PanelBottomOpenIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { StagePhaseGate } from './machine/StagePhaseGate.js';
 import { MapBottomBar } from './map/MapBottomBar.js';
 import { BottomTabBar } from './panels/BottomTabBar.js';
 import { LeftPanel } from './panels/LeftPanel.js';
 import { MyrmPanel } from './panels/MyrmPanel.js';
 import { ToastHost } from './panels/ToastHost.js';
 import { MachineProvider } from './react/MachineProvider.js';
-import { Button } from './ui/button.js';
-import { useAppSelector } from './react/useAppSelector.js';
 import { shallowEqual } from './react/shallowEqual.js';
+import { useAppSelector } from './react/useAppSelector.js';
 import { MainStage } from './stage/MainStage.js';
-import { StagePhaseGate } from './machine/StagePhaseGate.js';
+import { Button } from './ui/button.js';
 
 const LEFT_RAIL = { 'default': 320, 'max': 460, 'min': 240 } as const;
 const RIGHT_RAIL = { 'default': 340, 'max': 460, 'min': 260 } as const;
@@ -65,9 +66,12 @@ function AppShell(): React.JSX.Element {
     (s) => { return { 'recordCount': s.recordCount, 'stagePhase': s.stage.phase }; },
     shallowEqual
   );
-  const [leftRailWidth, setLeftRailWidth] = useState<number>(() => { return initialRailWidth('left'); });
-  const [rightRailWidth, setRightRailWidth] = useState<number>(() => { return initialRailWidth('right'); });
-  const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => { return initialBottomDrawerHeight(); });
+  const [leftRailWidth, setLeftRailWidth] = useState<number>(() => { const result = initialRailWidth('left');
+    return result; });
+  const [rightRailWidth, setRightRailWidth] = useState<number>(() => { const result = initialRailWidth('right');
+    return result; });
+  const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => { const result = initialBottomDrawerHeight();
+    return result; });
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [bottomCollapsed, setBottomCollapsed] = useState(false);
@@ -174,9 +178,9 @@ function AppShell(): React.JSX.Element {
       <main
         className='layout-app-shell h-dvh overflow-hidden bg-[var(--background)]'
         style={{
+          '--layout-bottom-drawer-height': bottomCollapsed ? '0px' : `${bottomDrawerHeight}px`,
           '--layout-rail-left-width': leftCollapsed ? '0px' : `${leftRailWidth}px`,
-          '--layout-rail-right-width': rightCollapsed ? '0px' : `${rightRailWidth}px`,
-          '--layout-bottom-drawer-height': bottomCollapsed ? '0px' : `${bottomDrawerHeight}px`
+          '--layout-rail-right-width': rightCollapsed ? '0px' : `${rightRailWidth}px`
         } as React.CSSProperties}
       >
         <aside aria-label='Configuration' className='layout-rail layout-rail-left border-r flex flex-col'>

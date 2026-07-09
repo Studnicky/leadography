@@ -50,26 +50,26 @@ function keyOfNumber(value: number): string {
 
 function splitLngIntervals(minLng: number, maxLng: number, centerLng: number): readonly ViewportLngIntervalType[] {
   if (!Number.isFinite(minLng) || !Number.isFinite(maxLng)) {
-    return [{ 'minLng': -180, 'maxLng': 180 }];
+    return [{ 'maxLng': 180, 'minLng': -180 }];
   }
   const span = maxLng - minLng;
   if (!Number.isFinite(span) || span >= 360 - LNG_EPSILON) {
-    return [{ 'minLng': -180, 'maxLng': 180 }];
+    return [{ 'maxLng': 180, 'minLng': -180 }];
   }
   const normalizedMin = normalizeLng(minLng);
   const normalizedMax = normalizeLng(maxLng);
   if (normalizedMin <= normalizedMax) {
-    return [{ 'minLng': normalizedMin, 'maxLng': normalizedMax }];
+    return [{ 'maxLng': normalizedMax, 'minLng': normalizedMin }];
   }
   if (normalizeLng(centerLng) >= normalizedMin || normalizeLng(centerLng) <= normalizedMax) {
     return [
-      { 'minLng': normalizedMin, 'maxLng': 180 },
-      { 'minLng': -180, 'maxLng': normalizedMax }
+      { 'maxLng': 180, 'minLng': normalizedMin },
+      { 'maxLng': normalizedMax, 'minLng': -180 }
     ];
   }
   return [
-    { 'minLng': normalizedMin, 'maxLng': 180 },
-    { 'minLng': -180, 'maxLng': normalizedMax }
+    { 'maxLng': 180, 'minLng': normalizedMin },
+    { 'maxLng': normalizedMax, 'minLng': -180 }
   ];
 }
 
@@ -107,7 +107,8 @@ export class MapViewportGeometry {
       keyOfNumber(latMax),
       keyOfNumber(normalizedCenterLng),
       ...lngIntervals.map((interval) => {
-        return `${keyOfNumber(interval.minLng)}:${keyOfNumber(interval.maxLng)}`;
+        const result = `${keyOfNumber(interval.minLng)}:${keyOfNumber(interval.maxLng)}`;
+        return result;
       })
     ].join('|');
     return {

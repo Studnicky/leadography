@@ -31,7 +31,7 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
@@ -40,6 +40,7 @@ import { CanonicalFieldParser } from '../../adapters/CanonicalFieldParser.js';
 import { EntityDefaults } from '../../ontology/EntityDefaults.js';
 import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 import { JunkNull } from './JunkNull.js';
 
 type Output = 'ok' | 'rejected';
@@ -65,17 +66,6 @@ export class DecodeEdgeGuardNode extends MonadicNode<NormalizeFlowState, Output>
       'ok': { 'type': 'object' },
       'rejected': { 'type': 'object' }
     };
-  }
-
-  static #route(okItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
-    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
-    if (okItems.length > 0) {
-      entries.push(['ok', DagonizerBatch.from(okItems)]);
-    }
-    if (rejectedItems.length > 0) {
-      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   static #stampEpochFields(record: Record<string, unknown>): void {
@@ -165,7 +155,10 @@ export class DecodeEdgeGuardNode extends MonadicNode<NormalizeFlowState, Output>
       okItems.push(item);
     }
 
-    return DecodeEdgeGuardNode.#route(okItems, rejectedItems);
+    return routeTwoWayBatch([
+      ['ok', okItems],
+      ['rejected', rejectedItems]
+    ]);
   }
 
 }

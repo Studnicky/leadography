@@ -157,7 +157,7 @@ export type BudgetActivationRunEntryType = {
 };
 
 export type BudgetActivationRunType = {
-  'entries': readonly BudgetActivationRunEntryType[];
+  'entries': BudgetActivationRunEntryType[];
   'executedAt': number;
   'expectedImpact': number;
   'failed': number;
@@ -190,6 +190,12 @@ export type AppStateType = {
   /** Query lifecycle for `askHits` (F-U-8) — see `ProjectionStatusType`. */
   'askStatus': ProjectionStatusType;
 
+  /** Local dry-run activation handoffs queued for connector/server execution. */
+  'budgetActivationQueue': BudgetActivationQueueEntryType[];
+
+  /** Newest-first execution history for local dry-run activation batches. */
+  'budgetActivationRuns': BudgetActivationRunType[];
+
   'cameraCommand': { 'action': CameraControlActionType; 'nonce': number } | null;
 
   'cameraTarget': { 'lat': number; 'lng': number; 'transitionDurationMs'?: number; 'zoom': number } | null;
@@ -198,17 +204,14 @@ export type AppStateType = {
 
   /** Full pipeline config. `thresholds` is a convenience sub-view kept in sync. */
   'config': ConfigEntity.Type;
-
   /** Browser-side connector refresh job that reuses the normal ingest pipeline. */
   'connectorRefresh': ConnectorRefreshJobType;
 
   /** Per-pocket DataGap records, keyed by pocketId. */
   'dataGaps': Map<string, DataGap.Type[]>;
+
   /** Global surface warnings when entire data surfaces are absent. */
   'dataGlobalWarnings': string[];
-
-  /** Absolute occurredAt window discovered from loaded ingest data. */
-  'loadedDateWindow': { 'end': number | null; 'start': number | null } | null;
 
   /** Monotonic token for the loaded dataset and derived worker indexes. */
   'datasetGeneration': number;
@@ -247,7 +250,6 @@ export type AppStateType = {
   'drilldownTree': Protocol.DrilldownGroupNodeType | null;
 
   'evidence': EvidenceLoadStateType;
-
   'experimentHistory': ExperimentHistoryEntryType[];
   'experimentPending': Protocol.ExperimentAnalysisType | null;
   /**
@@ -258,6 +260,7 @@ export type AppStateType = {
   'experimentResult': ExperimentResultType | null;
   /** Query lifecycle for experiment enrichment refreshes (F-U-8) — see `ProjectionStatusType`. */
   'experimentStatus': ProjectionStatusType;
+
   /** Demo-data generation config. All generation knobs in one place. */
   'genConfig': GenConfigEntity.Type;
 
@@ -277,11 +280,11 @@ export type AppStateType = {
   'groupBy': string[];
 
   'ingestProgress': Map<string, Protocol.IngestProgressType>;
-
-  'insightHistory': InsightHistoryEntryType[];
   'insightCatalog': Protocol.PresetSummaryType[];
+  'insightHistory': InsightHistoryEntryType[];
   'insightPendingPreset': string | null;
   'insightResult': InsightResultType | null;
+
   /** Query lifecycle for insight preset runs (F-U-8) — see `ProjectionStatusType`. */
   'insightStatus': ProjectionStatusType;
 
@@ -296,19 +299,22 @@ export type AppStateType = {
   'layerVisibility': MapLayerVisibilityType;
 
   'llmBackendCommand': { 'backend': string; 'kind': 'set'; 'nonce': number } | { 'kind': 'recheck'; 'nonce': number } | null;
-
+  /** Absolute occurredAt window discovered from loaded ingest data. */
+  'loadedDateWindow': { 'end': number | null; 'start': number | null } | null;
   /** PocketIds whose totalCount is below the minimum confidence sample. */
   'lowSamplePocketIds': Set<string>;
+
   'mapMode': MapModeType;
+
   'mapReady': boolean;
 
   /** Myrm conversation turns loaded from the worker session graph. null = not yet loaded. */
   'myrmContextTurns': MyrmTurnType[] | null;
-
   /** Pending explain-request context string for Myrm. null = no pending request. */
   'myrmExplainRequest': string | null;
 
   'narrative': string | null;
+
   'palette': PaletteArtifactType | null;
 
   /** Pending schema mapping proposals keyed by uploadId. */
@@ -317,25 +323,19 @@ export type AppStateType = {
   /** Detected source info keyed by uploadId. Includes both auto-proceeded and paused uploads. */
   'pendingSourceConfirm': Map<string, SourceDetectionType>;
 
-  'playCursorMs': number;
-
-  'playState': PlayStateType;
-
-  'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
-
   /** Durable worker snapshot lifecycle reported by the worker persistence layer. */
   'persistenceStatus': WorkerPersistenceStatusType;
 
-  /** Alert keys already surfaced for high-impact profit actions in this loaded dataset. */
-  'profitAlertedActionKeys': Set<string>;
-  /** Local dry-run activation handoffs queued for connector/server execution. */
-  'budgetActivationQueue': BudgetActivationQueueEntryType[];
-  /** Newest-first execution history for local dry-run activation batches. */
-  'budgetActivationRuns': BudgetActivationRunType[];
+  'playCursorMs': number;
+
+  'playState': PlayStateType;
+  'pockets': Map<string, Protocol.GeoSegmentMetricsType>;
   /** Operator approval/assignment state for profit-action recommendations. */
   'profitActionWorkflow': Map<string, ProfitActionWorkflowEntryType>;
   /** Newest-first audit trail of local workflow decisions. */
   'profitActionWorkflowAudit': ProfitActionWorkflowAuditEntryType[];
+  /** Alert keys already surfaced for high-impact profit actions in this loaded dataset. */
+  'profitAlertedActionKeys': Set<string>;
 
   'recordCount': number;
   'rejects': Protocol.RejectedRowType[];
@@ -361,8 +361,8 @@ export type AppStateType = {
   'toastSeq': number;
 
   'trips': Protocol.TripPathType[];
-  'tripsPendingQueryId': string | null;
   'tripsPending': boolean;
+  'tripsPendingQueryId': string | null;
 
   'tripsVisible': boolean;
   'ui': AppUiStateType;

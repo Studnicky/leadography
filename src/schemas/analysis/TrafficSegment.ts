@@ -45,14 +45,14 @@ export namespace TrafficSegment {
         'description': 'Device category reported for this pocket: "desktop", "mobile", "tablet", or null when the device dimension was not available or not segmented. Key dimension for device-split bid adjustments.',
         'type': ['string', 'null']
       },
-      'geoType': {
-        'description': 'Indicates how the geographic coordinate was resolved for this pocket. "provided" means the source row contained explicit coordinates; "derived" means they were computed from a region/postal code; "inferred" means a fallback approximation was applied. Lower-fidelity geo types reduce the reliability of geographic targeting analysis.',
-        'enum': _GEO_TYPE
-      },
       'geohashCell': {
         'description': 'Geohash cell identifier that this pocket occupies. Used as a spatial aggregation key for map and drilldown consumers.',
         'minLength': 1,
         'type': 'string'
+      },
+      'geoType': {
+        'description': 'Indicates how the geographic coordinate was resolved for this pocket. "provided" means the source row contained explicit coordinates; "derived" means they were computed from a region/postal code; "inferred" means a fallback approximation was applied. Lower-fidelity geo types reduce the reliability of geographic targeting analysis.',
+        'enum': _GEO_TYPE
       },
       'lat': {
         'description': 'Centroid latitude of this pocket in decimal degrees (WGS-84). Derived from the geohash cell centroid. Used for map placement and arc rendering.',

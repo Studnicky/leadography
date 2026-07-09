@@ -1,7 +1,7 @@
 import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
-import type { AppStateType, ExperimentHistoryEntryType, ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldMapType.js';
+import type { AppStateType, ExperimentHistoryEntryType, ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { Protocol } from '../worker/protocol.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
@@ -16,9 +16,9 @@ import { Humanize } from '../vocab/Humanize.js';
 import { DrilldownExportRows } from './DrilldownExportRows.js';
 
 export type BottomDrawerExportSpecType = {
-  readonly 'columns'?: readonly string[];
-  readonly 'filenameBase': string;
-  readonly 'rows': readonly Record<string, unknown>[];
+  'columns'?: string[];
+  'filenameBase': string;
+  'rows': Record<string, unknown>[];
 };
 
 type BottomDrawerExportContextType = {
@@ -62,8 +62,10 @@ const DATA_GAP_FIELD_MAP = {
 
 const DATA_GAP_PROJECTION_ACCESSORS = {
   ...DATA_GAP_FIELD_MAP,
-  'reason': (row: DataGapExportRowType) => { return row.gap.reason; },
-  'signal': (row: DataGapExportRowType) => { return row.gap.signal; }
+  'reason': (row: DataGapExportRowType) => { const result = row.gap.reason;
+    return result; },
+  'signal': (row: DataGapExportRowType) => { const result = row.gap.signal;
+    return result; }
 };
 
 function rawStringField(raw: Record<string, unknown>, key: string): string | null {
@@ -145,9 +147,11 @@ function insightFieldMap(columns: readonly string[]): SharedDataFilterFieldMapTy
 
 function scopedPockets(state: AppStateType, context: BottomDrawerExportContextType): Protocol.GeoSegmentMetricsType[] {
   const scoped = DrilldownScope.apply([...state.pockets.values()], state.drilldownScope, POCKET_FIELD_MAP, (pocket) => {
-    return pocket.pocketId;
+    const result = pocket.pocketId;
+    return result;
   });
-  const result = windowedRows(scoped, context, (pocket) => { return pocket; });
+  const result = windowedRows(scoped, context, (pocket) => { const result = pocket;
+    return result; });
   return result;
 }
 
@@ -163,13 +167,17 @@ function scopedAnomalies(state: AppStateType, context: BottomDrawerExportContext
     'tier': (anomaly: Anomaly.Type) => { return state.pockets.get(anomaly.pocketId)?.tier ?? null; }
   };
   const filtered = DrilldownScope.apply(state.anomalies, state.drilldownScope, fieldMap, (anomaly) => {
-    return anomaly.pocketId;
+    const result = anomaly.pocketId;
+    return result;
   });
   const projected = ProjectionDrilldown.applyProjection(filtered, state.drilldownScope, 'anomalies', {
-    'metric': (anomaly) => { return anomaly.metric; },
-    'severity': (anomaly) => { return anomaly.severity; }
+    'metric': (anomaly) => { const result = anomaly.metric;
+      return result; },
+    'severity': (anomaly) => { const result = anomaly.severity;
+      return result; }
   });
-  const result = windowedRows(projected, context, (anomaly) => { return pocketFromId(state, anomaly.pocketId); });
+  const result = windowedRows(projected, context, (anomaly) => { const result = pocketFromId(state, anomaly.pocketId);
+    return result; });
   return result;
 }
 
@@ -213,33 +221,49 @@ function experimentFieldMap(pockets: ReadonlyMap<string, Protocol.GeoSegmentMetr
 
 function experimentProjectionAccessors(analysis: Protocol.ExperimentAnalysisType): Record<string, (row: Protocol.ExperimentRowType) => string | null> {
   return {
-    'analysis': () => { return analysis; },
-    'currentTier': (row) => { return projectionValueOf(row, 'currentTier'); },
-    'dimensionField': (row) => { return projectionValueOf(row, 'dimensionField'); },
-    'dimensionValue': (row) => { return projectionValueOf(row, 'dimensionValue'); },
-    'holdoutDimension': (row) => { return projectionValueOf(row, 'holdoutDimension'); },
-    'landingPageUrl': (row) => { return projectionValueOf(row, 'landingPageUrl'); },
-    'pocketId': (row) => { return projectionValueOf(row, 'pocketId'); },
-    'powerReadiness': (row) => { return projectionValueOf(row, 'powerReadiness'); },
-    'shiftDirection': (row) => { return projectionValueOf(row, 'shiftDirection'); },
-    'signal': (row) => { return projectionValueOf(row, 'signal'); },
-    'suggestionCategory': (row) => { return projectionValueOf(row, 'suggestionCategory'); }
+    'analysis': () => { const result = analysis;
+      return result; },
+    'currentTier': (row) => { const result = projectionValueOf(row, 'currentTier');
+      return result; },
+    'dimensionField': (row) => { const result = projectionValueOf(row, 'dimensionField');
+      return result; },
+    'dimensionValue': (row) => { const result = projectionValueOf(row, 'dimensionValue');
+      return result; },
+    'holdoutDimension': (row) => { const result = projectionValueOf(row, 'holdoutDimension');
+      return result; },
+    'landingPageUrl': (row) => { const result = projectionValueOf(row, 'landingPageUrl');
+      return result; },
+    'pocketId': (row) => { const result = projectionValueOf(row, 'pocketId');
+      return result; },
+    'powerReadiness': (row) => { const result = projectionValueOf(row, 'powerReadiness');
+      return result; },
+    'shiftDirection': (row) => { const result = projectionValueOf(row, 'shiftDirection');
+      return result; },
+    'signal': (row) => { const result = projectionValueOf(row, 'signal');
+      return result; },
+    'suggestionCategory': (row) => { const result = projectionValueOf(row, 'suggestionCategory');
+      return result; }
   };
 }
 
 function scopedRejects(state: AppStateType, context: BottomDrawerExportContextType): Protocol.RejectedRowType[] {
   const rejectFieldMap = {
-    'country': (row: Protocol.RejectedRowType) => { return rawStringField(row.raw, 'country'); },
-    'device': (row: Protocol.RejectedRowType) => { return rawStringField(row.raw, 'device'); },
-    'source': (row: Protocol.RejectedRowType) => { return rawStringField(row.raw, 'source'); }
+    'country': (row: Protocol.RejectedRowType) => { const result = rawStringField(row.raw, 'country');
+      return result; },
+    'device': (row: Protocol.RejectedRowType) => { const result = rawStringField(row.raw, 'device');
+      return result; },
+    'source': (row: Protocol.RejectedRowType) => { const result = rawStringField(row.raw, 'source');
+      return result; }
   };
   const filtered = DrilldownScope.apply(state.rejects, state.drilldownScope, rejectFieldMap, (row) => {
-    return rawStringField(row.raw, 'pocketId');
+    const result = rawStringField(row.raw, 'pocketId');
+    return result;
   });
   const projected = ProjectionDrilldown.applyProjection(filtered, state.drilldownScope, 'rejects', {
     'reason': (row) => { return ReasonCategory.of(row.reason); }
   });
-  const result = windowedRows(projected, context, (row) => { return pocketFromId(state, rawStringField(row.raw, 'pocketId')); });
+  const result = windowedRows(projected, context, (row) => { const result = pocketFromId(state, rawStringField(row.raw, 'pocketId'));
+    return result; });
   return result;
 }
 
@@ -247,7 +271,8 @@ class PocketExportRow {
   private static discoverySummary(peers: readonly Protocol.ProfitDiscoveryPeerType[] | undefined): null | string {
     if (peers === undefined || peers.length === 0) { return null; }
     const result = peers.map((peer) => {
-      return `${peer.pocketId}:${peer.score.toFixed(3)}:${peer.graphPath}`;
+      const result = `${peer.pocketId}:${peer.score.toFixed(3)}:${peer.graphPath}`;
+      return result;
     }).join('|');
     return result;
   }
@@ -255,16 +280,16 @@ class PocketExportRow {
   private static evidencePacket(pocket: Protocol.GeoSegmentMetricsType, context: PocketExportContextType): string {
     const action = ProfitActions.of(pocket);
     const result = JSON.stringify({
-      'drilldownScope': context.drilldownScope ?? null,
-      'groupBy': context.groupBy ?? [],
       'campaignIds': pocket.campaignIds,
+      'drilldownScope': context.drilldownScope ?? null,
       'graphPaths': ProfitGraphPaths.forPocket(pocket),
+      'groupBy': context.groupBy ?? [],
       'metrics': pocket.profitMetrics ?? null,
       'pocketId': pocket.pocketId,
       'recommendation': action,
       'sampleIris': pocket.sampleIris,
-      'sourceRows': pocket.sourceRows,
       'similarityAndGraphDiscovery': pocket.profitDiscovery ?? null,
+      'sourceRows': pocket.sourceRows,
       'tier': pocket.tier,
       'workflow': context.workflow ?? null,
       'workflowAudit': context.workflowAudit ?? []
@@ -276,46 +301,47 @@ class PocketExportRow {
     const action = ProfitActions.of(pocket);
     return {
       'campaignIds': pocket.campaignIds.join('|') || null,
-      'country': pocket.country,
       'count': pocket.count,
+      'country': pocket.country,
       'daypart': pocket.daypart,
       'device': pocket.device,
       'drilldownScope': context.drilldownScope === undefined ? null : JSON.stringify(context.drilldownScope),
       'evidencePacket': PocketExportRow.evidencePacket(pocket, context),
+      'geohashCell': pocket.geohashCell,
       'geoType': pocket.geoType,
       'groupBy': context.groupBy === undefined ? null : context.groupBy.join('|'),
-      'geohashCell': pocket.geohashCell,
       'lat': pocket.lat,
       'lng': pocket.lng,
       'offer': pocket.offer,
       'page': pocket.page,
       'pocketId': pocket.pocketId,
       'profitAction': action.action,
-      'profitContaminationRadius': PocketExportRow.discoverySummary(pocket.profitDiscovery?.contaminationRadius),
+      'profitApprovedLeadRate': pocket.profitMetrics?.approvedLeadRate ?? null,
+      'profitComplaintRate': pocket.profitMetrics?.complaintRate ?? null,
       'profitConfidence': action.confidence,
+      'profitContaminationRadius': PocketExportRow.discoverySummary(pocket.profitDiscovery?.contaminationRadius),
+      'profitCpl': pocket.profitMetrics?.cpl ?? null,
+      'profitDuplicateRate': pocket.profitMetrics?.duplicateRate ?? null,
       'profitExpectedImpact': action.expectedImpact,
       'profitGraphPaths': ProfitGraphPaths.serialize(pocket),
       'profitImpactKind': action.impactKind,
-      'profitPoisonLookalikes': PocketExportRow.discoverySummary(pocket.profitDiscovery?.poisonLookalikes),
-      'profitReason': action.reason,
-      'profitRisk': action.risk,
-      'profitScaleLookalikes': PocketExportRow.discoverySummary(pocket.profitDiscovery?.scaleLookalikes),
-      'profitApprovedLeadRate': pocket.profitMetrics?.approvedLeadRate ?? null,
-      'profitComplaintRate': pocket.profitMetrics?.complaintRate ?? null,
-      'profitCpl': pocket.profitMetrics?.cpl ?? null,
-      'profitDuplicateRate': pocket.profitMetrics?.duplicateRate ?? null,
       'profitMargin': pocket.profitMetrics?.margin ?? null,
       'profitPayout': pocket.profitMetrics?.payout ?? null,
+      'profitPoisonLookalikes': PocketExportRow.discoverySummary(pocket.profitDiscovery?.poisonLookalikes),
+      'profitReason': action.reason,
       'profitRejectionRate': pocket.profitMetrics?.rejectionRate ?? null,
       'profitRevenue': pocket.profitMetrics?.revenue ?? null,
       'profitRevenuePerLead': pocket.profitMetrics?.revenuePerLead ?? null,
+      'profitRisk': action.risk,
+      'profitScaleLookalikes': PocketExportRow.discoverySummary(pocket.profitDiscovery?.scaleLookalikes),
       'profitSpend': pocket.profitMetrics?.spend ?? null,
       'profitSuppressionRate': pocket.profitMetrics?.suppressionRate ?? null,
       'profitTruthGapRate': pocket.profitMetrics?.truthGapRate ?? null,
       'sampleIris': pocket.sampleIris.join('|'),
       'score': pocket.score,
       'source': pocket.source,
-      'sourceRows': pocket.sourceRows.map((row) => { return `${row.sourceFileId}:${row.sourceRowNumber.toString()}`; }).join('|') || null,
+      'sourceRows': pocket.sourceRows.map((row) => { const result = `${row.sourceFileId}:${row.sourceRowNumber.toString()}`;
+        return result; }).join('|') || null,
       'tier': pocket.tier,
       'workflowNote': context.workflow?.note ?? null,
       'workflowOwner': context.workflow?.owner ?? null,
@@ -367,25 +393,27 @@ class DataGapExportRows {
       }
     }
     const scoped = DrilldownScope.apply(gapRows, state.drilldownScope, DATA_GAP_FIELD_MAP, (row) => {
-      return row.gap.pocketId;
+      const result = row.gap.pocketId;
+      return result;
     });
     const projected = ProjectionDrilldown.applyProjection(scoped, state.drilldownScope, 'data-gaps', DATA_GAP_PROJECTION_ACCESSORS);
-    const filtered = windowedRows(projected, context, (row) => { return row.pocket; });
+    const filtered = windowedRows(projected, context, (row) => { const result = row.pocket;
+      return result; });
     const rows = filtered.map((row) => {
       const gap = row.gap;
       const pocket = row.pocket;
       return {
-          'country': pocket?.country ?? null,
-          'dataRequestPacket': DataGapExportRows.dataRequestPacket(gap, pocket, state),
-          'decisionUnlocked': gap.decisionUnlocked ?? null,
-          'device': pocket?.device ?? null,
-          'expectedValue': gap.expectedValue ?? null,
-          'pocketId': gap.pocketId,
-          'reason': gap.reason,
-          'signal': gap.signal,
-          'source': pocket?.source ?? null,
-          'spendAtRisk': gap.spendAtRisk ?? null,
-          'tier': pocket?.tier ?? null
+        'country': pocket?.country ?? null,
+        'dataRequestPacket': DataGapExportRows.dataRequestPacket(gap, pocket, state),
+        'decisionUnlocked': gap.decisionUnlocked ?? null,
+        'device': pocket?.device ?? null,
+        'expectedValue': gap.expectedValue ?? null,
+        'pocketId': gap.pocketId,
+        'reason': gap.reason,
+        'signal': gap.signal,
+        'source': pocket?.source ?? null,
+        'spendAtRisk': gap.spendAtRisk ?? null,
+        'tier': pocket?.tier ?? null
       };
     });
     return rows;
@@ -394,20 +422,22 @@ class DataGapExportRows {
 
 class ExperimentExportRows {
   static from(entries: readonly ExperimentHistoryEntryType[], state: AppStateType, context: BottomDrawerExportContextType): readonly Record<string, unknown>[] {
-    return entries.flatMap((entry) => {
+    const result = entries.flatMap((entry) => {
       const fieldMap = experimentFieldMap(state.pockets);
       const scoped = DrilldownScope.apply(entry.rows, state.drilldownScope, fieldMap, experimentPocketIdOf);
       const projected = ProjectionDrilldown.applyProjection(scoped, state.drilldownScope, 'experiments', experimentProjectionAccessors(entry.analysis));
-      const filtered = windowedRows(projected, context, (row) => { return pocketFromId(state, experimentPocketIdOf(row)); });
+      const filtered = windowedRows(projected, context, (row) => { const result = pocketFromId(state, experimentPocketIdOf(row));
+        return result; });
       return filtered.map((row) => {
         return {
           ...row,
           'analysis': entry.analysis,
-          'runId': entry.id,
-          'ranAt': entry.ranAt
+          'ranAt': entry.ranAt,
+          'runId': entry.id
         };
       });
     });
+    return result;
   }
 }
 
@@ -420,7 +450,8 @@ class InsightExportRows {
         insightFieldMap(state.insightResult.columns),
         pocketIdOfInsight
       );
-      const rows = windowedRows(scoped, context, (row) => { return pocketFromId(state, pocketIdOfInsight(row)); });
+      const rows = windowedRows(scoped, context, (row) => { const result = pocketFromId(state, pocketIdOfInsight(row));
+        return result; });
       return {
         'columns': state.insightResult.columns,
         'filenameBase': `insight-${Humanize.label(state.insightResult.preset).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(?:^-|-$)/g, '')}`,
@@ -433,12 +464,14 @@ class InsightExportRows {
       'insights',
       {
         'pocketId': (hit) => { return hit.pocketId ?? null; },
-        'semanticHitId': (hit) => { return hit.id; }
+        'semanticHitId': (hit) => { const result = hit.id;
+          return result; }
       }
     );
-    const hits = windowedRows(scopedHits, context, (hit) => { return pocketFromId(state, pocketIdOfSemanticHit(hit)); });
+    const hits = windowedRows(scopedHits, context, (hit) => { const result = pocketFromId(state, pocketIdOfSemanticHit(hit));
+      return result; });
     return {
-      'columns': ASK_HIT_COLUMNS,
+      'columns': [...ASK_HIT_COLUMNS],
       'filenameBase': 'semantic-search',
       'rows': hits.map((hit) => {
         return {
@@ -457,7 +490,8 @@ class TuningExportRows {
       const result = pocket.pocketId;
       return result;
     });
-    const windowedPockets = windowedRows(scopedPockets, context, (pocket) => { return pocket; });
+    const windowedPockets = windowedRows(scopedPockets, context, (pocket) => { const result = pocket;
+      return result; });
     const serverJobManifest = ServerJobManifestBuilder.request(state, windowedPockets);
     return [{
       'budgetActivationLastRunAt': state.budgetActivationRuns[0]?.executedAt ?? null,
@@ -470,9 +504,9 @@ class TuningExportRows {
       'connectorRunCount': state.connectorRefresh.runCount,
       'connectorSource': state.connectorRefresh.source,
       'connectorStatus': state.connectorRefresh.status,
-      'queuedBudgetActivationCount': state.budgetActivationQueue.length,
       'profitAlertedActionCount': state.profitAlertedActionKeys.size,
       'profitAlertedActionKeys': [...state.profitAlertedActionKeys].join('|'),
+      'queuedBudgetActivationCount': state.budgetActivationQueue.length,
       'rowCap': state.cap,
       'serverJobManifest': ServerJobManifestBuilder.serialize(serverJobManifest),
       'serverJobManifestVersion': 'leadography.server-job-manifest.v2',
@@ -497,9 +531,9 @@ export class BottomDrawerExportRows {
       case 'anomalies':
         return { 'filenameBase': 'anomalies', 'rows': scopedAnomalies(state, context).map(AnomalyExportRow.from) };
       case 'data-gaps':
-        return { 'columns': DATA_GAP_COLUMNS, 'filenameBase': 'data-gaps', 'rows': DataGapExportRows.from(state, context) };
+        return { 'columns': [...DATA_GAP_COLUMNS], 'filenameBase': 'data-gaps', 'rows': [...DataGapExportRows.from(state, context)] };
       case 'drilldown':
-        return { 'filenameBase': 'drilldown', 'rows': DrilldownExportRows.fromTree(state.drilldownTree) };
+        return { 'filenameBase': 'drilldown', 'rows': [...DrilldownExportRows.fromTree(state.drilldownTree)] };
       case 'enrichments': {
         const insights = InsightExportRows.from(state, context);
         const experiments = ExperimentExportRows.from(state.experimentHistory, state, context);
@@ -527,7 +561,7 @@ export class BottomDrawerExportRows {
       case 'rejects':
         return { 'filenameBase': 'rejects', 'rows': scopedRejects(state, context).map(RejectExportRow.from) };
       case 'tuning':
-        return { 'filenameBase': 'tuning', 'rows': TuningExportRows.from(state, context) };
+        return { 'filenameBase': 'tuning', 'rows': [...TuningExportRows.from(state, context)] };
     }
   }
 }

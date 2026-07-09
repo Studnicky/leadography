@@ -49,7 +49,7 @@ function topActions(pockets: readonly Protocol.GeoSegmentMetricsType[]): ServerJ
         'country': pocket.country,
         'device': pocket.device,
         'expectedImpact': action.expectedImpact,
-        'graphPaths': ProfitGraphPaths.forPocket(pocket),
+        'graphPaths': [...ProfitGraphPaths.forPocket(pocket)],
         'impactKind': action.impactKind,
         'pocketId': pocket.pocketId,
         'reason': action.reason,
@@ -67,9 +67,6 @@ function topActions(pockets: readonly Protocol.GeoSegmentMetricsType[]): ServerJ
 export class ServerJobManifestBuilder {
   static request(state: AppStateType, scopedPockets: readonly Protocol.GeoSegmentMetricsType[]): ServerJobManifest.Type {
     return {
-      'budgetActivations': state.budgetActivationQueue.map((entry) => {
-        return entry.request;
-      }),
       'budgetActivationRuns': state.budgetActivationRuns.map((run): ServerJobManifest.BudgetActivationRunType => {
         return {
           'entries': run.entries.map((entry): ServerJobManifest.BudgetActivationRunEntryType => {
@@ -92,6 +89,10 @@ export class ServerJobManifestBuilder {
           'succeeded': run.succeeded,
           'total': run.total
         };
+      }),
+      'budgetActivations': state.budgetActivationQueue.map((entry) => {
+        const result = entry.request;
+        return result;
       }),
       'currentState': {
         'actionCounts': actionCounts(scopedPockets),

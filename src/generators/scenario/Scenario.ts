@@ -181,7 +181,8 @@ export namespace Scenario {
   };
 
   const localHourFromEpoch = (epochMs: number, utcOffsetMinutes: number): number => {
-    return Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
+    const result = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
+    return result;
   };
 
   // ── Static geo table ───────────────────────────────────────────────────────

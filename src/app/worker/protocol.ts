@@ -53,12 +53,12 @@ import type { Anomaly } from '../../alerts/Anomaly.js';
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { GroupNodeValueType, PropertyInfoType } from '../../drilldown/types/index.js';
+import type { MapRenderContext } from '../../interfaces/MapRenderContext.js';
+import type { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 import type { LlmWorkerConfigType } from '../../llm/providers/ProviderId.js';
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
-import { MapRenderContext } from '../../interfaces/MapRenderContext.js';
-import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 
 export namespace Protocol {
 
@@ -145,8 +145,8 @@ export namespace Protocol {
     'country': string;
     'daypart': null | string;
     'device': null | string;
-    'geoType': GeoType;
     'geohashCell': string;
+    'geoType': GeoType;
     'lat': number;
     'lng': number;
     'offer': null | string;
@@ -634,12 +634,12 @@ export namespace Protocol {
    * `auto` marks a pipeline-emitted refresh instead of a user-triggered query.
    */
   export type InsightResultMsgType = {
+    'auto'?: boolean;
     'columns': string[];
     'preset': string;
     'queryId': string;
     'ready': boolean;
     'rows': InsightRowType[];
-    'auto'?: boolean;
     'type': 'insight:result';
   };
 
@@ -749,8 +749,8 @@ export namespace Protocol {
    * bucketing over time — count + centroid per non-empty cell only.
    */
   export type WindowedPocketsResultMsgType = {
-    'densities': WindowedPocketDensityType[];
     'context': MapQueryContextType;
+    'densities': WindowedPocketDensityType[];
     'queryId': string;
     'type': 'pockets:windowed:result';
   };
@@ -1326,9 +1326,9 @@ export namespace Protocol {
    * centroid per non-empty cell, no tier, no revenue.
    */
   export type WindowedPocketsQueryMsgType = {
-    'end': number;
     'context': MapQueryContextType;
-    'pocketIds': readonly string[];
+    'end': number;
+    'pocketIds': string[];
     'property': string;
     'queryId': string;
     'start': number;
@@ -1343,11 +1343,11 @@ export namespace Protocol {
    */
   export type GeohashLodQueryMsgType = {
     'context': MapQueryContextType;
-    'pocketIds': readonly string[];
+    'pocketIds': string[];
     'precision': number;
-    'viewport': MapViewportGeometryType;
     'queryId': string;
     'type': 'pockets:geohash-lod';
+    'viewport': MapViewportGeometryType;
   };
 
   /**
@@ -1416,10 +1416,10 @@ export namespace Protocol {
      */
     'context': MapQueryContextType;
     'dateWindow': { 'end': number | null; 'property': string | null; 'start': number | null; } | null;
-    'scope': DrilldownScopeType;
-    'viewport': MapViewportGeometryType;
     'queryId': string;
+    'scope': DrilldownScopeType;
     'type': 'records:viewport';
+    'viewport': MapViewportGeometryType;
   };
 
   /** UI→Worker: fetch the current session's pocket-pair campaign-association arcs. */

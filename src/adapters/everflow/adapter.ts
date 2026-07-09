@@ -5,11 +5,12 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 import { DecodeDefaults } from '../shared/DecodeDefaults.js';
-import { RowEncoder } from '../shared/RowEncoder.js';
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -40,42 +41,35 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
 
 // ── Status encode map ────────────────────────────────────────────────────────
 
-const STATUS_ENCODE = new Map<string, string>([
-  ['approved', 'Approved'],
-  ['pending', 'Pending'],
-  ['rejected', 'Rejected']
-]);
+const STATUS_ENCODE: Record<string, string> = {
+  'approved': 'Approved',
+  'pending': 'Pending',
+  'rejected': 'Rejected'
+};
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
-// ── Encode column spec ───────────────────────────────────────────────────────
+// ── Encode specs ─────────────────────────────────────────────────────────────
 
-const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
-  { 'header': 'Affiliate ID', 'key': 'affiliateId' },
-  { 'header': 'City', 'key': 'city' },
-  { 'header': 'Conversion Date', 'key': 'occurredAt' },
-  { 'header': 'Conversion ID', 'key': 'conversionId' },
-  { 'header': 'Country', 'key': 'country' },
-  { 'header': 'Currency', 'key': 'currency' },
-  { 'header': 'Device', 'key': 'device' },
-  { 'header': 'IP', 'key': 'ip' },
-  { 'header': 'Offer ID', 'key': 'offerId' },
-  { 'header': 'Payout', 'key': 'payout' },
-  { 'header': 'Region (State)', 'key': 'region' },
-  { 'header': 'Revenue', 'key': 'revenue' },
-  {
-    'header': 'Status',
-    'key': 'status',
-    'transform': (raw) => {
-      const statusStr = typeof raw === 'string' ? raw : '';
-      return STATUS_ENCODE.get(statusStr) ?? statusStr;
-    }
-  },
-  { 'header': 'Sub1', 'key': 'campaignId' },
-  { 'header': 'Sub2', 'key': 'clickId' },
-  { 'header': 'Sub3', 'key': 'subid' },
-  { 'header': 'Transaction ID', 'key': 'transactionId' },
-  { 'header': 'Zip', 'key': 'postalCode' }
+const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+  { 'column': 'Affiliate ID', 'field': 'affiliateId' },
+  { 'column': 'City', 'field': 'city' },
+  { 'column': 'Conversion Date', 'field': 'occurredAt' },
+  { 'column': 'Conversion ID', 'field': 'conversionId' },
+  { 'column': 'Country', 'field': 'country' },
+  { 'column': 'Currency', 'field': 'currency' },
+  { 'column': 'Device', 'field': 'device' },
+  { 'column': 'IP', 'field': 'ip' },
+  { 'column': 'Offer ID', 'field': 'offerId' },
+  { 'column': 'Payout', 'field': 'payout' },
+  { 'column': 'Region (State)', 'field': 'region' },
+  { 'column': 'Revenue', 'field': 'revenue' },
+  { 'column': 'Status', 'field': 'status', 'statusMap': STATUS_ENCODE },
+  { 'column': 'Sub1', 'field': 'campaignId' },
+  { 'column': 'Sub2', 'field': 'clickId' },
+  { 'column': 'Sub3', 'field': 'subid' },
+  { 'column': 'Transaction ID', 'field': 'transactionId' },
+  { 'column': 'Zip', 'field': 'postalCode' }
 ];
 
 // ── Detection schema ─────────────────────────────────────────────────────────
@@ -191,7 +185,7 @@ export namespace Adapter {
       };
     },
     'detectionSchema': DETECTION_SCHEMA,
-    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
     'fieldMap': FIELD_MAP,
     'id': 'everflow',
     'recordTypes': ['click_fact', 'postback_fact']

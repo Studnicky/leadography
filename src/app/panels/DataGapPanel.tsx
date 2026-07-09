@@ -461,7 +461,8 @@ export function DataGapPanel(): React.JSX.Element {
   const scopeFilteredRows = useMemo(() => {
     const scoped = DrilldownScope.apply(gapRows, drilldownScope, FIELD_MAP, (row) => { const result = row.gap.pocketId;
       return result; });
-    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (row) => { return row.pocket; });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (row) => { const result = row.pocket;
+      return result; });
     return result;
   }, [drilldownScope, gapRows, windowedCells.cellIds]);
   const filteredRows = ProjectionDrilldown.applyProjection(scopeFilteredRows, drilldownScope, 'data-gaps', PROJECTION_ACCESSORS);
@@ -479,7 +480,8 @@ export function DataGapPanel(): React.JSX.Element {
       (pocket) => { const result = pocket.pocketId;
         return result; }
     );
-    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { return pocket; });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { const result = pocket;
+      return result; });
     return result;
   }, [drilldownScope, pockets, windowedCells.cellIds]);
 

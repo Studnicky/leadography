@@ -29,13 +29,13 @@ import { StorageKeys } from '../../storage/StorageKeys.js';
 
 const _store = new PersistedStore<OnboardingStateType>(StorageKeys.ONBOARDING);
 
-const _DEFAULTS: OnboardingStateType = { 'completedStepIds': [], 'complete': false, 'introShown': false };
+const _DEFAULTS: OnboardingStateType = { 'complete': false, 'completedStepIds': [], 'introShown': false };
 
 function withDefaults(state: OnboardingStateType | null): OnboardingStateType {
   if (state === null) { return _DEFAULTS; }
   return {
-    'completedStepIds': Array.from(new Set(state.completedStepIds ?? [])),
     'complete': state.complete === true,
+    'completedStepIds': Array.from(new Set(state.completedStepIds ?? [])),
     'introShown': state.introShown === true
   };
 }
@@ -46,7 +46,8 @@ export namespace Onboarding {
 
   /** Returns the current onboarding state, defaulting to the fresh-run state. */
   export function state(): OnboardingStateType {
-    return withDefaults(_store.get());
+    const result = withDefaults(_store.get());
+    return result;
   }
 
   /** True when the user has completed or skipped the onboarding tour. */
@@ -77,8 +78,8 @@ export namespace Onboarding {
     if (!shouldPersist) { return; }
     _store.set({
       ...current,
-      'completedStepIds': nextCompletedStepIds,
-      'complete': nextComplete
+      'complete': nextComplete,
+      'completedStepIds': nextCompletedStepIds
     });
   }
 

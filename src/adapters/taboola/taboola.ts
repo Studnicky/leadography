@@ -16,34 +16,16 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
-import { DecodeDefaults } from '../shared/DecodeDefaults.js';
-import { RowEncoder } from '../shared/RowEncoder.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterDecoders } from '../shared/AdapterDecoders.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 
 export namespace Taboola {
 
   const field = CanonicalFieldParser.scalarNormalizers;
-
-  const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
-    { 'header': 'campaign', 'key': 'campaignId' },
-    { 'header': 'campaign_name', 'key': 'campaignName' },
-    { 'header': 'clicks', 'key': 'clicks' },
-    { 'header': 'country', 'key': 'country' },
-    { 'header': 'cpa' },
-    { 'header': 'cpa_conversions', 'key': 'reportedConversions' },
-    { 'header': 'cpc' },
-    { 'header': 'ctr' },
-    { 'header': 'currency', 'key': 'currency' },
-    { 'header': 'date', 'key': 'occurredAt', 'transform': (raw) => String(raw ?? '').substring(0, 10) },
-    { 'header': 'impressions', 'key': 'impressions' },
-    { 'header': 'platform', 'key': 'device' },
-    { 'header': 'region', 'key': 'region' },
-    { 'header': 'site', 'key': 'placement' },
-    { 'header': 'site_name', 'key': 'publisher' },
-    { 'header': 'spent', 'key': 'spend' }
-  ];
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['campaign',        LeadographyIris.campaignIdPred],
@@ -61,22 +43,29 @@ export namespace Taboola {
     ['spent',           LeadographyIris.spendPred]
   ]);
 
+  const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+    { 'column': 'campaign', 'field': 'campaignId' },
+    { 'column': 'campaign_name', 'field': 'campaignName' },
+    { 'column': 'clicks', 'field': 'clicks' },
+    { 'column': 'country', 'field': 'country' },
+    { 'column': 'cpa', 'literal': '' },
+    { 'column': 'cpa_conversions', 'field': 'reportedConversions' },
+    { 'column': 'cpc', 'literal': '' },
+    { 'column': 'ctr', 'literal': '' },
+    { 'column': 'currency', 'field': 'currency' },
+    { 'column': 'date', 'field': 'occurredAt', 'transform': 'dateOnly' },
+    { 'column': 'impressions', 'field': 'impressions' },
+    { 'column': 'platform', 'field': 'device' },
+    { 'column': 'region', 'field': 'region' },
+    { 'column': 'site', 'field': 'placement' },
+    { 'column': 'site_name', 'field': 'publisher' },
+    { 'column': 'spent', 'field': 'spend' }
+  ];
+
   export const adapter: AdapterModule.Type = {
-    'decode': (input) => {
-      const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestampNormalizers.sqlDateTime(row['date']);
-      if (occurredAt === null) {
-        return { 'ok': false, 'reason': 'date missing or unparseable' };
-      }
-      const spend = field.number(row['spent']);
-      if (spend === null) {
-        return { 'ok': false, 'reason': 'spent missing or unparseable' };
-      }
-      return {
-        'ok': true,
-        'recordType': 'spend_fact',
-        'value': {
-          ...DecodeDefaults.SPEND_RECORD_NULL_DEFAULTS,
+    'decode': AdapterDecoders.spendFact({
+      'buildValue': (row, parsed) => {
+        return {
           'accountId': null,
           'adId': null,
           'adName': null,
@@ -85,28 +74,52 @@ export namespace Taboola {
           'campaignId': field.nullableString(row['campaign']),
           'campaignName': field.nullableString(row['campaign_name']),
           'city': null,
+          'clickId': null,
           'clicks': field.number(row['clicks']),
           'country': field.nullableString(row['country']),
           'currency': field.isoCurrency(row['currency']),
           'device': field.nullableString(row['platform']),
+          'fbclid': null,
+          'gclid': null,
           'impressions': field.number(row['impressions']),
-          'occurredAt': occurredAt,
-          'occurredAtUtc': occurredAt,
+          'landingPageUrl': null,
+          'latitude': null,
+          'leadId': null,
+          'localHour': null,
+          'localWeekday': null,
+          'longitude': null,
+          'msclkid': null,
+          'occurredAt': parsed.occurredAt,
+          'occurredAtUtc': parsed.occurredAt,
+          'offerId': null,
           'placement': field.nullableString(row['site']),
           'platform': 'taboola',
+          'postalCode': null,
           'publisher': field.nullableString(row['site_name']),
           'recordType': 'spend_fact',
           'region': field.nullableString(row['region']),
           'reportedConversions': field.number(row['cpa_conversions']),
-          'spend': spend
-        }
-      };
-    },
+          'sourceFileId': null,
+          'sourceRowNumber': null,
+          'sourceSystem': null,
+          'spend': parsed.spend,
+          'subid': null,
+          'timezone': null,
+          'transactionId': null,
+          'ttclid': null
+        };
+      },
+      'occurredAtField': 'date',
+      'occurredAtNormalizer': CanonicalFieldParser.timestampNormalizers.sqlDateTime,
+      'occurredAtReason': 'date missing or unparseable',
+      'spendField': 'spent',
+      'spendReason': 'spent missing or unparseable'
+    }),
     'detectionSchema': {
       'required': ['campaign', 'cpa_conversions', 'spent'],
       'type': 'object'
     },
-    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
     'fieldMap': FIELD_MAP,
     'id': 'taboola',
     'recordTypes': ['spend_fact']

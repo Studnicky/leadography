@@ -36,6 +36,7 @@ import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDebouncedControl } from '../react/useDebouncedControl.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { ContextualHelp } from '../templates/disclosure/ContextualHelp.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DualSlider } from '../ui/DualSlider.js';
@@ -50,7 +51,6 @@ import { SelectValue } from '../ui/SelectValue.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { AccordionSection } from './AccordionSection.js';
-import { ContextualHelp } from '../templates/disclosure/ContextualHelp.js';
 import { DurationField } from './DurationField.js';
 import { IngestLoadState } from './IngestLoadState.js';
 import { TuningConfig } from './TuningConfig.js';
@@ -534,7 +534,8 @@ function _OpsHandoffSection({
           <p className="type-hint">{pocketCount.toLocaleString()} pockets; {rejectCount.toLocaleString()} rejects retained; {queuedActivationCount.toLocaleString()} activations queued.</p>
           <p className="type-hint">
             {OPS_ACTION_ORDER.map((action) => {
-              return `${action} ${profitActionCounts[action].toLocaleString()}`;
+              const result = `${action} ${profitActionCounts[action].toLocaleString()}`;
+              return result;
             }).join(' · ')}
           </p>
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -743,7 +744,8 @@ export function TuningPanel(): React.JSX.Element {
       const result = pocket.pocketId;
       return result;
     });
-    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { return pocket; });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { const result = pocket;
+      return result; });
     return result;
   }, [drilldownScope, pockets, windowedCells.cellIds]);
   const profitActionCounts = useMemo(() => {

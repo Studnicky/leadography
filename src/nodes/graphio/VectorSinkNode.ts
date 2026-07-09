@@ -8,10 +8,10 @@
  * @module
  */
 
-import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
+import type { ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { EventBus } from '@studnicky/event-bus';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { Batch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { PipelineBusTopicMapType } from '../../dags/services/PipelineBusTopicMap.js';
@@ -19,6 +19,8 @@ import type { GraphioRowState } from './GraphioRowState.js';
 
 import { EmbeddingText } from '../../semantic/EmbeddingText.js';
 import { EmbedInputHash } from '../../semantic/EmbedInputHash.js';
+import { EmbRecord } from '../../semantic/EmbRecord.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'indexed' | 'skipped';
 
@@ -51,25 +53,6 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
     };
   }
 
-  #buildEmbRecord(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
-    const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
-    return {
-      'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
-      'city': typeof rec['city'] === 'string' ? rec['city'] : null,
-      'country': typeof rec['country'] === 'string' ? rec['country'] : null,
-      'device': typeof rec['device'] === 'string' ? rec['device'] : null,
-      'localHour': typeof rec['localHour'] === 'number' ? rec['localHour'] : null,
-      'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
-      'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
-      'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
-      'recordType': recordType,
-      'region': typeof rec['region'] === 'string' ? rec['region'] : null,
-      'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
-      'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
-      'status': typeof rec['status'] === 'string' ? rec['status'] : null
-    };
-  }
-
   #buildProvenanceTypes(
     enrichment: GraphioRowState['enrichment']
   ): Readonly<Record<string, EmbeddingText.ProvenanceType>> | undefined {
@@ -84,20 +67,6 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
       result[key] = val.provenanceType;
     }
     return result;
-  }
-
-  static #route(
-    indexedItems: readonly ItemType<GraphioRowState>[],
-    skippedItems: readonly ItemType<GraphioRowState>[]
-  ): RoutedBatchType<Output, GraphioRowState> {
-    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
-    if (indexedItems.length > 0) {
-      entries.push(['indexed', DagonizerBatch.from(indexedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -120,7 +89,7 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
         continue;
       }
 
-      const embRecord = this.#buildEmbRecord(canonicalRecord);
+      const embRecord = EmbRecord.build(canonicalRecord);
       const provenanceTypes = this.#buildProvenanceTypes(enrichment);
       const renderArgs: EmbeddingText.RenderArgsType = provenanceTypes !== undefined
         ? { 'provenanceTypes': provenanceTypes, 'record': embRecord }
@@ -135,7 +104,7 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
     }
 
     if (prepared.length === 0) {
-      return RoutedBatchBuilder.of('skipped', DagonizerBatch.from(skippedItems));
+      return RoutedBatchBuilder.of('skipped', Batch.from(skippedItems));
     }
 
     if (this.#bus !== undefined) {
@@ -147,7 +116,10 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
         });
         this.#hashCache.set(preparedItem.iri, preparedItem.hash);
       }
-      return VectorSinkNode.#route(prepared.map((preparedItem) => { return preparedItem.item; }), skippedItems);
+      return routeTwoWayBatch([
+        ['indexed', prepared.map((preparedItem) => { const result = preparedItem.item; return result; })],
+        ['skipped', skippedItems]
+      ]);
     }
 
     if (!this.#initialized) {
@@ -156,14 +128,14 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
         await this.#services.vecStore.createCollection(collection, this.#services.embedder.dimensions);
         this.#initialized = true;
       } catch {
-        return VectorSinkNode.#route(
-          [],
-          [...skippedItems, ...prepared.map((preparedItem) => { return preparedItem.item; })]
-        );
+        return routeTwoWayBatch([
+          ['indexed', []],
+          ['skipped', [...skippedItems, ...prepared.map((preparedItem) => { const result = preparedItem.item; return result; })]]
+        ]);
       }
     }
 
-    const vectors = await this.#services.embedder.embedBatch(prepared.map((preparedItem) => { return preparedItem.text; }));
+    const vectors = await this.#services.embedder.embedBatch(prepared.map((preparedItem) => { const result = preparedItem.text; return result; }));
     const items = prepared.map((preparedItem, index) => {
       const numbers = vectors[index];
       return {
@@ -178,6 +150,9 @@ export class VectorSinkNode extends MonadicNode<GraphioRowState, Output> {
       this.#hashCache.set(preparedItem.iri, preparedItem.hash);
     }
 
-    return VectorSinkNode.#route(prepared.map((preparedItem) => { return preparedItem.item; }), skippedItems);
+    return routeTwoWayBatch([
+      ['indexed', prepared.map((preparedItem) => { const result = preparedItem.item; return result; })],
+      ['skipped', skippedItems]
+    ]);
   }
 }

@@ -240,8 +240,8 @@ export function AskPanel(): React.JSX.Element {
       'drilldownConfig': s.drilldownConfig,
       'drilldownScope': s.drilldownScope,
       'groupBy': s.groupBy,
-      'insightHistory': s.insightHistory,
       'insightCatalog': s.insightCatalog,
+      'insightHistory': s.insightHistory,
       'insightPendingPreset': s.insightPendingPreset,
       'insightResult': s.insightResult,
       'insightStatus': s.insightStatus

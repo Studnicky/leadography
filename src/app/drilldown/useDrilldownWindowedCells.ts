@@ -55,7 +55,7 @@ export function useDrilldownWindowedCells(
       queryClientRef.current.windowedPockets({
         'context': context,
         'end': end,
-        'pocketIds': pocketIds,
+        'pocketIds': [...pocketIds],
         'property': property,
         'start': start
       })
@@ -76,7 +76,8 @@ export function useDrilldownWindowedCells(
     if (densities === null) {
       return null;
     }
-    const result = new Set(densities.map((density) => { return density.cellId; }));
+    const result = new Set(densities.map((density) => { const result = density.cellId;
+      return result; }));
     return result;
   }, [densities]);
 

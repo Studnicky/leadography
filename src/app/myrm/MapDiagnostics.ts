@@ -1,10 +1,10 @@
 import type { Protocol } from '../worker/protocol.js';
+import type { MyrmState } from './MyrmState.js';
 
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { MyrmScopedPockets } from './MyrmScopedPockets.js';
-import type { MyrmState } from './MyrmState.js';
 
 const TIER_ORDER: readonly Protocol.LeadTierType[] = ['scale', 'watchlist', 'uncertain', 'poison'];
 
@@ -31,7 +31,8 @@ function tierSummary(pockets: readonly Protocol.GeoSegmentMetricsType[]): string
   for (const pocket of pockets) {
     counts.set(pocket.tier, (counts.get(pocket.tier) ?? 0) + 1);
   }
-  return TIER_ORDER.map((tier) => { return `${tier}=${(counts.get(tier) ?? 0).toString()}`; }).join(' ');
+  return TIER_ORDER.map((tier) => { const result = `${tier}=${(counts.get(tier) ?? 0).toString()}`;
+    return result; }).join(' ');
 }
 
 function topPocketSummary(pockets: readonly Protocol.GeoSegmentMetricsType[]): string {
@@ -43,7 +44,8 @@ function topPocketSummary(pockets: readonly Protocol.GeoSegmentMetricsType[]): s
     return 'none';
   }
   return top.map((pocket) => {
-    return `${PocketLabel.format(pocket)} score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()}`;
+    const result = `${PocketLabel.format(pocket)} score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()}`;
+    return result;
   }).join('; ');
 }
 

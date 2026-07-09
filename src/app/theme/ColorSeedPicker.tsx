@@ -26,9 +26,9 @@ import { Button } from '../ui/button.js';
 import { ColorSeed } from './ColorSeed.js';
 
 type ColorSeedPickerProps = {
+  readonly 'disabled'?: boolean;
   readonly 'onChange': (seeds: readonly string[]) => void;
   readonly 'seeds': readonly string[];
-  readonly 'disabled'?: boolean;
 };
 
 // ── Hex-ring layout math ──────────────────────────────────────────────────────
@@ -78,9 +78,9 @@ const _DOT_BUTTON_CLASS = 'h-auto w-auto p-0 hover:bg-transparent';
 // ── _ColorDot ──────────────────────────────────────────────────────────────────
 
 type ColorDotProps = {
+  readonly 'disabled': boolean;
   readonly 'hex': string;
   readonly 'onToggle': (hex: string) => void;
-  readonly 'disabled': boolean;
   readonly 'position'?: PixelPointType;
   readonly 'selected': boolean;
   readonly 'shaking': boolean;

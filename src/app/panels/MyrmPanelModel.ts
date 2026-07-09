@@ -4,12 +4,14 @@
  * @module
  */
 
-import { createElement } from 'react';
 import type React from 'react';
+
+import { createElement } from 'react';
+
+import type { StagePhaseType } from '../machine/StagePhaseType.js';
 
 import { Humanize } from '../vocab/Humanize.js';
 import { TermHint } from '../vocab/TermHint.js';
-import type { StagePhaseType } from '../machine/StagePhaseType.js';
 
 export class MyrmPanelModel {
   static formatArgs(capability: string, args: Record<string, unknown>): string {
@@ -21,7 +23,8 @@ export class MyrmPanelModel {
     if (entries.length === 0) {
       return '(no args)';
     }
-    return entries.map(([k, v]) => { return `${k}=${JSON.stringify(v)}`; }).join(', ');
+    return entries.map(([k, v]) => { const result = `${k}=${JSON.stringify(v)}`;
+      return result; }).join(', ');
   }
 
   static renderCapabilityLabel(capability: string): React.ReactNode[] {
@@ -91,7 +94,8 @@ export class MyrmPanelModel {
 const HINTABLE_ACRONYMS: ReadonlySet<string> = new Set(['LLM', 'SPARQL']);
 
 const ARG_FORMATTERS: Readonly<Record<string, (args: Record<string, unknown>) => string>> = {
-  'compose-sparql': () => { return 'queried the graph directly'; },
+  'compose-sparql': () => { const result = 'queried the graph directly';
+    return result; },
   'query-graph': (args) => {
     const entityType = typeof args['entityType'] === 'string' ? Humanize.label(args['entityType']) : 'records';
     const rawFilters = args['filters'];

@@ -19,11 +19,13 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 import Papa from 'papaparse';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { IngestUploadState } from './IngestUploadState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type ParseCsvOutputType = 'reject' | 'success';
 
@@ -38,17 +40,6 @@ export class ParseCsvNode extends MonadicNode<IngestUploadState, ParseCsvOutputT
       'reject': { 'type': 'object' },
       'success': { 'type': 'object' }
     };
-  }
-
-  static #route(successItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<ParseCsvOutputType, IngestUploadState> {
-    const entries: Array<readonly [ParseCsvOutputType, Batch<IngestUploadState>]> = [];
-    if (successItems.length > 0) {
-      entries.push(['success', DagonizerBatch.from(successItems)]);
-    }
-    if (rejectItems.length > 0) {
-      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -94,7 +85,10 @@ export class ParseCsvNode extends MonadicNode<IngestUploadState, ParseCsvOutputT
       successItems.push(item);
     }
 
-    return ParseCsvNode.#route(successItems, rejectItems);
+    return routeTwoWayBatch([
+      ['success', successItems],
+      ['reject', rejectItems]
+    ]);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

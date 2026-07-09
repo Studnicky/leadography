@@ -204,7 +204,8 @@ export function AnomalyPanel(): React.JSX.Element {
   const scopeFiltered = useMemo(() => {
     const scoped = DrilldownScope.apply(anomalies, drilldownScope, anomalyFieldMap, (a) => { const result = a.pocketId;
       return result; });
-    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (anomaly) => { return pockets.get(anomaly.pocketId); });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (anomaly) => { const result = pockets.get(anomaly.pocketId);
+      return result; });
     return result;
   }, [anomalies, drilldownScope, anomalyFieldMap, pockets, windowedCells.cellIds]);
 

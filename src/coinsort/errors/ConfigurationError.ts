@@ -20,6 +20,6 @@ export class ConfigurationError extends SchemaError {
     message: string,
     options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
   ): ConfigurationError {
-    return new ConfigurationError(message, SchemaError.buildOptions('CONFIGURATION', options));
+    return new ConfigurationError(message, this.buildScenarioOptions('CONFIGURATION', options));
   }
 }

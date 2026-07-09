@@ -20,6 +20,6 @@ export class RegistryError extends SchemaError {
     message: string,
     options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
   ): RegistryError {
-    return new RegistryError(message, SchemaError.buildOptions('INTERNAL', options));
+    return new RegistryError(message, this.buildScenarioOptions('INTERNAL', options));
   }
 }

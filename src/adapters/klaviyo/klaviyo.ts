@@ -13,11 +13,12 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 import { DecodeDefaults } from '../shared/DecodeDefaults.js';
-import { RowEncoder } from '../shared/RowEncoder.js';
 
 const CONSENT_STATUS: Readonly<Record<string, string>> = {
   'NEVER_SUBSCRIBED': 'pending',
@@ -25,7 +26,7 @@ const CONSENT_STATUS: Readonly<Record<string, string>> = {
   'UNSUBSCRIBED': 'rejected'
 };
 
-const STATUS_CONSENT: Readonly<Record<string, string>> = {
+const STATUS_CONSENT: Record<string, string> = {
   'approved': 'SUBSCRIBED',
   'disqualified': 'UNSUBSCRIBED',
   'pending': 'NEVER_SUBSCRIBED',
@@ -38,17 +39,17 @@ const COMPLAINT_REASONS = new Set<string>(['HARD_BOUNCE', 'SPAM_COMPLAINT']);
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
-const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
-  { 'header': 'City', 'key': 'city' },
-  { 'header': 'Country', 'key': 'country' },
-  { 'header': 'Email', 'key': 'email' },
-  { 'header': 'Email Marketing Consent', 'key': 'status', 'transform': (raw) => STATUS_CONSENT[String(raw ?? '')] ?? 'NEVER_SUBSCRIBED' },
-  { 'header': 'Klaviyo ID', 'key': 'leadId' },
-  { 'header': 'Phone Number', 'key': 'phone' },
-  { 'header': 'Region', 'key': 'region' },
-  { 'header': 'Suppressed', 'key': 'unsubscribe', 'transform': (raw) => field.truthFlag(raw) },
-  { 'header': 'Suppression Reason', 'key': 'notes' },
-  { 'header': 'Zip', 'key': 'postalCode' }
+const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+  { 'column': 'City', 'field': 'city' },
+  { 'column': 'Country', 'field': 'country' },
+  { 'column': 'Email', 'field': 'email' },
+  { 'column': 'Email Marketing Consent', 'fallback': 'NEVER_SUBSCRIBED', 'field': 'status', 'statusMap': STATUS_CONSENT },
+  { 'column': 'Klaviyo ID', 'field': 'leadId' },
+  { 'column': 'Phone Number', 'field': 'phone' },
+  { 'column': 'Region', 'field': 'region' },
+  { 'column': 'Suppressed', 'field': 'unsubscribe', 'transform': 'truthFlag' },
+  { 'column': 'Suppression Reason', 'field': 'notes' },
+  { 'column': 'Zip', 'field': 'postalCode' }
 ];
 
 export namespace Klaviyo {
@@ -105,7 +106,7 @@ export namespace Klaviyo {
       'type': 'object'
     },
 
-    'encode': ({ record }) => RowEncoder.encode(ENCODE_COLUMNS, record),
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
 
     'fieldMap': new Map<string, string>([
       ['City', LeadographyIris.cityPred],

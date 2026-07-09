@@ -21,10 +21,12 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { IngestUploadState } from './IngestUploadState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type ParseJsonOutputType = 'reject' | 'success';
 
@@ -39,17 +41,6 @@ export class ParseJsonNode extends MonadicNode<IngestUploadState, ParseJsonOutpu
       'reject': { 'type': 'object' },
       'success': { 'type': 'object' }
     };
-  }
-
-  static #route(successItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<ParseJsonOutputType, IngestUploadState> {
-    const entries: Array<readonly [ParseJsonOutputType, Batch<IngestUploadState>]> = [];
-    if (successItems.length > 0) {
-      entries.push(['success', DagonizerBatch.from(successItems)]);
-    }
-    if (rejectItems.length > 0) {
-      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -100,7 +91,10 @@ export class ParseJsonNode extends MonadicNode<IngestUploadState, ParseJsonOutpu
       successItems.push(item);
     }
 
-    return ParseJsonNode.#route(successItems, rejectItems);
+    return routeTwoWayBatch([
+      ['success', successItems],
+      ['reject', rejectItems]
+    ]);
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

@@ -17,10 +17,10 @@ import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js'
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { GeohashLodVisibilityType } from '../machine/GeohashLodVisibilityType.js';
 import type { MapLayerVisibilityType } from '../machine/MapLayerVisibilityType.js';
 import type { MapModeType } from '../machine/MapModeType.js';
-import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { Protocol } from '../worker/protocol.js';
@@ -40,8 +40,8 @@ type InitType = {
   readonly 'dataGaps'?: ReadonlyMap<string, readonly DataGap.Type[]>;
   readonly 'drilldownConfig': DrillDownConfig.Type;
   readonly 'drilldownScope': Protocol.DrilldownScopeType | null;
-  readonly 'groupBy': readonly string[];
   readonly 'geohashLod'?: GeohashLodVisibilityType;
+  readonly 'groupBy': readonly string[];
   readonly 'layerVisibility'?: MapLayerVisibilityType;
   readonly 'mapMode'?: MapModeType;
   readonly 'mapReady'?: boolean;

@@ -1,18 +1,18 @@
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
-
-import { SpendAttribution } from '../scoring/SpendAttribution.js';
+import type { SpendAttribution } from '../scoring/SpendAttribution.js';
 
 import { PocketRescoreJob } from './PocketRescoreJob.js';
-import { resolveWorkerCtor } from './resolveWorkerCtor.js';
-import { WorkerPool } from './WorkerPool.js';
+import { GenericWorkerPool } from './shared/GenericWorkerPool.js';
+import { pickPocketMetrics } from './shared/pickPocketMetrics.js';
+import { resolveWorkerCtor } from './shared/resolveWorkerCtor.js';
 
 type PocketRescoreRequestType = Parameters<typeof PocketRescoreJob.run>[0];
 type PocketRescoreResponseType = ReturnType<typeof PocketRescoreJob.run>;
 
 type PocketRescoreWorkerLikeType = {
-  onerror: ((event: unknown) => void) | null;
-  onmessage: ((event: { 'data': PocketRescoreResponseType }) => void) | null;
+  'onerror': ((event: unknown) => void) | null;
+  'onmessage': ((event: { 'data': PocketRescoreResponseType }) => void) | null;
   postMessage(message: PocketRescoreRequestType): void;
   terminate(): void;
 };
@@ -21,47 +21,40 @@ type PocketRescoreWorkerCtorType = new (url: URL, options: { 'type': 'module' })
 
 let pocketRescoreWorkerUrlPromise: Promise<string> | null = null;
 
-function computeParallelism(): number {
-  const globalValue = globalThis as unknown as {
-    'navigator'?: { 'hardwareConcurrency'?: number } | null;
-  };
-  if (typeof globalValue.navigator !== 'object' || globalValue.navigator === null) {
-    return 2;
-  }
-  const cpus = typeof globalValue.navigator.hardwareConcurrency === 'number'
-    ? globalValue.navigator.hardwareConcurrency
-    : 2;
-  return Math.min(4, Math.max(2, Math.floor(cpus / 2)));
-}
-
-async function resolveWorkerUrl(): Promise<string> {
-  pocketRescoreWorkerUrlPromise ??= import('./PocketRescoreWorker.ts?worker&url').then(({ default: workerUrl }) => {
-    return workerUrl;
-  });
-  return await pocketRescoreWorkerUrlPromise;
-}
-
-function splitPocketIds(pocketIds: readonly string[], chunkCount: number): string[][] {
-  const size = Math.max(1, Math.ceil(pocketIds.length / chunkCount));
-  const chunks: string[][] = [];
-  for (let index = 0; index < pocketIds.length; index += size) {
-    chunks.push(pocketIds.slice(index, index + size));
-  }
-  return chunks;
-}
-
-function pickMetrics(
-  metrics: GeoSegmentMetrics.FoldAccumulatorType,
-  pocketIds: readonly string[]
-): GeoSegmentMetrics.FoldAccumulatorType {
-  const subset: GeoSegmentMetrics.FoldAccumulatorType = {};
-  for (const pocketId of pocketIds) {
-    const bucket = metrics[pocketId];
-    if (bucket !== undefined) {
-      subset[pocketId] = bucket;
+class Parallelism {
+  static compute(): number {
+    const globalValue = globalThis as unknown as {
+      'navigator'?: { 'hardwareConcurrency'?: number } | null;
+    };
+    if (typeof globalValue.navigator !== 'object' || globalValue.navigator === null) {
+      return 2;
     }
+    const cpus = typeof globalValue.navigator.hardwareConcurrency === 'number'
+      ? globalValue.navigator.hardwareConcurrency
+      : 2;
+    return Math.min(4, Math.max(2, Math.floor(cpus / 2)));
   }
-  return subset;
+}
+
+class WorkerUrl {
+  static async resolve(): Promise<string> {
+    pocketRescoreWorkerUrlPromise ??= import('./PocketRescoreWorker.ts?worker&url').then(({ 'default': workerUrl }) => {
+      const result = workerUrl;
+      return result;
+    });
+    return await pocketRescoreWorkerUrlPromise;
+  }
+}
+
+class PocketIds {
+  static split(pocketIds: readonly string[], chunkCount: number): string[][] {
+    const size = Math.max(1, Math.ceil(pocketIds.length / chunkCount));
+    const chunks: string[][] = [];
+    for (let index = 0; index < pocketIds.length; index += size) {
+      chunks.push(pocketIds.slice(index, index + size));
+    }
+    return chunks;
+  }
 }
 
 function sliceCampaignAcc(
@@ -69,9 +62,9 @@ function sliceCampaignAcc(
   campaignTotalClicks: SpendAttribution.CampaignTotalClicksType,
   pocketIds: readonly string[]
 ): {
-    readonly 'campaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
-    readonly 'campaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
-  } {
+  readonly 'campaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
+  readonly 'campaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
+} {
   const chunkCampaignSpend: GeoSegmentMetrics.CampaignAccumulatorsType['campaignSpend'] = {};
   const chunkCampaignCellClicks: GeoSegmentMetrics.CampaignAccumulatorsType['campaignCellClicks'] = {};
   const chunkCampaignTotalClicks: SpendAttribution.CampaignTotalClicksType = {};
@@ -108,34 +101,29 @@ function sliceCampaignAcc(
   };
 }
 
-type PocketRescoreWorkerPoolType = WorkerPool<
+type PocketRescoreWorkerPoolType = GenericWorkerPool<
+  PocketRescoreWorkerLikeType,
   PocketRescoreRequestType,
-  PocketRescoreResponseType,
-  PocketRescoreWorkerLikeType
+  PocketRescoreResponseType
 >;
 
 let pocketRescoreWorkerPool: PocketRescoreWorkerPoolType | null = null;
 
-function resolveWorkerPool(): PocketRescoreWorkerPoolType | null {
-  const WorkerCtor = resolveWorkerCtor<PocketRescoreWorkerCtorType>();
-  if (WorkerCtor === null) {
-    return null;
-  }
-  pocketRescoreWorkerPool ??= new WorkerPool<
-    PocketRescoreRequestType,
-    PocketRescoreResponseType,
-    PocketRescoreWorkerLikeType
-  >(
-    async () => {
-      const workerUrl = await resolveWorkerUrl();
+class WorkerPool {
+  static resolve(): PocketRescoreWorkerPoolType | null {
+    const WorkerCtor = resolveWorkerCtor<PocketRescoreWorkerCtorType>();
+    if (WorkerCtor === null) {
+      return null;
+    }
+    pocketRescoreWorkerPool ??= new GenericWorkerPool(async () => {
+      const workerUrl = await WorkerUrl.resolve();
       return new WorkerCtor(
         new URL(workerUrl, import.meta.url),
         { 'type': 'module' }
       );
-    },
-    computeParallelism()
-  );
-  return pocketRescoreWorkerPool;
+    }, Parallelism.compute());
+    return pocketRescoreWorkerPool;
+  }
 }
 
 export class ParallelPocketRescorer {
@@ -157,7 +145,7 @@ export class ParallelPocketRescorer {
       }).changedPocketIds];
     }
 
-    const workerPool = resolveWorkerPool();
+    const workerPool = WorkerPool.resolve();
     if (workerPool === null) {
       return [...PocketRescoreJob.run({
         'campaignAcc': campaignAcc,
@@ -168,8 +156,8 @@ export class ParallelPocketRescorer {
       }).changedPocketIds];
     }
 
-    const chunkCount = Math.min(computeParallelism(), orderedPocketIds.length);
-    const chunks = splitPocketIds(orderedPocketIds, chunkCount);
+    const chunkCount = Math.min(Parallelism.compute(), orderedPocketIds.length);
+    const chunks = PocketIds.split(orderedPocketIds, chunkCount);
 
     try {
       const results = await Promise.all(chunks.map(async (chunk) => {
@@ -178,7 +166,7 @@ export class ParallelPocketRescorer {
           'campaignAcc': chunkCampaignState.campaignAcc,
           'campaignTotalClicks': chunkCampaignState.campaignTotalClicks,
           'config': config,
-          'metrics': pickMetrics(metrics, chunk),
+          'metrics': pickPocketMetrics(metrics, chunk),
           'pocketIds': chunk
         });
       }));

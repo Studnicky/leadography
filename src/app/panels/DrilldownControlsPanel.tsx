@@ -16,8 +16,8 @@ import type { SharedDataFilterDimensionType } from '../lib/SharedDataFilterDimen
 import type { SharedDataFilterFieldMapType } from '../lib/SharedDataFilterFieldMapType.js';
 import type { Protocol } from '../worker/protocol.js';
 
-import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { DrilldownFilterControl } from '../drilldown/DrilldownFilterControl.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';

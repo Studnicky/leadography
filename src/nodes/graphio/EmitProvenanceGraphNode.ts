@@ -10,14 +10,15 @@
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
-import type { RdfTripleType } from '../../graph/types/RdfTripleType.js';
 import type { GraphioRowState } from './GraphioRowState.js';
 
+import { quadsToTriples } from '../../graph/QuadsToTriples.js';
 import { ProvenanceEntity } from '../../semantic/ProvenanceEntity.js';
 import { CanonicalDate } from '../../time/CanonicalDate.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'emitted' | 'skipped';
 
@@ -41,36 +42,9 @@ export class EmitProvenanceGraphNode extends MonadicNode<GraphioRowState, Output
     };
   }
 
-  #quadsToTriples(quads: readonly QuadInterface[]): RdfTripleType[] {
-    const result: RdfTripleType[] = [];
-    const len = quads.length;
-    for (let i = 0; i < len; i++) {
-      const q = quads[i];
-      if (q === undefined) { continue; }
-      const { graph, object, predicate, subject } = q;
-      if (graph.termType === 'NamedNode') {
-        result.push({ 'graph': graph, 'object': object, 'predicate': predicate, 'subject': subject });
-      } else {
-        result.push({ 'object': object, 'predicate': predicate, 'subject': subject });
-      }
-    }
-    return result;
-  }
-
   async #writeQuads(quads: readonly QuadInterface[]): Promise<void> {
-    const triples = this.#quadsToTriples(quads);
+    const triples = quadsToTriples(quads);
     await this.#services.graphStore.addTriples(triples);
-  }
-
-  static #route(emittedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, GraphioRowState> {
-    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
-    if (emittedItems.length > 0) {
-      entries.push(['emitted', DagonizerBatch.from(emittedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -132,6 +106,9 @@ export class EmitProvenanceGraphNode extends MonadicNode<GraphioRowState, Output
       await this.#writeQuads(allProvQuads);
     }
 
-    return EmitProvenanceGraphNode.#route(emittedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['emitted', emittedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

@@ -19,7 +19,7 @@
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
@@ -27,6 +27,7 @@ import type { MyrmCapabilityExecutor } from './MyrmCapabilityExecutor.js';
 import type { MyrmState } from './MyrmState.js';
 
 import { MyrmStep } from '../../myrm/MyrmStep.js';
+import { routeTwoWayBatch } from '../../nodes/shared/RouteTwoWayBatch.js';
 import { LlmCall } from './LlmCall.js';
 import { MyrmPrompts } from './MyrmPrompts.js';
 import { MyrmScopedPockets } from './MyrmScopedPockets.js';
@@ -64,17 +65,6 @@ export class MyrmStepNode extends MonadicNode<MyrmState, OutputType> {
       'done': { 'type': 'object' },
       'step': { 'type': 'object' }
     };
-  }
-
-  static #route(doneItems: readonly RoutedItemType[], stepItems: readonly RoutedItemType[]): RoutedBatchType<OutputType, MyrmState> {
-    const entries: Array<readonly [OutputType, Batch<MyrmState>]> = [];
-    if (doneItems.length > 0) {
-      entries.push(['done', DagonizerBatch.from(doneItems)]);
-    }
-    if (stepItems.length > 0) {
-      entries.push(['step', DagonizerBatch.from(stepItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -161,7 +151,10 @@ export class MyrmStepNode extends MonadicNode<MyrmState, OutputType> {
       stepItems.push(item);
     }
 
-    return MyrmStepNode.#route(doneItems, stepItems);
+    return routeTwoWayBatch([
+      ['done', doneItems],
+      ['step', stepItems]
+    ]);
   }
 
 }

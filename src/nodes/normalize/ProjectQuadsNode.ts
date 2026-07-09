@@ -20,16 +20,17 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
+import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
-import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { RequiredKeysByType } from '../../ontology/RequiredKeysByType.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'projected' | 'rejected';
 
@@ -95,17 +96,6 @@ export class ProjectQuadsNode extends MonadicNode<NormalizeFlowState, Output> {
     };
   }
 
-  static #route(projectedItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
-    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
-    if (projectedItems.length > 0) {
-      entries.push(['projected', DagonizerBatch.from(projectedItems)]);
-    }
-    if (rejectedItems.length > 0) {
-      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
-  }
-
   async execute(
     batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
@@ -163,7 +153,10 @@ export class ProjectQuadsNode extends MonadicNode<NormalizeFlowState, Output> {
       projectedItems.push(item);
     }
 
-    return ProjectQuadsNode.#route(projectedItems, rejectedItems);
+    return routeTwoWayBatch([
+      ['projected', projectedItems],
+      ['rejected', rejectedItems]
+    ]);
   }
 
 }

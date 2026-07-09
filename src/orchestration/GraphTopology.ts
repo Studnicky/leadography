@@ -5,6 +5,7 @@
  */
 
 import type { Protocol } from '../app/worker/protocol.js';
+
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 
 export type HubSpecType = {
@@ -137,7 +138,8 @@ export class GraphTopology {
     edges: readonly Protocol.GraphEdgeType[],
     nodes: readonly Protocol.GraphNodeType[]
   ): Protocol.GraphEdgeType[] {
-    const returned = new Set(nodes.map((node) => { return node.iri; }));
+    const returned = new Set(nodes.map((node) => { const result = node.iri;
+      return result; }));
     return edges.filter((edge) => { return returned.has(edge.src) && returned.has(edge.dst); });
   }
 
@@ -146,10 +148,12 @@ export class GraphTopology {
   }
 
   static identityKeyPredicates(): ReadonlySet<string> {
-    return IDENTITY_KEY_PREDICATES;
+    const result = IDENTITY_KEY_PREDICATES;
+    return result;
   }
 
   static dimensionHubByPredicate(): ReadonlyMap<string, HubSpecType> {
-    return DIMENSION_HUB_BY_PREDICATE;
+    const result = DIMENSION_HUB_BY_PREDICATE;
+    return result;
   }
 }

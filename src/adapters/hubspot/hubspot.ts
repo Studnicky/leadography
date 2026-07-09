@@ -11,11 +11,12 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 import { DecodeDefaults } from '../shared/DecodeDefaults.js';
-import { RowEncoder } from '../shared/RowEncoder.js';
 
 const LEAD_QUALITY_STATUS: Readonly<Record<string, string>> = {
   'high': 'approved',
@@ -32,7 +33,7 @@ const LEAD_STATUS: Readonly<Record<string, string>> = {
   'UNQUALIFIED': 'disqualified'
 };
 
-const STATUS_ENCODE: Readonly<Record<string, string>> = {
+const STATUS_ENCODE: Record<string, string> = {
   'approved': 'QUALIFIED',
   'disqualified': 'UNQUALIFIED',
   'pending': 'OPEN',
@@ -43,25 +44,25 @@ const STATUS_ENCODE: Readonly<Record<string, string>> = {
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
-const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
-  { 'header': 'City', 'key': 'city' },
-  { 'header': 'Country/Region', 'key': 'country' },
-  { 'header': 'Create Date', 'key': 'occurredAt' },
-  { 'header': 'Deal Value', 'key': 'saleValue', 'transform': (raw) => field.numericString(raw) },
-  { 'header': 'Duplicate Contact', 'key': 'duplicateFlag', 'transform': (raw) => field.truthFlag(raw) },
-  { 'header': 'Email', 'key': 'email' },
-  { 'header': 'Email Validation Status', 'key': 'emailValid', 'transform': (raw) => field.truthFlag(raw) },
-  { 'header': 'fbclid', 'key': 'fbclid' },
-  { 'header': 'gclid', 'key': 'gclid' },
-  { 'header': 'Latitude', 'key': 'latitude', 'transform': (raw) => field.numericString(raw) },
-  { 'header': 'Lead Status', 'key': 'status', 'transform': (raw) => STATUS_ENCODE[String(raw ?? '')] ?? 'OPEN' },
-  { 'header': 'Lifecycle Stage', 'key': 'crmStatus' },
-  { 'header': 'Longitude', 'key': 'longitude', 'transform': (raw) => field.numericString(raw) },
-  { 'header': 'Phone Number', 'key': 'phone' },
-  { 'header': 'Phone Validation Status', 'key': 'phoneValid', 'transform': (raw) => field.truthFlag(raw) },
-  { 'header': 'Postal Code', 'key': 'postalCode' },
-  { 'header': 'Record ID', 'key': 'leadId' },
-  { 'header': 'State/Region', 'key': 'region' }
+const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+  { 'column': 'City', 'field': 'city' },
+  { 'column': 'Country/Region', 'field': 'country' },
+  { 'column': 'Create Date', 'field': 'occurredAt' },
+  { 'column': 'Deal Value', 'field': 'saleValue', 'transform': 'numericString' },
+  { 'column': 'Duplicate Contact', 'field': 'duplicateFlag', 'transform': 'truthFlag' },
+  { 'column': 'Email', 'field': 'email' },
+  { 'column': 'Email Validation Status', 'field': 'emailValid', 'transform': 'truthFlag' },
+  { 'column': 'fbclid', 'field': 'fbclid' },
+  { 'column': 'gclid', 'field': 'gclid' },
+  { 'column': 'Latitude', 'field': 'latitude', 'transform': 'numericString' },
+  { 'column': 'Lead Status', 'fallback': 'OPEN', 'field': 'status', 'statusMap': STATUS_ENCODE },
+  { 'column': 'Lifecycle Stage', 'field': 'crmStatus' },
+  { 'column': 'Longitude', 'field': 'longitude', 'transform': 'numericString' },
+  { 'column': 'Phone Number', 'field': 'phone' },
+  { 'column': 'Phone Validation Status', 'field': 'phoneValid', 'transform': 'truthFlag' },
+  { 'column': 'Postal Code', 'field': 'postalCode' },
+  { 'column': 'Record ID', 'field': 'leadId' },
+  { 'column': 'State/Region', 'field': 'region' }
 ];
 
 export namespace Hubspot {
@@ -116,7 +117,7 @@ export namespace Hubspot {
       'type': 'object'
     },
 
-    'encode': ({ record }) => RowEncoder.encode(ENCODE_COLUMNS, record),
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
 
     'fieldMap': new Map<string, string>([
       ['City', LeadographyIris.cityPred],

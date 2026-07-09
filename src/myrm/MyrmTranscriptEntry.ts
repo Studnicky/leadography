@@ -9,26 +9,26 @@ import type { MyrmMemoryType } from './MyrmMemoryType.js';
 import type { MyrmStep } from './MyrmStep.js';
 
 export type MyrmIntentTranscriptEntryType = {
-  readonly 'capabilityNames': readonly string[];
-  readonly 'kind': 'intent';
-  readonly 'method': 'vector';
-  readonly 'observation': null;
-  readonly 'thought': string;
+  'capabilityNames': string[];
+  'kind': 'intent';
+  'method': 'vector';
+  'observation': null;
+  'thought': string;
 };
 
 export type MyrmMemoryTranscriptEntryType = {
-  readonly 'kind': 'memory';
-  readonly 'memory': MyrmMemoryType;
-  readonly 'observation': null;
-  readonly 'thought': string;
+  'kind': 'memory';
+  'memory': MyrmMemoryType;
+  'observation': null;
+  'thought': string;
 };
 
 export type MyrmStepTranscriptEntryType = {
-  readonly 'kind': 'step';
+  'kind': 'step';
   /** The capability's observation string, set after execution. Null for final steps and for action steps not yet executed. */
   'observation': string | null;
   /** The LLM-emitted step this entry records. */
-  readonly 'step': MyrmStep.Type;
+  'step': MyrmStep.Type;
 };
 
 export type MyrmTranscriptEntryType = MyrmIntentTranscriptEntryType | MyrmMemoryTranscriptEntryType | MyrmStepTranscriptEntryType;

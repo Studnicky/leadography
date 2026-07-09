@@ -17,11 +17,13 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { RejectCapture } from '../../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 import type { IngestUploadState } from './IngestUploadState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type RouteOutputType = 'csv' | 'json' | 'ndjson' | 'reject';
 
@@ -48,23 +50,6 @@ export class RouteFormatNode extends MonadicNode<IngestUploadState, RouteOutputT
       'ndjson': { 'type': 'object' },
       'reject': { 'type': 'object' }
     };
-  }
-
-  static #route(csvItems: readonly RoutedItemType[], jsonItems: readonly RoutedItemType[], ndjsonItems: readonly RoutedItemType[], rejectItems: readonly RoutedItemType[]): RoutedBatchType<RouteOutputType, IngestUploadState> {
-    const entries: Array<readonly [RouteOutputType, Batch<IngestUploadState>]> = [];
-    if (csvItems.length > 0) {
-      entries.push(['csv', DagonizerBatch.from(csvItems)]);
-    }
-    if (jsonItems.length > 0) {
-      entries.push(['json', DagonizerBatch.from(jsonItems)]);
-    }
-    if (ndjsonItems.length > 0) {
-      entries.push(['ndjson', DagonizerBatch.from(ndjsonItems)]);
-    }
-    if (rejectItems.length > 0) {
-      entries.push(['reject', DagonizerBatch.from(rejectItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -108,6 +93,11 @@ export class RouteFormatNode extends MonadicNode<IngestUploadState, RouteOutputT
       rejectItems.push(item);
     }
 
-    return RouteFormatNode.#route(csvItems, jsonItems, ndjsonItems, rejectItems);
+    return routeTwoWayBatch([
+      ['csv', csvItems],
+      ['json', jsonItems],
+      ['ndjson', ndjsonItems],
+      ['reject', rejectItems]
+    ]);
   }
 }

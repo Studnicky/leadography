@@ -15,37 +15,16 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
-import { DecodeDefaults } from '../shared/DecodeDefaults.js';
-import { RowEncoder } from '../shared/RowEncoder.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterDecoders } from '../shared/AdapterDecoders.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 
 export namespace Tiktok {
 
   const field = CanonicalFieldParser.scalarNormalizers;
-
-  const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
-    { 'header': 'Ad group ID', 'key': 'adsetId' },
-    { 'header': 'Ad group name', 'key': 'adsetName' },
-    { 'header': 'Ad ID', 'key': 'adId' },
-    { 'header': 'Ad name', 'key': 'adName' },
-    { 'header': 'Campaign ID', 'key': 'campaignId' },
-    { 'header': 'Campaign name', 'key': 'campaignName' },
-    { 'header': 'City', 'key': 'city' },
-    { 'header': 'Clicks', 'key': 'clicks' },
-    { 'header': 'Conversions', 'key': 'reportedConversions' },
-    { 'header': 'Cost', 'key': 'spend' },
-    { 'header': 'Cost per conversion' },
-    { 'header': 'Country', 'key': 'country' },
-    { 'header': 'CPM' },
-    { 'header': 'CTR (%)' },
-    { 'header': 'Date', 'key': 'occurredAt', 'transform': (raw) => String(raw ?? '').substring(0, 10) },
-    { 'header': 'Device', 'key': 'device' },
-    { 'header': 'Impressions', 'key': 'impressions' },
-    { 'header': 'Placement type', 'key': 'placement' },
-    { 'header': 'Region', 'key': 'region' }
-  ];
 
   const FIELD_MAP: ReadonlyMap<string, string> = new Map([
     ['Ad group ID', LeadographyIris.adsetIdPred],
@@ -66,22 +45,32 @@ export namespace Tiktok {
     ['Region', LeadographyIris.regionPred]
   ]);
 
+  const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+    { 'column': 'Ad group ID', 'field': 'adsetId' },
+    { 'column': 'Ad group name', 'field': 'adsetName' },
+    { 'column': 'Ad ID', 'field': 'adId' },
+    { 'column': 'Ad name', 'field': 'adName' },
+    { 'column': 'Campaign ID', 'field': 'campaignId' },
+    { 'column': 'Campaign name', 'field': 'campaignName' },
+    { 'column': 'City', 'field': 'city' },
+    { 'column': 'Clicks', 'field': 'clicks' },
+    { 'column': 'Conversions', 'field': 'reportedConversions' },
+    { 'column': 'Cost', 'field': 'spend' },
+    { 'column': 'Cost per conversion', 'literal': '' },
+    { 'column': 'Country', 'field': 'country' },
+    { 'column': 'CPM', 'literal': '' },
+    { 'column': 'CTR (%)', 'literal': '' },
+    { 'column': 'Date', 'field': 'occurredAt', 'transform': 'dateOnly' },
+    { 'column': 'Device', 'field': 'device' },
+    { 'column': 'Impressions', 'field': 'impressions' },
+    { 'column': 'Placement type', 'field': 'placement' },
+    { 'column': 'Region', 'field': 'region' }
+  ];
+
   export const adapter: AdapterModule.Type = {
-    'decode': (input) => {
-      const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestampNormalizers.adDate(row['Date']);
-      if (occurredAt === null) {
-        return { 'ok': false, 'reason': 'Date missing or unparseable' };
-      }
-      const spend = field.number(row['Cost']);
-      if (spend === null) {
-        return { 'ok': false, 'reason': 'Cost missing or unparseable' };
-      }
-      return {
-        'ok': true,
-        'recordType': 'spend_fact',
-        'value': {
-          ...DecodeDefaults.SPEND_RECORD_NULL_DEFAULTS,
+    'decode': AdapterDecoders.spendFact({
+      'buildValue': (row, parsed) => {
+        return {
           'accountId': null,
           'adId': field.nullableString(row['Ad ID']),
           'adName': field.nullableString(row['Ad name']),
@@ -90,28 +79,52 @@ export namespace Tiktok {
           'campaignId': field.nullableString(row['Campaign ID']),
           'campaignName': field.nullableString(row['Campaign name']),
           'city': field.nullableString(row['City']),
+          'clickId': null,
           'clicks': field.number(row['Clicks']),
           'country': field.nullableString(row['Country']),
           'currency': null,
           'device': field.nullableString(row['Device']),
+          'fbclid': null,
+          'gclid': null,
           'impressions': field.number(row['Impressions']),
-          'occurredAt': occurredAt,
-          'occurredAtUtc': occurredAt,
+          'landingPageUrl': null,
+          'latitude': null,
+          'leadId': null,
+          'localHour': null,
+          'localWeekday': null,
+          'longitude': null,
+          'msclkid': null,
+          'occurredAt': parsed.occurredAt,
+          'occurredAtUtc': parsed.occurredAt,
+          'offerId': null,
           'placement': field.nullableString(row['Placement type']),
           'platform': 'tiktok',
+          'postalCode': null,
           'publisher': null,
           'recordType': 'spend_fact',
           'region': field.nullableString(row['Region']),
           'reportedConversions': field.number(row['Conversions']),
-          'spend': spend
-        }
-      };
-    },
+          'sourceFileId': null,
+          'sourceRowNumber': null,
+          'sourceSystem': null,
+          'spend': parsed.spend,
+          'subid': null,
+          'timezone': null,
+          'transactionId': null,
+          'ttclid': null
+        };
+      },
+      'occurredAtField': 'Date',
+      'occurredAtNormalizer': CanonicalFieldParser.timestampNormalizers.adDate,
+      'occurredAtReason': 'Date missing or unparseable',
+      'spendField': 'Cost',
+      'spendReason': 'Cost missing or unparseable'
+    }),
     'detectionSchema': {
       'required': ['Cost per conversion', 'CPM', 'CTR (%)'],
       'type': 'object'
     },
-    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
     'fieldMap': FIELD_MAP,
     'id': 'tiktok',
     'recordTypes': ['spend_fact']

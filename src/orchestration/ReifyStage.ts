@@ -9,6 +9,7 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 
+import { quadsToTriples } from '../graph/QuadsToTriples.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
@@ -16,7 +17,7 @@ import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
 import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
-import { StageBatchHelpers } from './StageBatchHelpers.js';
+import { RequiredFields } from './shared/RequiredFields.js';
 
 const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
 
@@ -25,12 +26,12 @@ const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
 export namespace ReifyStage {
 
   export type PlannedBatchType = {
-    readonly 'batchEnd': number;
-    readonly 'dataTriples': readonly RdfTripleType[];
-    readonly 'entityCount': number;
-    readonly 'provTriples': readonly RdfTripleType[];
-    readonly 'quadCount': number;
-    readonly 'rejects': readonly RejectCapture.Type[];
+    'batchEnd': number;
+    'dataTriples': RdfTripleType[];
+    'entityCount': number;
+    'provTriples': RdfTripleType[];
+    'quadCount': number;
+    'rejects': RejectCapture.Type[];
   };
 
   export type RunInputType = {
@@ -104,7 +105,7 @@ export namespace ReifyStage {
         }
 
         const requiredKeys = REQUIRED_KEYS_BY_TYPE.get(recordType) ?? [];
-        const requiredFields = StageBatchHelpers.requiredFields(rec, requiredKeys);
+        const requiredFields = RequiredFields.build(rec, requiredKeys);
 
         // Persisted so a later IRI recomputation (e.g. Query.recordIriFor's
         // graph-drilldown scope filter) reads the SAME sourceLocator used here
@@ -166,7 +167,7 @@ export namespace ReifyStage {
           'generatedAtIso': generatedAtIso,
           'subjectIri': recordIri
         });
-        const provTriples = StageBatchHelpers.quadsToTriples(provQuads);
+        const provTriples = quadsToTriples(provQuads);
         for (const t of provTriples) {
           batchProvTriples.push(t);
         }

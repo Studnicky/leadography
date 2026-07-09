@@ -136,7 +136,7 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           dispatch({ 'genConfig': GenConfigEntity.GOOD_SAMPLE, 'type': 'GEN_CONFIG_CHANGE' });
           dispatch({ 'type': 'GENERATE_INGEST' });
         }}
-        >
+      >
         {isLocked ? 'Disabled while setup is running' : recordCount > 0 ? 'Try it better — add more data' : 'Try it now — add sample data'}
       </Button>
 
@@ -259,7 +259,7 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
               max={MAX_COUNT}
               step={500}
               value={gc.count}
-                    disabled={isLocked}
+              disabled={isLocked}
               aria-label='Total rows'
               className="w-full accent-[var(--primary)] disabled:opacity-50"
               onChange={e => { dispatch({ 'genConfig': { 'count': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
@@ -276,7 +276,7 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
               min={0}
               max={2147483647}
               value={gc.seed}
-            disabled={isLocked}
+              disabled={isLocked}
               className="w-full h-8 type-value"
               onChange={e => { dispatch({ 'genConfig': { 'seed': Number(e.target.value) }, 'type': 'GEN_CONFIG_CHANGE' }); }}
             />
@@ -502,7 +502,7 @@ export function DemoDataPanel({ disabled = false }: DemoDataPanelPropsType): Rea
           variant="outline"
           size="sm"
           className="flex-1"
-              disabled={isLocked || gc.selections.length === 0 || gc.count === 0}
+          disabled={isLocked || gc.selections.length === 0 || gc.count === 0}
           onClick={() => { dispatch({ 'type': 'GENERATE_DOWNLOAD' }); }}
         >
           Download

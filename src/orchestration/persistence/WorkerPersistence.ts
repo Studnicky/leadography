@@ -44,9 +44,9 @@ type PersistedWorkerSnapshotType = {
 };
 
 export type SnapshotMetadataType = {
-  readonly 'expiresAt': number;
-  readonly 'savedAt': number;
-  readonly 'stateVersion'?: number;
+  'expiresAt': number;
+  'savedAt': number;
+  'stateVersion'?: number;
 };
 
 export class WorkerPersistence {

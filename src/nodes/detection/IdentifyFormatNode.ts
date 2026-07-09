@@ -31,10 +31,12 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { SourcePayload } from '../../dags/state/SourcePayload.js';
 import type { IngestUploadState } from './IngestUploadState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type FormatOutputType = 'compressed' | 'uncompressed';
 
@@ -49,17 +51,6 @@ export class IdentifyFormatNode extends MonadicNode<IngestUploadState, FormatOut
       'compressed': { 'type': 'object' },
       'uncompressed': { 'type': 'object' }
     };
-  }
-
-  static #route(compressedItems: readonly RoutedItemType[], uncompressedItems: readonly RoutedItemType[]): RoutedBatchType<FormatOutputType, IngestUploadState> {
-    const entries: Array<readonly [FormatOutputType, Batch<IngestUploadState>]> = [];
-    if (compressedItems.length > 0) {
-      entries.push(['compressed', DagonizerBatch.from(compressedItems)]);
-    }
-    if (uncompressedItems.length > 0) {
-      entries.push(['uncompressed', DagonizerBatch.from(uncompressedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -100,7 +91,10 @@ export class IdentifyFormatNode extends MonadicNode<IngestUploadState, FormatOut
       uncompressedItems.push(item);
     }
 
-    return IdentifyFormatNode.#route(compressedItems, uncompressedItems);
+    return routeTwoWayBatch([
+      ['compressed', compressedItems],
+      ['uncompressed', uncompressedItems]
+    ]);
   }
 
   // ── Public static helper (also used by DecompressOrSkipNode after decompression) ─

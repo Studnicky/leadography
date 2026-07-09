@@ -26,7 +26,8 @@ const POCKET_FIELD_MAP: SharedDataFilterFieldMapType<Protocol.GeoSegmentMetricsT
 
 export class MyrmScopedPockets {
   static list(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-    const result = DrilldownScope.apply(state.pockets, state.drilldownScope, POCKET_FIELD_MAP, (pocket) => { return pocket.pocketId; });
+    const result = DrilldownScope.apply(state.pockets, state.drilldownScope, POCKET_FIELD_MAP, (pocket) => { const result = pocket.pocketId;
+      return result; });
     return result;
   }
 }

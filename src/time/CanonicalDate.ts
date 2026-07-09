@@ -45,14 +45,22 @@ export class CanonicalDate {
     return CanonicalDate.usSlashDateEpochMs(text);
   }
 
+  static hasIsoDateShape(text: string): boolean {
+    return text.length === 10 && hasIsoDatePrefix(text);
+  }
+
+  static hasValidDateParts(year: number, month: number, day: number): boolean {
+    return year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+  }
+
   static isoDateEpochMs(text: string): number | null {
-    if (!hasIsoDateShape(text)) {
+    if (!CanonicalDate.hasIsoDateShape(text)) {
       return null;
     }
-    const year = readFixedNumber(text, 0, 4);
-    const month = readFixedNumber(text, 5, 7);
-    const day = readFixedNumber(text, 8, 10);
-    return hasValidDateParts(year, month, day) ? epochMsFromParts(year, month, day, 0, 0, 0, 0) : null;
+    const year = CanonicalDate.readFixedNumber(text, 0, 4);
+    const month = CanonicalDate.readFixedNumber(text, 5, 7);
+    const day = CanonicalDate.readFixedNumber(text, 8, 10);
+    return CanonicalDate.hasValidDateParts(year, month, day) ? epochMsFromParts(year, month, day, 0, 0, 0, 0) : null;
   }
 
   static isoFromEpochMs(raw: number): string | null {
@@ -77,12 +85,12 @@ export class CanonicalDate {
       return null;
     }
 
-    const year = readFixedNumber(text, 0, 4);
-    const month = readFixedNumber(text, 5, 7);
-    const day = readFixedNumber(text, 8, 10);
-    const hour = readFixedNumber(text, 11, 13);
-    const minute = readFixedNumber(text, 14, 16);
-    const second = readFixedNumber(text, 17, 19);
+    const year = CanonicalDate.readFixedNumber(text, 0, 4);
+    const month = CanonicalDate.readFixedNumber(text, 5, 7);
+    const day = CanonicalDate.readFixedNumber(text, 8, 10);
+    const hour = CanonicalDate.readFixedNumber(text, 11, 13);
+    const minute = CanonicalDate.readFixedNumber(text, 14, 16);
+    const second = CanonicalDate.readFixedNumber(text, 17, 19);
 
     if (!hasValidDateTimeParts(year, month, day, hour, minute, second)) {
       return null;
@@ -119,12 +127,12 @@ export class CanonicalDate {
     if (!hasSqlDateTimePrefix(text)) {
       return null;
     }
-    const year = readFixedNumber(text, 0, 4);
-    const month = readFixedNumber(text, 5, 7);
-    const day = readFixedNumber(text, 8, 10);
-    const hour = readFixedNumber(text, 11, 13);
-    const minute = readFixedNumber(text, 14, 16);
-    const second = readFixedNumber(text, 17, 19);
+    const year = CanonicalDate.readFixedNumber(text, 0, 4);
+    const month = CanonicalDate.readFixedNumber(text, 5, 7);
+    const day = CanonicalDate.readFixedNumber(text, 8, 10);
+    const hour = CanonicalDate.readFixedNumber(text, 11, 13);
+    const minute = CanonicalDate.readFixedNumber(text, 14, 16);
+    const second = CanonicalDate.readFixedNumber(text, 17, 19);
     const fractionMs = readSqlFractionMs(text);
     return hasValidDateTimeParts(year, month, day, hour, minute, second) && fractionMs !== null
       ? epochMsFromParts(year, month, day, hour, minute, second, fractionMs)
@@ -148,15 +156,30 @@ export class CanonicalDate {
       }
     }
 
-    const month = readFixedNumber(text, 0, firstSlash);
-    const day = readFixedNumber(text, firstSlash + 1, secondSlash);
-    const year = readFixedNumber(text, secondSlash + 1, text.length);
-    return hasValidDateParts(year, month, day) ? epochMsFromParts(year, month, day, 0, 0, 0, 0) : null;
+    const month = CanonicalDate.readFixedNumber(text, 0, firstSlash);
+    const day = CanonicalDate.readFixedNumber(text, firstSlash + 1, secondSlash);
+    const year = CanonicalDate.readFixedNumber(text, secondSlash + 1, text.length);
+    return CanonicalDate.hasValidDateParts(year, month, day) ? epochMsFromParts(year, month, day, 0, 0, 0, 0) : null;
   }
-}
 
-function hasIsoDateShape(text: string): boolean {
-  return text.length === 10 && hasIsoDatePrefix(text);
+  static readFixedNumber(text: string, start: number, end: number): number {
+    const width = end - start;
+    if (width === 2) {
+      return read2(text, start);
+    }
+    if (width === 4) {
+      return read4(text, start);
+    }
+
+    let result = 0;
+    for (let index = start; index < end; index += 1) {
+      if (!isDigitAt(text, index)) {
+        return -1;
+      }
+      result = result * 10 + digitAt(text, index);
+    }
+    return result;
+  }
 }
 
 function hasIsoDatePrefix(text: string): boolean {
@@ -204,25 +227,6 @@ function isDigitAt(text: string, index: number): boolean {
 
 function digitAt(text: string, index: number): number {
   return text.charCodeAt(index) - 48;
-}
-
-function readFixedNumber(text: string, start: number, end: number): number {
-  const width = end - start;
-  if (width === 2) {
-    return read2(text, start);
-  }
-  if (width === 4) {
-    return read4(text, start);
-  }
-
-  let result = 0;
-  for (let index = start; index < end; index += 1) {
-    if (!isDigitAt(text, index)) {
-      return -1;
-    }
-    result = result * 10 + digitAt(text, index);
-  }
-  return result;
 }
 
 function read2(text: string, start: number): number {
@@ -279,8 +283,8 @@ function readTimezoneOffsetMinutes(text: string, index: number): number | null {
     return null;
   }
 
-  const hours = readFixedNumber(text, index + 1, index + 3);
-  const minutes = readFixedNumber(text, index + 4, index + 6);
+  const hours = CanonicalDate.readFixedNumber(text, index + 1, index + 3);
+  const minutes = CanonicalDate.readFixedNumber(text, index + 4, index + 6);
   if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
     return null;
   }
@@ -290,17 +294,13 @@ function readTimezoneOffsetMinutes(text: string, index: number): number | null {
 }
 
 function hasValidDateTimeParts(year: number, month: number, day: number, hour: number, minute: number, second: number): boolean {
-  return hasValidDateParts(year, month, day)
+  return CanonicalDate.hasValidDateParts(year, month, day)
     && hour >= 0
     && hour <= 23
     && minute >= 0
     && minute <= 59
     && second >= 0
     && second <= 59;
-}
-
-function hasValidDateParts(year: number, month: number, day: number): boolean {
-  return year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
 }
 
 function daysInMonth(year: number, month: number): number {

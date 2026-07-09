@@ -332,7 +332,8 @@ function ProfitEvidenceView({ campaignIds, graphPaths, profitAction, profitDisco
           <span className='type-label'>Graph paths</span>
           <ul className="mt-0.5 flex flex-col gap-0.5">
             {graphPaths.slice(0, 7).map((path) => {
-              const peer = peers.find((candidate) => { return path.startsWith(`${candidate.pocketId}:`); });
+              const peer = peers.find((candidate) => { const result = path.startsWith(`${candidate.pocketId}:`);
+                return result; });
               const title = peer === undefined ? path : `${peer.reason} ${peer.sharedDimensions.join(', ')}`;
               return (
                 <li key={path} className="type-hint">

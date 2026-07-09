@@ -27,12 +27,13 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 import { DataFactory } from 'n3';
 
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'projected' | 'skipped';
 
@@ -62,17 +63,6 @@ export class ProjectEnrichmentNode extends MonadicNode<NormalizeFlowState, Outpu
       'projected': { 'type': 'object' },
       'skipped': { 'type': 'object' }
     };
-  }
-
-  static #route(projectedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
-    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
-    if (projectedItems.length > 0) {
-      entries.push(['projected', DagonizerBatch.from(projectedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -123,6 +113,9 @@ export class ProjectEnrichmentNode extends MonadicNode<NormalizeFlowState, Outpu
       projectedItems.push(item);
     }
 
-    return ProjectEnrichmentNode.#route(projectedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['projected', projectedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

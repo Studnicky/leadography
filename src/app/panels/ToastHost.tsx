@@ -40,9 +40,9 @@ function severitySurfaceStyle(severity: string | undefined): React.CSSProperties
   if (severity === 'critical') {
     return {
       'background': 'color-mix(in srgb, var(--severity-critical) 16%, var(--surface-raised) 84%)',
-    'boxShadow': '0 18px 48px rgb(0 0 0 / 0.26), inset 0 1px 0 rgb(255 255 255 / 0.08)'
-  };
-}
+      'boxShadow': '0 18px 48px rgb(0 0 0 / 0.26), inset 0 1px 0 rgb(255 255 255 / 0.08)'
+    };
+  }
   if (severity === 'high') {
     return {
       'background': 'color-mix(in srgb, var(--severity-high) 16%, var(--surface-raised) 84%)',

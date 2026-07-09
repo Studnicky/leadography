@@ -18,13 +18,14 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { GeoSegmentMetrics } from '../../dags/state/GeoSegmentMetrics.js';
 import type { NormalizeFlowState } from '../normalize/NormalizeFlowState.js';
 
 import { Geohash } from '../../dimensions/geohash.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 import { ScoreContribution } from './ScoreContribution.js';
 import { ScoreRecordDeltas } from './ScoreRecordDeltas.js';
 
@@ -54,20 +55,6 @@ export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
       'scored': { 'type': 'object' },
       'skip': { 'type': 'object' }
     };
-  }
-
-  static #route(scoredItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[], errorItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
-    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
-    if (errorItems.length > 0) {
-      entries.push(['error', DagonizerBatch.from(errorItems)]);
-    }
-    if (scoredItems.length > 0) {
-      entries.push(['scored', DagonizerBatch.from(scoredItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skip', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -156,7 +143,11 @@ export class ScoreRecordNode extends MonadicNode<NormalizeFlowState, Output> {
       scoredItems.push(item);
     }
 
-    return ScoreRecordNode.#route(scoredItems, skippedItems, errorItems);
+    return routeTwoWayBatch([
+      ['error', errorItems],
+      ['scored', scoredItems],
+      ['skip', skippedItems]
+    ]);
   }
 
   // ── Private static helpers ──────────────────────────────────────────────────

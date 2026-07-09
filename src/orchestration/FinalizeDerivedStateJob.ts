@@ -2,6 +2,7 @@ import type { Protocol } from '../app/worker/protocol.js';
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 
 import { CountryCentroid } from '../geo/CountryCentroid.js';
+import { sampleRecordId } from './shared/sampleRecordId.js';
 
 const GH_ALPHABET = '0123456789bcdefghjkmnpqrstuvwxyz';
 const GH_CHAR_MAP: Record<string, number> = {};
@@ -21,7 +22,8 @@ function buildBucketKey(
   geohash: string,
   page: null | string
 ): string {
-  return `${country}\u001f${daypart.toString()}\u001f${device ?? ''}\u001f${geohash}\u001f${page ?? ''}`;
+  const result = `${country}\u001f${daypart.toString()}\u001f${device ?? ''}\u001f${geohash}\u001f${page ?? ''}`;
+  return result;
 }
 
 function decodeGeohash3(gh: string): { 'lat': number; 'lng': number } | null {
@@ -66,15 +68,6 @@ function resolvePocketCoord(country: string, geohash: string): PocketCoordType {
     return { 'geoType': 'inferred', 'lat': centroid.lat, 'lng': centroid.lng };
   }
   return { 'geoType': 'none', 'lat': 0, 'lng': 0 };
-}
-
-function sampleRecordId(record: Record<string, unknown>): string | null {
-  const sourceFileId = typeof record['sourceFileId'] === 'string' ? record['sourceFileId'] : null;
-  const sourceRowNumber = typeof record['sourceRowNumber'] === 'number' ? record['sourceRowNumber'] : null;
-  if (sourceFileId === null || sourceRowNumber === null) {
-    return null;
-  }
-  return `${sourceFileId}:${sourceRowNumber}`;
 }
 
 type SampleRecordIriIndexEntryType = {
@@ -353,7 +346,8 @@ function buildSampleRecordIndexCommitPlan(
 
 export class FinalizeDerivedStateJob {
   static run(request: FinalizeDerivedStateRequestType): FinalizeDerivedStateResponseType {
-    return FinalizeDerivedStateJob.profile(request).response;
+    const result = FinalizeDerivedStateJob.profile(request).response;
+    return result;
   }
 
   static profile(request: FinalizeDerivedStateRequestType): ProfiledFinalizeDerivedStateResponseType {

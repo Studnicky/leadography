@@ -101,7 +101,7 @@ export class BackendMatrix {
   }
 
   static disabled(): readonly BackendAvailabilityType[] {
-    return BROWSER_VISIBLE.map((id) => {
+    const result = BROWSER_VISIBLE.map((id) => {
       return {
         'displayName': BACKEND_DISPLAY[id],
         'hint': 'LLM access is disabled. Re-check backends to probe availability.',
@@ -110,6 +110,7 @@ export class BackendMatrix {
         'runnable': false
       };
     });
+    return result;
   }
 
   static pickBest(
@@ -172,8 +173,11 @@ export class BackendMatrix {
   }
 
   static sortAvailable(backends: readonly BackendAvailabilityType[]): BackendAvailabilityType[] {
-    const ready = backends.filter((b) => { return b.runnable; }).toSorted((a, b) => { return a.displayName.localeCompare(b.displayName); });
-    const rest = backends.filter((b) => { return !b.runnable; }).toSorted((a, b) => { return a.displayName.localeCompare(b.displayName); });
+    const ready = backends.filter((b) => { const result = b.runnable;
+      return result; }).toSorted((a, b) => { const result = a.displayName.localeCompare(b.displayName);
+      return result; });
+    const rest = backends.filter((b) => { return !b.runnable; }).toSorted((a, b) => { const result = a.displayName.localeCompare(b.displayName);
+      return result; });
     return [...ready, ...rest];
   }
 
@@ -181,7 +185,8 @@ export class BackendMatrix {
     activeId: BackendAvailabilityType['id'] | 'none' | null,
     available: readonly BackendAvailabilityType[]
   ): BackendAvailabilityType['id'] | 'none' | null {
-    return BackendMatrix.effectiveActiveId(activeId, available);
+    const result = BackendMatrix.effectiveActiveId(activeId, available);
+    return result;
   }
 
   static browserVisible(isMobile: boolean): readonly ProviderIdType[] {

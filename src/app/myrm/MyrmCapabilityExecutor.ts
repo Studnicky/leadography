@@ -29,11 +29,11 @@ import { PocketLabel } from '../lib/PocketLabel.js';
 import { BudgetActivationManifestBuilder } from '../ops/BudgetActivationManifestBuilder.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
 import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
-import { CountryName } from '../vocab/CountryName.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { AnomalyList } from './AnomalyList.js';
 import { BadDataReport } from './BadDataReport.js';
 import { MapDiagnostics } from './MapDiagnostics.js';
+import { MyrmPocketAnalytics } from './MyrmPocketAnalytics.js';
 import { MyrmPrompts } from './MyrmPrompts.js';
 import { MyrmScopedPockets } from './MyrmScopedPockets.js';
 import { PocketNav } from './PocketNav.js';
@@ -73,15 +73,6 @@ type DataGapCandidateType = {
   readonly 'gap': DataGap.Type;
   readonly 'pocket': Protocol.GeoSegmentMetricsType | undefined;
 };
-
-type DimensionType = 'country' | 'device' | 'source';
-
-const UNKNOWN_COUNTRY = 'ZZ';
-
-function scopedPockets(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-  const result = MyrmScopedPockets.list(state);
-  return result;
-}
 
 function isParamsRecord(value: unknown): value is Record<string, number | string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -135,9 +126,11 @@ function drilldownDiscoverySummary(discovery: Protocol.DrilldownDiscoveryType): 
   return `grouping=${grouping}; fields=${fields.length > 0 ? fields.join(', ') : 'none'}`;
 }
 
-function formatRate(value: number): string {
-  const result = `${(value * 100).toFixed(0)}%`;
-  return result;
+class Rate {
+  static format(value: number): string {
+    const result = `${(value * 100).toFixed(0)}%`;
+    return result;
+  }
 }
 
 function evidenceProfitSummary(payload: Protocol.EvidencePayloadType): string {
@@ -146,10 +139,10 @@ function evidenceProfitSummary(payload: Protocol.EvidencePayloadType): string {
   const graphPaths = ProfitGraphPaths.forEvidence(payload);
   const parts: string[] = [];
   if (action !== null) {
-    parts.push(`profitAction=${action.action} expectedImpact=${FormatCurrency.standard(action.expectedImpact)} impactKind=${action.impactKind} confidence=${formatRate(action.confidence)} risk=${action.risk}`);
+    parts.push(`profitAction=${action.action} expectedImpact=${FormatCurrency.standard(action.expectedImpact)} impactKind=${action.impactKind} confidence=${Rate.format(action.confidence)} risk=${action.risk}`);
   }
   if (metrics !== null) {
-    parts.push(`profitMetrics spend=${FormatCurrency.standard(metrics.spend)} revenue=${FormatCurrency.standard(metrics.revenue)} payout=${FormatCurrency.standard(metrics.payout)} margin=${metrics.margin === null ? 'n/a' : FormatCurrency.standard(metrics.margin)} truthGap=${formatRate(metrics.truthGapRate)} rejection=${formatRate(metrics.rejectionRate)} duplicate=${formatRate(metrics.duplicateRate)} suppression=${formatRate(metrics.suppressionRate)}`);
+    parts.push(`profitMetrics spend=${FormatCurrency.standard(metrics.spend)} revenue=${FormatCurrency.standard(metrics.revenue)} payout=${FormatCurrency.standard(metrics.payout)} margin=${metrics.margin === null ? 'n/a' : FormatCurrency.standard(metrics.margin)} truthGap=${Rate.format(metrics.truthGapRate)} rejection=${Rate.format(metrics.rejectionRate)} duplicate=${Rate.format(metrics.duplicateRate)} suppression=${Rate.format(metrics.suppressionRate)}`);
   }
   if (payload.campaignIds.length > 0) {
     parts.push(`campaignIds=${payload.campaignIds.slice(0, 8).join(',')}`);
@@ -161,15 +154,8 @@ function evidenceProfitSummary(payload: Protocol.EvidencePayloadType): string {
   return result;
 }
 
-function workflowAuditForPocket(state: MyrmState, pocketId: string) {
-  const result = state.profitActionWorkflowAudit.filter((entry) => {
-    return entry.pocketId === pocketId;
-  });
-  return result;
-}
-
 function approvedQueueablePockets(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-  const result = scopedPockets(state)
+  const result = MyrmScopedPockets.list(state)
     .filter((pocket) => {
       const workflow = state.profitActionWorkflow.get(pocket.pocketId);
       if (workflow === undefined || (workflow.status !== 'approved' && workflow.status !== 'done')) { return false; }
@@ -180,122 +166,10 @@ function approvedQueueablePockets(state: MyrmState): Protocol.GeoSegmentMetricsT
   return result;
 }
 
-function approvedActionPockets(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-  const result = scopedPockets(state)
-    .filter((pocket) => {
-      const workflow = state.profitActionWorkflow.get(pocket.pocketId);
-      return workflow?.status === 'approved' || workflow?.status === 'done';
-    })
-    .sort(ProfitActions.compareExpectedImpactDesc);
-  return result;
-}
-
-function bestPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort((a, b) => { return b.score - a.score; })[0]!;
-  return result;
-}
-
-function worstPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const poisoned = pockets.filter((pocket) => { return ProfitActions.of(pocket).action === 'cut' || pocket.tier === 'poison'; });
-  const pool = poisoned.length > 0 ? poisoned : pockets;
-  const result = [...pool].sort((a, b) => {
-    const impactDiff = ProfitActions.compareExpectedImpactDesc(a, b);
-    return impactDiff !== 0 ? impactDiff : a.score - b.score;
-  })[0]!;
-  return result;
-}
-
-function topProfitActionPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort(ProfitActions.compareExpectedImpactDesc)[0] ?? bestPocket(pockets);
-  return result;
-}
-
-function topTruthGapPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort((a, b) => {
-    const gapDelta = (b.profitMetrics?.truthGapRate ?? 0) - (a.profitMetrics?.truthGapRate ?? 0);
-    if (gapDelta !== 0) { return gapDelta; }
-    return ProfitActions.compareExpectedImpactDesc(a, b);
-  })[0] ?? bestPocket(pockets);
-  return result;
-}
-
-function contaminationScore(pocket: Protocol.GeoSegmentMetricsType): number {
-  const metrics = pocket.profitMetrics;
-  if (metrics === undefined) { return pocket.tier === 'poison' ? 1 : 0; }
-  const result = metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate;
-  return result;
-}
-
-function topContaminationPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort((a, b) => {
-    const contaminationDelta = contaminationScore(b) - contaminationScore(a);
-    if (contaminationDelta !== 0) { return contaminationDelta; }
-    return ProfitActions.compareExpectedImpactDesc(a, b);
-  })[0] ?? bestPocket(pockets);
-  return result;
-}
-
-function dimensionValue(pocket: Protocol.GeoSegmentMetricsType, dimension: DimensionType): string | null {
-  if (dimension === 'country') { return pocket.country !== UNKNOWN_COUNTRY ? pocket.country : null; }
-  if (dimension === 'device') { return pocket.device; }
-  return pocket.source;
-}
-
-function dimensionLabel(value: string, dimension: DimensionType): string {
-  return dimension === 'country' ? CountryName.label(value) : Humanize.label(value);
-}
-
-function bestByDimension(
-  pockets: readonly Protocol.GeoSegmentMetricsType[],
-  dimension: DimensionType
-): { 'label': string; 'leadCount': number; 'score': number } | null {
-  const groups = new Map<string, { 'leadCount': number; 'weightedScore': number }>();
-  for (const pocket of pockets) {
-    const value = dimensionValue(pocket, dimension);
-    if (value === null) { continue; }
-    const entry = groups.get(value) ?? { 'leadCount': 0, 'weightedScore': 0 };
-    entry.leadCount += pocket.count;
-    entry.weightedScore += pocket.score * pocket.count;
-    groups.set(value, entry);
+class Pocket {
+  static open(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType): void {
+    state.emittedEvents.push(...PocketNav.events(pocket, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
   }
-  let best: { 'label': string; 'leadCount': number; 'score': number } | null = null;
-  for (const [value, entry] of groups) {
-    if (entry.leadCount === 0) { continue; }
-    const score = entry.weightedScore / entry.leadCount;
-    if (best === null || score > best.score) {
-      best = { 'label': dimensionLabel(value, dimension), 'leadCount': entry.leadCount, 'score': score };
-    }
-  }
-  return best;
-}
-
-/** Ranks scoped pockets by lead-weighted average score along one dimension, sets groupBy, and reports the winner. */
-function makeShowBestHandler(dimension: DimensionType): HandlerFnType {
-  return (_args, state, _deps): Promise<string> => {
-    const winner = bestByDimension(scopedPockets(state), dimension);
-    state.emittedEvents.push(
-      { 'groupBy': [dimension], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
-      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
-    );
-    const result = winner === null
-      ? `show-best-${dimension}: not enough ${dimension} data to rank scoped traffic`
-      : `show-best-${dimension}: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
-    return Promise.resolve(result);
-  };
-}
-
-function openPocket(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType): void {
-  state.emittedEvents.push(...PocketNav.events(pocket, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-}
-
-function actionPocketRank(
-  pockets: readonly Protocol.GeoSegmentMetricsType[],
-  action: Protocol.ProfitActionKindType
-): Protocol.GeoSegmentMetricsType[] {
-  const result = pockets
-    .filter((pocket) => { return ProfitActions.of(pocket).action === action; })
-    .sort(ProfitActions.compareExpectedImpactDesc);
-  return result;
 }
 
 function actionPlaybookStep(action: Protocol.ProfitActionKindType): string {
@@ -309,50 +183,56 @@ function actionPlaybookStep(action: Protocol.ProfitActionKindType): string {
   return steps[action];
 }
 
-function openTestPlaybook(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType): void {
-  const now = Date.now().toString();
-  state.emittedEvents.push(
-    { 'pocketId': pocket.pocketId, 'queryId': `myrm-test-select-${now}`, 'type': 'SELECT_POCKET' },
-    {
-      'drilldownConfig': DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig),
-      'queryId': `myrm-test-dd-${now}`,
-      'scope': DrilldownScope.pocket(pocket.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'experiments', 'values': [pocket.pocketId] } }),
-      'type': 'RUN_DRILLDOWN'
-    },
-    { 'analysis': 'holdout', 'params': {}, 'queryId': `myrm-test-exp-${now}`, 'type': 'RUN_EXPERIMENT' },
-    { 'preselectPocketId': pocket.pocketId, 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' },
-    { 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 }
-  );
+class TestPlaybook {
+  static open(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType): void {
+    const now = Date.now().toString();
+    state.emittedEvents.push(
+      { 'pocketId': pocket.pocketId, 'queryId': `myrm-test-select-${now}`, 'type': 'SELECT_POCKET' },
+      {
+        'drilldownConfig': DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig),
+        'queryId': `myrm-test-dd-${now}`,
+        'scope': DrilldownScope.pocket(pocket.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'experiments', 'values': [pocket.pocketId] } }),
+        'type': 'RUN_DRILLDOWN'
+      },
+      { 'analysis': 'holdout', 'params': {}, 'queryId': `myrm-test-exp-${now}`, 'type': 'RUN_EXPERIMENT' },
+      { 'preselectPocketId': pocket.pocketId, 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' },
+      { 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 }
+    );
+  }
 }
 
-function openActionPlaybook(state: MyrmState, action: Protocol.ProfitActionKindType): void {
-  const ranked = actionPocketRank(scopedPockets(state), action);
-  const top = ranked[0];
-  if (top === undefined) {
-    state.emittedEvents.push({ 'tab': action === 'test' ? 'enrichments' : 'pockets', 'type': 'SET_BOTTOM_TAB' });
-    return;
+class ActionPlaybook {
+  static open(state: MyrmState, action: Protocol.ProfitActionKindType): void {
+    const ranked = MyrmPocketAnalytics.actionPocketRank(MyrmScopedPockets.list(state), action);
+    const top = ranked[0];
+    if (top === undefined) {
+      state.emittedEvents.push({ 'tab': action === 'test' ? 'enrichments' : 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return;
+    }
+    if (action === 'test') {
+      TestPlaybook.open(state, top);
+      return;
+    }
+    Pocket.open(state, top);
   }
-  if (action === 'test') {
-    openTestPlaybook(state, top);
-    return;
-  }
-  openPocket(state, top);
 }
 
-function openDataGapPocket(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType | undefined, gap: DataGap.Type): void {
-  state.emittedEvents.push({ 'tab': 'data-gaps', 'type': 'SET_BOTTOM_TAB' });
-  if (pocket === undefined) { return; }
-  const queryId = `myrm-gap-${Date.now().toString()}`;
-  state.emittedEvents.push(
-    { 'pocketId': pocket.pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' },
-    {
-      'drilldownConfig': DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig),
-      'queryId': queryId,
-      'scope': DrilldownScope.pocket(pocket.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'data-gaps', 'values': [gap.pocketId] } }),
-      'type': 'RUN_DRILLDOWN'
-    },
-    { 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 }
-  );
+class DataGapPocket {
+  static open(state: MyrmState, pocket: Protocol.GeoSegmentMetricsType | undefined, gap: DataGap.Type): void {
+    state.emittedEvents.push({ 'tab': 'data-gaps', 'type': 'SET_BOTTOM_TAB' });
+    if (pocket === undefined) { return; }
+    const queryId = `myrm-gap-${Date.now().toString()}`;
+    state.emittedEvents.push(
+      { 'pocketId': pocket.pocketId, 'queryId': queryId, 'type': 'SELECT_POCKET' },
+      {
+        'drilldownConfig': DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig),
+        'queryId': queryId,
+        'scope': DrilldownScope.pocket(pocket.pocketId, { 'projection': { 'field': 'pocketId', 'panel': 'data-gaps', 'values': [gap.pocketId] } }),
+        'type': 'RUN_DRILLDOWN'
+      },
+      { 'lat': pocket.lat, 'lng': pocket.lng, 'type': 'FLY_TO', 'zoom': 6 }
+    );
+  }
 }
 
 function refreshExperimentEnrichment(state: MyrmState, deps: ExecutorDepsType, analysis: Protocol.ExperimentAnalysisType): string {
@@ -366,7 +246,8 @@ function refreshExperimentEnrichment(state: MyrmState, deps: ExecutorDepsType, a
 }
 
 function dataGapCandidates(state: MyrmState): DataGapCandidateType[] {
-  const scopedById = new Map(scopedPockets(state).map((pocket) => { return [pocket.pocketId, pocket] as const; }));
+  const scopedById = new Map(MyrmScopedPockets.list(state).map((pocket) => { return [pocket.pocketId, pocket] as const; }));
+  const pocketById = new Map(state.pockets.map((pocket) => { return [pocket.pocketId, pocket] as const; }));
   const result: DataGapCandidateType[] = [];
   for (const gaps of state.dataGaps.values()) {
     for (const gap of gaps) {
@@ -374,7 +255,7 @@ function dataGapCandidates(state: MyrmState): DataGapCandidateType[] {
       if (state.drilldownScope !== null && scopedPocket === undefined) { continue; }
       result.push({
         'gap': gap,
-        'pocket': scopedPocket ?? state.pockets.find((pocket) => { return pocket.pocketId === gap.pocketId; })
+        'pocket': scopedPocket ?? pocketById.get(gap.pocketId)
       });
     }
   }
@@ -401,7 +282,8 @@ function signalTotals(candidates: readonly DataGapCandidateType[]): string {
     return b[1].spendAtRisk - a[1].spendAtRisk;
   });
   return rows.slice(0, 3).map(([signal, total]) => {
-    return `${Humanize.label(signal)}=${FormatCurrency.standard(total.expectedValue)} expected/${FormatCurrency.standard(total.spendAtRisk)} at risk/${total.count.toLocaleString()} ${Pluralize.word(total.count, 'gap')}`;
+    const result = `${Humanize.label(signal)}=${FormatCurrency.standard(total.expectedValue)} expected/${FormatCurrency.standard(total.spendAtRisk)} at risk/${total.count.toLocaleString()} ${Pluralize.word(total.count, 'gap')}`;
+    return result;
   }).join('; ');
 }
 
@@ -412,13 +294,13 @@ function describeDataGapPlaybook(state: MyrmState): string {
     return 'show-data-gap-playbook: no per-pocket data gaps are currently blocking profit decisions';
   }
   const top = candidates[0]!;
-  openDataGapPocket(state, top.pocket, top.gap);
+  DataGapPocket.open(state, top.pocket, top.gap);
   const pocketLabel = top.pocket !== undefined ? PocketLabel.format(top.pocket) : top.gap.pocketId;
   const totalExpectedValue = candidates.reduce((sum, candidate) => { return sum + (candidate.gap.expectedValue ?? 0); }, 0);
   const totalSpendAtRisk = candidates.reduce((sum, candidate) => { return sum + (candidate.gap.spendAtRisk ?? 0); }, 0);
   const totals = signalTotals(candidates);
   const decision = top.gap.decisionUnlocked ?? 'resolve the blocked budget decision';
-  return `show-data-gap-playbook: upload or connect ${Humanize.label(top.gap.signal)} next for ${pocketLabel} (${top.gap.pocketId}); expectedValue=${FormatCurrency.standard(top.gap.expectedValue ?? 0)} spendAtRisk=${FormatCurrency.standard(top.gap.spendAtRisk ?? 0)} unlocks="${decision}" reason="${top.gap.reason}". Total unresolved gap value=${FormatCurrency.standard(totalExpectedValue)} across ${candidates.length.toLocaleString()} ${Pluralize.word(candidates.length, 'gap')} with ${FormatCurrency.standard(totalSpendAtRisk)} spend at risk. Top surfaces: ${totals || 'none'}`;
+  return `show-data-gap-playbook: upload or connect ${Humanize.label(top.gap.signal)} next for ${pocketLabel} (${top.gap.pocketId}); expectedValue=${FormatCurrency.standard(top.gap.expectedValue ?? 0)} spendAtRisk=${FormatCurrency.standard(top.gap.spendAtRisk ?? 0)} unlocks="${decision}" reason="${top.gap.reason}". Total unresolved gap value=${FormatCurrency.standard(totalExpectedValue)} across ${candidates.length.toLocaleString()} ${Pluralize.word(candidates.length, 'gap')} with ${FormatCurrency.standard(totalSpendAtRisk)} spend at risk. Top surfaces: ${totals !== '' ? totals : 'none'}`;
 }
 
 function describeProfitActionPocket(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -427,7 +309,7 @@ function describeProfitActionPocket(pocket: Protocol.GeoSegmentMetricsType): str
 }
 
 function describeActionPlaybook(state: MyrmState, action: Protocol.ProfitActionKindType): string {
-  const ranked = actionPocketRank(scopedPockets(state), action);
+  const ranked = MyrmPocketAnalytics.actionPocketRank(MyrmScopedPockets.list(state), action);
   if (ranked.length === 0) {
     return `show-${action}-playbook: no ${ProfitActions.labelLower(action)} candidates loaded`;
   }
@@ -442,26 +324,25 @@ function describeActionPlaybook(state: MyrmState, action: Protocol.ProfitActionK
 }
 
 function describeApprovedActionPockets(state: MyrmState): string {
-  const approved = approvedActionPockets(state);
+  const approved = MyrmPocketAnalytics.approvedActionPockets(state);
   if (approved.length === 0) {
     state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
     return 'show-approved-actions: no approved or completed profit actions yet';
   }
   const top = approved[0]!;
-  openPocket(state, top);
+  Pocket.open(state, top);
   const workflow = state.profitActionWorkflow.get(top.pocketId);
   const action = ProfitActions.of(top);
-  const owner = workflow?.owner === null || workflow?.owner === undefined ? 'unassigned' : workflow.owner;
+  const owner = workflow?.owner ?? 'unassigned';
   return `show-approved-actions: approved=${approved.length.toLocaleString()} top=${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) expectedImpact=${FormatCurrency.standard(action.expectedImpact)} owner=${owner}`;
 }
 
 function describeTruthGapPocket(pocket: Protocol.GeoSegmentMetricsType): string {
-  const metrics = pocket.profitMetrics;
-  if (metrics === undefined) {
-    return `show-truth-gap-playbook: ${PocketLabel.format(pocket)} (${pocket.pocketId}) has no truth-gap metrics in this snapshot`;
+  const summary = MyrmPocketAnalytics.truthGapSummary(pocket);
+  if (!summary.available) {
+    return `show-truth-gap-playbook: ${summary.label} (${summary.pocketId}) has no truth-gap metrics in this snapshot`;
   }
-  const action = ProfitActions.of(pocket);
-  return `show-truth-gap-playbook: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) truthGapRate=${(metrics.truthGapRate * 100).toFixed(0)}% rejectionRate=${(metrics.rejectionRate * 100).toFixed(0)}% duplicateRate=${(metrics.duplicateRate * 100).toFixed(0)}% expectedImpact=${FormatCurrency.standard(action.expectedImpact)} impact=${ProfitActions.impactLabel(action.impactKind)}`;
+  return `show-truth-gap-playbook: top=${summary.label} (${summary.pocketId}) truthGapRate=${summary.truthGapPct} rejectionRate=${summary.rejectionPct} duplicateRate=${summary.duplicatePct} expectedImpact=${summary.expectedImpact} impact=${summary.impactLabel}`;
 }
 
 function describeContaminationPocket(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -474,31 +355,9 @@ function describeContaminationPocket(pocket: Protocol.GeoSegmentMetricsType): st
   return `show-contamination-playbook: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) contaminationLinks=${radius.length.toLocaleString()} ${metricText}`;
 }
 
-function describeBestPocket(pocket: Protocol.GeoSegmentMetricsType): string {
-  return `show-best-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()}`;
-}
-
 function describeWorstPocket(pocket: Protocol.GeoSegmentMetricsType): string {
   const action = ProfitActions.of(pocket);
   return `show-worst-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()} action=${ProfitActions.labelLower(action.action)} expectedImpact=${FormatCurrency.standard(action.expectedImpact)}`;
-}
-
-/** Ranks scoped pockets by a given metric, opens the top pocket, and reports it — shared by the ranked-pocket playbook capabilities. */
-function makeShowRankedPocketHandler(
-  capability: string,
-  rank: (pockets: readonly Protocol.GeoSegmentMetricsType[]) => Protocol.GeoSegmentMetricsType,
-  describe: (pocket: Protocol.GeoSegmentMetricsType) => string
-): HandlerFnType {
-  return (_args, state, _deps): Promise<string> => {
-    const pockets = scopedPockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve(`${capability}: no pockets match the current drilldown scope`);
-    }
-    const pocket = rank(pockets);
-    openPocket(state, pocket);
-    return Promise.resolve(describe(pocket));
-  };
 }
 
 /** Narrows a raw args['filters'] value to a well-formed QueryGraphFilterType array. */
@@ -645,7 +504,7 @@ const queryHandlers: Record<string, HandlerFnType> = {
       return `evidence: unexpected payload type for ${pocketId}`;
     }
     const truth = payload.truthDelta;
-    return `evidence for ${pocketId}: tier=${payload.tier} confidence=${payload.confidence.toFixed(3)} threshold=${payload.thresholdCrossed} sampleSize=${payload.sampleSize} platformReported=${truth.platformReportedConversions} postbacks=${truth.postbacks} approved=${truth.approvedPostbacks} rejected=${truth.rejectedPostbacks} truthGap=${truth.truthGap} (${formatRate(truth.truthGapRate)})${evidenceProfitSummary(payload)}`;
+    return `evidence for ${pocketId}: tier=${payload.tier} confidence=${payload.confidence.toFixed(3)} threshold=${payload.thresholdCrossed} sampleSize=${payload.sampleSize} platformReported=${truth.platformReportedConversions} postbacks=${truth.postbacks} approved=${truth.approvedPostbacks} rejected=${truth.rejectedPostbacks} truthGap=${truth.truthGap} (${Rate.format(truth.truthGapRate)})${evidenceProfitSummary(payload)}`;
   },
 
   'explain-bad-data': async (args, _state, deps): Promise<string> => {
@@ -717,117 +576,13 @@ const queryHandlers: Record<string, HandlerFnType> = {
   },
 
   'list-pockets': (_args, state, _deps): Promise<string> => {
-    const result = Promise.resolve(MyrmPrompts.pocketSummary(scopedPockets(state)));
+    const result = Promise.resolve(MyrmPrompts.pocketSummary(MyrmScopedPockets.list(state)));
     return result;
   },
 
   'map-diagnostics': (_args, state, _deps): Promise<string> => {
     const result = Promise.resolve(MapDiagnostics.format(state));
     return result;
-  },
-
-  'run-creative-experiment': (_args, state, deps): Promise<string> => {
-    const result = Promise.resolve(refreshExperimentEnrichment(state, deps, 'creative'));
-    return result;
-  },
-
-  'run-holdout-experiment': (_args, state, deps): Promise<string> => {
-    const result = Promise.resolve(refreshExperimentEnrichment(state, deps, 'holdout'));
-    return result;
-  },
-
-  'run-landing-experiment': (_args, state, deps): Promise<string> => {
-    const result = Promise.resolve(refreshExperimentEnrichment(state, deps, 'landing'));
-    return result;
-  },
-
-  'show-approved-actions': (_args, state, _deps): Promise<string> => {
-    const result = Promise.resolve(describeApprovedActionPockets(state));
-    return result;
-  },
-
-  'show-best-country': makeShowBestHandler('country'),
-
-  'show-best-device': makeShowBestHandler('device'),
-
-  'show-best-pocket': makeShowRankedPocketHandler('show-best-pocket', bestPocket, describeBestPocket),
-
-  'show-best-source': makeShowBestHandler('source'),
-
-  'show-contamination-playbook': makeShowRankedPocketHandler('show-contamination-playbook', topContaminationPocket, describeContaminationPocket),
-
-  'show-cut-playbook': (_args, state, _deps): Promise<string> => {
-    openActionPlaybook(state, 'cut');
-    const result = Promise.resolve(describeActionPlaybook(state, 'cut'));
-    return result;
-  },
-
-  'show-data-gap-playbook': (_args, state, _deps): Promise<string> => {
-    const result = Promise.resolve(describeDataGapPlaybook(state));
-    return result;
-  },
-
-  'show-lead-total': (_args, state, _deps): Promise<string> => {
-    state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-    const pockets = scopedPockets(state);
-    const total = pockets.reduce((sum, pocket) => { return sum + pocket.count; }, 0);
-    return Promise.resolve(`show-lead-total: ${Pluralize.of(total, 'lead')} across ${Pluralize.of(pockets.length, 'campaign')} in current drilldown scope`);
-  },
-
-  'show-investigate-playbook': (_args, state, _deps): Promise<string> => {
-    openActionPlaybook(state, 'investigate');
-    const result = Promise.resolve(describeActionPlaybook(state, 'investigate'));
-    return result;
-  },
-
-  'show-negotiate-playbook': (_args, state, _deps): Promise<string> => {
-    openActionPlaybook(state, 'negotiate');
-    const result = Promise.resolve(describeActionPlaybook(state, 'negotiate'));
-    return result;
-  },
-
-  'show-profit-action-queue': makeShowRankedPocketHandler('show-profit-action-queue', topProfitActionPocket, describeProfitActionPocket),
-
-  'show-scale-playbook': (_args, state, _deps): Promise<string> => {
-    openActionPlaybook(state, 'scale');
-    const result = Promise.resolve(describeActionPlaybook(state, 'scale'));
-    return result;
-  },
-
-  'show-test-playbook': (_args, state, _deps): Promise<string> => {
-    openActionPlaybook(state, 'test');
-    const result = Promise.resolve(describeActionPlaybook(state, 'test'));
-    return result;
-  },
-
-  'show-truth-gap-playbook': makeShowRankedPocketHandler('show-truth-gap-playbook', topTruthGapPocket, describeTruthGapPocket),
-
-  'show-worst-pocket': makeShowRankedPocketHandler('show-worst-pocket', worstPocket, describeWorstPocket),
-
-  'queue-budget-activations': (_args, state, _deps): Promise<string> => {
-    const pockets = approvedQueueablePockets(state);
-    if (pockets.length === 0) {
-      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      return Promise.resolve('queue-budget-activations: no approved cut or scale recommendations are ready to queue');
-    }
-    let expectedImpact = 0;
-    for (const pocket of pockets) {
-      const workflow = state.profitActionWorkflow.get(pocket.pocketId);
-      if (workflow === undefined) { continue; }
-      const action = ProfitActions.of(pocket);
-      const request = BudgetActivationManifestBuilder.request(
-        pocket,
-        workflow,
-        workflowAuditForPocket(state, pocket.pocketId),
-        state.drilldownConfig,
-        state.drilldownScope,
-        state.groupBy
-      );
-      state.emittedEvents.push({ 'request': request, 'type': 'QUEUE_BUDGET_ACTIVATION' });
-      expectedImpact += action.expectedImpact;
-    }
-    state.emittedEvents.push({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' });
-    return Promise.resolve(`queue-budget-activations: queued ${pockets.length.toLocaleString()} approved cut/scale activations totaling ${FormatCurrency.standard(expectedImpact)} expected impact; opened Ops Handoff`);
   },
 
   'provenance': async (args, _state, deps): Promise<string> => {
@@ -881,6 +636,47 @@ const queryHandlers: Record<string, HandlerFnType> = {
     return `query-graph ${entityType} (${Pluralize.of(result.columns.length, 'col')}, ${Pluralize.of(result.rows.length, 'row')}):\n${cols}\n${rows}`;
   },
 
+  'queue-budget-activations': (_args, state, _deps): Promise<string> => {
+    const pockets = approvedQueueablePockets(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve('queue-budget-activations: no approved cut or scale recommendations are ready to queue');
+    }
+    let expectedImpact = 0;
+    for (const pocket of pockets) {
+      const workflow = state.profitActionWorkflow.get(pocket.pocketId);
+      if (workflow === undefined) { continue; }
+      const action = ProfitActions.of(pocket);
+      const request = BudgetActivationManifestBuilder.request(
+        pocket,
+        workflow,
+        MyrmPocketAnalytics.workflowAuditForPocket(state, pocket.pocketId),
+        state.drilldownConfig,
+        state.drilldownScope,
+        state.groupBy
+      );
+      state.emittedEvents.push({ 'request': request, 'type': 'QUEUE_BUDGET_ACTIVATION' });
+      expectedImpact += action.expectedImpact;
+    }
+    state.emittedEvents.push({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' });
+    return Promise.resolve(`queue-budget-activations: queued ${pockets.length.toLocaleString()} approved cut/scale activations totaling ${FormatCurrency.standard(expectedImpact)} expected impact; opened Ops Handoff`);
+  },
+
+  'run-creative-experiment': (_args, state, deps): Promise<string> => {
+    const result = Promise.resolve(refreshExperimentEnrichment(state, deps, 'creative'));
+    return result;
+  },
+
+  'run-holdout-experiment': (_args, state, deps): Promise<string> => {
+    const result = Promise.resolve(refreshExperimentEnrichment(state, deps, 'holdout'));
+    return result;
+  },
+
+  'run-landing-experiment': (_args, state, deps): Promise<string> => {
+    const result = Promise.resolve(refreshExperimentEnrichment(state, deps, 'landing'));
+    return result;
+  },
+
   'semantic-search': async (args, _state, deps): Promise<string> => {
     const queryText = typeof args['queryText'] === 'string' ? args['queryText'] : null;
     if (queryText === null) {
@@ -902,6 +698,147 @@ const queryHandlers: Record<string, HandlerFnType> = {
       return result;
     });
     return ['semantic hits:', ...lines].join('\n');
+  },
+
+  'show-approved-actions': (_args, state, _deps): Promise<string> => {
+    const result = Promise.resolve(describeApprovedActionPockets(state));
+    return result;
+  },
+
+  'show-best-country': (_args, state, _deps): Promise<string> => {
+    const winner = MyrmPocketAnalytics.bestByDimension(MyrmScopedPockets.list(state), 'country');
+    state.emittedEvents.push(
+      { 'groupBy': ['country'], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
+      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
+    );
+    const result = winner === null
+      ? 'show-best-country: not enough country data to rank scoped traffic'
+      : `show-best-country: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
+    return Promise.resolve(result);
+  },
+
+  'show-best-device': (_args, state, _deps): Promise<string> => {
+    const winner = MyrmPocketAnalytics.bestByDimension(MyrmScopedPockets.list(state), 'device');
+    state.emittedEvents.push(
+      { 'groupBy': ['device'], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
+      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
+    );
+    const result = winner === null
+      ? 'show-best-device: not enough device data to rank scoped traffic'
+      : `show-best-device: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
+    return Promise.resolve(result);
+  },
+
+  'show-best-pocket': (_args, state, _deps): Promise<string> => {
+    const pockets = MyrmScopedPockets.list(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve('show-best-pocket: no pockets match the current drilldown scope');
+    }
+    const pocket = MyrmPocketAnalytics.bestPocket(pockets);
+    Pocket.open(state, pocket);
+    return Promise.resolve(`show-best-pocket: top=${PocketLabel.format(pocket)} (${pocket.pocketId}) score=${pocket.score.toFixed(3)} leads=${pocket.count.toLocaleString()}`);
+  },
+
+  'show-best-source': (_args, state, _deps): Promise<string> => {
+    const winner = MyrmPocketAnalytics.bestByDimension(MyrmScopedPockets.list(state), 'source');
+    state.emittedEvents.push(
+      { 'groupBy': ['source'], 'queryId': `myrm-group-${Date.now().toString()}`, 'type': 'SET_GROUP_BY' },
+      { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }
+    );
+    const result = winner === null
+      ? 'show-best-source: not enough source data to rank scoped traffic'
+      : `show-best-source: top=${winner.label} score=${winner.score.toFixed(3)} leads=${winner.leadCount.toLocaleString()}`;
+    return Promise.resolve(result);
+  },
+
+  'show-contamination-playbook': (_args, state, _deps): Promise<string> => {
+    const pockets = MyrmScopedPockets.list(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve('show-contamination-playbook: no pockets match the current drilldown scope');
+    }
+    const pocket = MyrmPocketAnalytics.topContaminationPocket(pockets);
+    Pocket.open(state, pocket);
+    const result = Promise.resolve(describeContaminationPocket(pocket));
+    return result;
+  },
+
+  'show-cut-playbook': (_args, state, _deps): Promise<string> => {
+    ActionPlaybook.open(state, 'cut');
+    const result = Promise.resolve(describeActionPlaybook(state, 'cut'));
+    return result;
+  },
+
+  'show-data-gap-playbook': (_args, state, _deps): Promise<string> => {
+    const result = Promise.resolve(describeDataGapPlaybook(state));
+    return result;
+  },
+
+  'show-investigate-playbook': (_args, state, _deps): Promise<string> => {
+    ActionPlaybook.open(state, 'investigate');
+    const result = Promise.resolve(describeActionPlaybook(state, 'investigate'));
+    return result;
+  },
+
+  'show-lead-total': (_args, state, _deps): Promise<string> => {
+    state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+    const pockets = MyrmScopedPockets.list(state);
+    const total = pockets.reduce((sum, pocket) => { return sum + pocket.count; }, 0);
+    return Promise.resolve(`show-lead-total: ${Pluralize.of(total, 'lead')} across ${Pluralize.of(pockets.length, 'campaign')} in current drilldown scope`);
+  },
+
+  'show-negotiate-playbook': (_args, state, _deps): Promise<string> => {
+    ActionPlaybook.open(state, 'negotiate');
+    const result = Promise.resolve(describeActionPlaybook(state, 'negotiate'));
+    return result;
+  },
+
+  'show-profit-action-queue': (_args, state, _deps): Promise<string> => {
+    const pockets = MyrmScopedPockets.list(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve('show-profit-action-queue: no pockets match the current drilldown scope');
+    }
+    const pocket = MyrmPocketAnalytics.topProfitActionPocket(pockets);
+    Pocket.open(state, pocket);
+    const result = Promise.resolve(describeProfitActionPocket(pocket));
+    return result;
+  },
+
+  'show-scale-playbook': (_args, state, _deps): Promise<string> => {
+    ActionPlaybook.open(state, 'scale');
+    const result = Promise.resolve(describeActionPlaybook(state, 'scale'));
+    return result;
+  },
+
+  'show-test-playbook': (_args, state, _deps): Promise<string> => {
+    ActionPlaybook.open(state, 'test');
+    const result = Promise.resolve(describeActionPlaybook(state, 'test'));
+    return result;
+  },
+
+  'show-truth-gap-playbook': (_args, state, _deps): Promise<string> => {
+    const pockets = MyrmScopedPockets.list(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve('show-truth-gap-playbook: no pockets match the current drilldown scope');
+    }
+    const pocket = MyrmPocketAnalytics.topTruthGapPocket(pockets);
+    Pocket.open(state, pocket);
+    const result = Promise.resolve(describeTruthGapPocket(pocket));
+    return result;
+  },
+
+  'show-worst-pocket': (_args, state, _deps): Promise<string> => {
+    const pockets = MyrmScopedPockets.list(state);
+    if (pockets.length === 0) {
+      state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
+      return Promise.resolve('show-worst-pocket: no pockets match the current drilldown scope');
+    }
+    const pocket = MyrmPocketAnalytics.worstPocket(pockets);
+    Pocket.open(state, pocket);
+    return Promise.resolve(describeWorstPocket(pocket));
   },
 
   'trace-lineage': async (args, state, deps): Promise<string> => {

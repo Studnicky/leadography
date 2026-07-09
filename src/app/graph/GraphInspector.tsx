@@ -16,8 +16,8 @@ const MAX_EDGES = 10;
 type GraphInspectorProps = {
   'model': GraphModel;
   'node': ModelPointMetaType;
-  'pockets': readonly Protocol.GeoSegmentMetricsType[];
   'onClose': () => void;
+  'pockets': readonly Protocol.GeoSegmentMetricsType[];
 };
 
 const PANEL_BACKGROUND_STYLE: React.CSSProperties = {

@@ -25,7 +25,7 @@ const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
   'year': 'numeric'
 });
 
-export function TimelinePanel({ disabled: locked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+export function TimelinePanel({ 'disabled': locked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const isLocked = locked ?? false;
   const { drilldownStatus, playCursorMs, playState, timeline, timelineStatus } = useAppSelector(
     (s) => {return { 'drilldownStatus': s.drilldownStatus, 'playCursorMs': s.playCursorMs, 'playState': s.playState, 'timeline': s.timeline, 'timelineStatus': s.timelineStatus };},

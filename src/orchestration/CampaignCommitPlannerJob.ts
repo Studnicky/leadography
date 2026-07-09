@@ -2,10 +2,10 @@ import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { SpendAttribution } from '../scoring/SpendAttribution.js';
 
 type CampaignStateSnapshotType = {
-  readonly 'commitPocketToCampaignIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'commitCampaignSpend': Readonly<Record<string, number>>;
   readonly 'commitCampaignToPocketIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'commitCampaignTotalClicks': Readonly<SpendAttribution.CampaignTotalClicksType>;
+  readonly 'commitPocketToCampaignIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'impactedCampaignCellClicks': Readonly<Record<string, Record<string, number>>>;
   readonly 'impactedCampaignSpend': Readonly<Record<string, number>>;
   readonly 'impactedCampaignTotalClicks': Readonly<SpendAttribution.CampaignTotalClicksType>;
@@ -18,14 +18,14 @@ type CampaignDeltaSnapshotType = {
 
 type CampaignCommitPlanType = {
   readonly 'campaignAccUpdates': GeoSegmentMetrics.CampaignAccumulatorsType;
-  readonly 'pocketToCampaignIdsUpdates': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'campaignToPocketIdsUpdates': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'campaignTotalClicksUpdates': SpendAttribution.CampaignTotalClicksType;
-  readonly 'rescoreCampaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
-  readonly 'rescoreCampaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
   readonly 'changedCampaignIds': ReadonlySet<string>;
   readonly 'changedPocketIds': ReadonlySet<string>;
   readonly 'impactedPocketIds': ReadonlySet<string>;
+  readonly 'pocketToCampaignIdsUpdates': ReadonlyMap<string, ReadonlySet<string>>;
+  readonly 'rescoreCampaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
+  readonly 'rescoreCampaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
 };
 
 function buildCampaignCommitPlan(
@@ -94,17 +94,17 @@ function buildCampaignCommitPlan(
       ),
       'campaignSpend': nextCampaignSpend
     },
-    'pocketToCampaignIdsUpdates': nextPocketToCampaignIds,
     'campaignToPocketIdsUpdates': nextCampaignToPocketIds,
     'campaignTotalClicksUpdates': nextCampaignTotalClicks,
+    'changedCampaignIds': changedCampaignIds,
+    'changedPocketIds': changedPocketIds,
+    'impactedPocketIds': impactedPocketIds,
+    'pocketToCampaignIdsUpdates': nextPocketToCampaignIds,
     'rescoreCampaignAcc': {
       'campaignCellClicks': nextRescoreCampaignCellClicks,
       'campaignSpend': nextRescoreCampaignSpend
     },
-    'rescoreCampaignTotalClicks': nextRescoreCampaignTotalClicks,
-    'changedCampaignIds': changedCampaignIds,
-    'changedPocketIds': changedPocketIds,
-    'impactedPocketIds': impactedPocketIds
+    'rescoreCampaignTotalClicks': nextRescoreCampaignTotalClicks
   };
 }
 
@@ -114,6 +114,7 @@ export class CampaignCommitPlannerJob {
     readonly 'snapshot': CampaignStateSnapshotType;
     readonly 'source': GeoSegmentMetrics.CampaignAccumulatorsType;
   }): CampaignCommitPlanType {
-    return buildCampaignCommitPlan(request.snapshot, request.source, request.delta);
+    const result = buildCampaignCommitPlan(request.snapshot, request.source, request.delta);
+    return result;
   }
 }

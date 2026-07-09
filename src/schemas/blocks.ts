@@ -142,16 +142,16 @@ export const TemporalBlock = {
       'description': 'Primary timestamp of the event as reported by the source platform. The anchor for all temporal joins and trend reporting.',
       'x-jt-predicate': LeadographyIris.occurredAtPred
     },
-    'occurredAtUtc': {
-      'anyOf': [{ '$ref': UtcTimestampPrimitive.$id }, { 'type': 'null' }],
-      'description': 'occurredAt normalised to UTC using the IANA timezone. Null until timezone is resolved. Required for cross-timezone aggregation.',
-      'x-jt-predicate': LeadographyIris.occurredAtUtcPred
-    },
     'occurredAtEpochMs': {
       'anyOf': [{ '$ref': EpochMsPrimitive.$id }, { 'type': 'null' }],
       'default': null,
       'description': 'occurredAtUtc as UTC epoch milliseconds, normalized at ingest for downstream numeric filtering and latency math.',
       'x-jt-predicate': LeadographyIris.occurredAtEpochMsPred
+    },
+    'occurredAtUtc': {
+      'anyOf': [{ '$ref': UtcTimestampPrimitive.$id }, { 'type': 'null' }],
+      'description': 'occurredAt normalised to UTC using the IANA timezone. Null until timezone is resolved. Required for cross-timezone aggregation.',
+      'x-jt-predicate': LeadographyIris.occurredAtUtcPred
     }
   },
   'required': ['occurredAt'],

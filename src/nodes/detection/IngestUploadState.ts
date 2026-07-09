@@ -35,9 +35,9 @@ export class IngestUploadState extends NodeStateBase {
    */
   private static readonly FIELDS: StateFieldsType = {
     'campaignAccumulators': 'object',
+    'dateWindow': 'object',
     'detectedCompression': 'string',
     'detectedContentType': 'string',
-    'dateWindow': 'object',
     'geoSegments': 'object',
     'parsedRows': 'array',
     'rejects': 'array',

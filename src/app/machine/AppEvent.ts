@@ -16,11 +16,11 @@ import type { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import type { BudgetActivationManifest } from '../../schemas/ops/BudgetActivationManifest.js';
 import type { PaletteArtifactType } from '../theme/paletteTypes.js';
 import type { Protocol } from '../worker/protocol.js';
+import type { ProfitActionWorkflowStatusType } from './AppStateType.js';
 import type { GeohashLodLevelType } from './GeohashLodVisibilityType.js';
 import type { MapEncodingLayerType } from './MapLayerVisibilityType.js';
 import type { ProjectionKeyType } from './ProjectionKeyType.js';
 import type { TableViewStateType } from './TableViewStateType.js';
-import type { ProfitActionWorkflowStatusType } from './AppStateType.js';
 
 /**
  * Deep-partial patch for ConfigEntity.Type.
@@ -53,7 +53,7 @@ export type AppEventType =
   | { 'request': BudgetActivationManifest.Type; 'type': 'QUEUE_BUDGET_ACTIVATION'; }
   | { 'type': 'RUN_BUDGET_ACTIVATIONS'; }
   | { 'groupBy': string[]; 'queryId': string; 'type': 'SET_GROUP_BY'; }
-  | { 'drilldownConfig': DrillDownConfig.Type; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; 'force'?: boolean; }
+  | { 'drilldownConfig': DrillDownConfig.Type; 'force'?: boolean; 'queryId': string; 'scope': Protocol.DrilldownScopeType; 'type': 'RUN_DRILLDOWN'; }
   | { 'queryId': string; 'queryText': string; 'topK': number | undefined; 'type': 'ASK_SEMANTIC'; }
   | { 'params': Record<string, number | string> | undefined; 'preset': string; 'queryId': string; 'type': 'RUN_INSIGHT'; }
   | { 'mode': '2d' | '3d' | 'graph'; 'type': 'SET_MAP_MODE'; }

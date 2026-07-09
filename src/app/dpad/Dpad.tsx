@@ -2,12 +2,12 @@ import { useCallback } from 'react';
 
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 
-import { DpadButtonChrome } from './DpadButtonChrome.js';
 import { useStageController } from '../stage/useStageController.js';
 import { Button } from '../ui/button.js';
 import { Tooltip } from '../ui/Tooltip.js';
 import { TooltipContent } from '../ui/TooltipContent.js';
 import { TooltipTrigger } from '../ui/TooltipTrigger.js';
+import { DpadButtonChrome } from './DpadButtonChrome.js';
 
 const PAN_STEP = 100;
 const ZOOM_IN = 2;

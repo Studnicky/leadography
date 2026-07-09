@@ -319,16 +319,6 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'pocketId': pocketId, 'type': 'FOCUS_POCKET' }];
   },
 
-  'show-cut-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-investigate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-negotiate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-scale-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-test-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];},
-
   'generate-demo': (args, _lookup, _makeId) => {
     // Start from GOOD_SAMPLE — a transparent recommended config. Override only
     // what the user explicitly passed (count, platforms). All other knobs come
@@ -575,6 +565,8 @@ const dispatch: Record<string, HandlerFn> = {
     return { 'enabled': enabled, 'queryId': makeId(), 'tier': tier, 'type': 'SET_TIER_FILTER' };
   }),
 
+  'show-cut-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
   'show-insight': (args, _lookup, makeId) => {
     const preset = args['preset'];
     if (typeof preset !== 'string') {return [];}
@@ -587,6 +579,12 @@ const dispatch: Record<string, HandlerFn> = {
     ];
   },
 
+  'show-investigate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-negotiate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-scale-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
   'show-search': (args, _lookup, makeId) => {
     const queryText = args['queryText'];
     if (typeof queryText !== 'string') {return [];}
@@ -598,6 +596,8 @@ const dispatch: Record<string, HandlerFn> = {
       { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }
     ];
   },
+
+  'show-test-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];},
 
   'show-timeline': (args, _lookup, makeId, context) => {
     const events: AppEventType[] = [];

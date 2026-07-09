@@ -54,7 +54,7 @@ function makeState(overrides?: {
 function makeClassifiedState(capabilityNames: readonly string[], question: string): MyrmState {
   const state = makeState({ 'question': question });
   state.skillClassification = {
-    'capabilityNames': capabilityNames,
+    'capabilityNames': [...capabilityNames],
     'hits': capabilityNames.map((capabilityName, index) => {
       return { 'capabilityName': capabilityName, 'cosineScore': 1 - index * 0.01, 'score': 1 - index * 0.01 };
     }),

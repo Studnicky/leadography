@@ -56,7 +56,8 @@ export class ProfitActionPacketBuilder {
       'groupBy': groupBy,
       'impactKind': action.impactKind,
       'metricTable': ProfitActionPacketBuilder.metricTable(pocket),
-      'missingSignalNames': dataGaps.map((gap) => { return gap.signal; }),
+      'missingSignalNames': dataGaps.map((gap) => { const result = gap.signal;
+        return result; }),
       'missingSignals': dataGaps,
       'packetType': `${action.action}Packet`,
       'pocketId': pocket.pocketId,
@@ -91,7 +92,8 @@ export class ProfitActionPacketBuilder {
       'groupBy': groupBy,
       'impactKind': action.impactKind,
       'metricTable': ProfitActionPacketBuilder.metricTable(pocket),
-      'missingSignalNames': dataGaps.map((gap) => { return gap.signal; }),
+      'missingSignalNames': dataGaps.map((gap) => { const result = gap.signal;
+        return result; }),
       'missingSignals': dataGaps,
       'packetType': 'publisherMakegoodPacket',
       'pocketId': pocket.pocketId,

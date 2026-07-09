@@ -74,7 +74,8 @@ export class EntityCandidateIndex {
     }
 
     const vectors = await this.#embedder.embedBatch(records.map((record) => {
-      return record.text;
+      const result = record.text;
+      return result;
     }));
     const items = records.map((record, index) => {
       const numbers = vectors[index];

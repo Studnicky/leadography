@@ -4,12 +4,12 @@ import {
   BanIcon,
   ChevronsUpDownIcon,
   GripVerticalIcon,
+  type LucideIcon,
   PauseIcon,
   PlayIcon,
   RotateCcwIcon,
   SquareIcon,
-  XIcon,
-  type LucideIcon
+  XIcon
 } from 'lucide-react';
 import * as React from 'react';
 

@@ -13,60 +13,60 @@ export namespace BudgetActivationManifest {
   export type WorkflowStatusType = 'approved' | 'done' | 'queued' | 'rejected';
 
   export type SourceRowEvidenceType = {
-    readonly 'sourceFileId': string;
-    readonly 'sourceRowNumber': number;
+    'sourceFileId': string;
+    'sourceRowNumber': number;
   };
 
   export type WorkflowType = {
-    readonly 'note': string | null;
-    readonly 'owner': string | null;
-    readonly 'pocketId': string;
-    readonly 'status': WorkflowStatusType;
-    readonly 'updatedAt': number;
+    'note': string | null;
+    'owner': string | null;
+    'pocketId': string;
+    'status': WorkflowStatusType;
+    'updatedAt': number;
   };
 
   export type WorkflowAuditType = WorkflowType & {
-    readonly 'previousStatus': WorkflowStatusType | null;
+    'previousStatus': WorkflowStatusType | null;
   };
 
   export type Type = {
-    readonly 'action': 'cut' | 'investigate' | 'negotiate' | 'scale' | 'test';
-    readonly 'blocker': string | null;
-    readonly 'confidence': number;
-    readonly 'drilldownConfig': unknown;
-    readonly 'drilldownScope': unknown;
-    readonly 'dryRun': true;
-    readonly 'evidence': {
-      readonly 'campaignIds': readonly string[];
-      readonly 'graphPaths': string;
-      readonly 'sampleIris': readonly string[];
-      readonly 'sourceRows': readonly SourceRowEvidenceType[];
+    'action': 'cut' | 'investigate' | 'negotiate' | 'scale' | 'test';
+    'blocker': string | null;
+    'confidence': number;
+    'drilldownConfig': unknown;
+    'drilldownScope': unknown;
+    'dryRun': true;
+    'evidence': {
+      'campaignIds': string[];
+      'graphPaths': string;
+      'sampleIris': string[];
+      'sourceRows': SourceRowEvidenceType[];
     };
-    readonly 'expectedImpact': number;
-    readonly 'groupBy': readonly string[];
-    readonly 'guardrails': {
-      readonly 'impactKind': 'gain' | 'recover' | 'resolve' | 'save';
-      readonly 'reason': string;
-      readonly 'risk': 'high' | 'low' | 'medium';
-      readonly 'spendBasis': number | null;
+    'expectedImpact': number;
+    'groupBy': string[];
+    'guardrails': {
+      'impactKind': 'gain' | 'recover' | 'resolve' | 'save';
+      'reason': string;
+      'risk': 'high' | 'low' | 'medium';
+      'spendBasis': number | null;
     };
-    readonly 'idempotencyKey': string;
-    readonly 'operation': OperationType;
-    readonly 'readiness': ReadinessType;
-    readonly 'recommendedBudgetDelta': number;
-    readonly 'requestVersion': 'leadography.budget-activation.v1';
-    readonly 'target': {
-      readonly 'campaignIds': readonly string[];
-      readonly 'country': string;
-      readonly 'daypart': string | null;
-      readonly 'device': string | null;
-      readonly 'offer': string | null;
-      readonly 'page': string | null;
-      readonly 'pocketId': string;
-      readonly 'source': string | null;
+    'idempotencyKey': string;
+    'operation': OperationType;
+    'readiness': ReadinessType;
+    'recommendedBudgetDelta': number;
+    'requestVersion': 'leadography.budget-activation.v1';
+    'target': {
+      'campaignIds': string[];
+      'country': string;
+      'daypart': string | null;
+      'device': string | null;
+      'offer': string | null;
+      'page': string | null;
+      'pocketId': string;
+      'source': string | null;
     };
-    readonly 'workflow': WorkflowType;
-    readonly 'workflowAudit': readonly WorkflowAuditType[];
+    'workflow': WorkflowType;
+    'workflowAudit': WorkflowAuditType[];
   };
 
   export const Schema = {

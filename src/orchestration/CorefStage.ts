@@ -23,11 +23,11 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 import type { EntityCandidateType } from '../semantic/types/EntityCandidateType.js';
 
+import { quadsToTriples } from '../graph/QuadsToTriples.js';
 import { CorrelationEntity } from '../semantic/CorrelationEntity.js';
 import { EntityCandidateIndex } from '../semantic/EntityCandidateIndex.js';
 import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
-import { StageBatchHelpers } from './StageBatchHelpers.js';
 
 /** Top-K neighbours fetched per record for candidate generation. */
 const TOP_K = 5;
@@ -37,20 +37,20 @@ const TOP_K = 5;
 export namespace CorefStage {
 
   export type PlannedBatchType = {
-    readonly 'ambiguousCount': number;
-    readonly 'batchEnd': number;
-    readonly 'sameAsCount': number;
-    readonly 'triples': readonly RdfTripleType[];
+    'ambiguousCount': number;
+    'batchEnd': number;
+    'sameAsCount': number;
+    'triples': RdfTripleType[];
   };
 
   export type RunInputType = {
-    'connectCandidates'?: () => Promise<void>;
-    'lookupCandidatesByIds'?: (iris: readonly string[]) => Promise<ReadonlyMap<string, readonly EntityCandidateType[]>>;
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
+    'connectCandidates'?: () => Promise<void>;
     /** Record IRIs already embedded into services.config.vectorCollection (EmbedStage's keywordDocs ids). */
     'iris': string[];
     'logger'?: Logger;
+    'lookupCandidatesByIds'?: (iris: readonly string[]) => Promise<ReadonlyMap<string, readonly EntityCandidateType[]>>;
     'services': DagServices.Interface;
     'timing'?: TimingInterface;
   };
@@ -74,10 +74,12 @@ export namespace CorefStage {
       'collection': services.config.vectorCollection
     });
     const candidateConnect = connectCandidates ?? (() => {
-      return candidateIndex.connect();
+      const result = candidateIndex.connect();
+      return result;
     });
     const batchLookup = lookupCandidatesByIds ?? ((batchIris: readonly string[]) => {
-      return candidateIndex.findCandidatesByIds(batchIris, TOP_K);
+      const result = candidateIndex.findCandidatesByIds(batchIris, TOP_K);
+      return result;
     });
 
     try {
@@ -125,8 +127,8 @@ export namespace CorefStage {
               'subjectIri': iri,
               'targetIri': cand.iri
             });
-            for (const t of StageBatchHelpers.quadsToTriples(result.correlationQuads)) { batchTriples.push(t); }
-            for (const t of StageBatchHelpers.quadsToTriples(result.provenanceQuads)) { batchTriples.push(t); }
+            for (const t of quadsToTriples(result.correlationQuads)) { batchTriples.push(t); }
+            for (const t of quadsToTriples(result.provenanceQuads)) { batchTriples.push(t); }
             batchSameAsCount++;
           } else if (cand.score >= corefAmbiguousMin) {
             batchAmbiguousCount++;
