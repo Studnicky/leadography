@@ -9,23 +9,15 @@
  * @module
  */
 
-import type { ModuleErrorCreateOptionsType, ModuleErrorOptionsType } from '@studnicky/errors';
+import type { ModuleErrorCreateOptionsType } from '@studnicky/errors';
 
-import { ErrorDefaults, ModuleError } from '@studnicky/errors';
+import { ScenarioError } from '../../errors/ScenarioError.js';
 
-export class SemanticError extends ModuleError {
+export class SemanticError extends ScenarioError {
   public static override create(
     message: string,
     options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
   ): SemanticError {
-    const defaults = ErrorDefaults.DATABASE;
-    const merged: ModuleErrorOptionsType = {
-      'cause': options?.cause,
-      'code': defaults.code,
-      'context': options?.context,
-      'retryable': options?.retryable ?? defaults.retryable,
-      'statusCode': options?.statusCode ?? defaults.statusCode
-    };
-    return new SemanticError(message, merged);
+    return new SemanticError(message, this.buildScenarioOptions('DATABASE', options));
   }
 }

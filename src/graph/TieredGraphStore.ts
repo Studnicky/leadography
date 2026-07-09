@@ -40,7 +40,8 @@ export class TieredGraphStore extends N3StoreAdapter {
    * affect it.
    */
   public snapshotHotQuads(): Quad[] {
-    return this.rawStore.getQuads(null, null, null, null);
+    const result = this.rawStore.getQuads(null, null, null, null);
+    return result;
   }
 
   /**
@@ -83,7 +84,7 @@ export class TieredGraphStore extends N3StoreAdapter {
   ): Promise<TieredGraphStore> {
     const store = TieredGraphStore.oneTier(log);
     try {
-      store.addQuads(quads as unknown as Parameters<TieredGraphStore['addQuads']>[0]);
+      store.addQuads(quads);
     } catch (err: unknown) {
       const errorOptions = err instanceof Error ? { 'cause': err } : undefined;
       throw GraphError.create(
@@ -99,6 +100,7 @@ export class TieredGraphStore extends N3StoreAdapter {
    * Useful for shipping a session-scope subgraph from server to browser.
    */
   public serializeHotToNQuads(): Promise<string> {
-    return TieredGraphStore.serializeQuadsToNQuads(this.snapshotHotQuads());
+    const result = TieredGraphStore.serializeQuadsToNQuads(this.snapshotHotQuads());
+    return result;
   }
 }

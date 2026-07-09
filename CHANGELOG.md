@@ -8,6 +8,22 @@
 
 ### Fixed
 
+## [1.1.12] - 2026-07-09
+
+### Added
+
+### Changed
+
+- Consolidated five duplicated `hardwareConcurrency`-based worker-pool sizing implementations into `Parallelism.compute()`.
+- Consolidated five duplicated `normalizeLng`/`clampLat` geometry implementations into `CoordinateGeometry`.
+- Consolidated five duplicated currency-formatting reimplementations to use the existing shared `FormatCurrency.standard()`.
+- Consolidated duplicated `clamp01`/`nonNegative` number-guard helpers into `NumberBounds`.
+
+### Fixed
+
+- `ParallelFinalizeDeriver`'s worker pool scales with `hardwareConcurrency` instead of being hardcoded to 2 workers.
+- `normalizeLng` guards against `NaN` at every call site; 3 of 5 call sites previously let `NaN` propagate into map/globe rendering.
+
 ## [1.1.11] - 2026-07-08
 
 ### Added
@@ -197,5 +213,6 @@
 - Map `FLY_TO` gated on `mapReady` to prevent camera changes before style load
 - No-geo pockets excluded from map plot instead of rendering a sentinel pin
 
+[1.1.12]: https://github.com/Studnicky/leadography/compare/v1.1.11...v1.1.12
 [1.1.11]: https://github.com/Studnicky/leadography/compare/v1.1.10...v1.1.11
 [1.0.0]: v1.0.0

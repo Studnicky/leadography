@@ -26,10 +26,10 @@ type RetryOptions = {
   readonly 'maxAttempts'?: number;
   /** Cap on backoff delay in ms. Default: 5 000. */
   readonly 'maxBackoffMs'?: number;
-  /** Optional observer invoked before each retry attempt. */
-  readonly 'onRetry'?: (event: RetryObservedEventType) => void;
   /** Optional observer invoked when the wrapper degrades instead of throwing. */
   readonly 'onDegrade'?: (event: DegradeObservedEventType) => void;
+  /** Optional observer invoked before each retry attempt. */
+  readonly 'onRetry'?: (event: RetryObservedEventType) => void;
   /** Optional TokenBucket rate limiter; awaited before each call attempt. */
   readonly 'tokenBucket'?: TokenBucket;
 };

@@ -9,13 +9,13 @@ import { Dpad } from '../dpad/Dpad.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { PocketLayerSelection } from '../map/PocketLayerSelection.js';
+import { AppRuntimeContext } from '../react/AppRuntimeContext.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { useQueryClient } from '../react/useQueryClient.js';
 import { GraphViewCache } from '../stage/GraphViewCache.js';
 import { useStageController } from '../stage/useStageController.js';
-import { AppRuntimeContext } from '../react/AppRuntimeContext.js';
 import { CosmosController } from './CosmosController.js';
 import { GraphInspector } from './GraphInspector.js';
 import { GraphLegend } from './GraphLegend.js';
@@ -306,7 +306,7 @@ export function GraphExplorer({ isLocked = false }: { readonly 'isLocked'?: bool
   useEffect(() => {
     const graph = cosmosState?.graph;
     if (graph === undefined) {return;}
-      graph.setConfigPartial({
+    graph.setConfigPartial({
       'onPointClick': (index) => {
         if (isLockedRef.current) { return; }
         const node = metaRef.current[index];

@@ -9,23 +9,15 @@
  * @module
  */
 
-import type { ModuleErrorCreateOptionsType, ModuleErrorOptionsType } from '@studnicky/errors';
+import type { ModuleErrorCreateOptionsType } from '@studnicky/errors';
 
-import { ErrorDefaults, ModuleError } from '@studnicky/errors';
+import { ScenarioError } from '../../errors/ScenarioError.js';
 
-export class GraphError extends ModuleError {
+export class GraphError extends ScenarioError {
   public static override create(
     message: string,
     options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
   ): GraphError {
-    const defaults = ErrorDefaults.DATABASE;
-    const merged: ModuleErrorOptionsType = {
-      'cause': options?.cause,
-      'code': defaults.code,
-      'context': options?.context,
-      'retryable': options?.retryable ?? defaults.retryable,
-      'statusCode': options?.statusCode ?? defaults.statusCode
-    };
-    return new GraphError(message, merged);
+    return new GraphError(message, this.buildScenarioOptions('DATABASE', options));
   }
 }

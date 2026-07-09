@@ -16,10 +16,12 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'fallback' | 'hit';
 
@@ -44,17 +46,6 @@ export class DetectModelNode extends MonadicNode<NormalizeFlowState, Output> {
     };
   }
 
-  static #route(hitItems: readonly RoutedItemType[], fallbackItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
-    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
-    if (hitItems.length > 0) {
-      entries.push(['hit', DagonizerBatch.from(hitItems)]);
-    }
-    if (fallbackItems.length > 0) {
-      entries.push(['fallback', DagonizerBatch.from(fallbackItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
-  }
-
   async execute(
     batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
@@ -77,7 +68,10 @@ export class DetectModelNode extends MonadicNode<NormalizeFlowState, Output> {
       }
     }
 
-    return DetectModelNode.#route(hitItems, fallbackItems);
+    return routeTwoWayBatch([
+      ['hit', hitItems],
+      ['fallback', fallbackItems]
+    ]);
   }
 
 }

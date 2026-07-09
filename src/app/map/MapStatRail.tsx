@@ -17,13 +17,13 @@ import type React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
-import { MapStatRailActions } from './MapStatRailActions.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { HelpTooltip } from '../ui/HelpTooltip.js';
 import { GeoFilter } from './GeoFilter.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
+import { MapStatRailActions } from './MapStatRailActions.js';
 
 // Shares the top-edge rhythm with StageModeControl and the D-pad; each chrome
 // family starts at the same y-position.
@@ -110,7 +110,7 @@ export function MapStatRail(): React.JSX.Element | null {
           value={stats.mappedLeads}
           tooltip='View mapped pockets'
           onClick={() => {
-            dispatchEvents(MapStatRailActions.mappedLeads({ drilldownConfig, drilldownScope, groupBy }));
+            dispatchEvents(MapStatRailActions.mappedLeads({ 'drilldownConfig': drilldownConfig, 'drilldownScope': drilldownScope, 'groupBy': groupBy }));
           }}
         />
         <span className='text-[var(--border)]'>|</span>
@@ -120,7 +120,7 @@ export function MapStatRail(): React.JSX.Element | null {
           value={stats.profitableLeads}
           tooltip='View profitable (scale-tier) pockets'
           onClick={() => {
-            dispatchEvents(MapStatRailActions.profitableLeads({ drilldownConfig, drilldownScope, groupBy }));
+            dispatchEvents(MapStatRailActions.profitableLeads({ 'drilldownConfig': drilldownConfig, 'drilldownScope': drilldownScope, 'groupBy': groupBy }));
           }}
         />
         <span className='text-[var(--border)]'>|</span>
@@ -130,7 +130,7 @@ export function MapStatRail(): React.JSX.Element | null {
           value={stats.poisonLeads}
           tooltip='View poison-tier pockets'
           onClick={() => {
-            dispatchEvents(MapStatRailActions.poisonLeads({ drilldownConfig, drilldownScope, groupBy }));
+            dispatchEvents(MapStatRailActions.poisonLeads({ 'drilldownConfig': drilldownConfig, 'drilldownScope': drilldownScope, 'groupBy': groupBy }));
           }}
         />
         <span className='text-[var(--border)]'>|</span>
@@ -139,7 +139,7 @@ export function MapStatRail(): React.JSX.Element | null {
           value={stats.unresolvedPockets}
           tooltip='View pockets with unresolved geo'
           onClick={() => {
-            dispatchEvents(MapStatRailActions.unresolvedPockets({ drilldownConfig, drilldownScope, groupBy }));
+            dispatchEvents(MapStatRailActions.unresolvedPockets({ 'drilldownConfig': drilldownConfig, 'drilldownScope': drilldownScope, 'groupBy': groupBy }));
           }}
         />
       </div>

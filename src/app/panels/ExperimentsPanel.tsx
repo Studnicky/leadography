@@ -34,11 +34,12 @@ import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
 import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataSort } from '../lib/DataSort.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { NumericFormat } from '../lib/NumericFormat.js';
-import { ProfitActions } from '../ops/ProfitActions.js';
-import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { GeoFilter } from '../map/GeoFilter.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
+import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -77,12 +78,7 @@ function _percentCell(value: null | number | string): string {
 }
 
 function _currencyCell(value: null | number | string): string {
-  if (typeof value !== 'number') { return '—'; }
-  return value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
+  return typeof value === 'number' ? FormatCurrency.standard(value) : '—';
 }
 
 function _enumCell(value: null | number | string): string {
@@ -147,7 +143,7 @@ function _cellDisplay(col: ExperimentColumnSpecType, val: null | number | string
 const _NUMERIC_SORT_FIELDS: ReadonlySet<string> = new Set([
   'afterApprovedLeadRate', 'afterSampleSize', 'beforeApprovedLeadRate', 'beforeSampleSize',
   'currentConfidence', 'currentScore', 'deltaApprovedLeadRate', 'estimatedPower',
-  'expectedInformationGain', 'expectedDollarImpact', 'lift', 'magnitude',
+  'expectedDollarImpact', 'expectedInformationGain', 'lift', 'magnitude',
   'minimumDetectableEffect', 'priorityScore', 'rank', 'recommendedSampleSize',
   'sampleShortfall', 'sampleSize', 'signalMean'
 ]);
@@ -251,9 +247,9 @@ function experimentProjectionAccessors(
       return result; },
     'estimatedPower': (row) => { const result = _projectionValueOf(row, 'estimatedPower');
       return result; },
-    'expectedInformationGain': (row) => { const result = _projectionValueOf(row, 'expectedInformationGain');
-      return result; },
     'expectedDollarImpact': (row) => { const result = _projectionValueOf(row, 'expectedDollarImpact');
+      return result; },
+    'expectedInformationGain': (row) => { const result = _projectionValueOf(row, 'expectedInformationGain');
       return result; },
     'geoTestDesign': (row) => { const result = _projectionValueOf(row, 'geoTestDesign');
       return result; },
@@ -277,9 +273,9 @@ function experimentProjectionAccessors(
       return result; },
     'recommendedSampleSize': (row) => { const result = _projectionValueOf(row, 'recommendedSampleSize');
       return result; },
-    'sampleSize': (row) => { const result = _projectionValueOf(row, 'sampleSize');
-      return result; },
     'sampleShortfall': (row) => { const result = _projectionValueOf(row, 'sampleShortfall');
+      return result; },
+    'sampleSize': (row) => { const result = _projectionValueOf(row, 'sampleSize');
       return result; },
     'shiftDirection': (row) => { const result = _projectionValueOf(row, 'shiftDirection');
       return result; },

@@ -20,9 +20,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Generators } from '../../src/generators/index.js';
@@ -32,6 +30,7 @@ import { Insights } from '../../src/insights/Insights.js';
 import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { Services } from '../../src/orchestration/Services.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── Platform subsets derived from real Generators.listPlatforms() ─────────────
 
@@ -236,15 +235,7 @@ async function buildGraphStore(sc: ScenarioEntry): Promise<{
     'platforms': sc.platforms
   });
 
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-${String(sc.seed)}`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-${String(sc.seed)}`);
 
   const services = Services.build();
   const { graphStore, sampleRecords } = await runIngest({

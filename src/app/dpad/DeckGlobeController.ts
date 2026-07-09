@@ -4,6 +4,7 @@ import { LinearInterpolator } from '@deck.gl/core';
 
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 
+import { CoordinateGeometry } from '../../interfaces/CoordinateGeometry.js';
 import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 import { GlobePanGeometry } from './GlobePanGeometry.js';
 import { MajorityFit } from './MajorityFit.js';
@@ -28,13 +29,6 @@ class Plottable {
   }
 }
 
-function normalizeLng(lng: number): number {
-  let result = lng % 360;
-  if (result < -180) { result += 360; }
-  if (result >= 180) { result -= 360; }
-  return result;
-}
-
 function circularMeanLng(points: readonly PocketPoint[]): number {
   let sumSin = 0;
   let sumCos = 0;
@@ -48,9 +42,9 @@ function circularMeanLng(points: readonly PocketPoint[]): number {
   }
   if (totalWeight === 0 || (Math.abs(sumSin) < 1e-9 && Math.abs(sumCos) < 1e-9)) {
     const mean = points.reduce((s, p) => {return s + p.lng * Math.max(1, p.count);}, 0) / Math.max(1, totalWeight);
-    return normalizeLng(mean);
+    return CoordinateGeometry.normalizeLng(mean);
   }
-  return normalizeLng(Math.atan2(sumSin, sumCos) * 180 / Math.PI);
+  return CoordinateGeometry.normalizeLng(Math.atan2(sumSin, sumCos) * 180 / Math.PI);
 }
 
 export class DeckGlobeController implements ViewControllerInterface {

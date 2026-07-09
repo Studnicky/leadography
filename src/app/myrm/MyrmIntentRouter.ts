@@ -11,114 +11,41 @@
  * @module
  */
 
+import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 import type { Protocol } from '../worker/protocol.js';
 import type { MyrmState } from './MyrmState.js';
-import type { DataGap } from '../../schemas/analysis/DataGap.js';
 
 import { MyrmActions } from '../../myrm/MyrmActions.js';
 import { MyrmSkillIndex } from '../../myrm/MyrmSkillIndex.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
-import { BudgetActivationManifestBuilder } from '../ops/BudgetActivationManifestBuilder.js';
-import { ProfitActions } from '../ops/ProfitActions.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
-import { CountryName } from '../vocab/CountryName.js';
+import { BudgetActivationManifestBuilder } from '../ops/BudgetActivationManifestBuilder.js';
+import { ProfitActions } from '../ops/ProfitActions.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { TierVocab } from '../vocab/TierVocab.js';
 import { AnomalyList } from './AnomalyList.js';
 import { BadDataReport } from './BadDataReport.js';
 import { MapDiagnostics } from './MapDiagnostics.js';
-import { PocketNav } from './PocketNav.js';
+import { MyrmPocketAnalytics } from './MyrmPocketAnalytics.js';
 import { MyrmScopedPockets } from './MyrmScopedPockets.js';
-
-type DimensionType = 'country' | 'device' | 'source';
+import { PocketNav } from './PocketNav.js';
 
 type PatternType = {
   'handle': (state: MyrmState, queryClient: WorkerQueryClient) => Promise<string>;
   'test': (state: MyrmState) => boolean;
 };
 
-/** Sentinel `ScoreRecordNode.buildDimensionKey` writes when geo enrichment found no country — mirrors PocketLabel's unknown-region check. */
-const UNKNOWN_COUNTRY = 'ZZ';
-
 function hasCapability(state: MyrmState, capabilityName: string): boolean {
   const result = state.skillClassification.capabilityNames.includes(capabilityName);
   return result;
 }
 
-function scopedPockets(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-  const result = MyrmScopedPockets.list(state);
-  return result;
-}
-
-function bestPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort((a, b) => { return b.score - a.score; })[0]!;
-  return result;
-}
-
-function topProfitActionPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort(ProfitActions.compareExpectedImpactDesc)[0] ?? bestPocket(pockets);
-  return result;
-}
-
-function actionPocketRank(
-  pockets: readonly Protocol.GeoSegmentMetricsType[],
-  action: Protocol.ProfitActionKindType
-): Protocol.GeoSegmentMetricsType[] {
-  const result = pockets
-    .filter((pocket) => { return ProfitActions.of(pocket).action === action; })
-    .sort(ProfitActions.compareExpectedImpactDesc);
-  return result;
-}
-
-function topTruthGapPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort((a, b) => {
-    const gapDelta = (b.profitMetrics?.truthGapRate ?? 0) - (a.profitMetrics?.truthGapRate ?? 0);
-    if (gapDelta !== 0) { return gapDelta; }
-    return ProfitActions.compareExpectedImpactDesc(a, b);
-  })[0] ?? bestPocket(pockets);
-  return result;
-}
-
-function contaminationScore(pocket: Protocol.GeoSegmentMetricsType): number {
-  const metrics = pocket.profitMetrics;
-  if (metrics === undefined) { return pocket.tier === 'poison' ? 1 : 0; }
-  const result = metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate;
-  return result;
-}
-
-function topContaminationPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const result = [...pockets].sort((a, b) => {
-    const contaminationDelta = contaminationScore(b) - contaminationScore(a);
-    if (contaminationDelta !== 0) { return contaminationDelta; }
-    return ProfitActions.compareExpectedImpactDesc(a, b);
-  })[0] ?? bestPocket(pockets);
-  return result;
-}
-
-/** Prefers a poison-tier pocket (the "cut this" answer a stakeholder actually wants) over the merely lowest-scoring one when both exist. */
-function worstPocket(pockets: readonly Protocol.GeoSegmentMetricsType[]): Protocol.GeoSegmentMetricsType {
-  const poisoned = pockets.filter(p => { return ProfitActions.of(p).action === 'cut' || p.tier === 'poison'; });
-  const pool = poisoned.length > 0 ? poisoned : pockets;
-  return [...pool].sort((a, b) => {
-    const impactDiff = ProfitActions.compareExpectedImpactDesc(a, b);
-    return impactDiff !== 0 ? impactDiff : a.score - b.score;
-  })[0]!;
-}
-
 function describePocket(label: string, pocket: Protocol.GeoSegmentMetricsType): string {
   const tier = TierVocab.get(pocket.tier);
   return `${label} campaign is ${PocketLabel.format(pocket)} (${pocket.pocketId}) — ${tier.label} tier (${tier.action.toLowerCase()}), score ${pocket.score.toFixed(3)}, ${Pluralize.of(pocket.count, 'lead')}.`;
-}
-
-function formatCurrency(value: number): string {
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
 }
 
 function describeProfitAction(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -137,7 +64,7 @@ function describeProfitAction(pocket: Protocol.GeoSegmentMetricsType): string {
     }
   }
   const evidence = discoveryParts.length > 0 ? ` Graph/vector evidence: ${discoveryParts.join(', ')}.` : '';
-  return `I opened the profit action queue. Top action: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(pocket)} (${pocket.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)} at ${(action.confidence * 100).toFixed(0)}% confidence. ${action.reason}${evidence}`;
+  return `I opened the profit action queue. Top action: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(pocket)} (${pocket.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)} at ${(action.confidence * 100).toFixed(0)}% confidence. ${action.reason}${evidence}`;
 }
 
 function actionPlaybookStep(action: Protocol.ProfitActionKindType): string {
@@ -165,13 +92,13 @@ function describeActionPlaybook(action: Protocol.ProfitActionKindType, pockets: 
   const totalImpact = pockets.reduce((sum, pocket) => { return sum + ProfitActions.of(pocket).expectedImpact; }, 0);
   const next = pockets.slice(0, 3).map((pocket) => {
     const actionInfo = ProfitActions.of(pocket);
-    return `${PocketLabel.format(pocket)} ${formatCurrency(actionInfo.expectedImpact)}`;
+    return `${PocketLabel.format(pocket)} ${FormatCurrency.standard(actionInfo.expectedImpact)}`;
   }).join('; ');
-  return `I opened the ${ProfitActions.labelLower(action)} playbook. ${pockets.length.toLocaleString()} ${Pluralize.word(pockets.length, 'candidate')} total ${formatCurrency(totalImpact)} expected impact. Top: ${PocketLabel.format(top)} (${top.pocketId}) — ${ProfitActions.impactLabel(topAction.impactKind)} ${formatCurrency(topAction.expectedImpact)} at ${(topAction.confidence * 100).toFixed(0)}% confidence. ${actionPlaybookStep(action)} Top candidates: ${next}.`;
+  return `I opened the ${ProfitActions.labelLower(action)} playbook. ${pockets.length.toLocaleString()} ${Pluralize.word(pockets.length, 'candidate')} total ${FormatCurrency.standard(totalImpact)} expected impact. Top: ${PocketLabel.format(top)} (${top.pocketId}) — ${ProfitActions.impactLabel(topAction.impactKind)} ${FormatCurrency.standard(topAction.expectedImpact)} at ${(topAction.confidence * 100).toFixed(0)}% confidence. ${actionPlaybookStep(action)} Top candidates: ${next}.`;
 }
 
 function openActionPlaybook(state: MyrmState, action: Protocol.ProfitActionKindType): string {
-  const ranked = actionPocketRank(scopedPockets(state), action);
+  const ranked = MyrmPocketAnalytics.actionPocketRank(MyrmScopedPockets.list(state), action);
   const top = ranked[0];
   if (top !== undefined) {
     if (action === 'test') {
@@ -203,12 +130,11 @@ function classifiedActionPlaybook(state: MyrmState): Protocol.ProfitActionKindTy
 }
 
 function describeTruthGap(pocket: Protocol.GeoSegmentMetricsType): string {
-  const metrics = pocket.profitMetrics;
-  if (metrics === undefined) {
-    return `I opened Pockets on ${PocketLabel.format(pocket)} (${pocket.pocketId}). Truth-gap metrics are not available in this session snapshot yet.`;
+  const summary = MyrmPocketAnalytics.truthGapSummary(pocket);
+  if (!summary.available) {
+    return `I opened Pockets on ${summary.label} (${summary.pocketId}). Truth-gap metrics are not available in this session snapshot yet.`;
   }
-  const action = ProfitActions.of(pocket);
-  return `I opened the highest truth-gap pocket: ${PocketLabel.format(pocket)} (${pocket.pocketId}) — platform truth gap ${(metrics.truthGapRate * 100).toFixed(0)}%, rejected ${(metrics.rejectionRate * 100).toFixed(0)}%, duplicate ${(metrics.duplicateRate * 100).toFixed(0)}%, expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)}.`;
+  return `I opened the highest truth-gap pocket: ${summary.label} (${summary.pocketId}) — platform truth gap ${summary.truthGapPct}, rejected ${summary.rejectionPct}, duplicate ${summary.duplicatePct}, expected to ${summary.impactLabel} ${summary.expectedImpact}.`;
 }
 
 function describeContaminationRadius(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -216,7 +142,8 @@ function describeContaminationRadius(pocket: Protocol.GeoSegmentMetricsType): st
   const radius = discovery?.contaminationRadius ?? [];
   const peers = radius.length === 0
     ? 'No adjacent contaminated peers are attached to this pocket yet.'
-    : `Contamination radius has ${radius.length.toLocaleString()} ${Pluralize.word(radius.length, 'linked pocket')}: ${radius.map((peer) => { return peer.pocketId; }).join(', ')}.`;
+    : `Contamination radius has ${radius.length.toLocaleString()} ${Pluralize.word(radius.length, 'linked pocket')}: ${radius.map((peer) => { const result = peer.pocketId;
+      return result; }).join(', ')}.`;
   const metrics = pocket.profitMetrics;
   const evidence = metrics === undefined
     ? ''
@@ -224,24 +151,17 @@ function describeContaminationRadius(pocket: Protocol.GeoSegmentMetricsType): st
   return `I opened the strongest contamination candidate: ${PocketLabel.format(pocket)} (${pocket.pocketId}). ${peers}${evidence}`;
 }
 
-function approvedActionPockets(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-  const result = scopedPockets(state).filter((pocket) => {
-    const workflow = state.profitActionWorkflow.get(pocket.pocketId) ?? null;
-    return workflow?.status === 'approved' || workflow?.status === 'done';
-  }).sort(ProfitActions.compareExpectedImpactDesc);
-  return result;
-}
-
 function topDataGap(state: MyrmState) {
-  const scopedById = new Map(scopedPockets(state).map((pocket) => { return [pocket.pocketId, pocket] as const; }));
-  const rows: Array<{ 'gap': DataGap.Type; 'pocket': Protocol.GeoSegmentMetricsType | undefined }> = [];
+  const scopedById = new Map(MyrmScopedPockets.list(state).map((pocket) => { return [pocket.pocketId, pocket] as const; }));
+  const pocketById = new Map(state.pockets.map((pocket) => { return [pocket.pocketId, pocket] as const; }));
+  const rows: { 'gap': DataGap.Type; 'pocket': Protocol.GeoSegmentMetricsType | undefined }[] = [];
   for (const gaps of state.dataGaps.values()) {
     for (const gap of gaps) {
       const scopedPocket = scopedById.get(gap.pocketId);
       if (state.drilldownScope !== null && scopedPocket === undefined) { continue; }
       rows.push({
         'gap': gap,
-        'pocket': scopedPocket ?? state.pockets.find((pocket) => { return pocket.pocketId === gap.pocketId; })
+        'pocket': scopedPocket ?? pocketById.get(gap.pocketId)
       });
     }
   }
@@ -274,18 +194,11 @@ function openDataGapPlaybook(state: MyrmState): string {
   }
   const label = top.pocket !== undefined ? PocketLabel.format(top.pocket) : top.gap.pocketId;
   const decision = top.gap.decisionUnlocked ?? 'resolve the blocked budget decision';
-  return `I opened the highest-value Data Gap. Upload or connect ${Humanize.label(top.gap.signal)} next for ${label} (${top.gap.pocketId}) — expected value ${formatCurrency(top.gap.expectedValue ?? 0)}, spend at risk ${formatCurrency(top.gap.spendAtRisk ?? 0)}. This unlocks: ${decision}.`;
-}
-
-function workflowAuditForPocket(state: MyrmState, pocketId: string) {
-  const result = state.profitActionWorkflowAudit.filter((entry) => {
-    return entry.pocketId === pocketId;
-  });
-  return result;
+  return `I opened the highest-value Data Gap. Upload or connect ${Humanize.label(top.gap.signal)} next for ${label} (${top.gap.pocketId}) — expected value ${FormatCurrency.standard(top.gap.expectedValue ?? 0)}, spend at risk ${FormatCurrency.standard(top.gap.spendAtRisk ?? 0)}. This unlocks: ${decision}.`;
 }
 
 function queueableApprovedActionPockets(state: MyrmState): Protocol.GeoSegmentMetricsType[] {
-  const result = approvedActionPockets(state)
+  const result = MyrmPocketAnalytics.approvedActionPockets(state)
     .filter((pocket) => {
       const action = ProfitActions.of(pocket).action;
       return BudgetActivationManifestBuilder.readiness(action) === 'ready';
@@ -308,7 +221,7 @@ function queueApprovedBudgetActivations(state: MyrmState): string {
     const request = BudgetActivationManifestBuilder.request(
       pocket,
       workflow,
-      workflowAuditForPocket(state, pocket.pocketId),
+      MyrmPocketAnalytics.workflowAuditForPocket(state, pocket.pocketId),
       state.drilldownConfig,
       state.drilldownScope,
       state.groupBy
@@ -319,11 +232,11 @@ function queueApprovedBudgetActivations(state: MyrmState): string {
   }
   state.emittedEvents.push({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' });
   const suffix = queued === 1 ? 'activation' : 'activations';
-  return `Queued ${queued.toLocaleString()} budget ${suffix} for approved cut/scale actions, totaling ${formatCurrency(expectedImpact)} expected impact. I opened Tuning so the Ops Handoff and server job manifest are ready to review.`;
+  return `Queued ${queued.toLocaleString()} budget ${suffix} for approved cut/scale actions, totaling ${FormatCurrency.standard(expectedImpact)} expected impact. I opened Tuning so the Ops Handoff and server job manifest are ready to review.`;
 }
 
 function describeApprovedActions(state: MyrmState): string {
-  const approved = approvedActionPockets(state);
+  const approved = MyrmPocketAnalytics.approvedActionPockets(state);
   if (approved.length === 0) {
     return 'I opened Pockets. No profit actions are approved or done yet; mark recommendations approved there, then use Budget changes to export the operational handoff.';
   }
@@ -331,42 +244,7 @@ function describeApprovedActions(state: MyrmState): string {
   const workflow = state.profitActionWorkflow.get(top.pocketId);
   const action = ProfitActions.of(top);
   const owner = workflow?.owner === null || workflow?.owner === undefined ? 'unassigned' : workflow.owner;
-  return `I opened the approved budget-action queue. ${approved.length.toLocaleString()} ${Pluralize.word(approved.length, 'action')} approved or done. Top handoff: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)}, owner ${owner}. Use Budget changes to export the handoff.`;
-}
-
-function dimensionValue(pocket: Protocol.GeoSegmentMetricsType, dimension: DimensionType): string | null {
-  if (dimension === 'country') { return pocket.country !== UNKNOWN_COUNTRY ? pocket.country : null; }
-  if (dimension === 'device') { return pocket.device; }
-  return pocket.source;
-}
-
-function dimensionLabel(value: string, dimension: DimensionType): string {
-  return dimension === 'country' ? CountryName.label(value) : Humanize.label(value);
-}
-
-/** Groups pockets by the given dimension and ranks groups by lead-weighted average score, returning the best group's label, score, and lead count. */
-function bestByDimension(
-  pockets: readonly Protocol.GeoSegmentMetricsType[],
-  dimension: DimensionType
-): { 'label': string; 'leadCount': number; 'score': number } | null {
-  const groups = new Map<string, { 'leadCount': number; 'weightedScore': number }>();
-  for (const pocket of pockets) {
-    const value = dimensionValue(pocket, dimension);
-    if (value === null) { continue; }
-    const entry = groups.get(value) ?? { 'leadCount': 0, 'weightedScore': 0 };
-    entry.leadCount += pocket.count;
-    entry.weightedScore += pocket.score * pocket.count;
-    groups.set(value, entry);
-  }
-  let best: { 'label': string; 'leadCount': number; 'score': number } | null = null;
-  for (const [value, entry] of groups) {
-    if (entry.leadCount === 0) { continue; }
-    const score = entry.weightedScore / entry.leadCount;
-    if (best === null || score > best.score) {
-      best = { 'label': dimensionLabel(value, dimension), 'leadCount': entry.leadCount, 'score': score };
-    }
-  }
-  return best;
+  return `I opened the approved budget-action queue. ${approved.length.toLocaleString()} ${Pluralize.word(approved.length, 'action')} approved or done. Top handoff: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)}, owner ${owner}. Use Budget changes to export the handoff.`;
 }
 
 function queryId(): string {
@@ -390,7 +268,7 @@ function commandEvents(state: MyrmState, capability: string, args: Record<string
   return result;
 }
 
-const DIMENSION_NAME: Record<DimensionType, string> = {
+const DIMENSION_NAME: Record<'country' | 'device' | 'source', string> = {
   'country': 'country',
   'device': 'device',
   'source': 'traffic source'
@@ -400,17 +278,20 @@ const PATTERNS: readonly PatternType[] = [
 
   {
     'handle': (state): Promise<string> => {
-      return Promise.resolve(MapDiagnostics.format(state));
+      const result = Promise.resolve(MapDiagnostics.format(state));
+      return result;
     },
     'test': (state): boolean => {
-      return hasCapability(state, 'map-diagnostics');
+      const result = hasCapability(state, 'map-diagnostics');
+      return result;
     }
   },
 
   // Profit action queue.
   {
     'handle': (state): Promise<string> => {
-      return Promise.resolve(queueApprovedBudgetActivations(state));
+      const result = Promise.resolve(queueApprovedBudgetActivations(state));
+      return result;
     },
     'test': (state): boolean => { const result = hasCapability(state, 'queue-budget-activations');
       return result; }
@@ -418,7 +299,7 @@ const PATTERNS: readonly PatternType[] = [
 
   {
     'handle': (state): Promise<string> => {
-      const approved = approvedActionPockets(state);
+      const approved = MyrmPocketAnalytics.approvedActionPockets(state);
       if (approved.length > 0) {
         const top = approved[0]!;
         state.emittedEvents.push(...PocketNav.events(top, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
@@ -433,7 +314,7 @@ const PATTERNS: readonly PatternType[] = [
 
   {
     'handle': (state): Promise<string> => {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return Promise.resolve('I opened Pockets. Load traffic data first so I can build action-specific profit playbooks.');
@@ -450,12 +331,12 @@ const PATTERNS: readonly PatternType[] = [
 
   {
     'handle': (state): Promise<string> => {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return Promise.resolve('I opened the Pockets panel. No pockets match the current drilldown scope.');
       }
-      const pocket = topProfitActionPocket(pockets);
+      const pocket = MyrmPocketAnalytics.topProfitActionPocket(pockets);
       state.emittedEvents.push(...PocketNav.events(pocket, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
       return Promise.resolve(describeProfitAction(pocket));
     },
@@ -465,12 +346,12 @@ const PATTERNS: readonly PatternType[] = [
 
   {
     'handle': (state): Promise<string> => {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return Promise.resolve('I opened Pockets. No pockets match the current drilldown scope for truth-gap ranking.');
       }
-      const pocket = topTruthGapPocket(pockets);
+      const pocket = MyrmPocketAnalytics.topTruthGapPocket(pockets);
       state.emittedEvents.push(...PocketNav.events(pocket, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
       return Promise.resolve(describeTruthGap(pocket));
     },
@@ -480,12 +361,12 @@ const PATTERNS: readonly PatternType[] = [
 
   {
     'handle': (state): Promise<string> => {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return Promise.resolve('I opened Pockets. No pockets match the current drilldown scope for contamination ranking.');
       }
-      const pocket = topContaminationPocket(pockets);
+      const pocket = MyrmPocketAnalytics.topContaminationPocket(pockets);
       state.emittedEvents.push(...PocketNav.events(pocket, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
       return Promise.resolve(describeContaminationRadius(pocket));
     },
@@ -535,7 +416,8 @@ const PATTERNS: readonly PatternType[] = [
   // Data gaps / missing scoring signal coverage.
   {
     'handle': (state): Promise<string> => {
-      return Promise.resolve(openDataGapPlaybook(state));
+      const result = Promise.resolve(openDataGapPlaybook(state));
+      return result;
     },
     'test': (state): boolean => { const result = hasCapability(state, 'show-data-gap-playbook');
       return result; }
@@ -556,7 +438,7 @@ const PATTERNS: readonly PatternType[] = [
   {
     'handle': (state): Promise<string> => {
       state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       const total = pockets.reduce((sum, p) => { return sum + p.count; }, 0);
       return Promise.resolve(`You have ${Pluralize.of(total, 'lead')} across ${Pluralize.of(pockets.length, 'campaign')} in the current drilldown scope.`);
     },
@@ -572,7 +454,7 @@ const PATTERNS: readonly PatternType[] = [
         : hasCapability(state, 'show-best-device')
           ? 'device'
           : 'source';
-      const winner = bestByDimension(scopedPockets(state), dimension);
+      const winner = MyrmPocketAnalytics.bestByDimension(MyrmScopedPockets.list(state), dimension);
       if (winner === null) {
         return Promise.resolve(`I don't have enough ${DIMENSION_NAME[dimension]} data to rank that yet.`);
       }
@@ -590,12 +472,12 @@ const PATTERNS: readonly PatternType[] = [
   // Worst-performing / cut candidate.
   {
     'handle': (state): Promise<string> => {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return Promise.resolve('No pockets match the current drilldown scope.');
       }
-      const worst = worstPocket(pockets);
+      const worst = MyrmPocketAnalytics.worstPocket(pockets);
       state.emittedEvents.push(...PocketNav.events(worst, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
       return Promise.resolve(describePocket('Your worst-performing', worst));
     },
@@ -606,12 +488,12 @@ const PATTERNS: readonly PatternType[] = [
   // Best-performing / where to spend more (generic, no explicit dimension).
   {
     'handle': (state): Promise<string> => {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return Promise.resolve('No pockets match the current drilldown scope.');
       }
-      const top = bestPocket(pockets);
+      const top = MyrmPocketAnalytics.bestPocket(pockets);
       state.emittedEvents.push(...PocketNav.events(top, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
       return Promise.resolve(describePocket('Your best-performing', top));
     },
@@ -629,12 +511,12 @@ export class MyrmIntentRouter {
    */
   static async route(state: MyrmState, queryClient: WorkerQueryClient): Promise<string | null> {
     if (state.question.trim().length === 0) {
-      const pockets = scopedPockets(state);
+      const pockets = MyrmScopedPockets.list(state);
       if (pockets.length === 0) {
         state.emittedEvents.push({ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
         return 'No pockets match the current drilldown scope.';
       }
-      const top = bestPocket(pockets);
+      const top = MyrmPocketAnalytics.bestPocket(pockets);
       state.emittedEvents.push(...PocketNav.events(top, state.drilldownConfig, state.groupBy), { 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' });
       return describePocket('Your best-performing', top);
     }

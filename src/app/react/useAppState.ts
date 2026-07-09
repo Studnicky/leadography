@@ -8,17 +8,14 @@
  * @module
  */
 
-import { useContext, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import type { AppStateType } from '../machine/AppStateType.js';
 
-import { AppRuntimeContext } from './AppRuntimeContext.js';
+import { useRuntime } from './useRuntime.js';
 
 export function useAppState(): AppStateType {
-  const runtime = useContext(AppRuntimeContext);
-  if (runtime === null) {
-    throw new Error('useAppState must be used inside MachineProvider');
-  }
+  const runtime = useRuntime('useAppState');
   return useSyncExternalStore(
     (onStoreChange) => { const result = runtime.subscribe(onStoreChange); return result; },
     () => { const result = runtime.getState(); return result; }

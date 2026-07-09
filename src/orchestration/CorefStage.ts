@@ -14,7 +14,6 @@
  * @module
  */
 
-import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
@@ -24,28 +23,11 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 import type { EntityCandidateType } from '../semantic/types/EntityCandidateType.js';
 
+import { quadsToTriples } from '../graph/QuadsToTriples.js';
 import { CorrelationEntity } from '../semantic/CorrelationEntity.js';
 import { EntityCandidateIndex } from '../semantic/EntityCandidateIndex.js';
 import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
-
-// ── Module-private helpers ───────────────────────────────────────────────────
-
-function quadsToTriples(quads: readonly QuadInterface[]): RdfTripleType[] {
-  const result: RdfTripleType[] = [];
-  const len = quads.length;
-  for (let i = 0; i < len; i++) {
-    const q = quads[i];
-    if (q === undefined) { continue; }
-    const { graph, object, predicate, subject } = q;
-    if (graph.termType === 'NamedNode') {
-      result.push({ 'graph': graph, 'object': object, 'predicate': predicate, 'subject': subject });
-    } else {
-      result.push({ 'object': object, 'predicate': predicate, 'subject': subject });
-    }
-  }
-  return result;
-}
 
 /** Top-K neighbours fetched per record for candidate generation. */
 const TOP_K = 5;
@@ -55,20 +37,20 @@ const TOP_K = 5;
 export namespace CorefStage {
 
   export type PlannedBatchType = {
-    readonly 'ambiguousCount': number;
-    readonly 'batchEnd': number;
-    readonly 'sameAsCount': number;
-    readonly 'triples': readonly RdfTripleType[];
+    'ambiguousCount': number;
+    'batchEnd': number;
+    'sameAsCount': number;
+    'triples': RdfTripleType[];
   };
 
   export type RunInputType = {
-    'connectCandidates'?: () => Promise<void>;
-    'lookupCandidatesByIds'?: (iris: readonly string[]) => Promise<ReadonlyMap<string, readonly EntityCandidateType[]>>;
     'onProgress'(state: { 'processed': number; 'total': number }): void;
     'batchSize': number;
+    'connectCandidates'?: () => Promise<void>;
     /** Record IRIs already embedded into services.config.vectorCollection (EmbedStage's keywordDocs ids). */
     'iris': string[];
     'logger'?: Logger;
+    'lookupCandidatesByIds'?: (iris: readonly string[]) => Promise<ReadonlyMap<string, readonly EntityCandidateType[]>>;
     'services': DagServices.Interface;
     'timing'?: TimingInterface;
   };
@@ -92,10 +74,12 @@ export namespace CorefStage {
       'collection': services.config.vectorCollection
     });
     const candidateConnect = connectCandidates ?? (() => {
-      return candidateIndex.connect();
+      const result = candidateIndex.connect();
+      return result;
     });
     const batchLookup = lookupCandidatesByIds ?? ((batchIris: readonly string[]) => {
-      return candidateIndex.findCandidatesByIds(batchIris, TOP_K);
+      const result = candidateIndex.findCandidatesByIds(batchIris, TOP_K);
+      return result;
     });
 
     try {

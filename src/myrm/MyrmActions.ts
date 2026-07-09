@@ -102,6 +102,14 @@ function isGeohashLodLevel(value: unknown): value is 'coarse' | 'fine' {
   return value === 'coarse' || value === 'fine';
 }
 
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+function isTierId(value: unknown): value is 'poison' | 'scale' | 'uncertain' | 'watchlist' {
+  return value === 'poison' || value === 'scale' || value === 'uncertain' || value === 'watchlist';
+}
+
 /** Native file format for each platform generator. */
 const PLATFORM_FORMATS = new Map<PlatformId.Type, FileFormat.Type>([
   ['cake', 'csv'],
@@ -248,6 +256,35 @@ function commandDrilldownScope(args: Record<string, unknown>, context: ActionCon
   return null;
 }
 
+/** Factory for handlers that pull one field from args, validate it, and wrap it in a single action. */
+function makeSetFieldAction<T>(
+  argKey: string,
+  guard: (value: unknown) => value is T,
+  build: (value: T) => AppEventType
+): HandlerFn {
+  return (args, _lookup, _makeId) => {
+    const value = args[argKey];
+    if (!guard(value)) {return [];}
+    return [build(value)];
+  };
+}
+
+/** Factory for handlers that pull two fields from args, validate each, and wrap them in a single action. */
+function makeSetTwoFieldAction<A, B>(
+  keyA: string,
+  guardA: (value: unknown) => value is A,
+  keyB: string,
+  guardB: (value: unknown) => value is B,
+  build: (a: A, b: B, makeId: MakeIdFn) => AppEventType
+): HandlerFn {
+  return (args, _lookup, makeId) => {
+    const a = args[keyA];
+    const b = args[keyB];
+    if (!guardA(a) || !guardB(b)) {return [];}
+    return [build(a, b, makeId)];
+  };
+}
+
 const dispatch: Record<string, HandlerFn> = {
 
   'confirm-mapping': (args, _lookup, _makeId) => {
@@ -281,16 +318,6 @@ const dispatch: Record<string, HandlerFn> = {
     if (typeof pocketId !== 'string' || pocketId.length === 0) {return [];}
     return [{ 'pocketId': pocketId, 'type': 'FOCUS_POCKET' }];
   },
-
-  'show-cut-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-investigate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-negotiate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-scale-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
-
-  'show-test-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];},
 
   'generate-demo': (args, _lookup, _makeId) => {
     // Start from GOOD_SAMPLE — a transparent recommended config. Override only
@@ -422,11 +449,7 @@ const dispatch: Record<string, HandlerFn> = {
     ];
   },
 
-  'set-bottom-tab': (args, _lookup, _makeId) => {
-    const tab = args['tab'];
-    if (!isBottomTab(tab)) {return [];}
-    return [{ 'tab': tab, 'type': 'SET_BOTTOM_TAB' }];
-  },
+  'set-bottom-tab': makeSetFieldAction('tab', isBottomTab, (tab) => {return { 'tab': tab, 'type': 'SET_BOTTOM_TAB' };}),
 
   'set-date-window': (args, _lookup, makeId) => {
     const start = NullableDateMs.parse(args['startDate']);
@@ -478,12 +501,9 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'genConfig': patch, 'type': 'GEN_CONFIG_CHANGE' }];
   },
 
-  'set-geohash-lod': (args, _lookup, _makeId) => {
-    const level = args['level'];
-    const visible = args['visible'];
-    if (!isGeohashLodLevel(level) || typeof visible !== 'boolean') { return []; }
-    return [{ 'level': level, 'type': 'SET_GEOHASH_LOD', 'visible': visible }];
-  },
+  'set-geohash-lod': makeSetTwoFieldAction('level', isGeohashLodLevel, 'visible', isBoolean, (level, visible) => {
+    return { 'level': level, 'type': 'SET_GEOHASH_LOD', 'visible': visible };
+  }),
 
   'set-group-by': (args, _lookup, _makeId) => {
     const groupBy = args['groupBy'];
@@ -491,24 +511,13 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'groupBy': groupBy, 'queryId': _makeId(), 'type': 'SET_GROUP_BY' }];
   },
 
-  'set-llm-backend': (args, _lookup, _makeId) => {
-    const backend = args['backend'];
-    if (!isLlmBackend(backend)) { return []; }
-    return [{ 'backend': backend, 'type': 'SET_LLM_BACKEND' }];
-  },
+  'set-llm-backend': makeSetFieldAction('backend', isLlmBackend, (backend) => {return { 'backend': backend, 'type': 'SET_LLM_BACKEND' };}),
 
-  'set-map-layer': (args, _lookup, _makeId) => {
-    const layer = args['layer'];
-    const visible = args['visible'];
-    if (!isMapEncodingLayer(layer) || typeof visible !== 'boolean') { return []; }
-    return [{ 'layer': layer, 'type': 'SET_LAYER_VISIBILITY', 'visible': visible }];
-  },
+  'set-map-layer': makeSetTwoFieldAction('layer', isMapEncodingLayer, 'visible', isBoolean, (layer, visible) => {
+    return { 'layer': layer, 'type': 'SET_LAYER_VISIBILITY', 'visible': visible };
+  }),
 
-  'set-map-mode': (args, _lookup, _makeId) => {
-    const mode = args['mode'];
-    if (!isMapMode(mode)) {return [];}
-    return [{ 'mode': mode, 'type': 'SET_MAP_MODE' }];
-  },
+  'set-map-mode': makeSetFieldAction('mode', isMapMode, (mode) => {return { 'mode': mode, 'type': 'SET_MAP_MODE' };}),
 
   'set-table-view': (args, _lookup, _makeId) => {
     const id = args['id'];
@@ -552,13 +561,11 @@ const dispatch: Record<string, HandlerFn> = {
     return [{ 'thresholds': thresholdsValue, 'type': 'SET_THRESHOLDS' }];
   },
 
-  'set-tier-filter': (args, _lookup, _makeId) => {
-    const tier = args['tier'];
-    if (tier !== 'poison' && tier !== 'scale' && tier !== 'uncertain' && tier !== 'watchlist') {return [];}
-    const enabled = args['enabled'];
-    if (typeof enabled !== 'boolean') {return [];}
-    return [{ 'enabled': enabled, 'queryId': _makeId(), 'tier': tier, 'type': 'SET_TIER_FILTER' }];
-  },
+  'set-tier-filter': makeSetTwoFieldAction('tier', isTierId, 'enabled', isBoolean, (tier, enabled, makeId) => {
+    return { 'enabled': enabled, 'queryId': makeId(), 'tier': tier, 'type': 'SET_TIER_FILTER' };
+  }),
+
+  'show-cut-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
 
   'show-insight': (args, _lookup, makeId) => {
     const preset = args['preset'];
@@ -572,6 +579,12 @@ const dispatch: Record<string, HandlerFn> = {
     ];
   },
 
+  'show-investigate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-negotiate-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
+  'show-scale-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'pockets', 'type': 'SET_BOTTOM_TAB' }];},
+
   'show-search': (args, _lookup, makeId) => {
     const queryText = args['queryText'];
     if (typeof queryText !== 'string') {return [];}
@@ -583,6 +596,8 @@ const dispatch: Record<string, HandlerFn> = {
       { 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }
     ];
   },
+
+  'show-test-playbook': (_args, _lookup, _makeId) => {return [{ 'tab': 'enrichments', 'type': 'SET_BOTTOM_TAB' }];},
 
   'show-timeline': (args, _lookup, makeId, context) => {
     const events: AppEventType[] = [];

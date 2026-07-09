@@ -22,12 +22,13 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RowEnrichState } from './RowEnrichState.js';
 
 import { CurrencyCode } from '../../time/CurrencyCode.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 // ── Output ports ─────────────────────────────────────────────────────────────
 
@@ -56,17 +57,6 @@ export class CurrencyNode extends MonadicNode<RowEnrichState, Output> {
 
   public constructor(private readonly time: DagServices.TimeServiceInterface) {
     super();
-  }
-
-  static #route(normalizedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
-    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
-    if (normalizedItems.length > 0) {
-      entries.push(['normalized', DagonizerBatch.from(normalizedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -133,6 +123,9 @@ export class CurrencyNode extends MonadicNode<RowEnrichState, Output> {
       }
     }
 
-    return CurrencyNode.#route(normalizedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['normalized', normalizedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

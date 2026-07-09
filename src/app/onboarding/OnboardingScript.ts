@@ -29,7 +29,8 @@ import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 // ── Script ────────────────────────────────────────────────────────────────────
 
 function hasUsableData(state: AppStateType): boolean {
-  return StagePhaseGate.canAdvanceFrom(state, StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN'));
+  const result = StagePhaseGate.canAdvanceFrom(state, StagePhaseGate.requiredPhaseForAction('RUN_DRILLDOWN'));
+  return result;
 }
 
 const _steps: readonly OnboardingStepType[] = [
@@ -100,7 +101,10 @@ export namespace OnboardingScript {
   export const LAST_STEP_INDEX = _steps.length - 1;
 
   export function completedStepIds(state: AppStateType): readonly string[] {
-    return steps.filter((step) => { return step.isSatisfied(state); }).map((step) => { return step.id; });
+    const result = steps.filter((step) => { const result = step.isSatisfied(state);
+      return result; }).map((step) => { const result = step.id;
+      return result; });
+    return result;
   }
 
   export function firstIncompleteStepIndex(completedStepIds: readonly string[]): number {

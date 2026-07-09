@@ -24,6 +24,7 @@ import { LlmProvider } from '../../llm/providers/LlmProvider.js';
 import { EvidencePayloadMapper } from '../../narrative/EvidencePayloadMapper.js';
 import { NarrativeComposer } from '../../narrative/NarrativeComposer.js';
 import { ThemePreference } from '../../storage/ThemePreference.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { AppMachine } from '../machine/AppMachine.js';
 import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 import { buildPaletteArtifact } from '../theme/BuildPaletteArtifact.js';
@@ -35,7 +36,6 @@ import { LoggingEventBus } from './LoggingEventBus.js';
 import { LoggingInterpreter } from './LoggingInterpreter.js';
 import { WorkerClient } from './WorkerClient.js';
 import { WorkerQueryClient } from './WorkerQueryClient.js';
-import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 
 type AppBusTopicMapType = { 'event': AppEventType };
 
@@ -248,7 +248,7 @@ export class AppRuntime {
     this._worker = new WorkerClient();
     this._queryClient = new WorkerQueryClient(this._worker);
     const machine = new AppMachine();
-    this._interpreter = LoggingInterpreter.loggingBuilder<AppStateType, AppEventType, AppEffectType>(logger)
+    this._interpreter = LoggingInterpreter.loggingBuilder<AppStateType, AppEventType, AppEffectType>(logger, 'app-machine')
       .withMachine(machine)
       .withHandlers(this._makeHandlers())
       .build();
@@ -384,7 +384,8 @@ export class AppRuntime {
   }
 
   onWorkerMessage(handler: (msg: Protocol.WorkerToUiMsgType) => void): () => void {
-    return this._worker.onMessage(handler);
+    const result = this._worker.onMessage(handler);
+    return result;
   }
 
   getState(): AppStateType {
@@ -570,28 +571,31 @@ export class AppRuntime {
   }
 
   static #drilldownDataSignature(state: AppStateType): string {
-    return JSON.stringify({
+    const result = JSON.stringify({
       'loadedDateWindow': state.loadedDateWindow,
       'pocketBuckets': state.pockets.size,
       'recordCount': state.recordCount
     });
+    return result;
   }
 
   static #timelineSignature(state: AppStateType): string {
-    return JSON.stringify({
+    const result = JSON.stringify({
       'dataSignature': AppRuntime.#drilldownDataSignature(state),
       'drilldownConfig': state.drilldownConfig,
       'drilldownScope': state.drilldownScope
     });
+    return result;
   }
 
   static #tripsSignature(state: AppStateType): string {
-    return JSON.stringify({
+    const result = JSON.stringify({
       'drilldownConfig': state.drilldownConfig,
       'drilldownScope': state.drilldownScope,
-      'tripsVisible': state.tripsVisible,
-      'recordCount': state.recordCount
+      'recordCount': state.recordCount,
+      'tripsVisible': state.tripsVisible
     });
+    return result;
   }
 
 }

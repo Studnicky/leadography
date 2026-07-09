@@ -11,9 +11,9 @@ const CONTAINER_STYLE: React.CSSProperties = {
   'borderRadius': '4px',
   'display': 'flex',
   'gap': '0',
+  'left': '12px',
   'overflow': 'hidden',
   'position': 'absolute',
-  'left': '12px',
   'top': '12px',
   'zIndex': 20
 };

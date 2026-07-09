@@ -5,6 +5,7 @@
  */
 
 import { CanonicalDate } from '../time/CanonicalDate.js';
+import { HitTracker } from './shared/HitTracker.js';
 
 export class CanonicalFieldParser {
   static readonly scalarNormalizers = {
@@ -13,8 +14,8 @@ export class CanonicalFieldParser {
     'coord': normalizeCoord,
     'googleDevice': normalizeGoogleDevice,
     'isoCurrency': normalizeIsoCurrency,
-    'nullableString': normalizeNullableString,
     'nonNegativeNumber': normalizeNonNegativeNumber,
+    'nullableString': normalizeNullableString,
     'number': normalizeNumber,
     'numericString': normalizeNumericString,
     'status': normalizeStatus,
@@ -37,27 +38,33 @@ export class CanonicalFieldParser {
   } as const;
 
   static amount(raw: string | number | null | undefined): number | null {
-    return normalizeAmount(raw);
+    const result = normalizeAmount(raw);
+    return result;
   }
 
   static epochMs(raw: unknown): number | null {
-    return normalizeEpochMs(raw);
+    const result = normalizeEpochMs(raw);
+    return result;
   }
 
   static status(raw: string | undefined): string | null {
-    return normalizeStatus(raw);
+    const result = normalizeStatus(raw);
+    return result;
   }
 
   static timestamp(raw: unknown): string | null {
-    return ADAPTIVE_TIMESTAMP_NORMALIZER.normalize(raw);
+    const result = ADAPTIVE_TIMESTAMP_NORMALIZER.normalize(raw);
+    return result;
   }
 
   static nullable(raw: string | undefined): string | null {
-    return normalizeNullableString(raw);
+    const result = normalizeNullableString(raw);
+    return result;
   }
 
   static coord(raw: number | string | null | undefined): number | null {
-    return normalizeCoord(raw);
+    const result = normalizeCoord(raw);
+    return result;
   }
 }
 
@@ -194,51 +201,63 @@ function normalizeTrimmedString(raw: string | undefined): string | null {
 }
 
 function normalizeEpochMs(raw: unknown): number | null {
-  return CanonicalDate.epochMs(raw);
+  const result = CanonicalDate.epochMs(raw);
+  return result;
 }
 
 function normalizeAdaptiveTimestamp(raw: unknown): string | null {
-  return ADAPTIVE_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = ADAPTIVE_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeAdDateTimestamp(raw: unknown): string | null {
-  return AD_DATE_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = AD_DATE_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeAffiliateMixedTimestamp(raw: unknown): string | null {
-  return AFFILIATE_MIXED_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = AFFILIATE_MIXED_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeHighlevelCreatedTimestamp(raw: unknown): string | null {
-  return HIGHLEVEL_CREATED_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = HIGHLEVEL_CREATED_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeHubspotCreateDateTimestamp(raw: unknown): string | null {
-  return HUBSPOT_CREATE_DATE_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = HUBSPOT_CREATE_DATE_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeIsoDateTimestamp(raw: unknown): string | null {
-  return normalizeTimestamp(raw, parseIsoDate);
+  const result = normalizeTimestamp(raw, parseIsoDate);
+  return result;
 }
 
 function normalizeIsoInstantTimestamp(raw: unknown): string | null {
-  return normalizeTimestamp(raw, parseIsoInstant);
+  const result = normalizeTimestamp(raw, parseIsoInstant);
+  return result;
 }
 
 function normalizeRedtrackDateTimeTimestamp(raw: unknown): string | null {
-  return REDTRACK_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = REDTRACK_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeSqlDateTimeTimestamp(raw: unknown): string | null {
-  return normalizeTimestamp(raw, parseSqlDateTime);
+  const result = normalizeTimestamp(raw, parseSqlDateTime);
+  return result;
 }
 
 function normalizeTuneDateTimeTimestamp(raw: unknown): string | null {
-  return TUNE_TIMESTAMP_NORMALIZER.normalize(raw);
+  const result = TUNE_TIMESTAMP_NORMALIZER.normalize(raw);
+  return result;
 }
 
 function normalizeUsSlashDateTimestamp(raw: unknown): string | null {
-  return normalizeTimestamp(raw, parseUsSlashDate);
+  const result = normalizeTimestamp(raw, parseUsSlashDate);
+  return result;
 }
 
 type TimestampParser = (text: string) => string | null;
@@ -284,20 +303,13 @@ class TimestampNormalizerChain {
 
 class TimestampNormalizerLoop {
   readonly #entries: TimestampParserEntry[];
-  readonly #order: number[];
-  readonly #recent: number[];
-  readonly #scores: number[];
-  #cursor = 0;
+  readonly #hits: HitTracker;
 
   constructor(entries: readonly TimestampParserEntry[], windowSize: number) {
     this.#entries = entries.map((entry) => {
       return { 'key': entry.key, 'parse': entry.parse };
     });
-    this.#order = this.#entries.map((_entry, index) => {
-      return index;
-    });
-    this.#recent = new Array<number>(windowSize).fill(-1);
-    this.#scores = new Array<number>(this.#entries.length).fill(0);
+    this.#hits = new HitTracker(this.#entries.length, windowSize);
   }
 
   normalize(raw: unknown): string | null {
@@ -315,7 +327,7 @@ class TimestampNormalizerLoop {
       return null;
     }
 
-    const preferredIndex = this.#order[0];
+    const preferredIndex = this.#hits.order[0];
     if (preferredIndex !== undefined) {
       const value = this.#entries[preferredIndex]?.parse(text) ?? null;
       if (value !== null) {
@@ -323,39 +335,18 @@ class TimestampNormalizerLoop {
       }
     }
 
-    for (let orderIndex = 1; orderIndex < this.#order.length; orderIndex += 1) {
-      const parserIndex = this.#order[orderIndex];
+    for (let orderIndex = 1; orderIndex < this.#hits.order.length; orderIndex += 1) {
+      const parserIndex = this.#hits.order[orderIndex];
       if (parserIndex === undefined) {
         continue;
       }
       const value = this.#entries[parserIndex]?.parse(text) ?? null;
       if (value !== null) {
-        this.#recordHit(parserIndex);
+        this.#hits.recordHit(parserIndex);
         return value;
       }
     }
     return null;
-  }
-
-  #recordHit(index: number): void {
-    const previous = this.#recent[this.#cursor];
-    if (previous !== undefined && previous >= 0) {
-      this.#scores[previous] = Math.max(0, (this.#scores[previous] ?? 0) - 1);
-    }
-    this.#recent[this.#cursor] = index;
-    this.#scores[index] = (this.#scores[index] ?? 0) + 1;
-    this.#cursor = (this.#cursor + 1) % this.#recent.length;
-
-    let orderIndex = this.#order.indexOf(index);
-    while (orderIndex > 0) {
-      const priorIndex = this.#order[orderIndex - 1];
-      if (priorIndex === undefined || (this.#scores[index] ?? 0) <= (this.#scores[priorIndex] ?? 0)) {
-        return;
-      }
-      this.#order[orderIndex - 1] = index;
-      this.#order[orderIndex] = priorIndex;
-      orderIndex -= 1;
-    }
   }
 }
 
@@ -414,7 +405,7 @@ function normalizeTimestamp(raw: unknown, parse: TimestampParser): string | null
 }
 
 function parseIsoDate(text: string): string | null {
-  if (!hasIsoDateShape(text) || !hasValidDateParts(readFixedNumber(text, 0, 4), readFixedNumber(text, 5, 7), readFixedNumber(text, 8, 10))) {
+  if (!CanonicalDate.hasIsoDateShape(text) || !CanonicalDate.hasValidDateParts(CanonicalDate.readFixedNumber(text, 0, 4), CanonicalDate.readFixedNumber(text, 5, 7), CanonicalDate.readFixedNumber(text, 8, 10))) {
     return null;
   }
   return `${text}T00:00:00.000Z`;
@@ -451,82 +442,6 @@ function parseUsSlashDate(text: string): string | null {
     return null;
   }
   return `${year}-${padSlashPart(month)}-${padSlashPart(day)}T00:00:00.000Z`;
-}
-
-function hasIsoDateShape(text: string): boolean {
-  return text.length === 10 && hasIsoDatePrefix(text);
-}
-
-function hasIsoDatePrefix(text: string): boolean {
-  return text.charCodeAt(4) === 45
-    && text.charCodeAt(7) === 45
-    && isDigitAt(text, 0)
-    && isDigitAt(text, 1)
-    && isDigitAt(text, 2)
-    && isDigitAt(text, 3)
-    && isDigitAt(text, 5)
-    && isDigitAt(text, 6)
-    && isDigitAt(text, 8)
-    && isDigitAt(text, 9);
-}
-
-function isDigitAt(text: string, index: number): boolean {
-  const code = text.charCodeAt(index);
-  return code >= 48 && code <= 57;
-}
-
-function digitAt(text: string, index: number): number {
-  return text.charCodeAt(index) - 48;
-}
-
-function readFixedNumber(text: string, start: number, end: number): number {
-  const width = end - start;
-  if (width === 2) {
-    return read2(text, start);
-  }
-  if (width === 4) {
-    return read4(text, start);
-  }
-
-  let result = 0;
-  for (let index = start; index < end; index += 1) {
-    if (!isDigitAt(text, index)) {
-      return -1;
-    }
-    result = result * 10 + digitAt(text, index);
-  }
-  return result;
-}
-
-function read2(text: string, start: number): number {
-  const tens = text.charCodeAt(start) - 48;
-  const ones = text.charCodeAt(start + 1) - 48;
-  return ((tens | ones) >>> 0) <= 9 ? tens * 10 + ones : -1;
-}
-
-function read4(text: string, start: number): number {
-  const thousands = text.charCodeAt(start) - 48;
-  const hundreds = text.charCodeAt(start + 1) - 48;
-  const tens = text.charCodeAt(start + 2) - 48;
-  const ones = text.charCodeAt(start + 3) - 48;
-  return ((thousands | hundreds | tens | ones) >>> 0) <= 9
-    ? ((thousands * 10 + hundreds) * 10 + tens) * 10 + ones
-    : -1;
-}
-
-function hasValidDateParts(year: number, month: number, day: number): boolean {
-  return year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return isLeapYear(year) ? 29 : 28;
-  }
-  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
 function padSlashPart(value: string): string {

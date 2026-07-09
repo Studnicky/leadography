@@ -16,9 +16,11 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { RowEnrichState } from './RowEnrichState.js';
+
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 // ── Output ports ─────────────────────────────────────────────────────────────
 
@@ -65,17 +67,6 @@ export class ResolveJoinKeysNode extends MonadicNode<RowEnrichState, Output> {
       'resolved': { 'type': 'object' },
       'skipped': { 'type': 'object' }
     };
-  }
-
-  static #route(resolvedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
-    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
-    if (resolvedItems.length > 0) {
-      entries.push(['resolved', DagonizerBatch.from(resolvedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -131,6 +122,9 @@ export class ResolveJoinKeysNode extends MonadicNode<RowEnrichState, Output> {
       }
     }
 
-    return ResolveJoinKeysNode.#route(resolvedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['resolved', resolvedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

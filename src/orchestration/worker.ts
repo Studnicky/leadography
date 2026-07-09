@@ -33,7 +33,6 @@
 import type { CheckpointStoreInterface } from '@studnicky/dagonizer/contracts';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { QuadInterface } from '@studnicky/json-tology/interfaces';
-import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 
 import { FunctionTransport, Logger, safeStringify } from '@studnicky/logger';
 import { CircuitBreaker } from '@studnicky/resilience';
@@ -46,14 +45,30 @@ import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { SourcePayload } from '../dags/state/SourcePayload.js';
 import type { DataRecordType, DrillDownAnalysisType, GroupNodeType } from '../drilldown/types/index.js';
+import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 import type { LlmWorkerConfigType } from '../llm/providers/ProviderId.js';
 import type { DataGap } from '../schemas/analysis/DataGap.js';
 import type { TrafficJoinRecord } from '../schemas/analysis/TrafficJoinRecord.js';
+import type { SpendAttribution } from '../scoring/SpendAttribution.js';
+import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
+import type { VecStoreSnapshotType } from '../semantic/types/VecStoreSnapshotType.js';
+import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
+import type { AggregateDeltaCacheType } from './AggregateDeltaCacheType.js';
+import type { AnomaliesCacheType } from './AnomaliesCacheType.js';
+import type { ArcAssociationCacheType } from './ArcAssociationCacheType.js';
+import type { CampaignRuntimeStateType } from './CampaignRuntimeStateType.js';
+import type { CampaignStateType } from './CampaignStateType.js';
+import type { DataGapsCacheType } from './DataGapsCacheType.js';
+import type { LoadedDateWindowType } from './LoadedDateWindowType.js';
 import type { PersistenceStoreInterface } from './persistence/PersistenceStoreInterface.js';
 import type { SnapshotMetadataType } from './persistence/WorkerPersistence.js';
+import type { PersistenceMetricsJsonCacheType } from './PersistenceMetricsJsonCacheType.js';
+import type { PersistenceSampleJsonCacheType } from './PersistenceSampleJsonCacheType.js';
+import type { PocketRuntimeStateType } from './PocketRuntimeStateType.js';
+import type { SampleRuntimeStateType } from './SampleRuntimeStateType.js';
 
-import { ProfitActions } from '../app/ops/ProfitActions.js';
 import { AnomalyDetector } from '../alerts/AnomalyDetector.js';
+import { ProfitActions } from '../app/ops/ProfitActions.js';
 import { DrillDown } from '../drilldown/modules/DrillDown.js';
 import { filterEngine } from '../drilldown/modules/rules/filterEngine.js';
 import { CreativeAngleCorrelator } from '../experiments/CreativeAngleCorrelator.js';
@@ -63,13 +78,13 @@ import { CountryCentroid } from '../geo/CountryCentroid.js';
 import { RejectsGraph } from '../graph/RejectsGraph.js';
 import { TieredGraphStore } from '../graph/TieredGraphStore.js';
 import { Insights } from '../insights/Insights.js';
+import { CanonicalDateField } from '../interfaces/CanonicalDateField.js';
 import { NoopLlmClient } from '../llm/NoopLlmClient.js';
 import { ProviderInstantiator } from '../llm/providers/ProviderInstantiator.js';
 import { ResilientLlmClient } from '../llm/ResilientLlmClient.js';
 import { MyrmSkillIndex } from '../myrm/MyrmSkillIndex.js';
 import { DrilldownSignalMetrics } from '../nodes/score/DrilldownSignalMetrics.js';
 import { ScoreRecordDeltas } from '../nodes/score/ScoreRecordDeltas.js';
-import { CanonicalDateField } from '../interfaces/CanonicalDateField.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
@@ -77,19 +92,19 @@ import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { TrafficJoinProjector } from '../schemas/analysis/TrafficJoinProjector.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
 import { BucketScore } from '../scoring/BucketScore.js';
-import { SpendAttribution } from '../scoring/SpendAttribution.js';
 import { EntityCandidateIndex } from '../semantic/EntityCandidateIndex.js';
 import { HybridSearch } from '../semantic/HybridSearch.js';
 import { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
 import { SqliteVecStore } from '../semantic/SqliteVecStore.js';
-import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
-import type { VecStoreSnapshotType } from '../semantic/types/VecStoreSnapshotType.js';
-import type { VectorStoreInterface } from '../semantic/types/VectorStoreInterface.js';
-import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ArcAssociationIndex } from './ArcAssociationIndex.js';
+import { openCheckpointStore } from './checkpoint/openCheckpointStore.js';
 import { ComposeSparqlHandler } from './ComposeSparqlHandler.js';
 import { ComputeDataGaps } from './computeDataGaps.js';
 import { CorefStage } from './CorefStage.js';
+import { createEmptyCampaignRuntimeState } from './createEmptyCampaignRuntimeState.js';
+import { createEmptyCampaignState } from './createEmptyCampaignState.js';
+import { createEmptyPocketRuntimeState } from './createEmptyPocketRuntimeState.js';
+import { createEmptySampleRuntimeState } from './createEmptySampleRuntimeState.js';
 import { DrilldownQuery } from './DrilldownQuery.js';
 import { EmbedStage } from './EmbedStage.js';
 import { GraphQuery } from './GraphQuery.js';
@@ -98,11 +113,11 @@ import { InductionPass } from './inductionPass.js';
 import { LineageQuery } from './lineageQuery.js';
 import { Log } from './Log.js';
 import { MapQueryIndex } from './MapQueryIndex.js';
-import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
-import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore.js';
 import { ParallelCampaignCommitPlanner } from './ParallelCampaignCommitPlanner.js';
 import { ParallelFinalizeDeriver } from './ParallelFinalizeDeriver.js';
 import { ParallelPocketRescorer } from './ParallelPocketRescorer.js';
+import { IndexedDbPersistenceStore } from './persistence/IndexedDbPersistenceStore.js';
+import { InMemoryPersistenceStore } from './persistence/InMemoryPersistenceStore.js';
 import { WorkerPersistence } from './persistence/WorkerPersistence.js';
 import { postRejectRows } from './postRejectRows.js';
 import { QueryGraphHandler } from './QueryGraphHandler.js';
@@ -111,8 +126,13 @@ import { ReifyStage } from './ReifyStage.js';
 import { RejectsQuery } from './rejectsQuery.js';
 import { RetryBudget } from './RetryBudget.js';
 import { runIngest } from './runIngest.js';
+import { WorkerRuntime } from './runtime/WorkerRuntime.js';
 import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
+import { NumberBounds } from './shared/NumberBounds.js';
+import { Parallelism } from './shared/Parallelism.js';
+import { pickPocketMetrics } from './shared/pickPocketMetrics.js';
+import { sampleRecordId } from './shared/sampleRecordId.js';
 import { StageConfig } from './StageConfig.js';
 import { TimelineQuery } from './timelineQuery.js';
 import { WindowedPocketsQuery } from './windowedPocketsQuery.js';
@@ -325,7 +345,7 @@ let activePocketRuntimeState: PocketRuntimeStateType = createEmptyPocketRuntimeS
  * worker can re-derive only the buckets actually affected by new campaign
  * spend or click distribution.
  */
-let activeCampaignRuntimeState: CampaignRuntimeStateType = createEmptyCampaignRuntimeState();
+const activeCampaignRuntimeState: CampaignRuntimeStateType = createEmptyCampaignRuntimeState();
 
 /**
  * Capped FIFO sample ring of decoded canonical records from all uploads.
@@ -336,19 +356,13 @@ let activeSampleRuntimeState: SampleRuntimeStateType = createEmptySampleRuntimeS
 let activeLoadedDateWindow: LoadedDateWindowType = null;
 
 type MapQueryIndexCacheType = {
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'index': MapQueryIndex;
   readonly 'metricsVersion': number;
   readonly 'sampleVersion': number;
 };
 
 let mapQueryIndexCache: MapQueryIndexCacheType | null = null;
-
-type ArcAssociationCacheType = {
-  readonly 'campaignVersionKey': string;
-  readonly 'generation': IngestGeneration;
-  readonly 'result': Pick<Protocol.ArcAssociationsResultMsgType, 'associations' | 'summary'>;
-};
 
 let arcAssociationCache: ArcAssociationCacheType | null = null;
 
@@ -377,62 +391,35 @@ function currentMapQueryIndex(): MapQueryIndex {
 }
 
 function campaignVersionKey(): string {
-  return [...activeCampaignRuntimeState.versions.entries()]
-    .sort(([left], [right]) => { return left.localeCompare(right); })
-    .map(([campaignId, version]) => { return `${campaignId}:${version}`; })
+  const result = [...activeCampaignRuntimeState.versions.entries()]
+    .sort(([left], [right]) => { const result = left.localeCompare(right);
+      return result; })
+    .map(([campaignId, version]) => { const result = `${campaignId}:${version}`;
+      return result; })
     .join('|');
+  return result;
 }
 type DetachedGraphStoreCacheType = {
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'graphVersion': number;
   readonly 'promise': Promise<TieredGraphStore | null>;
 };
 
 type DetachedSemanticSnapshotCacheType = {
-  readonly 'generation': IngestGeneration;
-  readonly 'semanticVersion': number;
+  readonly 'generation': number;
   readonly 'promise': Promise<SemanticQuerySnapshotType | null>;
+  readonly 'semanticVersion': number;
 };
 
 type QueryStateSnapshotCacheType = {
   readonly 'configVersion': number;
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'metricsVersion': number;
   readonly 'promise': Promise<QueryStateSnapshotType>;
   readonly 'sampleVersion': number;
 };
 
 let queryStateSnapshotCache: QueryStateSnapshotCacheType | null = null;
-
-type AggregateDeltaCacheType = {
-  readonly 'metricsVersion': number;
-  readonly 'pockets': Protocol.GeoSegmentMetricsType[];
-};
-
-type DataGapsCacheType = {
-  readonly 'gaps': DataGap.Type[];
-  readonly 'globalWarnings': string[];
-  readonly 'lowSamplePocketIds': string[];
-  readonly 'metricsVersion': number;
-  readonly 'minBaselineSamples': number;
-};
-
-type AnomaliesCacheType = {
-  readonly 'anomalies': ReturnType<typeof AnomalyDetector.detect>;
-  readonly 'metricsVersion': number;
-};
-
-type PersistenceMetricsJsonCacheType = {
-  readonly 'metricsJson': string;
-  readonly 'stateVersion': number;
-};
-
-type PersistenceSampleJsonCacheType = {
-  readonly 'sampleJson': string;
-  readonly 'sampleVersion': number;
-};
-
-type LoadedDateWindowType = { 'end': number | null; 'start': number | null } | null;
 
 type KeywordIndexJsonCacheType = {
   readonly 'keywordJson': string;
@@ -452,13 +439,13 @@ type SemanticRuntimeStateType = {
 
 type GraphRuntimeCommitSnapshotType = {
   readonly 'detachedGraphStoreCache': DetachedGraphStoreCacheType | null;
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'version': number;
 };
 
 type SemanticRuntimeCommitSnapshotType = {
   readonly 'detachedSemanticSnapshotCache': DetachedSemanticSnapshotCacheType | null;
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'version': number;
 };
 
@@ -532,13 +519,13 @@ function bumpScopedVersions(ids: ReadonlySet<string>, versions: Map<string, numb
 
 type ProjectionReplayGuardType = {
   readonly 'configVersion': number;
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'metricsVersion': number;
   readonly 'sampleVersion': number;
 };
 
 type GraphReplayGuardType = {
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'graphVersion': number;
 };
 
@@ -546,7 +533,7 @@ type QueryStateSnapshotType = {
   readonly 'config': ConfigEntity.Type;
   readonly 'configVersion': number;
   readonly 'fingerprint': string;
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'metrics': GeoSegmentMetrics.FoldAccumulatorType;
   readonly 'metricsVersion': number;
   readonly 'sampleRecordsByPocket': ReadonlyMap<string, GeoSegmentMetrics.SampleRecordsType>;
@@ -560,16 +547,17 @@ function buildProjectionFingerprint(
   metricsVersion: number,
   sampleVersion: number
 ): string {
-  return JSON.stringify({
+  const result = JSON.stringify({
+    'metricsVersion': metricsVersion,
+    'sampleVersion': sampleVersion,
     'signals': config.signals,
     'sourceEval': {
       'driftSigma': config.sourceEval.driftSigma,
       'minBaselineSamples': config.sourceEval.minBaselineSamples
     },
-    'tiers': config.tierThresholds,
-    'metricsVersion': metricsVersion,
-    'sampleVersion': sampleVersion
+    'tiers': config.tierThresholds
   });
+  return result;
 }
 
 function captureProjectionReplayGuard(): ProjectionReplayGuardType {
@@ -749,7 +737,8 @@ async function captureQueryableGraphStore(): Promise<TieredGraphStore | null> {
 async function cloneDetachedGraphStore(
   snapshot: TieredGraphStore
 ): Promise<TieredGraphStore> {
-  return await TieredGraphStore.fromSnapshotQuads(snapshot.snapshotHotQuads(), logger);
+  const result = await TieredGraphStore.fromSnapshotQuads(snapshot.snapshotHotQuads(), logger);
+  return result;
 }
 
 async function appendTriplesToDetachedGraphStore(
@@ -764,7 +753,7 @@ async function appendTriplesToDetachedGraphStore(
 
 function scheduleLiveGraphStoreSync(
   graphStore: TieredGraphStore,
-  generation: IngestGeneration,
+  generation: number,
   graphVersion: number,
   nextSnapshotPromise: Promise<TieredGraphStore | null>
 ): void {
@@ -784,7 +773,7 @@ function scheduleLiveGraphStoreSync(
 function scheduleLiveSemanticSync(
   vecStore: VectorStoreInterface,
   collection: string,
-  generation: IngestGeneration,
+  generation: number,
   semanticVersion: number,
   items: readonly EmbeddedItemType[],
   keywordDocs: readonly { 'id': string; 'text': string }[]
@@ -935,15 +924,6 @@ async function captureDetachedVecStore(): Promise<InMemoryVecStore | null> {
     return null;
   }
   return InMemoryVecStore.restore(vecSnapshot);
-}
-
-function sampleRecordId(record: Record<string, unknown>): string | null {
-  const sourceFileId = typeof record['sourceFileId'] === 'string' ? record['sourceFileId'] : null;
-  const sourceRowNumber = typeof record['sourceRowNumber'] === 'number' ? record['sourceRowNumber'] : null;
-  if (sourceFileId === null || sourceRowNumber === null) {
-    return null;
-  }
-  return `${sourceFileId}:${sourceRowNumber}`;
 }
 
 function buildSampleRecordIdSet(
@@ -1504,20 +1484,19 @@ let myrmSkillVectors: {
 const registry = new RecordRegistry();
 
 /** Blobs retained for low-confidence uploads pending user confirmation. */
-const activePendingUploads = new Map<string, { 'file': File; 'generation': IngestGeneration; 'source': SourcePayload.Type }>();
+const activePendingUploads = new Map<string, { 'file': File; 'generation': number; 'source': SourcePayload.Type }>();
 
 type IngestTaskType = () => Promise<void>;
 type IngestStage = Protocol.IngestErrorMsgType['stage'];
-type IngestGeneration = number;
 type IngestTaskErrorHandlerType = (error: Error, stage: IngestStage | undefined) => void;
 
 type IngestLoadResultType = {
   'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
   'dateWindow': { 'end': number | null; 'start': number | null } | null;
+  'elapsedMs': number;
   'geoSegments': GeoSegmentMetrics.FoldAccumulatorType;
   'rejects': RejectCapture.Type[];
   'sampleRecords': GeoSegmentMetrics.SampleRecordsType;
-  'elapsedMs': number;
 };
 
 type IngestLoadTaskType = () => Promise<void>;
@@ -1646,20 +1625,12 @@ class LatestOnlyTaskQueue {
   }
 }
 
-const computeIngestConcurrency = (base = 2, max = 6): number => {
-  if (typeof navigator === 'undefined' || !('hardwareConcurrency' in navigator)) {
-    return base;
-  }
-  const cpus = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : base;
-  return Math.min(max, Math.max(1, Math.floor(cpus / 2)));
-};
-
 class AsyncLock {
   #chain: Promise<void> = Promise.resolve();
 
   run<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.#chain.then(() => operation());
-    this.#chain = next.then(() => undefined).catch(() => undefined);
+    const next = this.#chain.then(() => { const result = operation(); return result; });
+    this.#chain = next.then(() => { const result = undefined; return result; }).catch(() => { const result = undefined; return result; });
     return next;
   }
 }
@@ -1673,12 +1644,12 @@ class ScopedAsyncLock {
       return await operation();
     }
     const waits = normalizedKeys.map((key) => { return this.#chains.get(key) ?? Promise.resolve(); });
-    const ready = Promise.all(waits).then(() => undefined);
+    const ready = Promise.all(waits).then(() => { const result = undefined; return result; });
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const nextChain = ready.then(() => gate);
+    const nextChain = ready.then(() => { const result = gate; return result; });
     for (const key of normalizedKeys) {
       this.#chains.set(key, nextChain);
     }
@@ -1704,9 +1675,9 @@ class ScopedAsyncLock {
  * A single worker process can parse multiple files at once, then defer shared-state
  * work through bounded queue lanes.
  */
-const MAX_CONCURRENT_LOAD_TASKS = computeIngestConcurrency(2, 4);
+const MAX_CONCURRENT_LOAD_TASKS = Parallelism.compute({ 'base': 2, 'floor': 1, 'max': 4 });
 
-const MAX_CONCURRENT_FINALIZE_TASKS = computeIngestConcurrency(2, 4);
+const MAX_CONCURRENT_FINALIZE_TASKS = Parallelism.compute({ 'base': 2, 'floor': 1, 'max': 4 });
 
 const ingestLoadQueue = new AsyncTaskQueue('load', MAX_CONCURRENT_LOAD_TASKS);
 const ingestFinalizeQueue = new AsyncTaskQueue('finalize', MAX_CONCURRENT_FINALIZE_TASKS);
@@ -1723,9 +1694,9 @@ let activePipelineRuns = 0;
 let pipelineDrainResolvers: (() => void)[] = [];
 let activeVectorCollectionReady = false;
 
-let ingestGeneration: IngestGeneration = 0;
+let ingestGeneration = 0;
 
-function nextIngestGeneration(): IngestGeneration {
+function nextIngestGeneration(): number {
   ingestGeneration += 1;
   return ingestGeneration;
 }
@@ -1795,25 +1766,27 @@ function bumpActiveConfigVersion(): void {
   activeConfigVersion += 1;
 }
 
-function isCurrentGeneration(generation: IngestGeneration): boolean {
+function isCurrentGeneration(generation: number): boolean {
   return generation === ingestGeneration;
 }
 
-function invalidateIngestGeneration(): IngestGeneration {
-  return nextIngestGeneration();
+function invalidateIngestGeneration(): number {
+  const result = nextIngestGeneration();
+  return result;
 }
 
 async function beginPipelineRun(
   container: ServiceContainer,
-  generation: IngestGeneration
+  generation: number
 ): Promise<boolean> {
-  return await containerLifecycleLock.run(async () => {
+  const result = await containerLifecycleLock.run(async () => {
     if (!isCurrentGeneration(generation) || activeContainer !== container) {
       return false;
     }
     activePipelineRuns += 1;
     return true;
   });
+  return result;
 }
 
 function endPipelineRun(): void {
@@ -1859,7 +1832,7 @@ function enqueueIngest(
       const stage = typeof errorStage === 'function' ? errorStage() : errorStage;
       logger.error(Log.entry({
         'component': 'worker',
-        'context': { 'error': error.message, 'uploadId': uploadId, 'stage': stage ?? 'load' },
+        'context': { 'error': error.message, 'stage': stage ?? 'load', 'uploadId': uploadId },
         'message': `ingest finalizer task failed for uploadId=${uploadId}: ${error.message}`,
         'operation': 'ingest-queue-error'
       }));
@@ -1882,7 +1855,7 @@ function startPostFinalize(
       const stage = typeof errorStage === 'function' ? errorStage() : errorStage;
       logger.error(Log.entry({
         'component': 'worker',
-        'context': { 'error': error.message, 'uploadId': uploadId, 'stage': stage ?? 'embed' },
+        'context': { 'error': error.message, 'stage': stage ?? 'embed', 'uploadId': uploadId },
         'message': `post-finalize task failed for uploadId=${uploadId}: ${error.message}`,
         'operation': 'post-finalize-error'
       }));
@@ -1935,7 +1908,7 @@ type WorkerPersistenceArtifactsTicketType = {
 };
 
 type MetricsDiagnosticsTicketType = {
-  readonly 'generation': IngestGeneration;
+  readonly 'generation': number;
   readonly 'minBaselineSamples': number;
   readonly 'stateVersion': number;
 };
@@ -1951,16 +1924,6 @@ type WorkerPersistenceSampleTicketType = {
 type WorkerPersistenceArtifactsType = {
   readonly 'graphNQuads': string;
   readonly 'vecSnapshotJson': { readonly 'semanticVersion': number; readonly 'vecJson': string; };
-};
-
-type WorkerPersistenceStateType = {
-  readonly 'metricsJson': string;
-  readonly 'stateVersion': number;
-};
-
-type WorkerPersistenceSampleType = {
-  readonly 'sampleJson': string;
-  readonly 'sampleVersion': number;
 };
 
 type WorkerPersistenceKeywordType = {
@@ -2062,7 +2025,7 @@ function scheduleMetricsDiagnostics(
 
 function prepareWorkerPersistenceState(
   ticket: WorkerPersistenceStateTicketType
-): WorkerPersistenceStateType | null {
+): PersistenceMetricsJsonCacheType | null {
   const metricsSnapshot = capturePersistenceMetricsJson();
   if (metricsSnapshot.stateVersion !== ticket.stateVersion) {
     return null;
@@ -2075,7 +2038,7 @@ function prepareWorkerPersistenceState(
 
 function prepareWorkerPersistenceSample(
   ticket: WorkerPersistenceSampleTicketType
-): WorkerPersistenceSampleType | null {
+): PersistenceSampleJsonCacheType | null {
   const sampleSnapshot = capturePersistenceSampleJson();
   if (sampleSnapshot.sampleVersion !== ticket.sampleVersion) {
     return null;
@@ -2382,7 +2345,7 @@ class WorkerLlmFactory {
             'message': `llm retry scheduled for ${options.contextLabel ?? 'worker-llm'} attempt ${String(event.attemptNumber)}/${String(event.maxAttempts)}`,
             'operation': 'llm-retry'
           }));
-        },
+        }
       });
     } catch {
       return new NoopLlmClient();
@@ -2411,25 +2374,9 @@ class ActiveServices {
 
 // ── Pocket → Protocol mapping ────────────────────────────────────────────────
 
-function finiteNumber(value: number | null | undefined): number {
-  if (value === null || value === undefined || !Number.isFinite(value)) { return 0; }
-  return value;
-}
-
-function nonNegative(value: number | null | undefined): number {
-  const finite = finiteNumber(value);
-  return finite > 0 ? finite : 0;
-}
-
-function clamp01(value: number): number {
-  if (value < 0) { return 0; }
-  if (value > 1) { return 1; }
-  return value;
-}
-
 function safeRate(numerator: number, denominator: number): number {
   if (denominator <= 0) { return 0; }
-  return clamp01(numerator / denominator);
+  return NumberBounds.clamp01(numerator / denominator);
 }
 
 function profitRisk(action: Protocol.ProfitActionKindType, confidence: number): Protocol.ProfitRiskType {
@@ -2442,21 +2389,21 @@ function profitRisk(action: Protocol.ProfitActionKindType, confidence: number): 
 
 function buildProfitMetrics(bucket: GeoSegmentMetrics.Type): Protocol.ProfitMetricsType {
   const counters = bucket.counters;
-  const spend = nonNegative(bucket.attributedSpend ?? counters.spend);
-  const revenue = nonNegative(counters.revenue + counters.saleValue - counters.refundValue);
-  const payout = nonNegative(counters.payout);
+  const spend = NumberBounds.nonNegative(bucket.attributedSpend ?? counters.spend);
+  const revenue = NumberBounds.nonNegative(counters.revenue + counters.saleValue - counters.refundValue);
+  const payout = NumberBounds.nonNegative(counters.payout);
   const qualityDenominator = Math.max(counters.postbackCount, counters.leadCount, counters.totalCount);
   const leadDenominator = Math.max(counters.leadCount, counters.totalCount);
   const totalDenominator = counters.totalCount;
-  const reportedConversions = nonNegative(counters.reportedConversions);
-  const postbacks = nonNegative(counters.postbackCount);
+  const reportedConversions = NumberBounds.nonNegative(counters.reportedConversions);
+  const postbacks = NumberBounds.nonNegative(counters.postbackCount);
   const truthGapRate = reportedConversions > 0
-    ? clamp01(Math.max(0, reportedConversions - postbacks) / reportedConversions)
+    ? NumberBounds.clamp01(Math.max(0, reportedConversions - postbacks) / reportedConversions)
     : 0;
   return {
     'approvedLeadRate': bucket.metrics.approvedLeadRate,
     'complaintRate': safeRate(counters.complaintCount, totalDenominator),
-    'confidence': clamp01(bucket.metrics.confidence ?? 0),
+    'confidence': NumberBounds.clamp01(bucket.metrics.confidence ?? 0),
     'cpl': bucket.metrics.cpl,
     'duplicateRate': safeRate(counters.duplicateCount, leadDenominator),
     'margin': bucket.metrics.margin,
@@ -2474,11 +2421,11 @@ function buildProfitAction(bucket: GeoSegmentMetrics.Type, metrics: Protocol.Pro
   const tier = bucket.metrics.tier ?? 'uncertain';
   const confidence = metrics.confidence;
   const margin = metrics.margin ?? metrics.revenue - metrics.spend;
-  const qualityDrag = metrics.spend * clamp01(metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate);
+  const qualityDrag = metrics.spend * NumberBounds.clamp01(metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate);
   const missingSignals = bucket.metrics.signals === null
     ? 7
     : Object.values(bucket.metrics.signals).filter((value) => { return value === null; }).length;
-  const uncertaintySpend = metrics.spend * clamp01((missingSignals / 7) + (1 - confidence));
+  const uncertaintySpend = metrics.spend * NumberBounds.clamp01((missingSignals / 7) + (1 - confidence));
 
   let action: Protocol.ProfitActionKindType = 'test';
   let expectedImpact = Math.max(0, margin * 0.2, metrics.spend * 0.1 * confidence);
@@ -2528,7 +2475,7 @@ function discoveryMetricVector(pocket: Protocol.GeoSegmentMetricsType): readonly
     metrics?.suppressionRate ?? 0,
     metrics?.truthGapRate ?? 0,
     metrics?.spend !== undefined && metrics.spend > 0 && metrics.margin !== null
-      ? clamp01((metrics.margin / metrics.spend + 1) / 2)
+      ? NumberBounds.clamp01((metrics.margin / metrics.spend + 1) / 2)
       : 0
   ];
 }
@@ -2546,7 +2493,7 @@ function cosineSimilarity(left: readonly number[], right: readonly number[]): nu
     rightNorm += rightValue * rightValue;
   }
   if (leftNorm <= 0 || rightNorm <= 0) { return 0; }
-  return clamp01(dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
+  return NumberBounds.clamp01(dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
 }
 
 function discoveryDimensionTokens(pocket: Protocol.GeoSegmentMetricsType): string[] {
@@ -2652,7 +2599,7 @@ function buildProfitDiscoveryForPocket(
   for (const neighbor of graphNeighbors) {
     const peerAction = ProfitActions.of(neighbor.pocket).action;
     const peerMetrics = neighbor.pocket.profitMetrics;
-    const contaminationScore = clamp01(
+    const contaminationScore = NumberBounds.clamp01(
       (neighbor.sharedDimensions.length / 5) +
       (peerMetrics?.rejectionRate ?? 0) +
       (peerMetrics?.suppressionRate ?? 0) +
@@ -2673,7 +2620,7 @@ function buildProfitDiscoveryForPocket(
     if (peer.pocketId === pocket.pocketId) { continue; }
     const shared = sharedDiscoveryDimensions(pocket, peer);
     const similarity = cosineSimilarity(pocketVector, discoveryMetricVector(peer));
-    const score = clamp01(similarity * 0.75 + Math.min(shared.length, 4) * 0.0625);
+    const score = NumberBounds.clamp01(similarity * 0.75 + Math.min(shared.length, 4) * 0.0625);
     if (score >= 0.6) {
       scalePeers.push(profitDiscoveryPeer(
         peer,
@@ -2689,7 +2636,7 @@ function buildProfitDiscoveryForPocket(
     if (peer.pocketId === pocket.pocketId) { continue; }
     const shared = sharedDiscoveryDimensions(pocket, peer);
     const similarity = cosineSimilarity(pocketVector, discoveryMetricVector(peer));
-    const score = clamp01(similarity * 0.7 + Math.min(shared.length, 4) * 0.075);
+    const score = NumberBounds.clamp01(similarity * 0.7 + Math.min(shared.length, 4) * 0.075);
     if (score >= 0.6) {
       poisonPeers.push(profitDiscoveryPeer(
         peer,
@@ -2800,7 +2747,8 @@ function pocketSemanticText(pocket: Protocol.GeoSegmentMetricsType): string {
       ...discovery.contaminationRadius,
       ...discovery.scaleLookalikes,
       ...discovery.poisonLookalikes
-    ].map((peer) => { return peer.pocketId; });
+    ].map((peer) => { const result = peer.pocketId;
+      return result; });
     if (peerIds.length > 0) {
       parts.push(`graph vector peers ${peerIds.join(' ')}`);
     }
@@ -2819,7 +2767,8 @@ async function indexPocketSemanticDocuments(
   const pockets = pocketIds === undefined
     ? [...activePocketRuntimeState.projections.values()]
     : pocketIds
-      .map((pocketId) => { return activePocketRuntimeState.projections.get(pocketId); })
+      .map((pocketId) => { const result = activePocketRuntimeState.projections.get(pocketId);
+        return result; })
       .filter((pocket): pocket is Protocol.GeoSegmentMetricsType => { return pocket !== undefined; });
   if (pockets.length === 0) {
     if (pocketIds === undefined) {
@@ -2912,8 +2861,8 @@ function bucketToPocket(
     'country': bucket.dimensionKey.country,
     'daypart': bucket.dimensionKey.daypart !== null ? String(bucket.dimensionKey.daypart) : null,
     'device': bucket.dimensionKey.device,
-    'geoType': coord.geoType,
     'geohashCell': bucket.dimensionKey.geohash,
+    'geoType': coord.geoType,
     'lat': coord.lat,
     'lng': coord.lng,
     'offer': bucket.facets.offerIds.length === 1 ? bucket.facets.offerIds[0]! : null,
@@ -2997,36 +2946,9 @@ class FoldAccumulator {
   }
 }
 
-type CampaignStateType = {
-  'campaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
-  'pocketToCampaignIds': Map<string, Set<string>>;
-  'campaignToPocketIds': Map<string, Set<string>>;
-  'campaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
-};
-
-type PocketRuntimeStateType = {
-  'metrics': GeoSegmentMetrics.FoldAccumulatorType;
-  'metricsVersion': number;
-  'projections': Map<string, Protocol.GeoSegmentMetricsType>;
-  'versions': Map<string, number>;
-};
-
 type ProfitDiscoveryNeighborType = {
   readonly 'pocket': Protocol.GeoSegmentMetricsType;
   readonly 'sharedDimensions': string[];
-};
-
-type SampleRuntimeStateType = {
-  'recordIriIndex': Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>;
-  'recordPocketIriIndex': Map<string, Set<string>>;
-  'recordPocketRecordsIndex': Map<string, GeoSegmentMetrics.SampleRecordsType>;
-  'records': GeoSegmentMetrics.SampleRecordsType;
-  'version': number;
-};
-
-type CampaignRuntimeStateType = {
-  'state': CampaignStateType;
-  'versions': Map<string, number>;
 };
 
 type PreparedCampaignCommitPlanType = {
@@ -3048,8 +2970,8 @@ type PreparedDeferredPocketReattributionType = {
 };
 
 type PreparedTouchSampleStateType = {
-  readonly 'sampleRecordIriIndexSnapshot': ReadonlyMap<string, { 'lat': number; 'lng': number; 'pocketId': string }>;
   readonly 'sampleRecordIdsSnapshot': ReadonlySet<string>;
+  readonly 'sampleRecordIriIndexSnapshot': ReadonlyMap<string, { 'lat': number; 'lng': number; 'pocketId': string }>;
   readonly 'sampleRecordPocketIriIndexSnapshot': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'sampleRecordPocketRecordsIndexSnapshot': ReadonlyMap<string, GeoSegmentMetrics.SampleRecordsType>;
   readonly 'sampleRecordsSnapshot': GeoSegmentMetrics.SampleRecordsType;
@@ -3125,9 +3047,9 @@ type FinalizeRetryContextType = {
   } | 'campaign-stale' | null;
   'deferredReattributionPreparedPromise': Promise<PreparedDeferredPocketReattributionType | 'retry'> | undefined;
   'samplePrepared': PreparedTouchSampleStateType | null;
-  'touchSampleState': TouchSampleRetryStateType | null;
   'touchedCommitted': CommittedTouchedFinalizeStateType | 'campaign-stale' | 'config-stale' | 'pocket-stale' | null;
   'touchedPrepared': PreparedTouchedFinalizeStateType | 'retry' | null;
+  'touchSampleState': TouchSampleRetryStateType | null;
 };
 
 function createFinalizeRetryContext(): FinalizeRetryContextType {
@@ -3135,18 +3057,9 @@ function createFinalizeRetryContext(): FinalizeRetryContextType {
     'campaignCommitted': null,
     'deferredReattributionPreparedPromise': undefined,
     'samplePrepared': null,
-    'touchSampleState': null,
     'touchedCommitted': null,
-    'touchedPrepared': null
-  };
-}
-
-function createEmptyPocketRuntimeState(): PocketRuntimeStateType {
-  return {
-    'metrics': {},
-    'metricsVersion': 0,
-    'projections': new Map<string, Protocol.GeoSegmentMetricsType>(),
-    'versions': new Map<string, number>()
+    'touchedPrepared': null,
+    'touchSampleState': null
   };
 }
 
@@ -3164,7 +3077,7 @@ function prepareSampleCommitPayload(
 }
 
 function classifySampleCommitFreshness(
-  generation: IngestGeneration,
+  generation: number,
   samplePrepared: PreparedTouchSampleStateType,
   touchedCommitted: CommittedTouchedFinalizeStateType
 ): SampleCommitFreshnessType {
@@ -3181,7 +3094,7 @@ function classifySampleCommitFreshness(
 }
 
 function classifyCampaignCommitFreshness(
-  generation: IngestGeneration,
+  generation: number,
   prepared: PreparedCampaignCommitPlanType
 ): CampaignCommitFreshnessType {
   if (!isCurrentGeneration(generation)) {
@@ -3194,7 +3107,7 @@ function classifyCampaignCommitFreshness(
 }
 
 function classifyTouchedFinalizeFreshness(
-  generation: IngestGeneration,
+  generation: number,
   touchedPrepared: PreparedTouchedFinalizeStateType
 ): TouchedFinalizeFreshnessType {
   if (!isCurrentGeneration(generation)) {
@@ -3213,16 +3126,6 @@ function classifyTouchedFinalizeFreshness(
     return 'pocket-stale';
   }
   return 'ready';
-}
-
-function createEmptySampleRuntimeState(): SampleRuntimeStateType {
-  return {
-    'recordIriIndex': new Map<string, { 'lat': number; 'lng': number; 'pocketId': string }>(),
-    'recordPocketIriIndex': new Map<string, Set<string>>(),
-    'recordPocketRecordsIndex': new Map<string, GeoSegmentMetrics.SampleRecordsType>(),
-    'records': [],
-    'version': 0
-  };
 }
 
 async function restoreSampleRuntimeState(
@@ -3254,35 +3157,16 @@ async function restoreSampleRuntimeState(
   );
 }
 
-function createEmptyCampaignState(): CampaignStateType {
-  return {
-    'campaignAcc': {
-      'campaignCellClicks': {},
-      'campaignSpend': {}
-    },
-    'campaignToPocketIds': new Map<string, Set<string>>(),
-    'campaignTotalClicks': {},
-    'pocketToCampaignIds': new Map<string, Set<string>>()
-  };
-}
-
-function createEmptyCampaignRuntimeState(): CampaignRuntimeStateType {
-  return {
-    'state': createEmptyCampaignState(),
-    'versions': new Map<string, number>()
-  };
-}
-
 type CampaignDeltaType = {
   readonly 'changedCampaignIds': ReadonlySet<string>;
   readonly 'changedPocketIds': ReadonlySet<string>;
 };
 
 type CampaignStateSnapshotType = {
-  readonly 'commitPocketToCampaignIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'commitCampaignSpend': Readonly<Record<string, number>>;
   readonly 'commitCampaignToPocketIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'commitCampaignTotalClicks': Readonly<SpendAttribution.CampaignTotalClicksType>;
+  readonly 'commitPocketToCampaignIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'impactedCampaignCellClicks': Readonly<Record<string, Record<string, number>>>;
   readonly 'impactedCampaignSpend': Readonly<Record<string, number>>;
   readonly 'impactedCampaignTotalClicks': Readonly<SpendAttribution.CampaignTotalClicksType>;
@@ -3290,11 +3174,11 @@ type CampaignStateSnapshotType = {
 
 type CampaignStateSelectionType = {
   readonly 'campaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
-  readonly 'pocketToCampaignIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'campaignToPocketIds': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'campaignTotalClicks': Readonly<SpendAttribution.CampaignTotalClicksType>;
   readonly 'changedCampaignIds': ReadonlySet<string>;
   readonly 'impactedPocketIds': ReadonlySet<string>;
+  readonly 'pocketToCampaignIds': ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 type PocketCampaignStateSnapshotType = {
@@ -3305,14 +3189,14 @@ type PocketCampaignStateSnapshotType = {
 
 type CampaignCommitPlanType = {
   readonly 'campaignAccUpdates': GeoSegmentMetrics.CampaignAccumulatorsType;
-  readonly 'pocketToCampaignIdsUpdates': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'campaignToPocketIdsUpdates': ReadonlyMap<string, ReadonlySet<string>>;
   readonly 'campaignTotalClicksUpdates': SpendAttribution.CampaignTotalClicksType;
-  readonly 'rescoreCampaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
-  readonly 'rescoreCampaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
   readonly 'changedCampaignIds': ReadonlySet<string>;
   readonly 'changedPocketIds': ReadonlySet<string>;
   readonly 'impactedPocketIds': ReadonlySet<string>;
+  readonly 'pocketToCampaignIdsUpdates': ReadonlyMap<string, ReadonlySet<string>>;
+  readonly 'rescoreCampaignAcc': GeoSegmentMetrics.CampaignAccumulatorsType;
+  readonly 'rescoreCampaignTotalClicks': SpendAttribution.CampaignTotalClicksType;
 };
 
 function cloneBucketMetrics(
@@ -3340,20 +3224,6 @@ function cloneBucket(bucket: GeoSegmentMetrics.Type): GeoSegmentMetrics.Type {
     'sampleIris': [...bucket.sampleIris],
     'sourceRows': [...(bucket.sourceRows ?? [])]
   };
-}
-
-function captureMetricBucketRefs(
-  source: GeoSegmentMetrics.FoldAccumulatorType,
-  pocketIds: ReadonlySet<string>
-): GeoSegmentMetrics.FoldAccumulatorType {
-  const captured: GeoSegmentMetrics.FoldAccumulatorType = {};
-  for (const pocketId of pocketIds) {
-    const bucket = source[pocketId];
-    if (bucket !== undefined) {
-      captured[pocketId] = bucket;
-    }
-  }
-  return captured;
 }
 
 function cloneAllMetricBuckets(
@@ -3442,13 +3312,14 @@ class SpendReattribution {
     config: ConfigEntity.Type,
     pocketIds: ReadonlySet<string>
   ): Promise<string[]> {
-    return await ParallelPocketRescorer.rescore(
+    const result = await ParallelPocketRescorer.rescore(
       metrics,
       campaignAcc,
       campaignTotalClicks,
       config,
       pocketIds
     );
+    return result;
   }
 }
 
@@ -3563,13 +3434,13 @@ async function prepareDeferredPocketReattribution(
   };
 }
 
-function prepareTouchSampleState(generation: IngestGeneration): PreparedTouchSampleStateType | null {
+function prepareTouchSampleState(generation: number): PreparedTouchSampleStateType | null {
   if (!isCurrentGeneration(generation)) {
     return null;
   }
   return {
-    'sampleRecordIriIndexSnapshot': activeSampleRuntimeState.recordIriIndex,
     'sampleRecordIdsSnapshot': buildSampleRecordIdSet(activeSampleRuntimeState.records),
+    'sampleRecordIriIndexSnapshot': activeSampleRuntimeState.recordIriIndex,
     'sampleRecordPocketIriIndexSnapshot': activeSampleRuntimeState.recordPocketIriIndex,
     'sampleRecordPocketRecordsIndexSnapshot': activeSampleRuntimeState.recordPocketRecordsIndex,
     'sampleRecordsSnapshot': activeSampleRuntimeState.records,
@@ -3616,7 +3487,7 @@ function createTouchSampleRetryState(
 
 async function refreshTouchSampleRetryStateSample(
   state: TouchSampleRetryStateType,
-  generation: IngestGeneration,
+  generation: number,
   touchedPocketIds: ReadonlySet<string>,
   candidateSampleRecords: GeoSegmentMetrics.SampleRecordsType,
   recordClamp: number,
@@ -3669,7 +3540,7 @@ async function prepareTouchedFinalizeState(
   const patchBuildStartMs = monotonicNowMs();
   const touchedMetricsSnapshotForCommit = buildFinalizeMetricsPatch(
     incomingMetrics,
-    captureMetricBucketRefs(activePocketRuntimeState.metrics, touchedPocketIds)
+    pickPocketMetrics(activePocketRuntimeState.metrics, touchedPocketIds)
   );
   finalizeCommitStats !== undefined && (finalizeCommitStats.patchBuildMs += monotonicNowMs() - patchBuildStartMs);
   const deriveStartMs = monotonicNowMs();
@@ -3694,7 +3565,7 @@ async function prepareTouchedFinalizeState(
   );
   finalizeCommitStats !== undefined && (finalizeCommitStats.rescoreMs += monotonicNowMs() - rescoreStartMs);
   const touchDerivedState = await touchDerivedStatePromise;
-  const { response: touchDerivedStateResponse, stats: deriveStats } = touchDerivedState;
+  const { 'response': touchDerivedStateResponse, 'stats': deriveStats } = touchDerivedState;
   finalizeCommitStats !== undefined && (finalizeCommitStats.deriveMs += monotonicNowMs() - deriveStartMs);
   return {
     'campaignIds': campaignIds,
@@ -3710,7 +3581,7 @@ async function prepareTouchedFinalizeState(
       touchedPocketIds
     ),
     'sampleCommitPayload': prepareSampleCommitPayload(touchDerivedStateResponse),
-    'samplePocketVersionSnapshot': samplePocketVersionSnapshot,
+    'samplePocketVersionSnapshot': samplePocketVersionSnapshot
   };
 }
 
@@ -3737,11 +3608,11 @@ function captureCampaignStateSelection(
 
   return {
     'campaignAcc': baseState.campaignAcc,
-    'pocketToCampaignIds': baseState.pocketToCampaignIds,
     'campaignToPocketIds': baseState.campaignToPocketIds,
     'campaignTotalClicks': baseState.campaignTotalClicks,
     'changedCampaignIds': impactedCampaignIds,
-    'impactedPocketIds': impactedPocketIds
+    'impactedPocketIds': impactedPocketIds,
+    'pocketToCampaignIds': baseState.pocketToCampaignIds
   };
 }
 
@@ -3775,10 +3646,10 @@ function materializeCampaignStateSnapshot(
   }
 
   return {
-    'commitPocketToCampaignIds': commitPocketToCampaignIds,
     'commitCampaignSpend': commitCampaignSpend,
     'commitCampaignToPocketIds': commitCampaignToPocketIds,
     'commitCampaignTotalClicks': commitCampaignTotalClicks,
+    'commitPocketToCampaignIds': commitPocketToCampaignIds,
     'impactedCampaignCellClicks': impactedCampaignCellClicks,
     'impactedCampaignSpend': impactedCampaignSpend,
     'impactedCampaignTotalClicks': impactedCampaignTotalClicks
@@ -4076,7 +3947,7 @@ function commitSampleRuntimeState(
 
 async function runDeferredPocketReattribution(
   ctx: WorkerContextType,
-  generation: IngestGeneration,
+  generation: number,
   uploadId: string,
   pocketIds: ReadonlySet<string>,
   preparedPromise?: Promise<PreparedDeferredPocketReattributionType | 'retry'>
@@ -4198,7 +4069,7 @@ function schedulePostFinalizeTail(
     readonly 'deferredReattributionPreparedPromise': Promise<PreparedDeferredPocketReattributionType | 'retry'> | undefined;
     readonly 'deferredReattributionPromise'?: Promise<void>;
     readonly 'embedResult': EmbedStage.RunResultType;
-    readonly 'generation': IngestGeneration;
+    readonly 'generation': number;
     readonly 'reifyResult': ReifyStage.RunResultType;
     readonly 'uploadId': string;
   }
@@ -4352,7 +4223,8 @@ class DrilldownSerializer {
    * consistent for every node shape, including nodes with both siblings set.
    */
   static serialize(node: GroupNodeType, config: ConfigEntity.Type): Protocol.DrilldownGroupNodeType {
-    return DrilldownSerializer.serializeWithRecords(node, config).node;
+    const result = DrilldownSerializer.serializeWithRecords(node, config).node;
+    return result;
   }
 
   private static serializeWithRecords(
@@ -4468,13 +4340,13 @@ class IngestAndPost {
     'checkpointStore': CheckpointStoreInterface;
     'ctx': WorkerContextType;
     'forcedModel'?: string;
+    'generation': number;
     'llmClient': LlmClientInterface;
     'llmTelemetry'?: LlmRetryTelemetryType;
     'services': DagServices.Interface;
     'source': SourcePayload.Type;
     'stageConfig': StageConfig.ResolvedType;
     'uploadId': string;
-    'generation': IngestGeneration;
   }): Promise<void> {
     const { ctx, uploadId } = opts;
     let stage: Protocol.IngestErrorMsgType['stage'] = 'load';
@@ -4485,12 +4357,13 @@ class IngestAndPost {
       try {
         const loadResult = await IngestAndPost.#runLoad(opts);
         enqueueIngest(
-          () => IngestAndPost.#runFinalize(opts, loadResult, (nextStage) => { stage = nextStage; }),
+          () => { const result = IngestAndPost.#runFinalize(opts, loadResult, (nextStage) => { stage = nextStage; }); return result; },
           uploadId,
           (error, failedStage) => {
             postIngestError(ctx, uploadId, failedStage ?? stage, error.message);
           },
-          () => { return stage; }
+          () => { const result = stage;
+            return result; }
         );
       } catch (err) {
         // F-D-1: surface mid-pipeline throws as visible ingest errors so the UI
@@ -4557,8 +4430,8 @@ class IngestAndPost {
     }));
     return {
       'campaignAccumulators': campaignAccumulators,
-      'elapsedMs': loadElapsedMs,
       'dateWindow': dateWindow,
+      'elapsedMs': loadElapsedMs,
       'geoSegments': metrics,
       'rejects': rejects,
       'sampleRecords': sampleRecords
@@ -4570,13 +4443,13 @@ class IngestAndPost {
       'checkpointStore': CheckpointStoreInterface;
       'ctx': WorkerContextType;
       'forcedModel'?: string;
+      'generation': number;
       'llmClient': LlmClientInterface;
       'llmTelemetry'?: LlmRetryTelemetryType;
       'services': DagServices.Interface;
       'source': SourcePayload.Type;
       'stageConfig': StageConfig.ResolvedType;
       'uploadId': string;
-      'generation': IngestGeneration;
     },
     loadResult: IngestLoadResultType,
     setStage: (stage: Protocol.IngestErrorMsgType['stage']) => void
@@ -4593,7 +4466,7 @@ class IngestAndPost {
       throw new Error(`finalize ${lane} state exceeded ${MAX_FINALIZE_RETRIES} retries for uploadId=${uploadId}`);
     };
 
-    const { campaignAccumulators, geoSegments: metrics, rejects, sampleRecords, elapsedMs } = loadResult;
+    const { campaignAccumulators, elapsedMs, 'geoSegments': metrics, rejects, sampleRecords } = loadResult;
     const touchedPocketIds = new Set(Object.keys(metrics));
     const incomingRecordIds = new Set<string>();
     const candidateSampleRecords: GeoSegmentMetrics.SampleRecordsType = [];
@@ -4661,10 +4534,10 @@ class IngestAndPost {
 
             return {
               'deferredPocketIds': phaseOnePrepared.deferredPocketIds,
+              'elapsedMs': elapsedMs,
               'recordCount': recordCount,
-              'rowsProcessed': rowsProcessed,
               'rejects': rejects,
-              'elapsedMs': elapsedMs
+              'rowsProcessed': rowsProcessed
             };
           }
         );
@@ -4796,8 +4669,8 @@ class IngestAndPost {
           finalizeRetryContext.touchSampleState = createTouchSampleRetryState(touchedPrepared, touchedCommitted, samplePrepared);
           let sampleCommitted: {
             readonly 'dedupedSampleRecords': GeoSegmentMetrics.SampleRecordsType;
-            readonly 'deferredReattributionPreparedPromise': Promise<PreparedDeferredPocketReattributionType | 'retry'> | undefined;
             readonly 'deferredPocketIds': ReadonlySet<string>;
+            readonly 'deferredReattributionPreparedPromise': Promise<PreparedDeferredPocketReattributionType | 'retry'> | undefined;
             readonly 'elapsedMs': number;
             readonly 'recordCount': number;
             readonly 'rejects': RejectCapture.Type[];
@@ -4855,13 +4728,13 @@ class IngestAndPost {
 
               return {
                 'dedupedSampleRecords': touchSampleState.sampleCommitPayload.dedupedSampleRecords,
-                'deferredReattributionPreparedPromise': finalizeRetryContext.deferredReattributionPreparedPromise,
                 'deferredPocketIds': campaignCommitted.deferredPocketIds,
-                'touchedPocketIds': touchedPocketIds,
+                'deferredReattributionPreparedPromise': finalizeRetryContext.deferredReattributionPreparedPromise,
+                'elapsedMs': campaignCommitted.elapsedMs,
                 'recordCount': campaignCommitted.recordCount,
-                'rowsProcessed': campaignCommitted.rowsProcessed,
                 'rejects': campaignCommitted.rejects,
-                'elapsedMs': campaignCommitted.elapsedMs
+                'rowsProcessed': campaignCommitted.rowsProcessed,
+                'touchedPocketIds': touchedPocketIds
               };
             });
             finalizeCommitStats.sampleCommitMs += monotonicNowMs() - sampleCommitStartMs;
@@ -4897,9 +4770,9 @@ class IngestAndPost {
           logger.debug(Log.entry({
             'component': 'worker',
             'context': {
-              'deriveMs': finalizeCommitStats.deriveMs,
               'deriveIndexPlanMs': touchedPrepared.deriveStats.indexPlanMs,
               'deriveIriUpdateMs': touchedPrepared.deriveStats.iriUpdateMs,
+              'deriveMs': finalizeCommitStats.deriveMs,
               'deriveRecordCommitMs': touchedPrepared.deriveStats.recordCommitMs,
               'patchBuildMs': finalizeCommitStats.patchBuildMs,
               'prepareMs': finalizeCommitStats.prepareMs,
@@ -4921,8 +4794,8 @@ class IngestAndPost {
     }
     const {
       'dedupedSampleRecords': finalizedSampleRecords,
-      'deferredReattributionPreparedPromise': deferredReattributionPreparedPromise,
       'deferredPocketIds': deferredPocketIds,
+      'deferredReattributionPreparedPromise': deferredReattributionPreparedPromise,
       'elapsedMs': finalizedElapsedMs,
       'recordCount': finalizedRecordCount,
       'rejects': finalizedRejects,
@@ -4941,11 +4814,11 @@ class IngestAndPost {
         'acceptedCount': finalizedRecordCount,
         ...(opts.llmTelemetry !== undefined
           ? {
-              'llm': {
-                'degradedCount': opts.llmTelemetry.degradedCount,
-                'retryCount': opts.llmTelemetry.retryCount
-              }
+            'llm': {
+              'degradedCount': opts.llmTelemetry.degradedCount,
+              'retryCount': opts.llmTelemetry.retryCount
             }
+          }
           : {}),
         'rejectCount': finalizedRejects.length,
         'rowsProcessed': finalizedRowsProcessed,
@@ -4979,8 +4852,8 @@ class IngestAndPost {
     // Post load:complete — signals the UI that the load stage is done and
     // the sample ring is stable for the deferred reify/embed stage (Wave 2).
     ctx.postMessage({
-      'recordCount': finalizedRecordCount,
       'dateWindow': activeLoadedDateWindow,
+      'recordCount': finalizedRecordCount,
       'sampleCount': activeSampleRuntimeState.records.length,
       'type': 'load:complete'
     } satisfies Protocol.LoadCompleteMsgType);
@@ -5114,7 +4987,8 @@ class IngestAndPost {
           const collectionReady = activeVectorCollectionReady
             ? true
             : await runVecStoreMutation(embedServices.vecStore, async () => {
-              return EmbedStage.ensureCollection(embedServices);
+              const result = EmbedStage.ensureCollection(embedServices);
+              return await result;
             });
           if (!collectionReady) {
             activeVectorCollectionReady = false;
@@ -5198,12 +5072,15 @@ class IngestAndPost {
           const connectCandidates = async () => {};
           const lookupCandidatesByIds = detachedCorefVecStore === null
             ? async (iris: readonly string[]) => {
-              return await vectorMutationLock.run(async () => {
-                return await corefCandidateIndex.findCandidatesByIds(iris, 5);
+              const result = await vectorMutationLock.run(async () => {
+                const result = await corefCandidateIndex.findCandidatesByIds(iris, 5);
+                return result;
               });
+              return result;
             }
             : async (iris: readonly string[]) => {
-              return await corefCandidateIndex.findCandidatesByIds(iris, 5);
+              const result = await corefCandidateIndex.findCandidatesByIds(iris, 5);
+              return result;
             };
           let corefResult: CorefStage.RunResultType = { 'ambiguousCount': 0, 'sameAsCount': 0 };
           let corefGraphPublisher: AppendOnlyGraphPublisher | null = null;
@@ -5311,38 +5188,38 @@ class IngestAndPost {
 
     if (finalized === undefined) {
       schedulePostFinalizeTail({
-        container,
+        'container': container,
         'corefResult': { 'ambiguousCount': 0, 'sameAsCount': 0 },
-        ctx,
+        'ctx': ctx,
         'deferredPocketIds': deferredPocketIds,
         'deferredReattributionPreparedPromise': deferredReattributionPreparedPromise,
         'deferredReattributionPromise': deferredReattributionPromise,
         'embedResult': { 'keywordDocs': [], 'vectorCount': 0 },
-        generation,
+        'generation': generation,
         'reifyResult': { 'entityCount': 0, 'quadCount': 0, 'rejectCount': 0, 'rejects': [] },
-        uploadId
+        'uploadId': uploadId
       });
       return;
     }
 
     const {
-      reifyResult,
+      corefResult,
       embedResult,
-      corefResult
+      reifyResult
     } = finalized;
     ctx.postMessage({ 'type': 'pipeline:ready', 'vectorCount': embedResult.vectorCount } satisfies Protocol.PipelineReadyMsgType);
     setStage('persist');
     schedulePostFinalizeTail({
-      container,
-      corefResult,
-      ctx,
+      'container': container,
+      'corefResult': corefResult,
+      'ctx': ctx,
       'deferredPocketIds': deferredPocketIds,
       'deferredReattributionPreparedPromise': deferredReattributionPreparedPromise,
       'deferredReattributionPromise': deferredReattributionPromise,
-      embedResult,
-      generation,
-      reifyResult,
-      uploadId
+      'embedResult': embedResult,
+      'generation': generation,
+      'reifyResult': reifyResult,
+      'uploadId': uploadId
     });
   }
 }
@@ -5387,7 +5264,8 @@ class Clear {
     if (container !== null) {
       const containerForDispose: ServiceContainer = container;
       await containerLifecycleLock.run(() => {
-        return containerForDispose.disposeAll();
+        const result = containerForDispose.disposeAll();
+        return result;
       });
     }
 
@@ -5425,7 +5303,8 @@ class Upload {
     if (!loadWasPrepared) {
       ctx.postMessage({ 'phase': 'load', 'status': 'start', 'type': 'prepare:phase' } satisfies Protocol.PreparePhaseMsgType);
     }
-    await containerLifecycleLock.run(() => { return container.prepareLoad(); });
+    await containerLifecycleLock.run(() => { const result = container.prepareLoad();
+      return result; });
     if (!isCurrentGeneration(generation)) {
       return;
     }
@@ -5518,17 +5397,17 @@ class Upload {
       'telemetry': llmTelemetry
     });
 
-    enqueueIngest(() => IngestAndPost.run({
+    enqueueIngest(() => { const result = IngestAndPost.run({
       'checkpointStore': checkpointStore,
       'ctx': ctx,
+      'generation': generation,
       'llmClient': llmClient,
       'llmTelemetry': llmTelemetry,
       'services': services,
       'source': source,
       'stageConfig': stageConfig,
-      'generation': generation,
       'uploadId': msg.uploadId
-    }), msg.uploadId);
+    }); return result; }, msg.uploadId);
   }
 }
 class ConfirmSource {
@@ -5565,18 +5444,18 @@ class ConfirmSource {
       return;
     }
 
-    enqueueIngest(() => IngestAndPost.run({
+    enqueueIngest(() => { const result = IngestAndPost.run({
       'checkpointStore': checkpointStore,
       'ctx': ctx,
       'forcedModel': msg.model,
+      'generation': generation,
       'llmClient': llmClient,
       'llmTelemetry': llmTelemetry,
       'services': services,
       'source': pending.source,
       'stageConfig': stageConfig,
-      'generation': generation,
       'uploadId': msg.uploadId
-    }), msg.uploadId);
+    }); return result; }, msg.uploadId);
   }
 }
 
@@ -5630,18 +5509,18 @@ class ConfirmMapping {
       'vecStore': services.vecStore
     };
 
-    enqueueIngest(() => IngestAndPost.run({
+    enqueueIngest(() => { const result = IngestAndPost.run({
       'checkpointStore': checkpointStore,
       'ctx': ctx,
       'forcedModel': InducedAdapter.ADAPTER_ID,
+      'generation': generation,
       'llmClient': llmClient,
       'llmTelemetry': llmTelemetry,
       'services': inducedServices,
       'source': pending.source,
       'stageConfig': stageConfig,
-      'generation': generation,
       'uploadId': msg.uploadId
-    }), msg.uploadId);
+    }); return result; }, msg.uploadId);
   }
 }
 
@@ -5777,7 +5656,8 @@ class GraphRecordFetch {
     for (let i = 0; i < candidateIris.length; i += VIEWPORT_RECORD_DECODE_BATCH_SIZE) {
       const batch = candidateIris.slice(i, i + VIEWPORT_RECORD_DECODE_BATCH_SIZE);
       const decodedBatch = await Promise.all(
-        batch.map((iri) => { return GraphRecordFetch.#decodeRecord(iri, dataGraphNode, graphStore); })
+        batch.map((iri) => { const result = GraphRecordFetch.#decodeRecord(iri, dataGraphNode, graphStore);
+          return result; })
       );
       for (const entry of decodedBatch) {
         if (entry.length > 0) {
@@ -5853,7 +5733,8 @@ class Query {
   }>>();
 
   static #cacheFingerprint(): string {
-    return buildProjectionFingerprint(activeConfig, activePocketRuntimeState.metricsVersion, activeSampleRuntimeState.version);
+    const result = buildProjectionFingerprint(activeConfig, activePocketRuntimeState.metricsVersion, activeSampleRuntimeState.version);
+    return result;
   }
 
   static scopedPocketIdsForScope(scope: Protocol.DrilldownScopeType): ReadonlySet<string> | null {
@@ -5935,21 +5816,23 @@ class Query {
   }
 
   static #cacheFingerprintForScopedFreshness(freshness: ScopedQueryFreshnessType): string {
-    return JSON.stringify({
+    const result = JSON.stringify({
       'configVersion': freshness.configVersion,
       'pocketVersions': [...freshness.pocketVersionSnapshot.entries()].sort(([left], [right]) => {
-        return left.localeCompare(right);
+        const result = left.localeCompare(right);
+        return result;
       })
     });
+    return result;
   }
 
   static #cacheKeyFromFingerprint(msg: Protocol.QueryMsgType, fingerprint: string): string {
     const base = {
       'drilldownConfig': msg.queryVariant === 'drilldown' ? msg.drilldownConfig : null,
+      'fingerprint': fingerprint,
       'pocketId': msg.queryVariant === 'evidence' ? msg.pocketId : null,
       'queryVariant': msg.queryVariant,
-      'scope': msg.queryVariant === 'drilldown' ? msg.scope : null,
-      'fingerprint': fingerprint
+      'scope': msg.queryVariant === 'drilldown' ? msg.scope : null
     };
     return JSON.stringify(base);
   }
@@ -6191,12 +6074,12 @@ class Query {
         }
       }
 
-      const netRevenue = nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue);
-      const spend = nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
-      const platformReportedConversions = nonNegative(bucket.counters.reportedConversions);
-      const postbacks = nonNegative(bucket.counters.postbackCount);
+      const netRevenue = NumberBounds.nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue);
+      const spend = NumberBounds.nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
+      const platformReportedConversions = NumberBounds.nonNegative(bucket.counters.reportedConversions);
+      const postbacks = NumberBounds.nonNegative(bucket.counters.postbackCount);
       const truthGap = Math.max(0, platformReportedConversions - postbacks);
-      const truthGapRate = platformReportedConversions > 0 ? clamp01(truthGap / platformReportedConversions) : 0;
+      const truthGapRate = platformReportedConversions > 0 ? NumberBounds.clamp01(truthGap / platformReportedConversions) : 0;
       const truthDelta: Protocol.EvidenceTruthDeltaType = {
         'approvedPostbacks': bucket.counters.approvedCount,
         'clicks': bucket.counters.clickCount,
@@ -6206,7 +6089,7 @@ class Query {
         'leads': bucket.counters.leadCount,
         'margin': bucket.metrics.margin,
         'netRevenue': netRevenue,
-        'payout': nonNegative(bucket.counters.payout),
+        'payout': NumberBounds.nonNegative(bucket.counters.payout),
         'platformReportedConversions': platformReportedConversions,
         'postbacks': postbacks,
         'rejectedPostbacks': bucket.counters.rejectedCount,
@@ -6322,7 +6205,8 @@ class Query {
         .map(([pocketId, bucket]) => { return { 'bucket': bucket, 'pocketId': pocketId }; });
     }
     return Object.entries(metrics)
-      .filter(([, bucket]) => { return Query.bucketMatchesFilterScope(bucket, scope); })
+      .filter(([, bucket]) => { const result = Query.bucketMatchesFilterScope(bucket, scope);
+        return result; })
       .map(([pocketId, bucket]) => { return { 'bucket': bucket, 'pocketId': pocketId }; });
   }
 
@@ -6432,7 +6316,8 @@ class Query {
         return DrilldownDiscoverySerializer.serialize(analysisEngine.analyze(records, msg.drilldownConfig));
       })(),
       (async () => {
-        return new DrillDown().group(records, msg.drilldownConfig);
+        const result = new DrillDown().group(records, msg.drilldownConfig);
+        return result;
       })()
     ]);
 
@@ -6558,20 +6443,6 @@ class Query {
     };
   }
 
-  static recordBucketKey(record: DataRecordType): string | null {
-    const rawCountry = record['country'];
-    const rawDaypart = record['localHour'];
-    const rawDevice = record['device'];
-    const rawGeohash = record['geohash'];
-    const rawPage = record['page'];
-    const country = typeof rawCountry === 'string' && rawCountry.length > 0 ? rawCountry : 'ZZ';
-    const daypart = typeof rawDaypart === 'number' && Number.isFinite(rawDaypart) ? rawDaypart : 0;
-    const device = typeof rawDevice === 'string' && rawDevice.length > 0 ? rawDevice : null;
-    const geohash = typeof rawGeohash === 'string' && rawGeohash.length > 0 ? rawGeohash : '000';
-    const page = typeof rawPage === 'string' && rawPage.length > 0 ? rawPage : null;
-    return Query.recordBucketKeyFromParts(country, daypart, device, geohash, page);
-  }
-
   static recordBucketKeyFromDimensionKey(dimensionKey: GeoSegmentMetrics.DimensionKeyType): string {
     const result = Query.recordBucketKeyFromParts(
       dimensionKey.country,
@@ -6628,7 +6499,8 @@ class QueryErrorGuard {
 
 /** The pocket a record IRI was sampled into (`GeoSegmentMetrics.Type.sampleIris`), with its resolved map coordinate — undefined when the record isn't in any bucket's bounded sample or its geo is unresolvable. */
 function pocketForRecordIri(recordIri: string): { 'lat': number; 'lng': number; 'pocketId': string } | undefined {
-  return activeSampleRuntimeState.recordIriIndex.get(recordIri);
+  const result = activeSampleRuntimeState.recordIriIndex.get(recordIri);
+  return result;
 }
 
 function pocketForSemanticHitId(id: string): { 'lat': number; 'lng': number; 'pocketId': string } | undefined {
@@ -6815,34 +6687,6 @@ class ComposeSparqlQuery {
   }
 }
 
-class InsightList {
-  static handle(msg: Protocol.InsightListMsgType, ctx: WorkerContextType): void {
-    const presets = Insights.list();
-    const summaries: Protocol.PresetSummaryType[] = presets.map((p) => {
-      return {
-        'description': p.description,
-        'id': p.id,
-        'label': p.label,
-        'params': p.params.map((param) => {
-          const paramEntry: { 'default'?: number | string; 'label': string; 'name': string } = {
-            'label': param.label,
-            'name': param.name
-          };
-          if (param.default !== undefined) {
-            paramEntry.default = param.default;
-          }
-          return paramEntry;
-        })
-      };
-    });
-    ctx.postMessage({
-      'presets': summaries,
-      'queryId': msg.queryId,
-      'type': 'insight:catalog'
-    } satisfies Protocol.InsightCatalogMsgType);
-  }
-}
-
 class SetCap {
   static async handle(msg: Protocol.SetCapMsgType, ctx: WorkerContextType): Promise<void> {
     const generation = ingestGeneration;
@@ -7019,7 +6863,8 @@ class Recalc {
           });
           updatedBuckets.push([pocketId, bucket]);
         }
-        const recalculatedPocketIds = new Set(updatedBuckets.map(([pocketId]) => { return pocketId; }));
+        const recalculatedPocketIds = new Set(updatedBuckets.map(([pocketId]) => { const result = pocketId;
+          return result; }));
         const pocketProjectionUpdates = buildPocketProjectionUpdates(
           prepared.metricsSnapshot,
           recalculatedPocketIds
@@ -7064,7 +6909,8 @@ class Recalc {
     }
 
     if (updated.length > 0) {
-      const updatedPocketIds = updated.map((pocket) => { return pocket.pocketId; });
+      const updatedPocketIds = updated.map((pocket) => { const result = pocket.pocketId;
+        return result; });
       postAggregateDelta(ctx, updatedPocketIds);
       await refreshPocketSemanticDocuments(ActiveServices.get(), updatedPocketIds, 'recalc');
     }
@@ -7093,12 +6939,6 @@ class SetConfig {
   static async handle(msg: Protocol.SetConfigMsgType, ctx: WorkerContextType): Promise<void> {
     const generation = ingestGeneration;
     await Recalc.fromConfig(msg.config, ctx, generation);
-  }
-}
-
-class SetLlmConfig {
-  static handle(msg: Protocol.SetLlmConfigMsgType): void {
-    activeLlmConfig = msg.config;
   }
 }
 
@@ -7312,7 +7152,7 @@ class WindowedPocketsQueryHandler {
       msg.context,
       async () => {
         const decoded = await recordsForPocketIds(graphStore, msg.pocketIds);
-        const rows: Array<{ 'lat': number; 'lng': number; 'tsMs': number }> = [];
+        const rows: { 'lat': number; 'lng': number; 'tsMs': number }[] = [];
         for (const { record } of decoded) {
           const lat = typeof record['latitude'] === 'number' ? record['latitude'] : null;
           const lng = typeof record['longitude'] === 'number' ? record['longitude'] : null;
@@ -7339,8 +7179,8 @@ class GeohashLodQueryHandler {
     const guard = captureProjectionReplayGuard();
     if (msg.pocketIds.length === 0) {
       ctx.postMessage({
-        'context': msg.context,
         'cells': [],
+        'context': msg.context,
         'queryId': msg.queryId,
         'type': 'pockets:geohash-lod:result'
       } satisfies Protocol.GeohashLodResultMsgType);
@@ -7400,16 +7240,6 @@ class RepostStaleProjections {
   }
 }
 
-class Remap {
-  static handle(_msg: Protocol.RemapMsgType, _ctx: WorkerContextType): void {
-    // Full re-ingest requires retaining the original File reference.
-    // When a remap arrives, the worker acknowledges but cannot re-run the
-    // pipeline without the original binary source. The UI should re-upload
-    // with the corrected mapping applied at the schema-mapping panel.
-    // No-op: the UI-level remap flow handles this via re-upload.
-  }
-}
-
 class MyrmIntentQuery {
   static async handle(msg: Protocol.MyrmIntentQueryMsgType, ctx: WorkerContextType): Promise<void> {
     const context = {
@@ -7433,7 +7263,7 @@ class MyrmIntentQuery {
             'vectors': MyrmSkillIndex.documents.map((doc, index) => {
               return {
                 'capabilityName': doc.capabilityName,
-                'vector': vectors[index] ?? []
+                'vector': [...(vectors[index] ?? [])]
               };
             })
           };
@@ -7594,7 +7424,8 @@ async function postAutoInsights(ctx: WorkerContextType): Promise<void> {
     if (!isGraphReplayGuardCurrent(guard)) {
       return;
     }
-    if (!results.some((item) => { return item.result.ready; })) {
+    if (!results.some((item) => { const result = item.result.ready;
+      return result; })) {
       return;
     }
     autoInsightReplayCache = { 'graphVersion': graphVersion };
@@ -7801,14 +7632,15 @@ class ViewportRecordsHandler {
   }
 
   static #scopeKey(scope: Protocol.DrilldownScopeType): string {
-    return JSON.stringify(scope);
+    const result = JSON.stringify(scope);
+    return result;
   }
 
   static #requestKey(
     msg: Protocol.ViewportRecordsQueryMsgType,
     scopeKey: string
   ): string {
-    return [
+    const result = [
       msg.context.datasetGeneration,
       msg.context.dateWindowKey,
       msg.context.filterKey,
@@ -7819,18 +7651,20 @@ class ViewportRecordsHandler {
       activeSampleRuntimeState.version,
       scopeKey
     ].join('|');
+    return result;
   }
 
   static #computePayload(
     msg: Protocol.ViewportRecordsQueryMsgType,
     scopedPocketIds: ReadonlySet<string>
   ): ViewportRecordsPayloadType {
-    return currentMapQueryIndex().viewportRecords({
+    const result = currentMapQueryIndex().viewportRecords({
       'dateField': viewportRecordDateField(msg.dateWindow?.property),
       'dateWindow': msg.dateWindow,
       'pocketIds': [...scopedPocketIds],
       'viewport': msg.viewport
     });
+    return result;
   }
 
   static async handle(msg: Protocol.ViewportRecordsQueryMsgType, ctx: WorkerContextType): Promise<void> {
@@ -7883,7 +7717,8 @@ class ViewportRecordsHandler {
       let inFlight = ViewportRecordsHandler.#inFlight.get(requestKey);
       if (inFlight === undefined) {
         inFlight = Promise.resolve()
-          .then(() => { return ViewportRecordsHandler.#computePayload(msg, scopedFreshness.scopedPocketIds); })
+          .then(() => { const result = ViewportRecordsHandler.#computePayload(msg, scopedFreshness.scopedPocketIds);
+            return result; })
           .then((payload) => {
             ViewportRecordsHandler.#cache.set(requestKey, {
               'expiresAtMs': now + VIEWPORT_RECORD_REQUEST_TTL_MS,
@@ -8112,6 +7947,77 @@ class Hydrate {
   }
 }
 
+// ── FSM runtime (incremental migration — see WorkerStateType.ts) ─────────────
+// Message types migrated so far dispatch through here instead of a handler
+// call in the if-chain below; the bridge dependencies delegate to this same
+// module's still-real myrmGraph/activeLlmConfig/SetCap.handle rather than
+// forking a second copy of that shared, not-fully-migrated state.
+
+const workerRuntime = new WorkerRuntime({
+  'logger': logger,
+  'myrmGraph': myrmGraph,
+  'runArcAssociationsQuery': (message) => { ArcAssociationsHandler.handle(message, workerContext); },
+  'runClear': (message) => { const result = Clear.handle(message, workerContext); return result; },
+  'runComposeSparqlQuery': (message) => { const result = ComposeSparqlQuery.handle(message, workerContext); return result; },
+  'runConfirmMapping': (message) => { const result = ConfirmMapping.handle(message, workerContext); return result; },
+  'runConfirmSource': (message) => { const result = ConfirmSource.handle(message, workerContext); return result; },
+  'runExperimentQuery': (message) => { const result = QueryErrorGuard.run(workerContext, message.queryId, 'experiment', () => { ExperimentQuery.handle(message, workerContext); }); return result; },
+  'runExplainBadDataQuery': (message) => { const result = ExplainBadDataQueryHandler.handle(message, workerContext); return result; },
+  'runGeohashLodQuery': (message) => { GeohashLodQueryHandler.handle(message, workerContext); },
+  'runGraphQuery': (message) => { const result = GraphQueryHandler.handle(message, workerContext); return result; },
+  'runInsightQuery': (message) => { const result = QueryErrorGuard.run(workerContext, message.queryId, 'insight', () => { const inner = InsightQuery.handle(message, workerContext); return inner; }); return result; },
+  'runLineageQuery': (message) => { const result = LineageQueryHandler.handle(message, workerContext); return result; },
+  'runMyrmIntentQuery': (message) => { const result = MyrmIntentQuery.handle(message, workerContext); return result; },
+  'runQuery': (message) => {
+    const projection = message.queryVariant === 'drilldown' ? 'drilldown' : 'evidence';
+    if (message.queryVariant === 'drilldown') {
+      lastDrilldownQuery = message;
+    }
+    const result = QueryErrorGuard.run(workerContext, message.queryId, projection, () => { const inner = Query.handle(message, workerContext); return inner; });
+    return result;
+  },
+  'runQueryGraphQuery': (message) => { const result = QueryGraphQuery.handle(message, workerContext); return result; },
+  'runRejectMapping': (message) => { const result = RejectMapping.handle(message, workerContext); return result; },
+  'runRetune': (message) => { const result = Retune.handle(message, workerContext); return result; },
+  'runSemanticQuery': (message) => { const result = QueryErrorGuard.run(workerContext, message.queryId, 'ask', () => { const inner = SemanticQuery.handle(message, workerContext); return inner; }); return result; },
+  'runSetCap': (message) => { const result = SetCap.handle(message, workerContext); return result; },
+  'runSetConfig': (message) => { const result = SetConfig.handle(message, workerContext); return result; },
+  'runTimelineQuery': (message) => {
+    lastTimelineQuery = message;
+    const result = QueryErrorGuard.run(workerContext, message.queryId, 'timeline', () => { const inner = TimelineQueryHandler.handle(message, workerContext); return inner; });
+    return result;
+  },
+  'runTripsQuery': (message) => { const result = TripsQuery.handle(message, workerContext); return result; },
+  'runUpload': (message) => {
+    // F-D-1: IngestAndPost.run already reports its own failures as a visible
+    // ingest:error; this catches anything that can still throw before that
+    // point (e.g. sample-detect, induction pass) so the dispatch is never a
+    // silently unhandled rejection either way — the exact behavior the old
+    // if-branch's own .catch() provided.
+    const result = Upload.handle(message, workerContext).catch((err: unknown) => {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(Log.entry({
+        'component': 'worker',
+        'context': { 'error': error.message, 'uploadId': message.uploadId },
+        'message': `upload handling failed for uploadId=${message.uploadId}: ${error.message}`,
+        'operation': 'ingest-error'
+      }));
+      workerContext.postMessage({
+        'message': error.message,
+        'stage': 'load',
+        'type': 'ingest:error',
+        'uploadId': message.uploadId
+      } satisfies Protocol.IngestErrorMsgType);
+    });
+    return result;
+  },
+  'runViewportRecordsQuery': (message) => { const result = ViewportRecordsHandler.handle(message, workerContext); return result; },
+  'runWindowedPocketsQuery': (message) => { const result = QueryErrorGuard.run(workerContext, message.queryId, 'timeline', () => { const inner = WindowedPocketsQueryHandler.handle(message, workerContext); return inner; }); return result; },
+  'setActiveLlmConfig': (config) => { activeLlmConfig = config; },
+  'workerContext': workerContext
+});
+workerRuntime.start();
+
 // ── Message dispatcher ───────────────────────────────────────────────────────
 
 workerContext.addEventListener('message', (event: MessageEvent) => {
@@ -8124,150 +8030,7 @@ workerContext.addEventListener('message', (event: MessageEvent) => {
     'operation': 'dispatch'
   }));
 
-  if (msg.type === 'upload') {
-    // F-D-1: IngestAndPost.run already reports its own failures as a visible
-    // ingest:error; this catches anything that can still throw before that
-    // point (e.g. sample-detect, induction pass) so the dispatch is never a
-    // silently unhandled rejection either way.
-    Upload.handle(msg, workerContext).catch((err: unknown) => {
-      const error = err instanceof Error ? err : new Error(String(err));
-      logger.error(Log.entry({
-        'component': 'worker',
-        'context': { 'error': error.message, 'uploadId': msg.uploadId },
-        'message': `upload handling failed for uploadId=${msg.uploadId}: ${error.message}`,
-        'operation': 'ingest-error'
-      }));
-      workerContext.postMessage({
-        'message': error.message,
-        'stage': 'load',
-        'type': 'ingest:error',
-        'uploadId': msg.uploadId
-      } satisfies Protocol.IngestErrorMsgType);
-    });
-    return;
-  }
-  if (msg.type === 'confirm-source') {
-    void ConfirmSource.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'confirm-mapping') {
-    void ConfirmMapping.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'reject-mapping') {
-    void RejectMapping.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'query') {
-    const projection = msg.queryVariant === 'drilldown' ? 'drilldown' : 'evidence';
-    if (msg.queryVariant === 'drilldown') {
-      lastDrilldownQuery = msg;
-    }
-    void QueryErrorGuard.run(workerContext, msg.queryId, projection, () => { const result = Query.handle(msg, workerContext); return result; });
-    return;
-  }
-  if (msg.type === 'semantic:query') {
-    void QueryErrorGuard.run(workerContext, msg.queryId, 'ask', () => { const result = SemanticQuery.handle(msg, workerContext); return result; });
-    return;
-  }
-  if (msg.type === 'myrm:intent:query') {
-    void MyrmIntentQuery.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'insight:query') {
-    void QueryErrorGuard.run(workerContext, msg.queryId, 'insight', () => { const result = InsightQuery.handle(msg, workerContext); return result; });
-    return;
-  }
-  if (msg.type === 'query-graph:query') {
-    void QueryGraphQuery.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'compose-sparql:query') {
-    void ComposeSparqlQuery.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'insight:list') {
-    InsightList.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'clear') {
-    void Clear.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'set-cap') {
-    void SetCap.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'retune') {
-    Retune.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'set-config') {
-    SetConfig.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'remap') {
-    Remap.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'set-llm-config') {
-    SetLlmConfig.handle(msg);
-    return;
-  }
-  if (msg.type === 'trips:query') {
-    void TripsQuery.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'timeline:query') {
-    lastTimelineQuery = msg;
-    void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = TimelineQueryHandler.handle(msg, workerContext); return result; });
-    return;
-  }
-  if (msg.type === 'pockets:windowed') {
-    void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = WindowedPocketsQueryHandler.handle(msg, workerContext); return result; });
-    return;
-  }
-  if (msg.type === 'pockets:geohash-lod') {
-    void QueryErrorGuard.run(workerContext, msg.queryId, 'timeline', () => { const result = GeohashLodQueryHandler.handle(msg, workerContext); return result; });
-    return;
-  }
-  if (msg.type === 'experiment:query') {
-    void QueryErrorGuard.run(workerContext, msg.queryId, 'experiment', () => { ExperimentQuery.handle(msg, workerContext); });
-    return;
-  }
-  if (msg.type === 'lineage:query') {
-    void LineageQueryHandler.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'graph:query') {
-    void GraphQueryHandler.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'explain-bad-data:query') {
-    void ExplainBadDataQueryHandler.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'records:viewport') {
-    void ViewportRecordsHandler.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'arcs:associations') {
-    ArcAssociationsHandler.handle(msg, workerContext);
-    return;
-  }
-  if (msg.type === 'myrm:save-turn') {
-    myrmGraph.saveTurn(msg.turn);
-    return;
-  }
-  if (msg.type === 'myrm:load-context') {
-    const turns = myrmGraph.loadContext();
-    workerContext.postMessage({ 'turns': turns, 'type': 'myrm:context' } satisfies Protocol.MyrmContextMsgType);
-    return;
-  }
-  if (msg.type === 'myrm:clear-context') {
-    myrmGraph.clear();
-    return;
-  }
+  void workerRuntime.dispatch(msg);
 });
 
 void Hydrate.boot(workerContext);

@@ -11,31 +11,12 @@
 
 import type React from 'react';
 
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from 'recharts';
-
 import type { Protocol } from '../worker/protocol.js';
 
 import { Humanize } from '../vocab/Humanize.js';
 import { ChartClickPayload } from './ChartClickPayload.js';
+import { HorizontalBarChart } from './HorizontalBarChart.js';
 import { InsightChartData } from './InsightChartData.js';
-
-const TOOLTIP_STYLE: React.CSSProperties = {
-  'backgroundColor': 'var(--popover)',
-  'border': '1px solid var(--border)',
-  'borderRadius': 6,
-  'color': 'var(--popover-foreground)',
-  'fontSize': 11
-};
-
-const TICK_STYLE = { 'fill': 'var(--foreground-muted)', 'fontSize': 10 };
 
 const SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
 
@@ -67,32 +48,17 @@ export function InsightChart({ columns, onLabelSelect, rows, title }: PropsType)
         </p>
       )}
       <div className='h-56 w-full'>
-        <ResponsiveContainer height="100%" width="100%">
-          <BarChart
-            data={series.data}
-            layout="vertical"
-            margin={{ 'bottom': 0, 'left': 0, 'right': 8, 'top': 4 }}
-            onClick={(state) => {
-              const label = ChartClickPayload.string(state, 'label');
-              if (onLabelSelect !== undefined && label !== null) { onLabelSelect(series.labelKey, label); }
-            }}
-          >
-            <CartesianGrid horizontal={false} stroke="var(--border-subtle)" strokeDasharray="3 3" />
-            <XAxis axisLine={false} tick={TICK_STYLE} tickLine={false} type="number" />
-            <YAxis
-              axisLine={false}
-              dataKey="label"
-              tick={TICK_STYLE}
-              tickLine={false}
-              type="category"
-              width={96}
-            />
-            <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ 'fill': 'var(--surface-raised)' }} />
-            {series.seriesKeys.map((key, i) => { return (
-              <Bar dataKey={key} fill={SERIES_COLORS[i % SERIES_COLORS.length]} key={key} name={Humanize.label(key)} radius={[0, 2, 2, 0]} />
-            ); })}
-          </BarChart>
-        </ResponsiveContainer>
+        <HorizontalBarChart
+          bars={series.seriesKeys.map((key, i) => { return (
+            { 'dataKey': key, 'fill': SERIES_COLORS[i % SERIES_COLORS.length] ?? 'var(--chart-1)', 'name': Humanize.label(key) }
+          ); })}
+          data={series.data}
+          onClick={(state) => {
+            const label = ChartClickPayload.string(state, 'label');
+            if (onLabelSelect !== undefined && label !== null) { onLabelSelect(series.labelKey, label); }
+          }}
+          width={96}
+        />
       </div>
     </div>
   );

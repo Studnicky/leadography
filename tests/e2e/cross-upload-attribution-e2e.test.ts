@@ -26,7 +26,6 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTransport.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
@@ -37,6 +36,7 @@ import { runIngest } from '../../src/orchestration/runIngest.js';
 import { BucketScore } from '../../src/scoring/BucketScore.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { SpendAttribution } from '../../src/scoring/SpendAttribution.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 import {
   buildInProcessTransport,
   sendClear
@@ -60,26 +60,13 @@ before(async () => {
   });
 });
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-function sourcesFromBundle(prefix: string): SourcePayload.Type[] {
-  return bundle.map((exp) => ({
-    'fileId': `${prefix}-${exp.platform}`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
-}
 
 /** Tier histogram from a single runIngest() call's merged metrics. */
 async function singleCallHistogram(): Promise<Record<string, number>> {
   const { metrics } = await runIngest({
     'graph': false,
     'services': Services.build(),
-    'sources': sourcesFromBundle('single')
+    'sources': sourcesFromBundle(bundle, (exp) => `single-${exp.platform}`)
   });
   const cfg = {
     'signals': ConfigEntity.CONFIG_DEFAULTS.signals,

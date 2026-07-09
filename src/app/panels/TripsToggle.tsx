@@ -8,7 +8,7 @@ import { useDispatch } from '../react/useDispatch.js';
  */
 import { Button } from '../ui/button.js';
 
-export function TripsToggle({ disabled: locked = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+export function TripsToggle({ 'disabled': locked = false }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const { trips, tripsPending, tripsVisible } = useAppSelector(
     (s) => {return { 'trips': s.trips, 'tripsPending': s.tripsPending, 'tripsVisible': s.tripsVisible };},
     shallowEqual

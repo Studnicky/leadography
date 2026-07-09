@@ -8,6 +8,7 @@ import type {
 
 import { clamp01 } from '../../math/Clamp01.ts';
 import { colorRecordFactory } from '../../math/ColorRecordFactory.ts';
+import { makeColorSpaceGuard } from './makeColorSpaceGuard.ts';
 
 type HslInput = Readonly<{
   'a'?: number;
@@ -16,15 +17,7 @@ type HslInput = Readonly<{
   's': number;
 }>;
 
-function isHslInput(v: unknown): v is HslInput {
-  if (typeof v !== 'object' || v === null) {return false;}
-  const o = v as Record<string, unknown>;
-  return typeof o['h'] === 'number'
-    && typeof o['s'] === 'number'
-    && typeof o['l'] === 'number'
-    && typeof o['r'] !== 'number'
-    && typeof o['c'] !== 'number';
-}
+const isHslInput = makeColorSpaceGuard<HslInput>(['h', 's', 'l'], ['r', 'c']);
 
 /**
  * Attempts to parse a single color record, returning `null` on failure.

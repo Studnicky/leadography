@@ -32,6 +32,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { AffiliatePostback } from '../internal/AffiliatePostback.js';
 import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
@@ -40,26 +41,13 @@ import { Rng } from '../internal/Rng.js';
 // Unique per-platform seed offset
 const SEED_OFFSET = 0x54_55_4e_45; // "TUNE"
 
-const HIGH_VALUE_MULT = 1.6;
-
 const AFFILIATE_IDS = [1001, 1042, 1078, 1113, 1200] as const;
 
-// Converts postback truth to TUNE's lowercase conversion_status vocabulary.
-class Status {
-  static map(truth: Scenario.PostbackStatusType): string {
-    if (truth === 'approved') {
-      return 'approved';
-    }
-    if (truth === 'rejected' || truth === 'disqualified') {
-      return 'rejected';
-    }
-    return 'pending';
-  }
-}
-
-const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
-  return localHour >= 18 && localHour <= 22;
+// TUNE's lowercase conversion_status vocabulary.
+const STATUS_VOCABULARY: AffiliatePostback.VocabularyType = {
+  'approved': 'approved',
+  'pending': 'pending',
+  'rejected': 'rejected'
 };
 
 const emitRows = async function* (input: {
@@ -92,36 +80,31 @@ const emitRows = async function* (input: {
     }
 
     const truth = scenario.postbackTruthFor(click.clickId);
-    const status = Status.map(truth);
+    const status = AffiliatePostback.mapStatus({ 'truth': truth, 'vocabulary': STATUS_VOCABULARY });
 
     const campaign = campaignMap.get(click.campaignId);
     const offerId = campaign?.offerId ?? 'offer_01_auto';
 
     const phoenixEvening = click.geoIdx === 0
-      && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
+      && Dates.isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
-    const payoutBase = rng.float({ 'max': options.payoutMax, 'min': options.payoutMin });
-    const revenueBase = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
-
-    let rawPayout: number;
-    let rawRevenue: number;
-    if (status !== 'approved') {
-      rawPayout = 0.0;
-      rawRevenue = 0.0;
-    } else {
-      rawPayout = phoenixEvening ? payoutBase * HIGH_VALUE_MULT : payoutBase;
-      const schemaRevenue = phoenixEvening ? revenueBase * HIGH_VALUE_MULT : revenueBase;
-      rawRevenue = Math.max(schemaRevenue, rawPayout);
-    }
+    const { 'payout': rawPayout, 'revenue': rawRevenue } = AffiliatePostback.computePayout({
+      'isApproved': status === STATUS_VOCABULARY.approved,
+      'payoutMax': options.payoutMax,
+      'payoutMin': options.payoutMin,
+      'phoenixEvening': phoenixEvening,
+      'revenueMax': options.revenueMax,
+      'revenueMin': options.revenueMin,
+      'rng': rng
+    });
 
     // Approval timestamp — emitted only for approved conversions.
     // Delay is 1–48 h after the click/conversion time so latency is non-trivial.
-    const approvalDelayMs = truth === 'approved'
-      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
-      : 0;
-    const rawApprovedAt = truth === 'approved'
-      ? Dates.format({ 'epochMs': click.epochMs + approvalDelayMs, 'offsetMinutes': 0, 'rng': rng, 'style': 'iso_datetime_z' })
-      : null;
+    const rawApprovedAt = AffiliatePostback.computeApprovalTimestamp({
+      'baseEpochMs': click.epochMs,
+      'rng': rng,
+      'truth': truth
+    });
 
     // Geo + device + IP — resolved from scenario's campaign-anchored geoIdx.
     const scenGeo = scenario.geos[click.geoIdx];

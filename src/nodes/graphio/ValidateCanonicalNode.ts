@@ -11,11 +11,12 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { GraphioRowState } from './GraphioRowState.js';
 
 import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'rejected' | 'valid';
 
@@ -34,17 +35,6 @@ export class ValidateCanonicalNode extends MonadicNode<GraphioRowState, Output> 
       'rejected': { 'type': 'object' },
       'valid': { 'type': 'object' }
     };
-  }
-
-  static #route(validItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, GraphioRowState> {
-    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
-    if (validItems.length > 0) {
-      entries.push(['valid', DagonizerBatch.from(validItems)]);
-    }
-    if (rejectedItems.length > 0) {
-      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -91,6 +81,9 @@ export class ValidateCanonicalNode extends MonadicNode<GraphioRowState, Output> 
       rejectedItems.push(item);
     }
 
-    return ValidateCanonicalNode.#route(validItems, rejectedItems);
+    return routeTwoWayBatch([
+      ['valid', validItems],
+      ['rejected', rejectedItems]
+    ]);
   }
 }

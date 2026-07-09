@@ -10,6 +10,7 @@ import type {
   DiscoverValuesOptionsType,
   GroupValueUnionType,
   RangeGroupValueType,
+  RangeIndicesType,
   SemverGroupValueType,
   SequentialGroupValueType
 } from '../../types/index.js';
@@ -51,6 +52,23 @@ type SequentialPatternResultType = {
 
 type ValueDiscoveryFn = (values: unknown[], opts: DiscoverValuesOptionsType) => GroupValueUnionType[];
 
+/**
+ * Buckets a sorted source of the given length into `count` quantile ranges via
+ * `Utils.calculateRangeIndices`, maps each index range to a group value, then merges
+ * any adjacent/overlapping results through the handler's `mergeIfOverlapping`.
+ */
+function generateQuantileRanges<T extends GroupValueUnionType>(
+  itemCount: number,
+  count: number,
+  handler: MatcherHandlerInterface<T>,
+  mapRange: (range: RangeIndicesType) => T
+): T[] {
+  const indices = Utils.calculateRangeIndices(itemCount, count);
+  const ranges: T[] = indices.map(mapRange);
+
+  return mergeOverlappingValues(ranges, handler);
+}
+
 class AlphabeticValues {
   static generate(
     values: unknown[],
@@ -81,16 +99,13 @@ class AlphabeticValues {
     const handler = matcherHandlersByType[MatcherType.ALPHABETIC] as MatcherHandlerInterface<AlphabeticGroupValueType>;
 
     if (strategy === GroupingStrategy.QUANTILE) {
-      const indices = Utils.calculateRangeIndices(itemCount, count);
-      const ranges: AlphabeticGroupValueType[] = indices.map((range) => {
+      return generateQuantileRanges(itemCount, count, handler, (range) => {
         return {
           'end': (sortedStrings[range.end]!).slice(0, depth),
           'start': (sortedStrings[range.start]!).slice(0, depth),
           'type': 'alphabetic'
         };
       });
-
-      return mergeOverlappingValues(ranges, handler);
     }
 
     const prefixes = PrefixCollector.collectAtDepth(sortedStrings, depth);
@@ -451,8 +466,7 @@ class SequentialValues {
 
       numbers.sort((first, second) => { return first - second; });
 
-      const indices = Utils.calculateRangeIndices(numbers.length, count);
-      const ranges: SequentialGroupValueType[] = indices.map((range) => {
+      return generateQuantileRanges(numbers.length, count, handler, (range) => {
         return {
           'sequential': {
             'max': numbers[range.end]!,
@@ -464,8 +478,6 @@ class SequentialValues {
           'type': 'sequential'
         };
       });
-
-      return mergeOverlappingValues(ranges, handler);
     }
 
     const totalRange = max - min + 1;

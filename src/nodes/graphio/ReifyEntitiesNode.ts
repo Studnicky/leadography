@@ -15,13 +15,14 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { GraphioRowState } from './GraphioRowState.js';
 
 import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { RequiredKeysByType } from '../../ontology/RequiredKeysByType.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'ambiguous' | 'rejected' | 'reified';
 
@@ -46,17 +47,6 @@ export class ReifyEntitiesNode extends MonadicNode<GraphioRowState, Output> {
       'reified': { 'type': 'object' },
       'rejected': { 'type': 'object' }
     };
-  }
-
-  static #route(reifiedItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, GraphioRowState> {
-    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
-    if (reifiedItems.length > 0) {
-      entries.push(['reified', DagonizerBatch.from(reifiedItems)]);
-    }
-    if (rejectedItems.length > 0) {
-      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -106,6 +96,9 @@ export class ReifyEntitiesNode extends MonadicNode<GraphioRowState, Output> {
       reifiedItems.push(item);
     }
 
-    return ReifyEntitiesNode.#route(reifiedItems, rejectedItems);
+    return routeTwoWayBatch([
+      ['reified', reifiedItems],
+      ['rejected', rejectedItems]
+    ]);
   }
 }

@@ -24,6 +24,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { AffiliatePostback } from '../internal/AffiliatePostback.js';
 import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
@@ -32,32 +33,11 @@ import { Rng } from '../internal/Rng.js';
 // Unique per-platform seed offset — keeps Everflow's RNG stream disjoint.
 const SEED_OFFSET = 0x45_46_4c_4f; // "EFLO"
 
-const HIGH_VALUE_MULT = 1.6;
-
-const AFFILIATE_NAMES = [
-  'MediaBridge LLC',
-  'PulseLeads Inc',
-  'SkyNet Affiliates',
-  'PromoHub',
-  'LeadStream Co'
-] as const;
-
-// Converts postback truth to Everflow's Status vocabulary.
-class Status {
-  static map(truth: Scenario.PostbackStatusType): string {
-    if (truth === 'approved') {
-      return 'Approved';
-    }
-    if (truth === 'rejected' || truth === 'disqualified') {
-      return 'Rejected';
-    }
-    return 'Pending';
-  }
-}
-
-const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
-  return localHour >= 18 && localHour <= 22;
+// Everflow's Status vocabulary.
+const STATUS_VOCABULARY: AffiliatePostback.VocabularyType = {
+  'approved': 'Approved',
+  'pending': 'Pending',
+  'rejected': 'Rejected'
 };
 
 const emitRows = async function* (input: {
@@ -90,44 +70,39 @@ const emitRows = async function* (input: {
     }
 
     const truth = scenario.postbackTruthFor(click.clickId);
-    const status = Status.map(truth);
+    const status = AffiliatePostback.mapStatus({ 'truth': truth, 'vocabulary': STATUS_VOCABULARY });
 
     const campaign = campaignMap.get(click.campaignId);
     const offerId = campaign?.offerId ?? 'offer_01_auto';
     const offerName = campaign?.campaignName ?? 'Unknown Offer';
 
     const phoenixEvening = click.geoIdx === 0
-      && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
+      && Dates.isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
-    const payoutBase = rng.float({ 'max': options.payoutMax, 'min': options.payoutMin });
-    const revenueBase = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
-
-    let rawPayout: number;
-    let rawRevenue: number;
-    if (status !== 'Approved') {
-      rawPayout = 0.0;
-      rawRevenue = 0.0;
-    } else {
-      rawPayout = phoenixEvening ? payoutBase * HIGH_VALUE_MULT : payoutBase;
-      const schemaRevenue = phoenixEvening ? revenueBase * HIGH_VALUE_MULT : revenueBase;
-      rawRevenue = Math.max(schemaRevenue, rawPayout);
-    }
+    const { 'payout': rawPayout, 'revenue': rawRevenue } = AffiliatePostback.computePayout({
+      'isApproved': status === STATUS_VOCABULARY.approved,
+      'payoutMax': options.payoutMax,
+      'payoutMin': options.payoutMin,
+      'phoenixEvening': phoenixEvening,
+      'revenueMax': options.revenueMax,
+      'revenueMin': options.revenueMin,
+      'rng': rng
+    });
 
     const conversionDelayMs = rng.int({ 'max': 90 * 60_000, 'min': 5 * 60_000 });
     const conversionEpochMs = click.epochMs + conversionDelayMs;
 
     // Approval timestamp — emitted only for approved conversions.
     // Delay is 1–48 h after conversion, so latency is non-trivial and varies per row.
-    const approvalDelayMs = truth === 'approved'
-      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
-      : 0;
-    const approvalDate = truth === 'approved'
-      ? Dates.format({ 'epochMs': conversionEpochMs + approvalDelayMs, 'offsetMinutes': 0, 'rng': rng, 'style': 'iso_datetime_z' })
-      : null;
+    const approvalDate = AffiliatePostback.computeApprovalTimestamp({
+      'baseEpochMs': conversionEpochMs,
+      'rng': rng,
+      'truth': truth
+    });
 
     const conversionId = `ev_${rng.int({ 'max': 9_999_999, 'min': 1_000_000 })}`;
     const affiliateId = rng.int({ 'max': 9999, 'min': 1000 });
-    const affiliateName = rng.pick({ 'items': AFFILIATE_NAMES });
+    const affiliateName = rng.pick({ 'items': AffiliatePostback.AFFILIATE_NAMES });
 
     // ── Geo / device / IP — per-click, shared across click_fact and postback_fact ──
     // Geo resolved from scenario's campaign-anchored geoIdx so country, city,

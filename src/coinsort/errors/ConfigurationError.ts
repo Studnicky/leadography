@@ -4,9 +4,7 @@
  * @module
  */
 
-import type { ModuleErrorCreateOptionsType, ModuleErrorOptionsType } from '@studnicky/errors';
-
-import { ErrorDefaults } from '@studnicky/errors';
+import type { ModuleErrorCreateOptionsType } from '@studnicky/errors';
 
 import { SchemaError } from './SchemaError.js';
 
@@ -22,15 +20,6 @@ export class ConfigurationError extends SchemaError {
     message: string,
     options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
   ): ConfigurationError {
-    const defaults = ErrorDefaults.CONFIGURATION;
-    const merged: ModuleErrorOptionsType = {
-      'cause': options?.cause,
-      'code': defaults.code,
-      'context': options?.context,
-      'retryable': options?.retryable ?? defaults.retryable,
-      'statusCode': options?.statusCode ?? defaults.statusCode
-    };
-
-    return new ConfigurationError(message, merged);
+    return new ConfigurationError(message, this.buildScenarioOptions('CONFIGURATION', options));
   }
 }

@@ -13,6 +13,7 @@ import React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -75,13 +76,7 @@ class Metric {
 }
 
 function formatMoney(value: number | null): string {
-  if (value === null) { return '—'; }
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
+  return value === null ? '—' : FormatCurrency.standard(value);
 }
 
 // ── Threshold sentence ───────────────────────────────────────────────────────
@@ -332,7 +327,8 @@ function ProfitEvidenceView({ campaignIds, graphPaths, profitAction, profitDisco
           <span className='type-label'>Graph paths</span>
           <ul className="mt-0.5 flex flex-col gap-0.5">
             {graphPaths.slice(0, 7).map((path) => {
-              const peer = peers.find((candidate) => { return path.startsWith(`${candidate.pocketId}:`); });
+              const peer = peers.find((candidate) => { const result = path.startsWith(`${candidate.pocketId}:`);
+                return result; });
               const title = peer === undefined ? path : `${peer.reason} ${peer.sharedDimensions.join(', ')}`;
               return (
                 <li key={path} className="type-hint">

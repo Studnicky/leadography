@@ -118,8 +118,8 @@ export class GraphNodeCodec {
   ): Promise<string | null> {
     const result = await graphStore.getTriples({
       'graph': DataFactory.namedNode(LeadographyIris.dataGraph),
-      'subject': subjectNode,
-      'predicate': RECORD_TYPE_PRED
+      'predicate': RECORD_TYPE_PRED,
+      'subject': subjectNode
     });
 
     if (!result.success || result.data === null || result.data.length === 0) {

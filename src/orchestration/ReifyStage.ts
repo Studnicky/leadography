@@ -1,6 +1,5 @@
 /** @module */
 
-import type { QuadInterface } from '@studnicky/json-tology/interfaces';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
@@ -10,6 +9,7 @@ import type { DagServices } from '../dags/services/DagServices.js';
 import type { RejectCapture } from '../dags/state/RejectCapture.js';
 import type { RdfTripleType } from '../graph/types/RdfTripleType.js';
 
+import { quadsToTriples } from '../graph/QuadsToTriples.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { LeadographyRegistry } from '../ontology/LeadographyRegistry.js';
@@ -17,49 +17,21 @@ import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
 import { ProvenanceEntity } from '../semantic/ProvenanceEntity.js';
 import { CanonicalDate } from '../time/CanonicalDate.js';
 import { Log } from './Log.js';
+import { RequiredFields } from './shared/RequiredFields.js';
 
 const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
-
-class RequiredFields {
-  static build(
-    record: Record<string, unknown>,
-    requiredKeys: readonly string[]
-  ): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
-    for (const key of requiredKeys) {
-      result[key] = record[key];
-    }
-    return result;
-  }
-}
-
-function provQuadsToTriples(quads: readonly QuadInterface[]): RdfTripleType[] {
-  const result: RdfTripleType[] = [];
-  const len = quads.length;
-  for (let i = 0; i < len; i++) {
-    const q = quads[i];
-    if (q === undefined) { continue; }
-    const { graph, object, predicate, subject } = q;
-    if (graph.termType === 'NamedNode') {
-      result.push({ 'graph': graph, 'object': object, 'predicate': predicate, 'subject': subject });
-    } else {
-      result.push({ 'object': object, 'predicate': predicate, 'subject': subject });
-    }
-  }
-  return result;
-}
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
 export namespace ReifyStage {
 
   export type PlannedBatchType = {
-    readonly 'batchEnd': number;
-    readonly 'dataTriples': readonly RdfTripleType[];
-    readonly 'entityCount': number;
-    readonly 'provTriples': readonly RdfTripleType[];
-    readonly 'quadCount': number;
-    readonly 'rejects': readonly RejectCapture.Type[];
+    'batchEnd': number;
+    'dataTriples': RdfTripleType[];
+    'entityCount': number;
+    'provTriples': RdfTripleType[];
+    'quadCount': number;
+    'rejects': RejectCapture.Type[];
   };
 
   export type RunInputType = {
@@ -195,7 +167,7 @@ export namespace ReifyStage {
           'generatedAtIso': generatedAtIso,
           'subjectIri': recordIri
         });
-        const provTriples = provQuadsToTriples(provQuads);
+        const provTriples = quadsToTriples(provQuads);
         for (const t of provTriples) {
           batchProvTriples.push(t);
         }

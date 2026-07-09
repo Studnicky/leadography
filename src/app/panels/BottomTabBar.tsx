@@ -17,16 +17,16 @@ import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCell
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
-import { Humanize } from '../vocab/Humanize.js';
 import { Tabs } from '../ui/Tabs.js';
 import { TabsContent } from '../ui/TabsContent.js';
 import { TabsList } from '../ui/TabsList.js';
 import { TabsTrigger } from '../ui/TabsTrigger.js';
+import { Humanize } from '../vocab/Humanize.js';
 import { AnomalyPanel } from './AnomalyPanel.js';
 import { AskPanel } from './AskPanel.js';
 import { BottomDrawerExportRows } from './BottomDrawerExportRows.js';
-import { DataGapPanel } from './DataGapPanel.js';
 import { DataExportButton } from './DataExportButton.js';
+import { DataGapPanel } from './DataGapPanel.js';
 import { DrilldownPanel } from './DrilldownPanel.js';
 import { ExperimentsPanel } from './ExperimentsPanel.js';
 import { PocketsPanel } from './PocketsPanel.js';
@@ -64,7 +64,8 @@ function activeGroupingLabel(groupBy: readonly string[]): string | null {
   if (groupBy.length === 1) {
     return Humanize.label(groupBy[0] ?? '');
   }
-  return `${groupBy.slice(0, 2).map((name) => { return Humanize.label(name); }).join(' · ')}${groupBy.length > 2 ? ` +${groupBy.length - 2}` : ''}`;
+  return `${groupBy.slice(0, 2).map((name) => { const result = Humanize.label(name);
+    return result; }).join(' · ')}${groupBy.length > 2 ? ` +${groupBy.length - 2}` : ''}`;
 }
 
 function EnrichmentsPanel(): React.JSX.Element {

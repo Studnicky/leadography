@@ -1,3 +1,4 @@
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from 'lucide-react';
 /**
  * SortableHeader — a clickable <th> column header shared by every
  * bottom-drawer data table. Toggles sort state via `DataSort.nextSort` on
@@ -8,12 +9,10 @@
  */
 import React from 'react';
 
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from 'lucide-react';
-
 import type { SortSpecType } from '../lib/SortSpecType.js';
 
-import { DataSort } from '../lib/DataSort.js';
 import { cn } from '../lib/cn.js';
+import { DataSort } from '../lib/DataSort.js';
 import { Button } from '../ui/button.js';
 
 type SortableHeaderPropsType = {

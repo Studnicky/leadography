@@ -5,12 +5,6 @@ import type { RangeIndicesType } from '../types/index.js';
 import { leadingVPattern } from '../config/index.js';
 import { maxPathCacheSize } from '../constants/index.js';
 
-type NumericGroupType = {
-  'label': string
-  'max': number
-  'min': number
-};
-
 type ParsedSemverType = {
   'major': number
   'minor': number
@@ -121,54 +115,6 @@ export class Utils {
   }
 
   /**
-   * Creates numeric range groups that evenly span the min/max of the provided values.
-   */
-  static createGroups(values: number[], groupCount: number): NumericGroupType[] {
-    if (values.length === 0) {
-      return [];
-    }
-
-    let min = values[0]!;
-    let max = values[0]!;
-
-    for (let i = 1; i < values.length; i++) {
-      const val = values[i]!;
-
-      if (val < min) {
-        min = val;
-      }
-      if (val > max) {
-        max = val;
-      }
-    }
-
-    if (min === max) {
-      return [{
-        'label': `${min}`,
-        'max': max,
-        'min': min
-      }];
-    }
-
-    const groupSize = (max - min) / groupCount;
-    const precision = 10;
-    const groups: NumericGroupType[] = [];
-
-    for (let i = 0; i < groupCount; i++) {
-      const groupMin = Utils.roundToPrecision(min + (i * groupSize), precision);
-      const groupMax = i === groupCount - 1 ? max : Utils.roundToPrecision(min + ((i + 1) * groupSize), precision);
-
-      groups.push({
-        'label': `${groupMin.toFixed(2)}-${groupMax.toFixed(2)}`,
-        'max': groupMax,
-        'min': groupMin
-      });
-    }
-
-    return groups;
-  }
-
-  /**
    * Detects the data type of a value.
    */
   static detectType(value: unknown): string {
@@ -202,19 +148,6 @@ export class Utils {
     }
 
     return 'string';
-  }
-
-  /**
-   * Finds which numeric group a value belongs to and returns that group's label.
-   */
-  static getNumericGroup(value: number, groups: NumericGroupType[]): string {
-    for (const group of groups) {
-      if (value >= group.min && value <= group.max) {
-        return group.label;
-      }
-    }
-
-    return 'unknown';
   }
 
   /**
@@ -515,11 +448,5 @@ export class Utils {
     }
 
     return parts;
-  }
-
-  private static roundToPrecision(value: number, precision: number): number {
-    const factor = Math.pow(10, precision);
-
-    return Math.round(value * factor) / factor;
   }
 }

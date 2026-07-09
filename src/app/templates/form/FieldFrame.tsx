@@ -14,8 +14,8 @@ type FieldFrameDensity = 'compact' | 'default' | 'rail';
 type FieldFrameProps = {
   readonly 'children': (controlProps: FieldControlProps) => React.ReactNode;
   readonly 'className'?: string;
-  readonly 'description'?: React.ReactNode;
   readonly 'density'?: FieldFrameDensity;
+  readonly 'description'?: React.ReactNode;
   readonly 'disabled'?: boolean;
   readonly 'error'?: React.ReactNode;
   readonly 'id'?: string;

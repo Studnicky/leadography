@@ -53,7 +53,8 @@ type MapRenderContextInputType = {
 };
 
 function keyOfDateWindow(window: MapDateWindowInputType): string {
-  return [window.property ?? '', window.start ?? '', window.end ?? ''].join('|');
+  const result = [window.property ?? '', window.start ?? '', window.end ?? ''].join('|');
+  return result;
 }
 
 export class MapRenderContext {
@@ -77,7 +78,8 @@ export class MapRenderContext {
   }
 
   static dateWindowKeyOf(window: MapDateWindowInputType): string {
-    return keyOfDateWindow(window);
+    const result = keyOfDateWindow(window);
+    return result;
   }
 
   static queryContextOf(renderContext: MapRenderContextType, requestSeq: number): MapQueryContextType {

@@ -19,8 +19,8 @@ import { DropdownMenuItem } from '../ui/DropdownMenuItem.js';
 import { DropdownMenuTrigger } from '../ui/DropdownMenuTrigger.js';
 
 type DataExportButtonPropsType = {
-  readonly 'disabled'?: boolean;
   readonly 'columns'?: readonly string[] | undefined;
+  readonly 'disabled'?: boolean;
   readonly 'filenameBase': string;
   readonly 'label'?: string;
   readonly 'rows': readonly Record<string, unknown>[];
@@ -53,12 +53,12 @@ export function DataExportButton({ columns, disabled = false, filenameBase, labe
   }
 
   return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type='button' variant='outline' size='compact' disabled={disabled || rows.length === 0} className='gap-1.5' aria-label={`${label} ${String(rows.length)} displayed rows`}>
-            <DownloadIcon />
-            {label}
-          </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type='button' variant='outline' size='compact' disabled={disabled || rows.length === 0} className='gap-1.5' aria-label={`${label} ${String(rows.length)} displayed rows`}>
+          <DownloadIcon />
+          {label}
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>
         {FORMATS.map((format) => {

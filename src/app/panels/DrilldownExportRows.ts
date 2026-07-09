@@ -64,7 +64,8 @@ export class DrilldownExportRows {
 
   static fromTree(tree: Protocol.DrilldownGroupNodeType | null): readonly Record<string, unknown>[] {
     const rootCount = tree?.recordCount ?? 0;
-    const result = tree?.grouped?.map((child) => { return DrilldownExportRows.forNode(child, rootCount); }) ?? [];
+    const result = tree?.grouped?.map((child) => { const result = DrilldownExportRows.forNode(child, rootCount);
+      return result; }) ?? [];
     return result;
   }
 }

@@ -73,8 +73,8 @@ function _predicateLabel(iri: string): string {
 // ── Sub-component ─────────────────────────────────────────────────────────────
 
 type ProposalFormProps = {
-  'proposal': SchemaMappingProposalType;
   'disabled': boolean;
+  'proposal': SchemaMappingProposalType;
   /** The vendor currently selected in SourceConfirmPanel for this upload, if any — that panel is the single source of truth; this falls back to the induction pass's own guess only when no live selection exists. */
   'vendorSelection': string | undefined;
 };

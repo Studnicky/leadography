@@ -100,11 +100,13 @@ export class GraphModel {
   }
 
   edges(): readonly GraphModelEdge[] {
-    return Array.from(this.#edges.values());
+    const result = Array.from(this.#edges.values());
+    return result;
   }
 
   static campaignIri(campaignId: string): string {
-    return `${LeadographyIris.CampaignClass}:${encodeURIComponent(campaignId)}`;
+    const result = `${LeadographyIris.CampaignClass}:${encodeURIComponent(campaignId)}`;
+    return result;
   }
 
   #edge(src: string, dst: string, predicate: string, predicateLabel: string): void {

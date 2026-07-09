@@ -218,11 +218,11 @@ export class LeadoLayerFactory {
     /** Pocket-pair campaign-association arcs (F-map-lod-2) — see `arcs()`. */
     'associations': Protocol.ArcAssociationType[];
     'countryMesh': Feature<MultiLineString> | null;
+    /** Raw, ungrouped pocket data for heatmap density. */
+    'heatmapPockets': PocketType[];
     /** Legend "Encodings" tab toggle state (F-M-legend-2) — gates arcs/heatmap independently of whether their underlying data is present. */
     'layerVisibility': MapLayerVisibilityType;
     'palette': PaletteArtifactType['rgba'] | null;
-    /** Raw, ungrouped pocket data for heatmap density. */
-    'heatmapPockets': PocketType[];
     /**
      * pocketId → pocket lookup for arc endpoint resolution. Real (non-synthetic)
      * pockets only, already narrowed by the caller's tier/daypart filters —

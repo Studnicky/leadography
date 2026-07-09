@@ -9,27 +9,17 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from '../FromSchema.js';
 
-// ── Module-level AJV instance (one compile per module) ───────────────────────
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
+import { _TIER } from '../Tier.js';
 
 // ── Namespace ────────────────────────────────────────────────────────────────
 
 export namespace TrafficSegment {
 
-  // Private tuples — source of truth for enum fields; drive FromSchema inference.
-  const _TIER = ['poison', 'scale', 'uncertain', 'watchlist'] as const;
+  // Private tuple — source of truth for the GeoType enum; drives FromSchema inference.
   const _GEO_TYPE = ['derived', 'inferred', 'provided'] as const;
-
-  /** Named enum for the four traffic-quality tier bands. */
-  export const Tier = Object.freeze(
-    Object.fromEntries(_TIER.map((v) => {return [v, v];})) as { readonly [K in typeof _TIER[number]]: K }
-  );
-  export type TierType = typeof _TIER[number];
 
   /** Named enum for geographic resolution fidelity. */
   export const GeoType = Object.freeze(
@@ -55,14 +45,14 @@ export namespace TrafficSegment {
         'description': 'Device category reported for this pocket: "desktop", "mobile", "tablet", or null when the device dimension was not available or not segmented. Key dimension for device-split bid adjustments.',
         'type': ['string', 'null']
       },
-      'geoType': {
-        'description': 'Indicates how the geographic coordinate was resolved for this pocket. "provided" means the source row contained explicit coordinates; "derived" means they were computed from a region/postal code; "inferred" means a fallback approximation was applied. Lower-fidelity geo types reduce the reliability of geographic targeting analysis.',
-        'enum': _GEO_TYPE
-      },
       'geohashCell': {
         'description': 'Geohash cell identifier that this pocket occupies. Used as a spatial aggregation key for map and drilldown consumers.',
         'minLength': 1,
         'type': 'string'
+      },
+      'geoType': {
+        'description': 'Indicates how the geographic coordinate was resolved for this pocket. "provided" means the source row contained explicit coordinates; "derived" means they were computed from a region/postal code; "inferred" means a fallback approximation was applied. Lower-fidelity geo types reduce the reliability of geographic targeting analysis.',
+        'enum': _GEO_TYPE
       },
       'lat': {
         'description': 'Centroid latitude of this pocket in decimal degrees (WGS-84). Derived from the geohash cell centroid. Used for map placement and arc rendering.',
@@ -131,12 +121,7 @@ export namespace TrafficSegment {
 
   export type Type = FromSchema<typeof Schema>;
 
-  const _validateFn = _ajv.compile(Schema);
-
   /** Type-guard — returns true when `value` is a valid `TrafficSegment.Type`. */
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
 }

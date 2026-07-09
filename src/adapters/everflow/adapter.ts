@@ -5,9 +5,12 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -38,13 +41,36 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
 
 // ── Status encode map ────────────────────────────────────────────────────────
 
-const STATUS_ENCODE = new Map<string, string>([
-  ['approved', 'Approved'],
-  ['pending', 'Pending'],
-  ['rejected', 'Rejected']
-]);
+const STATUS_ENCODE: Record<string, string> = {
+  'approved': 'Approved',
+  'pending': 'Pending',
+  'rejected': 'Rejected'
+};
 
 const field = CanonicalFieldParser.scalarNormalizers;
+
+// ── Encode specs ─────────────────────────────────────────────────────────────
+
+const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+  { 'column': 'Affiliate ID', 'field': 'affiliateId' },
+  { 'column': 'City', 'field': 'city' },
+  { 'column': 'Conversion Date', 'field': 'occurredAt' },
+  { 'column': 'Conversion ID', 'field': 'conversionId' },
+  { 'column': 'Country', 'field': 'country' },
+  { 'column': 'Currency', 'field': 'currency' },
+  { 'column': 'Device', 'field': 'device' },
+  { 'column': 'IP', 'field': 'ip' },
+  { 'column': 'Offer ID', 'field': 'offerId' },
+  { 'column': 'Payout', 'field': 'payout' },
+  { 'column': 'Region (State)', 'field': 'region' },
+  { 'column': 'Revenue', 'field': 'revenue' },
+  { 'column': 'Status', 'field': 'status', 'statusMap': STATUS_ENCODE },
+  { 'column': 'Sub1', 'field': 'campaignId' },
+  { 'column': 'Sub2', 'field': 'clickId' },
+  { 'column': 'Sub3', 'field': 'subid' },
+  { 'column': 'Transaction ID', 'field': 'transactionId' },
+  { 'column': 'Zip', 'field': 'postalCode' }
+];
 
 // ── Detection schema ─────────────────────────────────────────────────────────
 
@@ -87,6 +113,7 @@ export namespace Adapter {
           'ok': true,
           'recordType': 'click_fact',
           'value': {
+            ...DecodeDefaults.AFFILIATE_RECORD_NULL_DEFAULTS,
             'affiliateId': field.nullableString(row['Affiliate ID']),
             'approvedAt': null,
             'campaignId': field.nullableString(row['Sub1']),
@@ -96,17 +123,9 @@ export namespace Adapter {
             'country': field.nullableString(row['Country']),
             'currency': field.nullableString(row['Currency']),
             'device': field.nullableString(row['Device']),
-            'eventName': null,
-            'fbclid': null,
-            'gclid': null,
             'ip': field.nullableString(row['IP']),
             'latitude': field.coord(row['Latitude']),
-            'leadId': null,
-            'localHour': null,
-            'localWeekday': null,
             'longitude': field.coord(row['Longitude']),
-            'margin': null,
-            'msclkid': null,
             'occurredAt': occurredAt,
             'occurredAtUtc': occurredAt,
             'offerId': field.nullableString(row['Offer ID']),
@@ -115,16 +134,10 @@ export namespace Adapter {
             'postalCode': field.nullableString(row['Zip']),
             'recordType': 'click_fact',
             'region': field.nullableString(row['Region (State)']),
-            'rejectedAt': null,
             'revenue': null,
-            'sourceFileId': null,
-            'sourceRowNumber': null,
-            'sourceSystem': null,
             'status': null,
             'subid': field.nullableString(row['Sub3']),
-            'timezone': null,
-            'transactionId': field.nullableString(row['Transaction ID']),
-            'ttclid': null
+            'transactionId': field.nullableString(row['Transaction ID'])
           }
         };
       }
@@ -143,6 +156,7 @@ export namespace Adapter {
         'ok': true,
         'recordType': 'postback_fact',
         'value': {
+          ...DecodeDefaults.AFFILIATE_RECORD_NULL_DEFAULTS,
           'affiliateId': field.nullableString(row['Affiliate ID']),
           'approvedAt': approvedAt,
           'campaignId': field.nullableString(row['Sub1']),
@@ -152,17 +166,9 @@ export namespace Adapter {
           'country': field.nullableString(row['Country']),
           'currency': field.nullableString(row['Currency']),
           'device': field.nullableString(row['Device']),
-          'eventName': null,
-          'fbclid': null,
-          'gclid': null,
           'ip': field.nullableString(row['IP']),
           'latitude': field.coord(row['Latitude']),
-          'leadId': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['Longitude']),
-          'margin': null,
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
           'offerId': field.nullableString(row['Offer ID']),
@@ -171,45 +177,15 @@ export namespace Adapter {
           'postalCode': field.nullableString(row['Zip']),
           'recordType': 'postback_fact',
           'region': field.nullableString(row['Region (State)']),
-          'rejectedAt': null,
           'revenue': field.amount(row['Revenue']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
-          'sourceSystem': null,
           'status': field.status(row['Status']),
           'subid': field.nullableString(row['Sub3']),
-          'timezone': null,
-          'transactionId': field.nullableString(row['Transaction ID']),
-          'ttclid': null
+          'transactionId': field.nullableString(row['Transaction ID'])
         }
       };
     },
     'detectionSchema': DETECTION_SCHEMA,
-    'encode': (input) => {
-      const r = input.record;
-      const rawStatus = r['status'];
-      const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
-      return {
-        'Affiliate ID': String(r['affiliateId'] ?? ''),
-        'City': String(r['city'] ?? ''),
-        'Conversion Date': String(r['occurredAt'] ?? ''),
-        'Conversion ID': String(r['conversionId'] ?? ''),
-        'Country': String(r['country'] ?? ''),
-        'Currency': String(r['currency'] ?? ''),
-        'Device': String(r['device'] ?? ''),
-        'IP': String(r['ip'] ?? ''),
-        'Offer ID': String(r['offerId'] ?? ''),
-        'Payout': String(r['payout'] ?? ''),
-        'Region (State)': String(r['region'] ?? ''),
-        'Revenue': String(r['revenue'] ?? ''),
-        'Status': STATUS_ENCODE.get(statusStr) ?? statusStr,
-        'Sub1': String(r['campaignId'] ?? ''),
-        'Sub2': String(r['clickId'] ?? ''),
-        'Sub3': String(r['subid'] ?? ''),
-        'Transaction ID': String(r['transactionId'] ?? ''),
-        'Zip': String(r['postalCode'] ?? '')
-      };
-    },
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
     'fieldMap': FIELD_MAP,
     'id': 'everflow',
     'recordTypes': ['click_fact', 'postback_fact']

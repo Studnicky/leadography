@@ -14,27 +14,27 @@ import { MyrmCapabilities } from './MyrmCapabilities.js';
 
 export namespace MyrmSkillIndex {
   export type DocumentType = {
-    readonly 'aliases': readonly string[];
-    readonly 'capabilityName': string;
-    readonly 'text': string;
-    readonly 'type': MyrmCapabilities.CapabilityKindType;
+    'aliases': string[];
+    'capabilityName': string;
+    'text': string;
+    'type': MyrmCapabilities.CapabilityKindType;
   };
 
   export type DocumentVectorType = {
-    readonly 'capabilityName': string;
-    readonly 'vector': readonly number[];
+    'capabilityName': string;
+    'vector': number[];
   };
 
   export type HitType = {
-    readonly 'capabilityName': string;
-    readonly 'cosineScore': number;
-    readonly 'score': number;
+    'capabilityName': string;
+    'cosineScore': number;
+    'score': number;
   };
 
   export type ClassificationType = {
-    readonly 'capabilityNames': readonly string[];
-    readonly 'hits': readonly HitType[];
-    readonly 'method': 'vector';
+    'capabilityNames': string[];
+    'hits': HitType[];
+    'method': 'vector';
   };
 
   export type ContextType = {
@@ -118,15 +118,15 @@ export namespace MyrmSkillIndex {
   ): ClassificationType {
     const hits = rankedHits(queryVector, documentVectors, options?.topK ?? DEFAULT_TOP_K);
     return {
-      'capabilityNames': capabilityPack(hits, options?.context ?? EMPTY_CONTEXT),
-      'hits': hits,
+      'capabilityNames': [...capabilityPack(hits, options?.context ?? EMPTY_CONTEXT)],
+      'hits': [...hits],
       'method': 'vector'
     };
   }
 
   export function emptyClassification(context: ContextType = EMPTY_CONTEXT): ClassificationType {
     return {
-      'capabilityNames': capabilityPack([], context),
+      'capabilityNames': [...capabilityPack([], context)],
       'hits': [],
       'method': 'vector'
     };
@@ -134,9 +134,11 @@ export namespace MyrmSkillIndex {
 
   export function capabilityPack(hits: readonly HitType[], context: ContextType = EMPTY_CONTEXT): readonly string[] {
     const out: string[] = [];
+    const seen = new Set<string>();
     const add = (name: string): void => {
       if (!VALID_CAPABILITIES.has(name)) { return; }
-      if (out.includes(name)) { return; }
+      if (seen.has(name)) { return; }
+      seen.add(name);
       out.push(name);
     };
 
@@ -175,9 +177,11 @@ export namespace MyrmSkillIndex {
 
   export function normalizeCapabilityNames(names: readonly string[]): readonly string[] {
     const out: string[] = [];
+    const seen = new Set<string>();
     for (const name of names) {
       if (!VALID_CAPABILITIES.has(name)) { continue; }
-      if (out.includes(name)) { continue; }
+      if (seen.has(name)) { continue; }
+      seen.add(name);
       out.push(name);
     }
     return out;

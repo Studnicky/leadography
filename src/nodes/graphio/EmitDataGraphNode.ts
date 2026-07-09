@@ -9,13 +9,14 @@
 
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../../dags/services/DagServices.js';
 import type { RdfTripleType } from '../../graph/types/RdfTripleType.js';
 import type { GraphioRowState } from './GraphioRowState.js';
 
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'emitted' | 'skipped';
 
@@ -37,17 +38,6 @@ export class EmitDataGraphNode extends MonadicNode<GraphioRowState, Output> {
       'emitted': { 'type': 'object' },
       'skipped': { 'type': 'object' }
     };
-  }
-
-  static #route(emittedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, GraphioRowState> {
-    const entries: Array<readonly [Output, Batch<GraphioRowState>]> = [];
-    if (emittedItems.length > 0) {
-      entries.push(['emitted', DagonizerBatch.from(emittedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -82,6 +72,9 @@ export class EmitDataGraphNode extends MonadicNode<GraphioRowState, Output> {
       await this.#services.graphStore.addTriples(triples, { 'graph': LeadographyIris.dataGraph });
     }
 
-    return EmitDataGraphNode.#route(emittedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['emitted', emittedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

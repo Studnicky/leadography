@@ -112,6 +112,8 @@ const EDGE_ITEMS: readonly { 'label': string; 'meaning': string; 'predicate': st
 ];
 
 type GraphLegendProps = {
+  /** Renders the legend trigger in the D-pad layer cell. */
+  'embedded'?: boolean;
   /**
    * Live theme palette's role-name → RGBA map, or null to use the static
    * fallback colors. Passed through to `TierVocab.resolve`/`OntologyPalette.resolve`
@@ -128,8 +130,6 @@ type GraphLegendProps = {
    * Defaults to all-enabled, matching `AppMachine`'s initial state.
    */
   'tierSelection'?: Record<Protocol.LeadTierType, boolean>;
-  /** Renders the legend trigger in the D-pad layer cell. */
-  'embedded'?: boolean;
 };
 
 type TypesSectionProps = {

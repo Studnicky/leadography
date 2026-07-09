@@ -12,6 +12,14 @@ function pad(value: number, digits: number): string {
   return result;
 }
 
+function parseYMD(yearStr: string, monthStr: string, dayStr: string): { 'day': number, 'month': number, 'year': number } {
+  return {
+    'day': parseInt(dayStr, 10),
+    'month': parseInt(monthStr, 10) - 1,
+    'year': parseInt(yearStr, 10)
+  };
+}
+
 function epochMsOf(year: number, monthIndex: number, day: number): number {
   return daysFromCivil(year, monthIndex + 1, day) * DAY_MS;
 }
@@ -49,9 +57,7 @@ const datePeriodKeyDispatch: Record<DateGranularityValueType, DatePeriodKeyFn> =
 
 const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeFn> = {
   'day': (_key, yearStr, monthStr, dayStr) => {
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10) - 1;
-    const day = parseInt(dayStr, 10);
+    const { day, month, year } = parseYMD(yearStr, monthStr, dayStr);
 
     return {
       'after': epochMsOf(year, month, day),
@@ -82,9 +88,7 @@ const datePeriodRangeDispatch: Record<DateGranularityValueType, DatePeriodRangeF
     };
   },
   'week': (_key, yearStr, monthStr, dayStr) => {
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10) - 1;
-    const day = parseInt(dayStr, 10);
+    const { day, month, year } = parseYMD(yearStr, monthStr, dayStr);
 
     return {
       'after': epochMsOf(year, month, day),

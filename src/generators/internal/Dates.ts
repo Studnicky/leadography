@@ -24,14 +24,22 @@ export namespace Dates {
     | 'us_slash';
 
   const part = (iso: string, start: number, end: number): string => {
-    return iso.slice(start, end);
+    const result = iso.slice(start, end);
+    return result;
   };
 
   export const localHour = (input: {
     readonly 'epochMs': number;
     readonly 'offsetMinutes': number;
   }): number => {
-    return LocalTime.derive({ 'epochMs': input.epochMs, 'utcOffsetMinutes': input.offsetMinutes }).localHour;
+    const result = LocalTime.derive({ 'epochMs': input.epochMs, 'utcOffsetMinutes': input.offsetMinutes }).localHour;
+    return result;
+  };
+
+  /** True when the local hour falls in the 18:00–22:00 evening engagement window. */
+  export const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
+    const hour = localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
+    return hour >= 18 && hour <= 22;
   };
 
   /**

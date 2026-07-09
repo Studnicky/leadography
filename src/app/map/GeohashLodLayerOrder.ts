@@ -7,9 +7,9 @@ export class GeohashLodLayerOrder {
   static resolve(
     coarseCount: number,
     fineCount: number
-  ): Array<{ readonly 'level': GeohashLodLevelType; readonly 'role': GeohashLodRoleType }> {
-    const fills: Array<{ readonly 'level': GeohashLodLevelType; readonly 'role': GeohashLodRoleType }> = [];
-    const labels: Array<{ readonly 'level': GeohashLodLevelType; readonly 'role': GeohashLodRoleType }> = [];
+  ): { readonly 'level': GeohashLodLevelType; readonly 'role': GeohashLodRoleType }[] {
+    const fills: { readonly 'level': GeohashLodLevelType; readonly 'role': GeohashLodRoleType }[] = [];
+    const labels: { readonly 'level': GeohashLodLevelType; readonly 'role': GeohashLodRoleType }[] = [];
     if (coarseCount > 0) {
       fills.push({ 'level': 'coarse', 'role': 'fill' });
       labels.push({ 'level': 'coarse', 'role': 'label' });

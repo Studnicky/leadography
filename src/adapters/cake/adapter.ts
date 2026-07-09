@@ -5,9 +5,12 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterDecoders } from '../shared/AdapterDecoders.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -35,11 +38,11 @@ const FIELD_MAP: ReadonlyMap<string, string> = new Map([
 
 // ── Status encode map ────────────────────────────────────────────────────────
 
-const STATUS_ENCODE = new Map<string, string>([
-  ['approved', 'Approved'],
-  ['pending', 'Pending'],
-  ['rejected', 'Rejected']
-]);
+const STATUS_ENCODE: Record<string, string> = {
+  'approved': 'Approved',
+  'pending': 'Pending',
+  'rejected': 'Rejected'
+};
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
@@ -58,28 +61,38 @@ const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
   'type': 'object'
 } as const;
 
+// ── Encode specs ─────────────────────────────────────────────────────────────
+
+const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+  { 'column': 'Affiliate ID', 'field': 'affiliateId' },
+  { 'column': 'City', 'field': 'city' },
+  { 'column': 'Conversion Date', 'field': 'occurredAt' },
+  { 'column': 'Conversion ID', 'field': 'conversionId' },
+  { 'column': 'Conversion Status', 'field': 'status', 'statusMap': STATUS_ENCODE },
+  { 'column': 'Country', 'field': 'country' },
+  { 'column': 'Device', 'field': 'device' },
+  { 'column': 'IP Address', 'field': 'ip' },
+  { 'column': 'Offer ID', 'field': 'offerId' },
+  { 'column': 'Price Paid', 'field': 'payout' },
+  { 'column': 'Price Received', 'field': 'revenue' },
+  { 'column': 'Region (State)', 'field': 'region' },
+  { 'column': 'Request Session ID', 'field': 'clickId' },
+  { 'column': 'Sub ID', 'field': 'subid' },
+  { 'column': 'Transaction ID', 'field': 'transactionId' },
+  { 'column': 'Zip', 'field': 'postalCode' }
+];
+
 // ── Namespace export ─────────────────────────────────────────────────────────
 
 export namespace Adapter {
 
   export const adapter: AdapterModule.Type = {
-    'decode': (input) => {
-      const row = input.row;
-      const occurredAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Conversion Date']);
-      if (occurredAt === null) {
-        return { 'ok': false, 'reason': 'CAKE: Conversion Date is missing or unparseable' };
-      }
-      const payout = field.amount(row['Price Paid']);
-      if (payout === null) {
-        return { 'ok': false, 'reason': 'CAKE: Price Paid is missing or unparseable' };
-      }
-      const approvedAt = CanonicalFieldParser.timestampNormalizers.affiliateMixed(row['Approval Date']);
-      return {
-        'ok': true,
-        'recordType': 'postback_fact',
-        'value': {
+    'decode': AdapterDecoders.postbackFact({
+      'approvedAtField': 'Approval Date',
+      'buildValue': (row, parsed) => {
+        return {
           'affiliateId': field.nullableString(row['Affiliate ID']),
-          'approvedAt': approvedAt,
+          'approvedAt': parsed.approvedAt,
           'campaignId': null,
           'city': field.nullableString(row['City']),
           'clickId': field.nullableString(row['Request Session ID']),
@@ -98,10 +111,10 @@ export namespace Adapter {
           'longitude': field.coord(row['Longitude']),
           'margin': null,
           'msclkid': null,
-          'occurredAt': occurredAt,
-          'occurredAtUtc': occurredAt,
+          'occurredAt': parsed.occurredAt,
+          'occurredAtUtc': parsed.occurredAt,
           'offerId': field.nullableString(row['Offer ID']),
-          'payout': payout,
+          'payout': parsed.payout,
           'platform': 'cake',
           'postalCode': field.nullableString(row['Zip']),
           'recordType': 'postback_fact',
@@ -116,33 +129,16 @@ export namespace Adapter {
           'timezone': null,
           'transactionId': field.nullableString(row['Transaction ID']),
           'ttclid': null
-        }
-      };
-    },
+        };
+      },
+      'occurredAtField': 'Conversion Date',
+      'occurredAtNormalizer': CanonicalFieldParser.timestampNormalizers.affiliateMixed,
+      'occurredAtReason': 'CAKE: Conversion Date is missing or unparseable',
+      'payoutField': 'Price Paid',
+      'payoutReason': 'CAKE: Price Paid is missing or unparseable'
+    }),
     'detectionSchema': DETECTION_SCHEMA,
-    'encode': (input) => {
-      const r = input.record;
-      const rawStatus = r['status'];
-      const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
-      return {
-        'Affiliate ID': String(r['affiliateId'] ?? ''),
-        'City': String(r['city'] ?? ''),
-        'Conversion Date': String(r['occurredAt'] ?? ''),
-        'Conversion ID': String(r['conversionId'] ?? ''),
-        'Conversion Status': STATUS_ENCODE.get(statusStr) ?? statusStr,
-        'Country': String(r['country'] ?? ''),
-        'Device': String(r['device'] ?? ''),
-        'IP Address': String(r['ip'] ?? ''),
-        'Offer ID': String(r['offerId'] ?? ''),
-        'Price Paid': String(r['payout'] ?? ''),
-        'Price Received': String(r['revenue'] ?? ''),
-        'Region (State)': String(r['region'] ?? ''),
-        'Request Session ID': String(r['clickId'] ?? ''),
-        'Sub ID': String(r['subid'] ?? ''),
-        'Transaction ID': String(r['transactionId'] ?? ''),
-        'Zip': String(r['postalCode'] ?? '')
-      };
-    },
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
     'fieldMap': FIELD_MAP,
     'id': 'cake',
     'recordTypes': ['postback_fact']

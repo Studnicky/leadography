@@ -26,10 +26,10 @@ import type { MyrmTranscriptEntryType } from '../../myrm/MyrmTranscriptEntry.js'
 import type { MyrmTurnType } from '../../myrm/MyrmTurn.js';
 import type { DataGap } from '../../schemas/analysis/DataGap.js';
 import type { AppEventType } from '../machine/AppEvent.js';
+import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { GeohashLodVisibilityType } from '../machine/GeohashLodVisibilityType.js';
 import type { MapLayerVisibilityType } from '../machine/MapLayerVisibilityType.js';
 import type { MapModeType } from '../machine/MapModeType.js';
-import type { ProfitActionWorkflowAuditEntryType, ProfitActionWorkflowEntryType } from '../machine/AppStateType.js';
 import type { SchemaMappingProposalType } from '../machine/SchemaMappingProposalType.js';
 import type { SourceDetectionType } from '../machine/SourceDetectionType.js';
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
@@ -126,7 +126,8 @@ function noLlmLocalAnswer(state: MyrmState, pockets: readonly Protocol.GeoSegmen
     return null;
   }
   const lines = topPockets.map((pocket, index) => {
-    return `${(index + 1).toString()}. ${PocketLabel.format(pocket)} — score ${pocket.score.toFixed(2)}, ${pocket.count.toLocaleString()} records`;
+    const result = `${(index + 1).toString()}. ${PocketLabel.format(pocket)} — score ${pocket.score.toFixed(2)}, ${pocket.count.toLocaleString()} records`;
+    return result;
   });
   return `Top scoring pockets:\n${lines.join('\n')}\n\nConfigure an LLM backend in the Config tab to chat more deeply about the reasons behind the ranking.`;
 }
@@ -182,7 +183,8 @@ async function myrmFallback(state: MyrmState, llm: LlmClientInterface, queryClie
     return `I couldn't find anything relevant to that in your data. ${reason}`;
   }
   if (state.drilldownScope !== null) {
-    const scopedPocketIds = new Set(scopedPockets.map((pocket) => { return pocket.pocketId; }));
+    const scopedPocketIds = new Set(scopedPockets.map((pocket) => { const result = pocket.pocketId;
+      return result; }));
     hits = hits.filter((hit) => { return hit.pocketId === undefined || scopedPocketIds.has(hit.pocketId); });
   }
 
@@ -217,7 +219,7 @@ async function classifySkills(state: MyrmState, queryClient: WorkerQueryClient):
       return;
     }
     state.skillClassification = {
-      'capabilityNames': capabilityNames,
+      'capabilityNames': [...capabilityNames],
       'hits': result.hits.map((hit) => {
         return {
           'capabilityName': hit.capabilityName,
@@ -255,7 +257,8 @@ function recordMemoryTrace(state: MyrmState): void {
 }
 
 function hasStepTrace(transcript: readonly MyrmTranscriptEntryType[]): boolean {
-  return transcript.some((entry) => { return entry.kind === 'step'; });
+  const result = transcript.some((entry) => { return entry.kind === 'step'; });
+  return result;
 }
 
 function recordFallbackStep(state: MyrmState, answer: string): void {

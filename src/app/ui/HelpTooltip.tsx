@@ -32,8 +32,8 @@ function HelpTooltip({
         {children}
       </TooltipTrigger>
       <TooltipContent
-        {...(className === undefined ? {} : { className })}
-        {...(side === undefined ? {} : { side })}
+        {...(className === undefined ? {} : { 'className': className })}
+        {...(side === undefined ? {} : { 'side': side })}
       >
         {content}
       </TooltipContent>

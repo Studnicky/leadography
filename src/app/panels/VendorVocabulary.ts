@@ -32,7 +32,8 @@ export class VendorVocabulary {
 
   static all(): readonly VendorVocabularyEntryType[] {
     const result = VendorVocabulary.SLUGS.map((slug) => {
-      return VendorVocabulary.get(slug);
+      const result = VendorVocabulary.get(slug);
+      return result;
     });
     return result;
   }

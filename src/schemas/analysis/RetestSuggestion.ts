@@ -12,13 +12,10 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from '../FromSchema.js';
 
-// ── Module-level AJV instance (one compile per module) ───────────────────────
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
+import { _TIER } from '../Tier.js';
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
@@ -43,10 +40,10 @@ export namespace RetestSuggestion {
       },
       'currentTier': {
         'description': 'Tier classification of the pocket at the time the suggestion was generated. Null when insufficient data exists for tier assignment.',
-        'enum': ['poison', 'scale', 'uncertain', 'watchlist', null]
+        'enum': [..._TIER, null]
       },
-      'expectedInformationGain': {
-        'description': 'Heuristic estimate [0, 1] of how much information would be gained by running the suggested holdout experiment. Higher values indicate the experiment would more materially resolve the current ambiguity.',
+      'estimatedPower': {
+        'description': 'Approximate current statistical power [0, 1] for the recommended two-arm holdout at the suggested minimum detectable effect.',
         'maximum': 1,
         'minimum': 0,
         'type': 'number'
@@ -56,19 +53,19 @@ export namespace RetestSuggestion {
         'minimum': 0,
         'type': 'number'
       },
-      'holdoutDimension': {
-        'description': 'The dimension to hold out or vary in the suggested experiment (e.g. "creative", "daypart", "traffic-volume"). Guides the media buyer in structuring the holdout test.',
-        'minLength': 1,
-        'type': 'string'
-      },
-      'estimatedPower': {
-        'description': 'Approximate current statistical power [0, 1] for the recommended two-arm holdout at the suggested minimum detectable effect.',
+      'expectedInformationGain': {
+        'description': 'Heuristic estimate [0, 1] of how much information would be gained by running the suggested holdout experiment. Higher values indicate the experiment would more materially resolve the current ambiguity.',
         'maximum': 1,
         'minimum': 0,
         'type': 'number'
       },
       'geoTestDesign': {
         'description': 'Human-readable experiment design recommendation for splitting or expanding traffic geographically.',
+        'minLength': 1,
+        'type': 'string'
+      },
+      'holdoutDimension': {
+        'description': 'The dimension to hold out or vary in the suggested experiment (e.g. "creative", "daypart", "traffic-volume"). Guides the media buyer in structuring the holdout test.',
         'minLength': 1,
         'type': 'string'
       },
@@ -83,14 +80,14 @@ export namespace RetestSuggestion {
         'minLength': 1,
         'type': 'string'
       },
+      'powerReadiness': {
+        'description': 'Readiness band for running the recommended holdout with the current sample size.',
+        'enum': ['directional', 'ready', 'underpowered']
+      },
       'priorityScore': {
         'description': 'Combined information-gain and dollar-impact priority score. Higher values should appear first in holdout planning queues.',
         'minimum': 0,
         'type': 'number'
-      },
-      'powerReadiness': {
-        'description': 'Readiness band for running the recommended holdout with the current sample size.',
-        'enum': ['directional', 'ready', 'underpowered']
       },
       'rationale': {
         'description': 'Human-readable explanation of why this pocket was flagged for a holdout experiment. Describes the specific metric or condition that triggered the suggestion.',
@@ -128,12 +125,7 @@ export namespace RetestSuggestion {
 
   export type Type = FromSchema<typeof Schema>;
 
-  const _validateFn = _ajv.compile(Schema);
-
   /** Type-guard — returns true when `value` is a valid `RetestSuggestion.Type`. */
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
 }

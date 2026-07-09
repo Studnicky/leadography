@@ -25,17 +25,8 @@ import {
 import type { Protocol } from '../worker/protocol.js';
 
 import { ChartClickPayload } from './ChartClickPayload.js';
+import { ChartStyle } from './ChartStyle.js';
 import { ExperimentsChartData } from './ExperimentsChartData.js';
-
-const TOOLTIP_STYLE: React.CSSProperties = {
-  'backgroundColor': 'var(--popover)',
-  'border': '1px solid var(--border)',
-  'borderRadius': 6,
-  'color': 'var(--popover-foreground)',
-  'fontSize': 11
-};
-
-const TICK_STYLE = { 'fill': 'var(--foreground-muted)', 'fontSize': 10 };
 
 type PropsType = {
   'analysis': Protocol.ExperimentAnalysisType;
@@ -66,7 +57,7 @@ export function ExperimentsChart({ analysis, onProjectionSelect, rows }: PropsTy
               axisLine={false}
               dataKey="confidence"
               name="Confidence %"
-              tick={TICK_STYLE}
+              tick={ChartStyle.TICK}
               tickLine={false}
               type="number"
               width={40}
@@ -75,13 +66,13 @@ export function ExperimentsChart({ analysis, onProjectionSelect, rows }: PropsTy
               axisLine={false}
               dataKey="infoGain"
               name="Info Gain %"
-              tick={TICK_STYLE}
+              tick={ChartStyle.TICK}
               tickLine={false}
               type="number"
               width={42}
             />
             <Tooltip
-              contentStyle={TOOLTIP_STYLE}
+              contentStyle={ChartStyle.TOOLTIP}
               cursor={{ 'stroke': 'var(--border)' }}
               formatter={(value, name) => {
                 const n = typeof value === 'number' ? value : Number(value);
@@ -112,18 +103,18 @@ export function ExperimentsChart({ analysis, onProjectionSelect, rows }: PropsTy
             }}
           >
             <CartesianGrid horizontal={false} stroke="var(--border-subtle)" strokeDasharray="3 3" />
-            <XAxis axisLine={false} tick={TICK_STYLE} tickLine={false} type="number" />
+            <XAxis axisLine={false} tick={ChartStyle.TICK} tickLine={false} type="number" />
             <YAxis
               axisLine={false}
               dataKey="label"
-              tick={TICK_STYLE}
+              tick={ChartStyle.TICK}
               tickFormatter={(value: string) => { return value.length > 14 ? `${value.slice(0, 14)}…` : value; }}
               tickLine={false}
               type="category"
               width={88}
             />
             <Tooltip
-              contentStyle={TOOLTIP_STYLE}
+              contentStyle={ChartStyle.TOOLTIP}
               cursor={{ 'fill': 'var(--surface-raised)' }}
               formatter={(value) => {
                 const n = typeof value === 'number' ? value : Number(value);
@@ -156,13 +147,13 @@ export function ExperimentsChart({ analysis, onProjectionSelect, rows }: PropsTy
             dataKey="label"
             height={24}
             interval={0}
-            tick={TICK_STYLE}
+            tick={ChartStyle.TICK}
             tickFormatter={(value: string) => { return value.length > 14 ? `${value.slice(0, 14)}…` : value; }}
             tickLine={false}
           />
-          <YAxis axisLine={false} tick={TICK_STYLE} tickLine={false} width={40} />
+          <YAxis axisLine={false} tick={ChartStyle.TICK} tickLine={false} width={40} />
           <Tooltip
-            contentStyle={TOOLTIP_STYLE}
+            contentStyle={ChartStyle.TOOLTIP}
             cursor={{ 'fill': 'var(--surface-raised)' }}
             formatter={(value) => {
               const n = typeof value === 'number' ? value : Number(value);

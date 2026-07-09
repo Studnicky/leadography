@@ -13,7 +13,7 @@ import { GeminiApiAdapter } from '@studnicky/dagonizer-adapter-gemini-api';
 import { GeminiNanoAdapter } from '@studnicky/dagonizer-adapter-gemini-nano';
 import { OllamaApiAdapter } from '@studnicky/dagonizer-adapter-ollama';
 import { WebLlmAdapter } from '@studnicky/dagonizer-adapter-web-llm';
-import { OpenAiCompatibleAdapter } from '@studnicky/dagonizer/adapter';
+import { type BaseAdapter, OpenAiCompatibleAdapter } from '@studnicky/dagonizer/adapter';
 
 import type { BackendAvailabilityType, DetectionInputsInterface, PickBestOptionsType, ProviderIdType } from './ProviderId.js';
 
@@ -84,18 +84,24 @@ export class BackendMatrix {
     return await Promise.all([
       BackendMatrix.#detectGeminiNano(preferredModels),
       BackendMatrix.#detectWebLlm(preferredModels),
-      BackendMatrix.#detectGroq(keys, preferredModels),
-      BackendMatrix.#detectCerebras(keys, preferredModels),
-      BackendMatrix.#detectGeminiApi(keys, preferredModels),
-      BackendMatrix.#detectAnthropic(keys, preferredModels),
-      BackendMatrix.#detectMistral(keys, preferredModels),
-      BackendMatrix.#detectOpenRouter(keys, preferredModels),
+      BackendMatrix.#detectApiKeyBackend('groq', 'Groq', 'Add a Groq API key to enable.', keys, preferredModels, OpenAiCompatibleAdapter.groq),
+      BackendMatrix.#detectApiKeyBackend('cerebras', 'Cerebras', 'Add a Cerebras API key to enable.', keys, preferredModels, OpenAiCompatibleAdapter.cerebras),
+      BackendMatrix.#detectApiKeyBackend(
+        'gemini-api', 'Gemini API', 'Add a Google AI Studio API key to enable.', keys, preferredModels,
+        (key) => { return new GeminiApiAdapter(key); }
+      ),
+      BackendMatrix.#detectApiKeyBackend(
+        'anthropic', 'Anthropic', 'Add an Anthropic API key to enable.', keys, preferredModels,
+        (key) => { return new AnthropicApiAdapter(key); }, true
+      ),
+      BackendMatrix.#detectApiKeyBackend('mistral', 'Mistral', 'Add a Mistral API key to enable.', keys, preferredModels, OpenAiCompatibleAdapter.mistral),
+      BackendMatrix.#detectApiKeyBackend('openrouter', 'OpenRouter', 'Add an OpenRouter API key to enable.', keys, preferredModels, OpenAiCompatibleAdapter.openRouter),
       BackendMatrix.#detectOllama(keys, preferredModels)
     ]);
   }
 
   static disabled(): readonly BackendAvailabilityType[] {
-    return BROWSER_VISIBLE.map((id) => {
+    const result = BROWSER_VISIBLE.map((id) => {
       return {
         'displayName': BACKEND_DISPLAY[id],
         'hint': 'LLM access is disabled. Re-check backends to probe availability.',
@@ -104,6 +110,7 @@ export class BackendMatrix {
         'runnable': false
       };
     });
+    return result;
   }
 
   static pickBest(
@@ -166,8 +173,11 @@ export class BackendMatrix {
   }
 
   static sortAvailable(backends: readonly BackendAvailabilityType[]): BackendAvailabilityType[] {
-    const ready = backends.filter((b) => { return b.runnable; }).toSorted((a, b) => { return a.displayName.localeCompare(b.displayName); });
-    const rest = backends.filter((b) => { return !b.runnable; }).toSorted((a, b) => { return a.displayName.localeCompare(b.displayName); });
+    const ready = backends.filter((b) => { const result = b.runnable;
+      return result; }).toSorted((a, b) => { const result = a.displayName.localeCompare(b.displayName);
+      return result; });
+    const rest = backends.filter((b) => { return !b.runnable; }).toSorted((a, b) => { const result = a.displayName.localeCompare(b.displayName);
+      return result; });
     return [...ready, ...rest];
   }
 
@@ -175,7 +185,8 @@ export class BackendMatrix {
     activeId: BackendAvailabilityType['id'] | 'none' | null,
     available: readonly BackendAvailabilityType[]
   ): BackendAvailabilityType['id'] | 'none' | null {
-    return BackendMatrix.effectiveActiveId(activeId, available);
+    const result = BackendMatrix.effectiveActiveId(activeId, available);
+    return result;
   }
 
   static browserVisible(isMobile: boolean): readonly ProviderIdType[] {
@@ -262,187 +273,43 @@ export class BackendMatrix {
     }
   }
 
-  static async #detectGroq(
+  /**
+   * Shared shape for every API-key-gated backend: missing key short-circuits
+   * with a `needsAction: 'api-key'` hint; otherwise construct the adapter,
+   * optionally gate on `probe()` (Anthropic only — others never probed
+   * before this consolidation), then resolve the chat model. Any thrown
+   * error (construction, probe, discovery) collapses to a bare unrunnable
+   * result with no hint.
+   */
+  static async #detectApiKeyBackend<T extends BaseAdapter>(
+    id: ProviderIdType,
+    displayName: string,
+    hint: string,
     keys: Partial<Record<ProviderIdType, string>>,
-    preferredModels: Partial<Record<ProviderIdType, string>>
+    preferredModels: Partial<Record<ProviderIdType, string>>,
+    createAdapter: (key: string) => T,
+    useProbe = false
   ): Promise<BackendAvailabilityType> {
-    if (!hasKey(keys, 'groq')) {
-      return {
-        'displayName': 'Groq',
-        'hint': 'Add a Groq API key to enable.',
-        'id': 'groq',
-        'needsAction': 'api-key',
-        'runnable': false
-      };
+    if (!hasKey(keys, id)) {
+      return { 'displayName': displayName, 'hint': hint, 'id': id, 'needsAction': 'api-key', 'runnable': false };
     }
     try {
-      const adapter = OpenAiCompatibleAdapter.groq(keys.groq!);
-      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'groq');
-      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
-      return {
-        'displayName': 'Groq',
-        'id': 'groq',
-        'models': [...models],
-        'needsAction': null,
-        'runnable': model !== null,
-        ...BackendMatrix.#resolvedModel(model)
-      };
-    } catch {
-      return { 'displayName': 'Groq', 'id': 'groq', 'needsAction': null, 'runnable': false };
-    }
-  }
-
-  static async #detectCerebras(
-    keys: Partial<Record<ProviderIdType, string>>,
-    preferredModels: Partial<Record<ProviderIdType, string>>
-  ): Promise<BackendAvailabilityType> {
-    if (!hasKey(keys, 'cerebras')) {
-      return {
-        'displayName': 'Cerebras',
-        'hint': 'Add a Cerebras API key to enable.',
-        'id': 'cerebras',
-        'needsAction': 'api-key',
-        'runnable': false
-      };
-    }
-    try {
-      const adapter = OpenAiCompatibleAdapter.cerebras(keys.cerebras!);
-      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'cerebras');
-      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
-      return {
-        'displayName': 'Cerebras',
-        'id': 'cerebras',
-        'models': [...models],
-        'needsAction': null,
-        'runnable': model !== null,
-        ...BackendMatrix.#resolvedModel(model)
-      };
-    } catch {
-      return { 'displayName': 'Cerebras', 'id': 'cerebras', 'needsAction': null, 'runnable': false };
-    }
-  }
-
-  static async #detectGeminiApi(
-    keys: Partial<Record<ProviderIdType, string>>,
-    preferredModels: Partial<Record<ProviderIdType, string>>
-  ): Promise<BackendAvailabilityType> {
-    if (!hasKey(keys, 'gemini-api')) {
-      return {
-        'displayName': 'Gemini API',
-        'hint': 'Add a Google AI Studio API key to enable.',
-        'id': 'gemini-api',
-        'needsAction': 'api-key',
-        'runnable': false
-      };
-    }
-    try {
-      const adapter = new GeminiApiAdapter(keys['gemini-api']!);
-      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'gemini-api');
-      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
-      return {
-        'displayName': 'Gemini API',
-        'id': 'gemini-api',
-        'models': [...models],
-        'needsAction': null,
-        'runnable': model !== null,
-        ...BackendMatrix.#resolvedModel(model)
-      };
-    } catch {
-      return { 'displayName': 'Gemini API', 'id': 'gemini-api', 'needsAction': null, 'runnable': false };
-    }
-  }
-
-  static async #detectAnthropic(
-    keys: Partial<Record<ProviderIdType, string>>,
-    preferredModels: Partial<Record<ProviderIdType, string>>
-  ): Promise<BackendAvailabilityType> {
-    if (!hasKey(keys, 'anthropic')) {
-      return {
-        'displayName': 'Anthropic',
-        'hint': 'Add an Anthropic API key to enable.',
-        'id': 'anthropic',
-        'needsAction': 'api-key',
-        'runnable': false
-      };
-    }
-    try {
-      const adapter = new AnthropicApiAdapter(keys.anthropic!);
-      const available = await adapter.probe();
-      if (!available) {
-        return { 'displayName': 'Anthropic', 'id': 'anthropic', 'needsAction': null, 'runnable': false };
+      const adapter = createAdapter(keys[id]!);
+      if (useProbe && !(await adapter.probe())) {
+        return { 'displayName': displayName, 'id': id, 'needsAction': null, 'runnable': false };
       }
-      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'anthropic');
+      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, id);
       const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
       return {
-        'displayName': 'Anthropic',
-        'id': 'anthropic',
+        'displayName': displayName,
+        'id': id,
         'models': [...models],
         'needsAction': null,
         'runnable': model !== null,
         ...BackendMatrix.#resolvedModel(model)
       };
     } catch {
-      return { 'displayName': 'Anthropic', 'id': 'anthropic', 'needsAction': null, 'runnable': false };
-    }
-  }
-
-  static async #detectMistral(
-    keys: Partial<Record<ProviderIdType, string>>,
-    preferredModels: Partial<Record<ProviderIdType, string>>
-  ): Promise<BackendAvailabilityType> {
-    if (!hasKey(keys, 'mistral')) {
-      return {
-        'displayName': 'Mistral',
-        'hint': 'Add a Mistral API key to enable.',
-        'id': 'mistral',
-        'needsAction': 'api-key',
-        'runnable': false
-      };
-    }
-    try {
-      const adapter = OpenAiCompatibleAdapter.mistral(keys.mistral!);
-      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'mistral');
-      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
-      return {
-        'displayName': 'Mistral',
-        'id': 'mistral',
-        'models': [...models],
-        'needsAction': null,
-        'runnable': model !== null,
-        ...BackendMatrix.#resolvedModel(model)
-      };
-    } catch {
-      return { 'displayName': 'Mistral', 'id': 'mistral', 'needsAction': null, 'runnable': false };
-    }
-  }
-
-  static async #detectOpenRouter(
-    keys: Partial<Record<ProviderIdType, string>>,
-    preferredModels: Partial<Record<ProviderIdType, string>>
-  ): Promise<BackendAvailabilityType> {
-    if (!hasKey(keys, 'openrouter')) {
-      return {
-        'displayName': 'OpenRouter',
-        'hint': 'Add an OpenRouter API key to enable.',
-        'id': 'openrouter',
-        'needsAction': 'api-key',
-        'runnable': false
-      };
-    }
-    try {
-      const adapter = OpenAiCompatibleAdapter.openRouter(keys.openrouter!);
-      const selectOpts = BackendMatrix.#preferredOpt(preferredModels, 'openrouter');
-      const [model, models] = await Promise.all([adapter.selectChatModel(selectOpts), adapter.listModels()]);
-      return {
-        'displayName': 'OpenRouter',
-        'id': 'openrouter',
-        'models': [...models],
-        'needsAction': null,
-        'runnable': model !== null,
-        ...BackendMatrix.#resolvedModel(model)
-      };
-    } catch {
-      return { 'displayName': 'OpenRouter', 'id': 'openrouter', 'needsAction': null, 'runnable': false };
+      return { 'displayName': displayName, 'id': id, 'needsAction': null, 'runnable': false };
     }
   }
 

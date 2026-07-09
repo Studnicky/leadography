@@ -74,7 +74,7 @@ type SignalMetricsPropsType = {
   'groupSignals': Protocol.DrilldownSignalMetricsType | null | undefined;
 };
 
-const SIGNAL_LABELS: ReadonlyArray<readonly [keyof NonNullable<Protocol.DrilldownSignalMetricsType['signals']>, string]> = [
+const SIGNAL_LABELS: readonly (readonly [keyof NonNullable<Protocol.DrilldownSignalMetricsType['signals']>, string])[] = [
   ['cadence', 'Cadence'],
   ['contamination', 'Contamination'],
   ['delayedValue', 'Delayed value'],

@@ -41,16 +41,15 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
 import { TrafficJoinProjector } from '../../src/schemas/analysis/TrafficJoinProjector.js';
 import { TrafficJoinRecord } from '../../src/schemas/analysis/TrafficJoinRecord.js';
 import { Generators } from '../../src/generators/index.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 import { CreativeAngleCorrelator } from '../../src/experiments/CreativeAngleCorrelator.js';
 import { HoldoutSuggester } from '../../src/experiments/HoldoutSuggester.js';
@@ -104,15 +103,7 @@ async function buildFixture(sc: ScenarioType): Promise<ScenarioFixtureType> {
     'options': { 'count': sc.count, 'seed': sc.seed }
   });
 
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-${sc.label}`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-${sc.label}`);
 
   const { metrics, sampleRecords } = await runIngest({
     'graph': false,

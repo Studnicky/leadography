@@ -124,6 +124,36 @@ export async function buildInProcessTransport(): Promise<WorkerTransportInterfac
   return createInProcessTransport();
 }
 
+// ── Message-wait helper ───────────────────────────────────────────────────────
+
+/**
+ * Subscribe to `transport` and resolve with the first WorkerToUiMsgType of
+ * `type` for which `match` returns true. Rejects if `timeoutMs` elapses first.
+ */
+export function waitForMessage<T extends Protocol.WorkerToUiMsgType['type']>(
+  transport: WorkerTransportInterface,
+  type: T,
+  match: (msg: Extract<Protocol.WorkerToUiMsgType, { 'type': T }>) => boolean,
+  timeoutMs: number
+): Promise<Extract<Protocol.WorkerToUiMsgType, { 'type': T }>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      unsubscribe();
+      reject(new Error(`waitForMessage: timed out waiting for type=${type}`));
+    }, timeoutMs);
+    const unsubscribe = transport.onMessage((msg) => {
+      if (msg.type === type) {
+        const typed = msg as Extract<Protocol.WorkerToUiMsgType, { 'type': T }>;
+        if (match(typed)) {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(typed);
+        }
+      }
+    });
+  });
+}
+
 // ── Ingest helper ─────────────────────────────────────────────────────────────
 
 /**

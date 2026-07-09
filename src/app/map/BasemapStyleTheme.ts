@@ -88,13 +88,13 @@ type ReliefLayerType = {
   readonly 'type': 'raster';
 };
 export type BasemapStyleMapType = {
-  readonly 'addLayer': (layer: ReliefLayerType, beforeId?: string) => void;
-  readonly 'getLayer': (layerId: string) => unknown;
-  readonly 'getSource': (sourceId: string) => unknown;
-  readonly 'getStyle': () => BasemapStyleType | undefined;
-  readonly 'setLayerZoomRange': (layerId: string, minZoom: number, maxZoom: number) => void;
-  readonly 'setLayoutProperty': (layerId: string, propertyName: string, value: unknown) => void;
-  readonly 'setPaintProperty': (layerId: string, propertyName: string, value: unknown) => void;
+  'addLayer': (layer: ReliefLayerType, beforeId?: string) => void;
+  'getLayer': (layerId: string) => unknown;
+  'getSource': (sourceId: string) => unknown;
+  'getStyle': () => BasemapStyleType | undefined;
+  'setLayerZoomRange': (layerId: string, minZoom: number, maxZoom: number) => void;
+  'setLayoutProperty': (layerId: string, propertyName: string, value: unknown) => void;
+  'setPaintProperty': (layerId: string, propertyName: string, value: unknown) => void;
 };
 type PaintFn = (map: BasemapStyleMapType, layerId: string, palette: PaletteArtifactType['rgba'] | null) => void;
 

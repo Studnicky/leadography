@@ -29,6 +29,7 @@
  *
  * @module
  */
+import { Geohash } from '../dimensions/geohash.js';
 import geohash4B64 from './data/geohash4.b64.json' with { 'type': 'json' };
 import overridesB64 from './data/overrides.b64.json' with { 'type': 'json' };
 import tuplesData from './data/tuples.json' with { 'type': 'json' };
@@ -130,72 +131,6 @@ const GEOHASH_PRECISION_DEPTH5 = 5;
 const B32_CHAR_INDEX = new Map<string, number>();
 for (let charPos = 0; charPos < GEOHASH_BASE32.length; charPos++) {
   B32_CHAR_INDEX.set(GEOHASH_BASE32[charPos] ?? '', charPos);
-}
-
-// ---------------------------------------------------------------------------
-// Inlined geohash encoder (browser-safe: pure bit-interleaving, no external dep)
-// ---------------------------------------------------------------------------
-
-/**
- * Pure geohash encoder using standard interleaved lon/lat bit encoding.
- * Only precision 4 and 5 are needed by the decoder.
- */
-class Geohash {
-  /**
-   * Encodes a WGS-84 coordinate to a geohash string of the given precision.
-   *
-   * @param lat       WGS-84 latitude  (−90 … 90)
-   * @param lon       WGS-84 longitude (−180 … 180)
-   * @param precision Character precision (4 or 5 for this decoder)
-   * @returns Geohash string
-   */
-  public static encode(lat: number, lon: number, precision: number): string {
-    let minLat = -90;
-    let maxLat = 90;
-    let minLon = -180;
-    let maxLon = 180;
-
-    let hash = '';
-    let bits = 0;
-    let hashValue = 0;
-    let isEven = true;
-
-    while (hash.length < precision) {
-      if (isEven) {
-        const midLon = (minLon + maxLon) / 2;
-        if (lon >= midLon) {
-          hashValue = (hashValue << 1) | 1;
-          minLon = midLon;
-        }
-        else {
-          hashValue = hashValue << 1;
-          maxLon = midLon;
-        }
-      }
-      else {
-        const midLat = (minLat + maxLat) / 2;
-        if (lat >= midLat) {
-          hashValue = (hashValue << 1) | 1;
-          minLat = midLat;
-        }
-        else {
-          hashValue = hashValue << 1;
-          maxLat = midLat;
-        }
-      }
-
-      isEven = !isEven;
-      bits++;
-
-      if (bits === 5) {
-        hash += GEOHASH_BASE32[hashValue] ?? '0';
-        bits = 0;
-        hashValue = 0;
-      }
-    }
-
-    return hash;
-  }
 }
 
 // ---------------------------------------------------------------------------

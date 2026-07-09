@@ -14,6 +14,7 @@ import type { CollectionSnapshotType, VecItemSnapshotType, VecStoreSnapshotType 
 import type { VectorStoreInterface } from './types/VectorStoreInterface.js';
 
 import { SemanticError } from './errors/SemanticError.js';
+import { rankAndSlice } from './VectorScoring.js';
 
 type CollectionDataType = {
   readonly 'dimensions': number;
@@ -24,33 +25,6 @@ type QueryVectorType = {
   readonly 'id': string;
   readonly 'vector': Float32Array;
 };
-
-function cosine(a: Float32Array, b: Float32Array): number {
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    const ai = a[i] ?? 0;
-    const bi = b[i] ?? 0;
-    dot += ai * bi;
-    normA += ai * ai;
-    normB += bi * bi;
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom === 0 ? 0 : dot / denom;
-}
-
-function passesFilter(
-  metadata: Readonly<Record<string, boolean | number | string>> | undefined,
-  filter: MetadataFilterType | undefined
-): boolean {
-  if (filter === undefined) {return true;}
-  if (metadata === undefined) {return false;}
-  for (const key of Object.keys(filter)) {
-    if (metadata[key] !== filter[key]) {return false;}
-  }
-  return true;
-}
 
 export class InMemoryVecStore implements VectorStoreInterface {
   readonly #collections: Map<string, CollectionDataType> = new Map();
@@ -130,22 +104,7 @@ export class InMemoryVecStore implements VectorStoreInterface {
     if (col === undefined) {
       return Promise.reject(SemanticError.create(`Collection "${collection}" does not exist.`));
     }
-    const scored: ScoredItemType[] = [];
-    for (const item of col.items.values()) {
-      if (!passesFilter(item.metadata, filter)) {
-        continue;
-      }
-      scored.push({
-        'id': item.id,
-        'metadata': item.metadata,
-        'score': cosine(vector, item.vector),
-        'text': item.text
-      });
-    }
-    scored.sort((a, b) => {
-      return b.score - a.score;
-    });
-    return Promise.resolve(scored.slice(0, topK));
+    return Promise.resolve(rankAndSlice(col.items.values(), vector, filter, topK));
   }
 
   queryById(
@@ -192,22 +151,7 @@ export class InMemoryVecStore implements VectorStoreInterface {
 
     const items = [...col.items.values()];
     for (const queryVector of queryVectors) {
-      const scored: ScoredItemType[] = [];
-      for (const item of items) {
-        if (!passesFilter(item.metadata, filter)) {
-          continue;
-        }
-        scored.push({
-          'id': item.id,
-          'metadata': item.metadata,
-          'score': cosine(queryVector.vector, item.vector),
-          'text': item.text
-        });
-      }
-      scored.sort((a, b) => {
-        return b.score - a.score;
-      });
-      output.set(queryVector.id, scored.slice(0, topK));
+      output.set(queryVector.id, rankAndSlice(items, queryVector.vector, filter, topK));
     }
     return output;
   }

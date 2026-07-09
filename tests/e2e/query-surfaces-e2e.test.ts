@@ -26,11 +26,9 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { DataFactory } from 'n3';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 
@@ -41,6 +39,7 @@ import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { TimelineQuery } from '../../src/orchestration/timelineQuery.js';
 import { LeadographyIris } from '../../src/ontology/LeadographyIris.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── IRI constants ─────────────────────────────────────────────────────────────
 
@@ -63,15 +62,7 @@ interface ReifiedFixtureType {
 
 const reifiedFixture: Promise<ReifiedFixtureType> = (async () => {
   const bundle = await Generators.generateBundle({ 'options': { 'count': 500, 'seed': 1337 } });
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId':      `${exp.platform}-test`,
-    'fileName':    exp.filename,
-    'formatHint':  exp.format as SourcePayload.FormatHintType,
-    'mimeType':    exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes':   exp.bytes.byteLength,
-    'source':      new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt':  Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-test`);
 
   const services = Services.build();
   const { graphStore, sampleRecords } = await runIngest({
@@ -164,15 +155,7 @@ const INGEST_FIXTURES: readonly Promise<{ 'graphStore': GraphStoreType }>[] =
         'options':   { 'count': scenario.count, 'seed': scenario.seed },
         'platforms': scenario.platforms
       });
-      const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-        'fileId':     `${exp.platform}-${String(scenario.seed)}`,
-        'fileName':   exp.filename,
-        'formatHint': exp.format as SourcePayload.FormatHintType,
-        'mimeType':   exp.mimeType.length > 0 ? exp.mimeType : null,
-        'sizeBytes':  exp.bytes.byteLength,
-        'source':     new Blob([bytesBlobPart(exp.bytes)]),
-        'uploadedAt': Date.now()
-      }));
+      const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-${String(scenario.seed)}`);
       const services = Services.build();
       const { graphStore, sampleRecords } = await runIngest({
         'graph':    false,

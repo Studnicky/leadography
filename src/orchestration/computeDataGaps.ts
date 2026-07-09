@@ -11,6 +11,8 @@
 import type { GeoSegmentMetrics } from '../dags/state/GeoSegmentMetrics.js';
 import type { DataGap } from '../schemas/analysis/DataGap.js';
 
+import { NumberBounds } from './shared/NumberBounds.js';
+
 /** Human-readable reason strings per signal. */
 const SIGNAL_REASONS: Record<DataGap.Type['signal'], string> = {
   'cadence': 'fewer than 3 non-zero click observations',
@@ -50,25 +52,14 @@ const SIGNAL_KEYS: DataGap.Type['signal'][] = [
   'monetization', 'platformTruth', 'suppression', 'validity'
 ];
 
-function nonNegative(value: number | null | undefined): number {
-  if (value === null || value === undefined || !Number.isFinite(value)) { return 0; }
-  return value > 0 ? value : 0;
-}
-
-function clamp01(value: number): number {
-  if (value < 0) { return 0; }
-  if (value > 1) { return 1; }
-  return value;
-}
-
 function gapEconomics(bucket: GeoSegmentMetrics.Type, signal: DataGap.Type['signal']): Pick<DataGap.Type, 'decisionUnlocked' | 'expectedValue' | 'spendAtRisk'> {
-  const spendAtRisk = nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
+  const spendAtRisk = NumberBounds.nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
   const exposedValue = Math.max(
     spendAtRisk,
-    nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue),
-    nonNegative(bucket.counters.payout)
+    NumberBounds.nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue),
+    NumberBounds.nonNegative(bucket.counters.payout)
   );
-  const confidenceGap = 1 - clamp01(bucket.metrics.confidence ?? 0);
+  const confidenceGap = 1 - NumberBounds.clamp01(bucket.metrics.confidence ?? 0);
   const expectedValue = exposedValue * Math.max(0.1, confidenceGap) * SIGNAL_VALUE_WEIGHT[signal];
   return {
     'decisionUnlocked': SIGNAL_DECISIONS[signal],

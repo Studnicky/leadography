@@ -4,9 +4,9 @@
  * @module
  */
 
-import type { AppEventType } from '../machine/AppEvent.js';
 import type { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import type { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
+import type { AppEventType } from '../machine/AppEvent.js';
 
 export class TuningConfig {
   static read(config: ConfigEntity.Type, path: string): boolean | number | string {

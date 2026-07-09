@@ -48,7 +48,8 @@ function discoveryPaths(discovery: Protocol.ProfitDiscoveryType | null | undefin
     ...discovery.contaminationRadius,
     ...discovery.poisonLookalikes,
     ...discovery.scaleLookalikes
-  ].map((peer) => { return `${peer.pocketId}:${peer.graphPath}`; });
+  ].map((peer) => { const result = `${peer.pocketId}:${peer.graphPath}`;
+    return result; });
 }
 
 function unique(paths: readonly string[]): string[] {
@@ -69,24 +70,28 @@ function primaryPath(pocketId: string, parts: readonly string[]): string {
 
 export class ProfitGraphPaths {
   static primary(pocket: Protocol.GeoSegmentMetricsType): string {
-    return primaryPath(pocket.pocketId, primaryPartsFromPocket(pocket));
+    const result = primaryPath(pocket.pocketId, primaryPartsFromPocket(pocket));
+    return result;
   }
 
   static forPocket(pocket: Protocol.GeoSegmentMetricsType): readonly string[] {
-    return unique([
+    const result = unique([
       ProfitGraphPaths.primary(pocket),
       ...discoveryPaths(pocket.profitDiscovery)
     ]);
+    return result;
   }
 
   static forEvidence(evidence: Protocol.EvidencePayloadType): readonly string[] {
-    return unique([
+    const result = unique([
       primaryPath(evidence.pocketId, primaryPartsFromEvidence(evidence)),
       ...discoveryPaths(evidence.profitDiscovery)
     ]);
+    return result;
   }
 
   static serialize(pocket: Protocol.GeoSegmentMetricsType): string {
-    return ProfitGraphPaths.forPocket(pocket).join('|');
+    const result = ProfitGraphPaths.forPocket(pocket).join('|');
+    return result;
   }
 }

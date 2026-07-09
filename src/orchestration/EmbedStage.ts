@@ -8,57 +8,25 @@ import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { EmbeddedItemType } from '../semantic/types/EmbeddedItemType.js';
 
-import { EmbeddingText } from '../semantic/EmbeddingText.js';
-import { EmbedInputHash } from '../semantic/EmbedInputHash.js';
 import { EntitySchemaByType } from '../ontology/EntitySchemaByType.js';
 import { RequiredKeysByType } from '../ontology/RequiredKeysByType.js';
+import { EmbeddingText } from '../semantic/EmbeddingText.js';
+import { EmbedInputHash } from '../semantic/EmbedInputHash.js';
+import { EmbRecord } from '../semantic/EmbRecord.js';
 import { Log } from './Log.js';
+import { RequiredFields } from './shared/RequiredFields.js';
 
 const SCHEMA_BY_TYPE = EntitySchemaByType.map;
 const REQUIRED_KEYS_BY_TYPE = RequiredKeysByType.build(EntitySchemaByType.map);
-
-class RequiredFields {
-  static build(
-    record: Record<string, unknown>,
-    requiredKeys: readonly string[]
-  ): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
-    for (const key of requiredKeys) {
-      result[key] = record[key];
-    }
-    return result;
-  }
-}
-
-class EmbRecord {
-  static build(rec: Record<string, unknown>): EmbeddingText.CanonicalRecordType {
-    const recordType = typeof rec['recordType'] === 'string' ? rec['recordType'] : 'unknown';
-    return {
-      'campaignName': typeof rec['campaignName'] === 'string' ? rec['campaignName'] : null,
-      'city': typeof rec['city'] === 'string' ? rec['city'] : null,
-      'country': typeof rec['country'] === 'string' ? rec['country'] : null,
-      'device': typeof rec['device'] === 'string' ? rec['device'] : null,
-      'localHour': typeof rec['localHour'] === 'number' ? rec['localHour'] : null,
-      'payout': typeof rec['payout'] === 'number' ? rec['payout'] : null,
-      'platform': typeof rec['platform'] === 'string' ? rec['platform'] : null,
-      'qualityStatus': typeof rec['qualityStatus'] === 'string' ? rec['qualityStatus'] : null,
-      'recordType': recordType,
-      'region': typeof rec['region'] === 'string' ? rec['region'] : null,
-      'revenue': typeof rec['revenue'] === 'number' ? rec['revenue'] : null,
-      'spend': typeof rec['spend'] === 'number' ? rec['spend'] : null,
-      'status': typeof rec['status'] === 'string' ? rec['status'] : null
-    };
-  }
-}
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
 export namespace EmbedStage {
 
   export type PlannedBatchType = {
-    readonly 'batchEnd': number;
-    readonly 'items': readonly EmbeddedItemType[];
-    readonly 'keywordDocs': readonly { 'id': string; 'text': string }[];
+    'batchEnd': number;
+    'items': EmbeddedItemType[];
+    'keywordDocs': { 'id': string; 'text': string }[];
   };
 
   export type RunInputType = {

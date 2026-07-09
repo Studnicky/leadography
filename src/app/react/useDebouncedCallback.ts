@@ -8,7 +8,9 @@
  * @module
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
+
+import { useTimerCleanup } from './useTimerCleanup.js';
 
 export function useDebouncedCallback<Args extends unknown[]>(
   callback: (...args: Args) => void,
@@ -18,11 +20,7 @@ export function useDebouncedCallback<Args extends unknown[]>(
   callbackRef.current = callback;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) { clearTimeout(timerRef.current); }
-    };
-  }, []);
+  useTimerCleanup(timerRef);
 
   return useCallback((...args: Args) => {
     if (timerRef.current !== null) { clearTimeout(timerRef.current); }

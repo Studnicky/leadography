@@ -4,6 +4,8 @@ import * as React from 'react';
 import type { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
 import type { Protocol } from '../worker/protocol.js';
 
+import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
+import { CanonicalDate } from '../../time/CanonicalDate.js';
 import { MapOverlayControl } from '../map/MapOverlayControl.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
@@ -11,8 +13,6 @@ import { useDispatch } from '../react/useDispatch.js';
 import { Button } from '../ui/button.js';
 import { DualSlider } from '../ui/DualSlider.js';
 import { HelpTooltip } from '../ui/HelpTooltip.js';
-import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
-import { CanonicalDate } from '../../time/CanonicalDate.js';
 
 type DateFilterRuleType = Extract<NonNullable<DrillDownConfig.Type['filter']>[number], { 'type': 'date' }>;
 
@@ -83,7 +83,7 @@ function loadedDateProperty(bounds: { 'end': number | null; 'start': number | nu
   };
 }
 
-export function DateRangeScrubber({ disabled: appLocked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
+export function DateRangeScrubber({ 'disabled': appLocked }: { readonly 'disabled'?: boolean }): React.JSX.Element {
   const appLockedFinal = appLocked === true;
   const { drilldownConfig, drilldownDiscovery, drilldownStatus, loadedDateWindow } = useAppSelector(
     (s) => { return {

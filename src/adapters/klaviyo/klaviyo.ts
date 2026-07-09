@@ -13,9 +13,12 @@
  */
 
 import type { AdapterModule } from '../types/AdapterModule.js';
+import type { FieldEncoderSpec } from '../types/FieldEncoderSpec.js';
 
-import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
+import { AdapterEncoders } from '../shared/AdapterEncoders.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
 
 const CONSENT_STATUS: Readonly<Record<string, string>> = {
   'NEVER_SUBSCRIBED': 'pending',
@@ -23,7 +26,7 @@ const CONSENT_STATUS: Readonly<Record<string, string>> = {
   'UNSUBSCRIBED': 'rejected'
 };
 
-const STATUS_CONSENT: Readonly<Record<string, string>> = {
+const STATUS_CONSENT: Record<string, string> = {
   'approved': 'SUBSCRIBED',
   'disqualified': 'UNSUBSCRIBED',
   'pending': 'NEVER_SUBSCRIBED',
@@ -35,6 +38,19 @@ const STATUS_CONSENT: Readonly<Record<string, string>> = {
 const COMPLAINT_REASONS = new Set<string>(['HARD_BOUNCE', 'SPAM_COMPLAINT']);
 
 const field = CanonicalFieldParser.scalarNormalizers;
+
+const ENCODE_SPECS: readonly FieldEncoderSpec.Type[] = [
+  { 'column': 'City', 'field': 'city' },
+  { 'column': 'Country', 'field': 'country' },
+  { 'column': 'Email', 'field': 'email' },
+  { 'column': 'Email Marketing Consent', 'fallback': 'NEVER_SUBSCRIBED', 'field': 'status', 'statusMap': STATUS_CONSENT },
+  { 'column': 'Klaviyo ID', 'field': 'leadId' },
+  { 'column': 'Phone Number', 'field': 'phone' },
+  { 'column': 'Region', 'field': 'region' },
+  { 'column': 'Suppressed', 'field': 'unsubscribe', 'transform': 'truthFlag' },
+  { 'column': 'Suppression Reason', 'field': 'notes' },
+  { 'column': 'Zip', 'field': 'postalCode' }
+];
 
 export namespace Klaviyo {
 
@@ -56,40 +72,25 @@ export namespace Klaviyo {
         'ok': true,
         'recordType': 'quality_fact',
         'value': {
-          'campaignId': null,
+          ...DecodeDefaults.QUALITY_RECORD_NULL_DEFAULTS,
           'city': field.trimmedString(row['City']),
-          'clickId': null,
           'complaint': suppressionReason !== null && COMPLAINT_REASONS.has(suppressionReason),
           'country': field.trimmedString(row['Country']),
           'email': email,
-          'fbclid': null,
-          'gclid': null,
           'latitude': null,
           'leadId': field.trimmedString(row['Klaviyo ID']),
-          'lifecycleStage': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': null,
-          'msclkid': null,
           'notes': suppressionReason,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'phone': field.trimmedString(row['Phone Number']),
           'platform': 'klaviyo',
           'postalCode': field.trimmedString(row['Zip']),
           'recordType': 'quality_fact',
-          'refundValue': null,
           'region': field.trimmedString(row['Region']),
-          'saleValue': null,
-          'sourceFileId': null,
-          'sourceRowNumber': null,
           'sourceSystem': 'klaviyo',
           'status': CONSENT_STATUS[consentKey] ?? 'unknown',
-          'subid': null,
           'timezone': null,
-          'transactionId': null,
-          'ttclid': null,
           'unsubscribe': suppressed ?? false
         }
       };
@@ -105,21 +106,7 @@ export namespace Klaviyo {
       'type': 'object'
     },
 
-    'encode': ({ record }) => {
-      const r = record;
-      return {
-        'City': String(r['city'] ?? ''),
-        'Country': String(r['country'] ?? ''),
-        'Email': String(r['email'] ?? ''),
-        'Email Marketing Consent': STATUS_CONSENT[String(r['status'] ?? '')] ?? 'NEVER_SUBSCRIBED',
-        'Klaviyo ID': String(r['leadId'] ?? ''),
-        'Phone Number': String(r['phone'] ?? ''),
-        'Region': String(r['region'] ?? ''),
-        'Suppressed': field.truthFlag(r['unsubscribe']),
-        'Suppression Reason': String(r['notes'] ?? ''),
-        'Zip': String(r['postalCode'] ?? '')
-      };
-    },
+    'encode': AdapterEncoders.fields(ENCODE_SPECS),
 
     'fieldMap': new Map<string, string>([
       ['City', LeadographyIris.cityPred],

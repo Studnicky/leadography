@@ -47,5 +47,6 @@ export function tableView(id: string, slice: TableViewStateType, dispatch: Dispa
 }
 
 tableView.defaults = function defaults(): TableViewStateType {
-  return normalize();
+  const result = normalize();
+  return result;
 };

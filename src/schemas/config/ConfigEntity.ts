@@ -11,13 +11,9 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from '../FromSchema.js';
 
-// ── Module-level AJV instance (not inside namespace — one compile per module) ─
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
 
 // ── Signal entry sub-schema (reused for all 7 signals) ───────────────────────
 
@@ -292,12 +288,7 @@ export namespace ConfigEntity {
   // Validate
   // =========================================================================
 
-  const _validateFn = _ajv.compile(Schema);
-
   /** Type-guard — returns true when `value` is a valid `ConfigEntity.Type`. */
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
 }

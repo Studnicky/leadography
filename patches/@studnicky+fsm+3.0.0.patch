@@ -1,0 +1,66 @@
+diff --git a/node_modules/@studnicky/fsm/dist/EffectInterpreter.js b/node_modules/@studnicky/fsm/dist/EffectInterpreter.js
+index 86fcd9c..8d009ab 100644
+--- a/node_modules/@studnicky/fsm/dist/EffectInterpreter.js
++++ b/node_modules/@studnicky/fsm/dist/EffectInterpreter.js
+@@ -94,33 +94,37 @@ export class EffectInterpreter {
+     onEffectError(_effect, _error) { }
+     async #drain() {
+         this.#draining = true;
+-        while (this.#mailbox.length > 0) {
+-            const event = this.#mailbox.shift();
+-            if (event === undefined) {
+-                break;
+-            }
+-            const currentState = this.#currentState;
+-            if (currentState === undefined) {
+-                break;
+-            }
+-            const step = this.#machine.transition(currentState, event);
+-            const prevState = currentState;
+-            this.#currentState = step.state;
+-            if (prevState.variant !== step.state.variant) {
+-                this.onExitState(prevState);
+-                this.onTransition(prevState, step.state, event);
+-                this.onEnterState(step.state);
+-            }
+-            this.#notifyObservers();
+-            for (const effect of step.effects) {
+-                const variantKey = effect.variant;
+-                const handler = this.#handlers[variantKey];
+-                if (handler !== undefined) {
+-                    await this.#invokeHandler(effect, handler);
++        try {
++            while (this.#mailbox.length > 0) {
++                const event = this.#mailbox.shift();
++                if (event === undefined) {
++                    break;
++                }
++                const currentState = this.#currentState;
++                if (currentState === undefined) {
++                    break;
++                }
++                const step = this.#machine.transition(currentState, event);
++                const prevState = currentState;
++                this.#currentState = step.state;
++                if (prevState.variant !== step.state.variant) {
++                    this.onExitState(prevState);
++                    this.onTransition(prevState, step.state, event);
++                    this.onEnterState(step.state);
++                }
++                this.#notifyObservers();
++                for (const effect of step.effects) {
++                    const variantKey = effect.variant;
++                    const handler = this.#handlers[variantKey];
++                    if (handler !== undefined) {
++                        await this.#invokeHandler(effect, handler);
++                    }
+                 }
+             }
+         }
+-        this.#draining = false;
++        finally {
++            this.#draining = false;
++        }
+     }
+     async #invokeHandler(effect, handler) {
+         this.onEffectStart(effect);

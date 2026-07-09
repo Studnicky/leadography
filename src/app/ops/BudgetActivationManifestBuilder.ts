@@ -86,7 +86,7 @@ export class BudgetActivationManifestBuilder {
         'sourceRows': pocket.sourceRows
       },
       'expectedImpact': action.expectedImpact,
-      'groupBy': groupBy,
+      'groupBy': [...groupBy],
       'guardrails': {
         'impactKind': action.impactKind,
         'reason': action.reason,

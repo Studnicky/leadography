@@ -38,8 +38,8 @@ function CommandSearchFrame({
     <Command
       className={cn('grid min-w-0 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-sm', classNameByDensity[density], className)}
       label={label}
-      {...(onValueChange === undefined ? {} : { onValueChange })}
-      {...(value === undefined ? {} : { value })}
+      {...(onValueChange === undefined ? {} : { 'onValueChange': onValueChange })}
+      {...(value === undefined ? {} : { 'value': value })}
     >
       <Command.Input
         className='h-9 min-w-0 border-b bg-transparent px-3 text-inherit outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring data-[density=compact]:h-7 data-[density=rail]:h-7'

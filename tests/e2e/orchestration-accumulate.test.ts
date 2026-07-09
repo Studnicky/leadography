@@ -30,9 +30,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
 
 import { Geohash } from '../../src/dimensions/geohash.js';
@@ -40,6 +38,7 @@ import { Generators } from '../../src/generators/index.js';
 import { Insights } from '../../src/insights/Insights.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -60,25 +59,6 @@ async function countDataGraphSubjects(
   }
   const countStr = result.data[0]?.bindings['count']?.value ?? '0';
   return parseInt(countStr, 10);
-}
-
-/**
- * Convert a generated export bundle to ingest-ready SourcePayload array.
- * `prefix` is prepended to each platform name to form a unique fileId.
- */
-function sourcesFromBundle(
-  bundle: Awaited<ReturnType<typeof Generators.generateBundle>>,
-  prefix: string
-): SourcePayload.Type[] {
-  return bundle.map((exp) => ({
-    'fileId': `${prefix}-${exp.platform}`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
 }
 
 // ── Scenario definitions ───────────────────────────────────────────────────────
@@ -235,7 +215,7 @@ for (const scenario of SCENARIOS) {
         });
         await runIngest({
           'services': services,
-          'sources': sourcesFromBundle(bundle, `batch${String(uploadNum)}`)
+          'sources': sourcesFromBundle(bundle, (exp) => `batch${String(uploadNum)}-${exp.platform}`)
         });
         counts.push(await countDataGraphSubjects(services.graphStore));
       }

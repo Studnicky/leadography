@@ -3,13 +3,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewControllerInterface } from '../../interfaces/ViewControllerInterface.js';
 import type { CameraControlActionType } from '../machine/AppEvent.js';
 
+import { LeadoMap } from '../map/LeadoMap.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { StageControllerProvider } from './StageControllerProvider.js';
 import { StageErrorBoundary } from './StageErrorBoundary.js';
 import { StageModeControl } from './StageModeControl.js';
 import { useStageController } from './useStageController.js';
-import { LeadoMap } from '../map/LeadoMap.js';
 
 const CONTAINER_STYLE: React.CSSProperties = {
   'height': '100%',
@@ -99,7 +99,7 @@ function StageContent({ isLocked }: { 'isLocked': boolean }): React.JSX.Element 
 
   return (
     <div style={CONTAINER_STYLE}>
-        <StageErrorBoundary onRetry={() => { setRetryNonce((n) => { return n + 1; }); }}>
+      <StageErrorBoundary onRetry={() => { setRetryNonce((n) => { return n + 1; }); }}>
         <Suspense fallback={<div style={STAGE_FALLBACK_STYLE}>Loading…</div>}>
           {isGraph ? <GraphExplorer isLocked={isLocked} /> : <LeadoMap isLocked={isLocked} />}
         </Suspense>

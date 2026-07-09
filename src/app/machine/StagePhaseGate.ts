@@ -1,23 +1,23 @@
-import type { StagePhaseType } from './StagePhaseType.js';
 import type { AppEventType } from './AppEvent.js';
 import type { AppStateType } from './AppStateType.js';
+import type { StagePhaseType } from './StagePhaseType.js';
 
 type PanelLockProfile = {
+  readonly 'bottomPanel': boolean;
   readonly 'leftPanel': boolean;
   readonly 'myrmPanel': boolean;
-  readonly 'bottomPanel': boolean;
 };
 
 type ActionPolicy = {
-  /** Earliest ingest phase where this action is safe to run. */
-  readonly 'minPhase': StagePhaseType;
-  /** Require at least one known row before enabling. */
-  readonly 'requiresRecordData'?: boolean;
   /**
    * When the app is loading but already has records (eg. a refresh or
    * connector tick), allow this action immediately instead of hard-blocking.
    */
   readonly 'allowDuringLoadingWithExistingData'?: boolean;
+  /** Earliest ingest phase where this action is safe to run. */
+  readonly 'minPhase': StagePhaseType;
+  /** Require at least one known row before enabling. */
+  readonly 'requiresRecordData'?: boolean;
 };
 
 type ProgressState = Pick<AppStateType, 'recordCount'> & {
@@ -31,23 +31,23 @@ type ActionPolicyProfile = Partial<Readonly<Record<AppEventType['type'], ActionP
  * is treated as terminal and equal to `ready` for "usable" gating checks.
  */
 const PHASE_ORDER: Record<StagePhaseType, number> = {
+  'embedding': 3,
+  'error': 4,
   'idle': 0,
   'loading': 1,
-  'reifying': 2,
-  'embedding': 3,
   'ready': 4,
-  'error': 4
+  'reifying': 2
 };
 
 const PHASE_SEQUENCE: readonly StagePhaseType[] = ['idle', 'loading', 'reifying', 'embedding', 'ready', 'error'];
 
 const PANEL_LOCK_BY_PHASE: Record<StagePhaseType, PanelLockProfile> = {
+  'embedding': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false },
+  'error': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false },
   'idle': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false },
   'loading': { 'bottomPanel': true, 'leftPanel': true, 'myrmPanel': true },
-  'reifying': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false },
-  'embedding': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false },
   'ready': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false },
-  'error': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false }
+  'reifying': { 'bottomPanel': false, 'leftPanel': false, 'myrmPanel': false }
 };
 
 /**
@@ -57,9 +57,9 @@ const PANEL_LOCK_BY_PHASE: Record<StagePhaseType, PanelLockProfile> = {
  */
 const ACTION_POLICY: ActionPolicyProfile = {
   'ASK_SEMANTIC': { 'minPhase': 'embedding', 'requiresRecordData': true },
-  'RESET_DRILLDOWN': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'REQUEST_TIMELINE': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'REQUEST_TRIPS': { 'minPhase': 'reifying', 'requiresRecordData': true },
+  'RESET_DRILLDOWN': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'RUN_DRILLDOWN': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'RUN_EXPERIMENT': { 'minPhase': 'reifying', 'requiresRecordData': true },
   'RUN_INSIGHT': { 'minPhase': 'reifying', 'requiresRecordData': true },
@@ -72,15 +72,15 @@ const ACTION_POLICY: ActionPolicyProfile = {
 
 const PHASE_ACTION_UNLOCKS: Readonly<Record<StagePhaseType, readonly AppEventType['type'][]>> = (() => {
   const buckets: { [phase in StagePhaseType]: AppEventType['type'][] } = {
+    'embedding': [],
+    'error': [],
     'idle': [],
     'loading': [],
-    'reifying': [],
-    'embedding': [],
     'ready': [],
-    'error': []
+    'reifying': []
   };
 
-  const policyEntries = Object.entries(ACTION_POLICY) as Array<[AppEventType['type'], ActionPolicy]>;
+  const policyEntries = Object.entries(ACTION_POLICY) as [AppEventType['type'], ActionPolicy][];
   for (const [eventType, policy] of policyEntries) {
     for (const phase of PHASE_SEQUENCE) {
       if (PHASE_ORDER[phase] >= PHASE_ORDER[policy.minPhase]) {
@@ -90,12 +90,12 @@ const PHASE_ACTION_UNLOCKS: Readonly<Record<StagePhaseType, readonly AppEventTyp
   }
 
   const deduped: { [phase in StagePhaseType]: readonly AppEventType['type'][] } = {
+    'embedding': [],
+    'error': [],
     'idle': [],
     'loading': [],
-    'reifying': [],
-    'embedding': [],
     'ready': [],
-    'error': []
+    'reifying': []
   };
   for (const phase of PHASE_SEQUENCE) {
     deduped[phase] = Object.freeze(Array.from(new Set(buckets[phase])));
@@ -104,12 +104,12 @@ const PHASE_ACTION_UNLOCKS: Readonly<Record<StagePhaseType, readonly AppEventTyp
 })();
 
 const PROJECTION_READY_PHASES: Record<StagePhaseType, boolean> = {
+  'embedding': true,
+  'error': true,
   'idle': false,
   'loading': false,
-  'reifying': true,
-  'embedding': true,
   'ready': true,
-  'error': true
+  'reifying': true
 };
 
 function hasData(state: Pick<AppStateType, 'recordCount'>): boolean {
@@ -151,28 +151,17 @@ function canAdvanceFrom(state: ProgressState, minimumPhase: StagePhaseType): boo
 
 export const StagePhaseGate = Object.freeze({
   'actionUnlocksAt': PHASE_ACTION_UNLOCKS,
-  'isPhaseAtLeast': (phase: StagePhaseType, minimum: StagePhaseType): boolean => {
-    return PHASE_ORDER[phase] >= PHASE_ORDER[minimum];
-  },
-  'hasUsableData': hasData,
-  'hasUsableDataOrTerminal': (stateOrCount: ProgressState | number): boolean => {
-    if (typeof stateOrCount === 'number') { return stateOrCount > 0; }
-    return hasData(stateOrCount) || isTerminalOrReady(stateOrCount);
-  },
-  'canAdvanceFrom': canAdvanceFrom,
-  'requiredPhaseForAction': requiredPhaseForAction,
   'allowsAction': (state: ProgressState, eventType: AppEventType['type']): boolean => {
     if (requiredPhaseForAction(eventType) === 'idle') {
       return true;
     }
     return isUnblockedByPolicy(state, eventType);
   },
-  'requiresDataForAction': (eventType: AppEventType['type']): boolean => {
-    const policy = ACTION_POLICY[eventType];
-    return policy?.requiresRecordData === true;
-  },
-  'isProjectionReady': (phase: StagePhaseType): boolean => {
-    return PROJECTION_READY_PHASES[phase];
+  'canAdvanceFrom': canAdvanceFrom,
+  'hasUsableData': hasData,
+  'hasUsableDataOrTerminal': (stateOrCount: ProgressState | number): boolean => {
+    if (typeof stateOrCount === 'number') { return stateOrCount > 0; }
+    return hasData(stateOrCount) || isTerminalOrReady(stateOrCount);
   },
   'isPanelLocked': (phaseOrState: StagePhaseType | ProgressState, panel: keyof PanelLockProfile): boolean => {
     const phase = typeof phaseOrState === 'string' ? phaseOrState : phaseOrState.stage.phase;
@@ -182,5 +171,17 @@ export const StagePhaseGate = Object.freeze({
     }
     return PANEL_LOCK_BY_PHASE[phase][panel];
   },
-  'panelLocksFor': (phase: StagePhaseType): PanelLockProfile => PANEL_LOCK_BY_PHASE[phase]
+  'isPhaseAtLeast': (phase: StagePhaseType, minimum: StagePhaseType): boolean => {
+    return PHASE_ORDER[phase] >= PHASE_ORDER[minimum];
+  },
+  'isProjectionReady': (phase: StagePhaseType): boolean => {
+    const result = PROJECTION_READY_PHASES[phase];
+    return result;
+  },
+  'panelLocksFor': (phase: StagePhaseType): PanelLockProfile => { const result = PANEL_LOCK_BY_PHASE[phase]; return result; },
+  'requiredPhaseForAction': requiredPhaseForAction,
+  'requiresDataForAction': (eventType: AppEventType['type']): boolean => {
+    const policy = ACTION_POLICY[eventType];
+    return policy?.requiresRecordData === true;
+  }
 });

@@ -15,34 +15,13 @@ import type { Logger } from '@studnicky/logger';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 
-import { AdapterRegistry } from '../adapters/AdapterRegistry.js';
-import { SchemaValidator } from '../coinsort/validators/SchemaValidator.js';
-import { CountryCentroid } from '../geo/CountryCentroid.js';
-import { GeohashTzMap } from '../geo/GeohashTzMap.js';
 import { IriMint } from '../graph/IriMint.js';
 import { TieredGraphStore } from '../graph/TieredGraphStore.js';
-import { Decode } from '../llm/Decode.js';
-import { Route } from '../llm/Route.js';
 import { ConfigEntity } from '../schemas/config/ConfigEntity.js';
-import { SourceEvaluator } from '../scoring/SourceEvaluator.js';
 import { InMemoryVecStore } from '../semantic/InMemoryVecStore.js';
 import { TransformersEmbedder } from '../semantic/TransformersEmbedder.js';
-import { LocalTime } from '../time/LocalTime.js';
-import { NumberLocale } from '../time/NumberLocale.js';
+import { LoadServices } from './LoadServices.js';
 import { StubEmbedder } from './StubEmbedder.js';
-
-// ── Module-private validator instance (shared across build calls) ────────────
-
-/** Detection schemas with injected $id for unambiguous SchemaValidator LRU keys. */
-const DETECTION_SCHEMAS = Object.fromEntries(
-  AdapterRegistry.all().map((a) => {
-    const schema = { ...a.detectionSchema, '$id': `urn:leadography:detection:${a.id}` };
-    return [a.id, schema] as const;
-  })
-);
-
-/** Shared SchemaValidator instance for `coinsort.classify`. */
-const COINSORT_VALIDATOR = SchemaValidator.create({ 'cacheSize': 512 });
 
 export class Services {
 
@@ -58,52 +37,12 @@ export class Services {
    * or call `forBrowser()` for real in-browser embedding.
    */
   static build(opts?: { 'embedder'?: EmbedderInterface; 'logger'?: Logger }): DagServices.Interface {
-    const geoMap = new GeohashTzMap();
     const embedder: EmbedderInterface = opts?.embedder ?? new StubEmbedder();
-    const adapters = AdapterRegistry.createClassifier();
-
-    const geo: DagServices.GeoServiceInterface = {
-      'centroid': function(countryCode: string) {
-        const args = { 'country': countryCode };
-        return CountryCentroid.lookup(args);
-      },
-      'countryFromLocale': function(locale: string): string | null {
-        try {
-          const parsed = new Intl.Locale(locale);
-          return parsed.region ?? null;
-        } catch {
-          return null;
-        }
-      },
-      'timezoneFromCoords': function(lat: number, lng: number): string | null {
-        try {
-          const result = geoMap.lookup(lat, lng);
-          return result.timezone;
-        } catch {
-          return null;
-        }
-      }
-    };
-
-    const time: DagServices.TimeServiceInterface = {
-      'deriveLocal': LocalTime.derive,
-      'parseNumber': NumberLocale.parse
-    };
-
-    const llm: DagServices.LlmServiceInterface = {
-      'decodeNumbered': Decode.fromNumbered,
-      'decodeToolCall': Decode.fromToolCall,
-      'routeDeterministic': Route.deterministic
-    };
+    const load = LoadServices.build();
 
     return {
-      'adapters': adapters,
-      'coinsort': {
-        'classify': function(row: Record<string, unknown>) {
-          const result = COINSORT_VALIDATOR.classify(row, DETECTION_SCHEMAS);
-          return result;
-        }
-      },
+      'adapters': load.adapters,
+      'coinsort': load.coinsort,
       'config': {
         'corefAmbiguousMin': ConfigEntity.CONFIG_DEFAULTS.identity.corefAmbiguousMin,
         'corefAutoThreshold': ConfigEntity.CONFIG_DEFAULTS.identity.corefAutoThreshold,
@@ -111,12 +50,12 @@ export class Services {
         'vectorCollection': ConfigEntity.CONFIG_DEFAULTS.vectorCollection
       },
       'embedder': embedder,
-      'geo': geo,
+      'geo': load.geo,
       'graphStore': opts?.logger !== undefined ? TieredGraphStore.oneTier(opts.logger) : TieredGraphStore.oneTier(),
       'iriMint': IriMint,
-      'llm': llm,
-      'scoring': { 'evaluate': SourceEvaluator.evaluate },
-      'time': time,
+      'llm': load.llm,
+      'scoring': load.scoring,
+      'time': load.time,
       'vecStore': new InMemoryVecStore()
     };
   }

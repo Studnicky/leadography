@@ -10,14 +10,7 @@
 
 import type { EvidencePayload } from './EvidencePayload.js';
 
-// ── Tier label map ────────────────────────────────────────────────────────────
-
-const TIER_LABELS: Record<1 | 2 | 3 | 4, string> = {
-  '1': 'emerging',
-  '2': 'developing',
-  '3': 'established',
-  '4': 'saturated'
-};
+import { TIER_LABELS } from './TierLabels.js';
 
 // ── Private helpers ───────────────────────────────────────────────────────────
 

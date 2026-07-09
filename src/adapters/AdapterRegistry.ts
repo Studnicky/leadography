@@ -26,6 +26,7 @@ import { Klaviyo } from './klaviyo/klaviyo.js';
 import { Mailchimp } from './mailchimp/mailchimp.js';
 import { Meta } from './meta/meta.js';
 import * as RedtrackModule from './redtrack/adapter.js';
+import { HitTracker } from './shared/HitTracker.js';
 import { Taboola } from './taboola/taboola.js';
 import { Tiktok } from './tiktok/tiktok.js';
 import * as TuneModule from './tune/adapter.js';
@@ -196,29 +197,25 @@ function ambiguousResult(matchedIds: string[]): ClassificationResultType {
 }
 
 function adapterByIndex(index: number): ShapeEntryType | undefined {
-  return SHAPE_ENTRIES[index];
+  const result = SHAPE_ENTRIES[index];
+  return result;
 }
 
 class AdapterClassifier {
-  readonly #order: number[];
-  readonly #recent: number[];
-  readonly #scores: number[];
-  #cursor = 0;
+  readonly #hits: HitTracker;
 
   constructor() {
-    this.#order = SHAPE_ENTRIES.map((entry) => {
-      return entry.index;
-    });
-    this.#recent = new Array<number>(32).fill(-1);
-    this.#scores = new Array<number>(SHAPE_ENTRIES.length).fill(0);
+    this.#hits = new HitTracker(SHAPE_ENTRIES.length, 32);
   }
 
   all(): readonly AdapterModule.Type[] {
-    return ORDERED;
+    const result = ORDERED;
+    return result;
   }
 
   byId(args: { 'id': string }): AdapterModule.Type | undefined {
-    return AdapterRegistry.byId(args);
+    const result = AdapterRegistry.byId(args);
+    return result;
   }
 
   classify(args: { 'record': Record<string, unknown> }): ClassificationResultType {
@@ -234,7 +231,7 @@ class AdapterClassifier {
 
     let hitIndex = -1;
     const matchedIds: string[] = [];
-    for (const adapterIndex of this.#order) {
+    for (const adapterIndex of this.#hits.order) {
       if ((candidateBits & (1 << adapterIndex)) === 0) {
         continue;
       }
@@ -253,30 +250,9 @@ class AdapterClassifier {
     }
 
     if (hitIndex >= 0) {
-      this.#recordHit(hitIndex);
+      this.#hits.recordHit(hitIndex);
     }
     return singleResult(matchedIds[0] ?? 'unknown');
-  }
-
-  #recordHit(index: number): void {
-    const previous = this.#recent[this.#cursor];
-    if (previous !== undefined && previous >= 0) {
-      this.#scores[previous] = Math.max(0, (this.#scores[previous] ?? 0) - 1);
-    }
-    this.#recent[this.#cursor] = index;
-    this.#scores[index] = (this.#scores[index] ?? 0) + 1;
-    this.#cursor = (this.#cursor + 1) % this.#recent.length;
-
-    let orderIndex = this.#order.indexOf(index);
-    while (orderIndex > 0) {
-      const priorIndex = this.#order[orderIndex - 1];
-      if (priorIndex === undefined || (this.#scores[index] ?? 0) <= (this.#scores[priorIndex] ?? 0)) {
-        return;
-      }
-      this.#order[orderIndex - 1] = index;
-      this.#order[orderIndex] = priorIndex;
-      orderIndex -= 1;
-    }
   }
 }
 
@@ -291,7 +267,8 @@ export namespace AdapterRegistry {
    * ad platforms → affiliate / postback → CRM / lead-quality → ESP / suppression.
    */
   export function all(): readonly AdapterModule.Type[] {
-    return ORDERED;
+    const result = ORDERED;
+    return result;
   }
 
   /**
@@ -324,7 +301,8 @@ export namespace AdapterRegistry {
     'model': string;
     'passCount': number;
   } {
-    return DEFAULT_CLASSIFIER.classify(args);
+    const result = DEFAULT_CLASSIFIER.classify(args);
+    return result;
   }
 
   /**

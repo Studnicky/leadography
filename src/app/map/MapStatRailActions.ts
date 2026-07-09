@@ -13,33 +13,37 @@ type ActionArgsType = {
 
 export class MapStatRailActions {
   static mappedLeads(args: ActionArgsType): readonly AppEventType[] {
-    return MapStatRailActions.#withScope(args, {
+    const result = MapStatRailActions.#withScope(args, {
       'mutate': (current) => {
         return { ...current, 'geo': new Set([GeoFilter.GEO_RESOLVED]) };
       },
       'queryIdPrefix': 'dd-stat-mapped'
     });
+    return result;
   }
 
   static profitableLeads(args: ActionArgsType): readonly AppEventType[] {
-    return MapStatRailActions.#withTier(args, 'scale');
+    const result = MapStatRailActions.#withTier(args, 'scale');
+    return result;
   }
 
   static poisonLeads(args: ActionArgsType): readonly AppEventType[] {
-    return MapStatRailActions.#withTier(args, 'poison');
+    const result = MapStatRailActions.#withTier(args, 'poison');
+    return result;
   }
 
   static unresolvedPockets(args: ActionArgsType): readonly AppEventType[] {
-    return MapStatRailActions.#withScope(args, {
+    const result = MapStatRailActions.#withScope(args, {
       'mutate': (current) => {
         return { ...current, 'geo': new Set([GeoFilter.GEO_UNRESOLVED]) };
       },
       'queryIdPrefix': 'dd-stat-unresolved'
     });
+    return result;
   }
 
   static #withTier(args: ActionArgsType, tier: Protocol.LeadTierType): readonly AppEventType[] {
-    return MapStatRailActions.#withScope(args, {
+    const result = MapStatRailActions.#withScope(args, {
       'mutate': (current) => {
         return {
           ...current,
@@ -53,6 +57,7 @@ export class MapStatRailActions {
       },
       'queryIdPrefix': `dd-stat-tier-${tier}`
     });
+    return result;
   }
 
   static #withScope(

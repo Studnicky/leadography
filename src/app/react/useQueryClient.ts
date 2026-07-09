@@ -4,16 +4,11 @@
  * @module
  */
 
-import { useContext } from 'react';
-
 import type { WorkerQueryClient } from '../runtime/WorkerQueryClient.js';
 
-import { AppRuntimeContext } from './AppRuntimeContext.js';
+import { useRuntime } from './useRuntime.js';
 
 export function useQueryClient(): WorkerQueryClient {
-  const runtime = useContext(AppRuntimeContext);
-  if (runtime === null) {
-    throw new Error('useQueryClient must be used inside MachineProvider');
-  }
+  const runtime = useRuntime('useQueryClient');
   return runtime.queryClient;
 }

@@ -16,7 +16,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { PlatformId } from '../../src/generators/types/PlatformId.js';
@@ -30,6 +29,7 @@ import { ReifyStage } from '../../src/orchestration/ReifyStage.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { JunkNull } from '../../src/nodes/normalize/JunkNull.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── (a) Unknown-vendor CSV: no data-graph records ────────────────────────────
 
@@ -142,15 +142,7 @@ test('dead-letter — conservation: sampleRecords.length === entityCount + rejec
     'platforms': platforms
   });
 
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-conservation-test`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-conservation-test`);
 
   const services = Services.build();
   const { sampleRecords } = await runIngest({

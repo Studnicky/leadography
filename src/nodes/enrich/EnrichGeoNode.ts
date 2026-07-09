@@ -27,7 +27,7 @@ import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnic
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 import { LogBody } from '@studnicky/logger';
 import { NoOpTiming, TIMING_STATUS, TimingEvent } from '@studnicky/timing';
 
@@ -38,6 +38,7 @@ import type { RowEnrichState } from './RowEnrichState.js';
 import { Geohash } from '../../dimensions/geohash.js';
 import { CoordTimezone } from '../../geo/CoordTimezone.js';
 import { CountryCode } from '../../geo/CountryCode.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 // ── Output ports ─────────────────────────────────────────────────────────────
 
@@ -141,17 +142,6 @@ export class EnrichGeoNode extends MonadicNode<RowEnrichState, Output> {
         })
         .build()
     );
-  }
-
-  static #route(enrichedItems: readonly RoutedItemType[], skippedItems: readonly RoutedItemType[]): RoutedBatchType<Output, RowEnrichState> {
-    const entries: Array<readonly [Output, Batch<RowEnrichState>]> = [];
-    if (enrichedItems.length > 0) {
-      entries.push(['enriched', DagonizerBatch.from(enrichedItems)]);
-    }
-    if (skippedItems.length > 0) {
-      entries.push(['skipped', DagonizerBatch.from(skippedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -268,6 +258,9 @@ export class EnrichGeoNode extends MonadicNode<RowEnrichState, Output> {
       enrichedItems.push(item);
     }
 
-    return EnrichGeoNode.#route(enrichedItems, skippedItems);
+    return routeTwoWayBatch([
+      ['enriched', enrichedItems],
+      ['skipped', skippedItems]
+    ]);
   }
 }

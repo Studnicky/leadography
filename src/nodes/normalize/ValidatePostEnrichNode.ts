@@ -11,12 +11,13 @@
  */
 import type { Batch, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 
-import { Batch as DagonizerBatch, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { NormalizeFlowState } from './NormalizeFlowState.js';
 
 import { EntitySchemaByType } from '../../ontology/EntitySchemaByType.js';
 import { LeadographyRegistry } from '../../ontology/LeadographyRegistry.js';
+import { routeTwoWayBatch } from '../shared/RouteTwoWayBatch.js';
 
 type Output = 'ok' | 'rejected';
 
@@ -32,17 +33,6 @@ export class ValidatePostEnrichNode extends MonadicNode<NormalizeFlowState, Outp
       'ok': { 'type': 'object' },
       'rejected': { 'type': 'object' }
     };
-  }
-
-  static #route(okItems: readonly RoutedItemType[], rejectedItems: readonly RoutedItemType[]): RoutedBatchType<Output, NormalizeFlowState> {
-    const entries: Array<readonly [Output, Batch<NormalizeFlowState>]> = [];
-    if (okItems.length > 0) {
-      entries.push(['ok', DagonizerBatch.from(okItems)]);
-    }
-    if (rejectedItems.length > 0) {
-      entries.push(['rejected', DagonizerBatch.from(rejectedItems)]);
-    }
-    return entries.length > 0 ? RoutedBatchBuilder.from(entries) : RoutedBatchBuilder.empty();
   }
 
   async execute(
@@ -94,6 +84,9 @@ export class ValidatePostEnrichNode extends MonadicNode<NormalizeFlowState, Outp
       rejectedItems.push(item);
     }
 
-    return ValidatePostEnrichNode.#route(okItems, rejectedItems);
+    return routeTwoWayBatch([
+      ['ok', okItems],
+      ['rejected', rejectedItems]
+    ]);
   }
 }

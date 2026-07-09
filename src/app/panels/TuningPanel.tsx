@@ -30,12 +30,14 @@ import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { SchemaIntrospect } from '../../schemas/SchemaIntrospect.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDebouncedControl } from '../react/useDebouncedControl.js';
 import { useDispatch } from '../react/useDispatch.js';
+import { ContextualHelp } from '../templates/disclosure/ContextualHelp.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DualSlider } from '../ui/DualSlider.js';
@@ -50,7 +52,6 @@ import { SelectValue } from '../ui/SelectValue.js';
 import { Spinner } from '../ui/Spinner.js';
 import { Humanize } from '../vocab/Humanize.js';
 import { AccordionSection } from './AccordionSection.js';
-import { ContextualHelp } from '../templates/disclosure/ContextualHelp.js';
 import { DurationField } from './DurationField.js';
 import { IngestLoadState } from './IngestLoadState.js';
 import { TuningConfig } from './TuningConfig.js';
@@ -406,15 +407,6 @@ function _formatTime(ms: number | null): string {
   return DATE_TIME_FORMAT.format(ms);
 }
 
-function _formatCurrency(value: number): string {
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
-}
-
 function _profitActionCounts(pockets: readonly Protocol.GeoSegmentMetricsType[]): Record<Protocol.ProfitActionKindType, number> {
   const result: Record<Protocol.ProfitActionKindType, number> = {
     'cut': 0,
@@ -529,12 +521,13 @@ function _OpsHandoffSection({
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
             <span className="type-section">Ledger refresh</span>
-            <span className="type-value">{_formatCurrency(expectedImpact)}</span>
+            <span className="type-value">{FormatCurrency.standard(expectedImpact)}</span>
           </div>
           <p className="type-hint">{pocketCount.toLocaleString()} pockets; {rejectCount.toLocaleString()} rejects retained; {queuedActivationCount.toLocaleString()} activations queued.</p>
           <p className="type-hint">
             {OPS_ACTION_ORDER.map((action) => {
-              return `${action} ${profitActionCounts[action].toLocaleString()}`;
+              const result = `${action} ${profitActionCounts[action].toLocaleString()}`;
+              return result;
             }).join(' · ')}
           </p>
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -556,10 +549,10 @@ function _OpsHandoffSection({
                   <li key={request.idempotencyKey} className="py-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="type-label">{Humanize.label(request.action)} · {request.target.pocketId}</span>
-                      <span className="type-value">{_formatCurrency(request.recommendedBudgetDelta)}</span>
+                      <span className="type-value">{FormatCurrency.standard(request.recommendedBudgetDelta)}</span>
                     </div>
                     <p className="type-hint">
-                      {request.target.source ?? 'Unknown source'} · {request.target.country} · expected {_formatCurrency(request.expectedImpact)} · {request.readiness}
+                      {request.target.source ?? 'Unknown source'} · {request.target.country} · expected {FormatCurrency.standard(request.expectedImpact)} · {request.readiness}
                     </p>
                   </li>
                 );
@@ -573,7 +566,7 @@ function _OpsHandoffSection({
                 <span className="type-value">{_formatTime(latestActivationRun.executedAt)}</span>
               </div>
               <p className="type-hint">
-                {latestActivationRun.succeeded.toLocaleString()} executed · {latestActivationRun.failed.toLocaleString()} failed · {latestActivationRun.skipped.toLocaleString()} skipped · {_formatCurrency(latestActivationRun.expectedImpact)} expected impact
+                {latestActivationRun.succeeded.toLocaleString()} executed · {latestActivationRun.failed.toLocaleString()} failed · {latestActivationRun.skipped.toLocaleString()} skipped · {FormatCurrency.standard(latestActivationRun.expectedImpact)} expected impact
               </p>
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {latestActivationRun.entries.slice(0, 5).map((entry) => {
@@ -584,7 +577,7 @@ function _OpsHandoffSection({
                         <span className="type-value">{entry.status}</span>
                       </div>
                       <p className="type-hint">
-                        {entry.source ?? 'Unknown source'} · delta {_formatCurrency(entry.recommendedBudgetDelta)} · expected {_formatCurrency(entry.expectedImpact)}
+                        {entry.source ?? 'Unknown source'} · delta {FormatCurrency.standard(entry.recommendedBudgetDelta)} · expected {FormatCurrency.standard(entry.expectedImpact)}
                       </p>
                       <p className="type-hint">{entry.message}</p>
                     </li>
@@ -743,7 +736,8 @@ export function TuningPanel(): React.JSX.Element {
       const result = pocket.pocketId;
       return result;
     });
-    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { return pocket; });
+    const result = applyDrilldownWindowedCells(scoped, windowedCells.cellIds, (pocket) => { const result = pocket;
+      return result; });
     return result;
   }, [drilldownScope, pockets, windowedCells.cellIds]);
   const profitActionCounts = useMemo(() => {

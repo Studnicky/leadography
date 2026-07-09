@@ -12,8 +12,10 @@ import { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 import { DeckGlobeController } from '../dpad/DeckGlobeController.js';
 import { DeckMapController } from '../dpad/DeckMapController.js';
 import { Dpad } from '../dpad/Dpad.js';
+import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { Pluralize } from '../lib/Pluralize.js';
+import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 import { shallowEqual } from '../react/shallowEqual.js';
 import { useAppSelector } from '../react/useAppSelector.js';
 import { useDispatch } from '../react/useDispatch.js';
@@ -26,7 +28,6 @@ import { GeohashLodProjector } from './GeohashLodProjector.js';
 import { LeadoLayerFactory } from './LeadoLayerFactory.js';
 import { MapLegend } from './MapLegend.js';
 import { MapLibreCanvas } from './MapLibreCanvas.js';
-import { MapDrilldownScope as DrilldownScope } from './MapDrilldownScope.js';
 import { MapOverlayControl } from './MapOverlayControl.js';
 import { MapStatRail } from './MapStatRail.js';
 import { PocketGrouping } from './PocketGrouping.js';
@@ -35,7 +36,6 @@ import { PulseGate } from './PulseGate.js';
 import { RecordLodGate } from './RecordLodGate.js';
 import { usePlaybackController } from './usePlaybackController.js';
 import { WorldCountries } from './worldCountries.js';
-import { StagePhaseGate } from '../machine/StagePhaseGate.js';
 
 // ── Record-level LOD tier (F-map-lod-1) ──────────────────────────────────────
 // Pockets are aggregates (see PocketGrouping's module doc for the zoom→LOD
@@ -98,10 +98,12 @@ const EMPTY_FRAME_DIAGNOSTIC: MapFrameDiagnosticType = {
   'timedOut': false
 };
 
-function mapPerfDiagnosticsEnabled(): boolean {
-  const state = window as typeof window & { readonly '__leadographyMapPerfDiagnosticsEnabled'?: boolean };
-  return state.__leadographyMapPerfDiagnosticsEnabled === true ||
-    new URLSearchParams(window.location.search).get('mapPerfDiagnostics') === '1';
+class MapPerfDiagnostics {
+  static enabled(): boolean {
+    const state = window as typeof window & { readonly '__leadographyMapPerfDiagnosticsEnabled'?: boolean };
+    return state.__leadographyMapPerfDiagnosticsEnabled === true ||
+      new URLSearchParams(window.location.search).get('mapPerfDiagnostics') === '1';
+  }
 }
 
 function summarizeMapFrameDeltas(
@@ -127,11 +129,23 @@ function summarizeMapFrameDeltas(
   };
 }
 
+function geohashPrecisionsFor(coarse: boolean, fine: boolean): number[] {
+  if (coarse && fine) { return [2, 4]; }
+  if (coarse) { return [2]; }
+  if (fine) { return [4]; }
+  return [];
+}
+
+function recordLodStateFor(recordLodEnabled: boolean, projectionReady: boolean, recordCount: number): 'entering' | 'hidden' | 'visible' {
+  if (!recordLodEnabled) { return 'hidden'; }
+  return projectionReady && recordCount > 0 ? 'visible' : 'entering';
+}
+
 function trimMapCache<T>(cache: Map<string, T>, maxEntries: number): number {
   let removed = 0;
   while (cache.size > maxEntries) {
     const oldest = cache.keys().next();
-    if (oldest.done) { break; }
+    if (oldest.done === true) { break; }
     cache.delete(oldest.value);
     removed += 1;
   }
@@ -307,14 +321,10 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         'dateWindow': activeDateWindow,
         'filterKey': DrilldownScope.signature(scopedDrilldown),
         'lod': {
-          'geohashPrecisions': geohashLod.coarse && geohashLod.fine ? [2, 4] : geohashLod.coarse ? [2] : geohashLod.fine ? [4] : [],
+          'geohashPrecisions': geohashPrecisionsFor(geohashLod.coarse, geohashLod.fine),
           'markerPrecision': precision,
           'recordEligible': StagePhaseGate.isProjectionReady(stagePhase) && recordLodEnabled && recordCount > 0,
-          'recordState': !recordLodEnabled
-            ? 'hidden'
-            : StagePhaseGate.isProjectionReady(stagePhase) && recordCount > 0
-              ? 'visible'
-              : 'entering'
+          'recordState': recordLodStateFor(recordLodEnabled, StagePhaseGate.isProjectionReady(stagePhase), recordCount)
         },
         'mapMode': is3D ? '3d' : '2d',
         'recordCount': recordCount,
@@ -347,14 +357,16 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
                 return p.lng >= interval.minLng && p.lng <= interval.maxLng;
               });
           })
-      )].sort((left, right) => { return left.pocketId.localeCompare(right.pocketId); });
+      )].sort((left, right) => { const result = left.pocketId.localeCompare(right.pocketId);
+        return result; });
       return result;
     },
     [scopePockets, viewportGeometry]
   );
   const visiblePocketIds = useMemo(
     () => {
-      const result = visiblePockets.map((pocket) => { return pocket.pocketId; });
+      const result = visiblePockets.map((pocket) => { const result = pocket.pocketId;
+        return result; });
       return result;
     },
     [visiblePockets]
@@ -686,10 +698,10 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         return null;
       }
       const viewport = new WebMercatorViewport({
-        'height': stageSize.height || 1,
+        'height': stageSize.height === 0 ? 1 : stageSize.height,
         'latitude': viewState.latitude,
         'longitude': viewState.longitude,
-        'width': stageSize.width || 1,
+        'width': stageSize.width === 0 ? 1 : stageSize.width,
         'zoom': viewState.zoom
       });
       const projected = viewport.project([pocket.lng, pocket.lat]);
@@ -863,7 +875,8 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     .filter((layer) => { return layer !== null; });
   const layerIdSignature = useMemo(
     () => {
-      const result = layers.map((layer) => { return layer.id; }).join(' ');
+      const result = layers.map((layer) => { const result = layer.id;
+        return result; }).join(' ');
       return result;
     },
     [layers]
@@ -881,7 +894,7 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
     previousLayerIdSignatureRef.current = layerIdSignature;
     setLayerSignatureChangeCount((count) => { return count + 1; });
   }, [layerIdSignature]);
-  const frameDiagnosticEnabledRef = useRef(mapPerfDiagnosticsEnabled());
+  const frameDiagnosticEnabledRef = useRef(MapPerfDiagnostics.enabled());
   const frameDiagnosticSeqRef = useRef(0);
   const [frameDiagnosticRequestSeq, setFrameDiagnosticRequestSeq] = useState(0);
   const [frameDiagnostic, setFrameDiagnostic] = useState<MapFrameDiagnosticType>(EMPTY_FRAME_DIAGNOSTIC);
@@ -933,7 +946,8 @@ export function LeadoMap({ isLocked = false }: { readonly 'isLocked'?: boolean }
         return '';
       }
       const result = viewportGeometry.lngIntervals
-        .map((interval) => { return `${interval.minLng.toFixed(6)}:${interval.maxLng.toFixed(6)}`; })
+        .map((interval) => { const result = `${interval.minLng.toFixed(6)}:${interval.maxLng.toFixed(6)}`;
+          return result; })
         .join(',');
       return result;
     },
