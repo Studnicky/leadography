@@ -4,6 +4,7 @@ import type { SpendAttribution } from '../scoring/SpendAttribution.js';
 
 import { PocketRescoreJob } from './PocketRescoreJob.js';
 import { GenericWorkerPool } from './shared/GenericWorkerPool.js';
+import { Parallelism } from './shared/Parallelism.js';
 import { pickPocketMetrics } from './shared/pickPocketMetrics.js';
 import { resolveWorkerCtor } from './shared/resolveWorkerCtor.js';
 
@@ -20,21 +21,6 @@ type PocketRescoreWorkerLikeType = {
 type PocketRescoreWorkerCtorType = new (url: URL, options: { 'type': 'module' }) => PocketRescoreWorkerLikeType;
 
 let pocketRescoreWorkerUrlPromise: Promise<string> | null = null;
-
-class Parallelism {
-  static compute(): number {
-    const globalValue = globalThis as unknown as {
-      'navigator'?: { 'hardwareConcurrency'?: number } | null;
-    };
-    if (typeof globalValue.navigator !== 'object' || globalValue.navigator === null) {
-      return 2;
-    }
-    const cpus = typeof globalValue.navigator.hardwareConcurrency === 'number'
-      ? globalValue.navigator.hardwareConcurrency
-      : 2;
-    return Math.min(4, Math.max(2, Math.floor(cpus / 2)));
-  }
-}
 
 class WorkerUrl {
   static async resolve(): Promise<string> {
@@ -121,7 +107,7 @@ class WorkerPool {
         new URL(workerUrl, import.meta.url),
         { 'type': 'module' }
       );
-    }, Parallelism.compute());
+    }, Parallelism.compute({ 'base': 2, 'max': 4 }));
     return pocketRescoreWorkerPool;
   }
 }
@@ -156,7 +142,7 @@ export class ParallelPocketRescorer {
       }).changedPocketIds];
     }
 
-    const chunkCount = Math.min(Parallelism.compute(), orderedPocketIds.length);
+    const chunkCount = Math.min(Parallelism.compute({ 'base': 2, 'max': 4 }), orderedPocketIds.length);
     const chunks = PocketIds.split(orderedPocketIds, chunkCount);
 
     try {

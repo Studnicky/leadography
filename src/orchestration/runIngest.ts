@@ -45,17 +45,10 @@ import { IngestDag } from './IngestDag.js';
 import { Log } from './Log.js';
 import { ParallelUploadParser } from './ParallelUploadParser.js';
 import { Services } from './Services.js';
+import { Parallelism } from './shared/Parallelism.js';
 import { StageConfig } from './StageConfig.js';
 
-const MAX_CONCURRENT_SOURCE_INGEST = (() => {
-  const defaultConcurrency = 2;
-  const maxConcurrency = 6;
-  if (typeof navigator === 'undefined' || !('hardwareConcurrency' in navigator)) {
-    return defaultConcurrency;
-  }
-  const cpus = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : defaultConcurrency;
-  return Math.min(maxConcurrency, Math.max(1, Math.floor(cpus / 2)));
-})();
+const MAX_CONCURRENT_SOURCE_INGEST = Parallelism.compute({ 'base': 2, 'floor': 1, 'max': 6 });
 
 // ── Return type (unexported — callers use ReturnType<typeof runIngest>) ───────
 

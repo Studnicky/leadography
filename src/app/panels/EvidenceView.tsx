@@ -13,6 +13,7 @@ import React from 'react';
 
 import type { Protocol } from '../worker/protocol.js';
 
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { ProfitGraphPaths } from '../ops/ProfitGraphPaths.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -75,13 +76,7 @@ class Metric {
 }
 
 function formatMoney(value: number | null): string {
-  if (value === null) { return '—'; }
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
+  return value === null ? '—' : FormatCurrency.standard(value);
 }
 
 // ── Threshold sentence ───────────────────────────────────────────────────────

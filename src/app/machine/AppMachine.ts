@@ -36,6 +36,7 @@ import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
 import { ConfigEntity } from '../../schemas/config/ConfigEntity.js';
 import { GenConfigEntity } from '../../schemas/config/GenConfigEntity.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
 import { ColorSeed } from '../theme/ColorSeed.js';
 import { StagePhaseGate } from './StagePhaseGate.js';
@@ -125,7 +126,7 @@ function focusLeftRail(state: AppStateType, section: AppStateType['ui']['leftRai
 function budgetActivationRunMessage(run: BudgetActivationRunType): string {
   const parts = [`Processed ${run.succeeded.toLocaleString()} activation${run.succeeded === 1 ? '' : 's'}`];
   if (run.expectedImpact > 0) {
-    parts.push(`covering ${run.expectedImpact.toLocaleString('en-US', { 'currency': 'USD', 'maximumFractionDigits': Math.abs(run.expectedImpact) >= 100 ? 0 : 2, 'style': 'currency' })} expected impact`);
+    parts.push(`covering ${FormatCurrency.standard(run.expectedImpact)} expected impact`);
   }
   if (run.failed > 0) {
     parts.push(`${run.failed.toLocaleString()} failed`);
@@ -180,11 +181,7 @@ function profitAlertSeverity(pocket: Protocol.GeoSegmentMetricsType): ToastType[
 
 function profitAlertMessage(pocket: Protocol.GeoSegmentMetricsType): string {
   const action = ProfitActions.of(pocket);
-  const amount = action.expectedImpact.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(action.expectedImpact) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
+  const amount = FormatCurrency.standard(action.expectedImpact);
   return `Profit action alert: ${action.action} ${pocket.source ?? 'unknown source'} / ${pocket.country} — ${amount} expected impact`;
 }
 

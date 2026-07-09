@@ -2,6 +2,8 @@ import type { GlobeViewState, MapViewState } from '@deck.gl/core';
 
 import { _GlobeViewport, WebMercatorViewport } from '@deck.gl/core';
 
+import { CoordinateGeometry } from './CoordinateGeometry.js';
+
 type MapModeType = '2d' | '3d';
 
 type ViewportLngIntervalType = {
@@ -29,21 +31,6 @@ type ViewportInputType = Pick<GlobeViewState | MapViewState, 'latitude' | 'longi
 
 const LNG_EPSILON = 1e-6;
 
-function clampLat(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.max(-90, Math.min(90, value));
-}
-
-function normalizeLng(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  const wrapped = ((value + 180) % 360 + 360) % 360 - 180;
-  return wrapped === -180 && value > 180 ? 180 : wrapped;
-}
-
 function keyOfNumber(value: number): string {
   return Number.isFinite(value) ? value.toFixed(6) : 'nan';
 }
@@ -56,12 +43,12 @@ function splitLngIntervals(minLng: number, maxLng: number, centerLng: number): r
   if (!Number.isFinite(span) || span >= 360 - LNG_EPSILON) {
     return [{ 'maxLng': 180, 'minLng': -180 }];
   }
-  const normalizedMin = normalizeLng(minLng);
-  const normalizedMax = normalizeLng(maxLng);
+  const normalizedMin = CoordinateGeometry.normalizeLng(minLng);
+  const normalizedMax = CoordinateGeometry.normalizeLng(maxLng);
   if (normalizedMin <= normalizedMax) {
     return [{ 'maxLng': normalizedMax, 'minLng': normalizedMin }];
   }
-  if (normalizeLng(centerLng) >= normalizedMin || normalizeLng(centerLng) <= normalizedMax) {
+  if (CoordinateGeometry.normalizeLng(centerLng) >= normalizedMin || CoordinateGeometry.normalizeLng(centerLng) <= normalizedMax) {
     return [
       { 'maxLng': 180, 'minLng': normalizedMin },
       { 'maxLng': normalizedMax, 'minLng': -180 }
@@ -95,9 +82,9 @@ export class MapViewportGeometry {
         'zoom': view.zoom
       });
     const [rawMinLng, rawMinLat, rawMaxLng, rawMaxLat] = viewport.getBounds();
-    const normalizedCenterLng = normalizeLng(view.longitude);
-    const latMin = clampLat(Math.min(rawMinLat, rawMaxLat));
-    const latMax = clampLat(Math.max(rawMinLat, rawMaxLat));
+    const normalizedCenterLng = CoordinateGeometry.normalizeLng(view.longitude);
+    const latMin = CoordinateGeometry.clampLat(Math.min(rawMinLat, rawMaxLat), 90);
+    const latMax = CoordinateGeometry.clampLat(Math.max(rawMinLat, rawMaxLat), 90);
     const lngIntervals = splitLngIntervals(rawMinLng, rawMaxLng, normalizedCenterLng);
     const key = [
       view.mode,

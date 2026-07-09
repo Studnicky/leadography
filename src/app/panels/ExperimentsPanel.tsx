@@ -34,6 +34,7 @@ import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
 import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataSort } from '../lib/DataSort.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { NumericFormat } from '../lib/NumericFormat.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { GeoFilter } from '../map/GeoFilter.js';
@@ -77,12 +78,7 @@ function _percentCell(value: null | number | string): string {
 }
 
 function _currencyCell(value: null | number | string): string {
-  if (typeof value !== 'number') { return '—'; }
-  return value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
+  return typeof value === 'number' ? FormatCurrency.standard(value) : '—';
 }
 
 function _enumCell(value: null | number | string): string {

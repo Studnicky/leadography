@@ -26,6 +26,8 @@
  * @module
  */
 
+import { CoordinateGeometry } from '../../interfaces/CoordinateGeometry.js';
+
 /** MapLibre/Web Mercator's own renderable latitude ceiling. */
 const LAT_LIMIT = 85.051129;
 
@@ -52,15 +54,7 @@ export class PoleWrap {
     const sign = lat >= 0 ? 1 : -1;
     return {
       'lat': sign * (LAT_LIMIT - nudgeDeg),
-      'lng': PoleWrap.normalizeLng(lng + 180)
+      'lng': CoordinateGeometry.normalizeLng(lng + 180)
     };
-  }
-
-  /** Renormalize a longitude into `[-180, 180)`. */
-  static normalizeLng(lng: number): number {
-    let result = lng % 360;
-    if (result < -180) { result += 360; }
-    if (result >= 180) { result -= 360; }
-    return result;
   }
 }

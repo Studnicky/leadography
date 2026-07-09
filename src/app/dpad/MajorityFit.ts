@@ -27,6 +27,8 @@
  * @module
  */
 
+import { CoordinateGeometry } from '../../interfaces/CoordinateGeometry.js';
+
 type MajorityFitPointType = { 'count': number; 'lat': number; 'lng': number };
 
 type MajorityFitResultType = { 'lat': number; 'lng': number; 'radiusDeg': number };
@@ -56,13 +58,6 @@ class GreatCircle {
 /** A count-weighted centroid, module-private to MajorityFit. */
 type CentroidType = { 'lat': number; 'lng': number };
 
-function normalizeLng(lng: number): number {
-  let result = lng % 360;
-  if (result < -180) { result += 360; }
-  if (result >= 180) { result -= 360; }
-  return result;
-}
-
 function weightedCentroid(points: readonly MajorityFitPointType[]): CentroidType {
   const totalWeight = points.reduce((s, p) => {return s + Math.max(1, p.count);}, 0);
   const lat = points.reduce((s, p) => {return s + p.lat * Math.max(1, p.count);}, 0) / totalWeight;
@@ -76,10 +71,10 @@ function weightedCentroid(points: readonly MajorityFitPointType[]): CentroidType
   }
   if (Math.abs(sumSin) < 1e-9 && Math.abs(sumCos) < 1e-9) {
     const lng = points.reduce((s, p) => {return s + p.lng * Math.max(1, p.count);}, 0) / totalWeight;
-    return { 'lat': lat, 'lng': normalizeLng(lng) };
+    return { 'lat': lat, 'lng': CoordinateGeometry.normalizeLng(lng) };
   }
   const lng = Math.atan2(sumSin, sumCos) * 180 / Math.PI;
-  return { 'lat': lat, 'lng': normalizeLng(lng) };
+  return { 'lat': lat, 'lng': CoordinateGeometry.normalizeLng(lng) };
 }
 
 /** The smallest radius (degrees) from `center` covering `coverage` of `points`' total weighted mass. */

@@ -2,6 +2,7 @@ import type { SourcePayload } from '../dags/state/SourcePayload.js';
 
 import { ParseUploadJob } from './ParseUploadJob.js';
 import { GenericWorkerPool } from './shared/GenericWorkerPool.js';
+import { Parallelism } from './shared/Parallelism.js';
 import { resolveWorkerCtor } from './shared/resolveWorkerCtor.js';
 
 type ParseUploadRequestType = Parameters<typeof ParseUploadJob.run>[0];
@@ -17,21 +18,6 @@ type ParseUploadWorkerLikeType = {
 type ParseUploadWorkerCtorType = new (url: URL, options: { 'type': 'module' }) => ParseUploadWorkerLikeType;
 
 let parseUploadWorkerUrlPromise: Promise<string> | null = null;
-
-class Parallelism {
-  static compute(): number {
-    const globalValue = globalThis as unknown as {
-      'navigator'?: { 'hardwareConcurrency'?: number } | null;
-    };
-    if (typeof globalValue.navigator !== 'object' || globalValue.navigator === null) {
-      return 2;
-    }
-    const cpus = typeof globalValue.navigator.hardwareConcurrency === 'number'
-      ? globalValue.navigator.hardwareConcurrency
-      : 2;
-    return Math.min(4, Math.max(2, Math.floor(cpus / 2)));
-  }
-}
 
 class WorkerUrl {
   static async resolve(): Promise<string> {
@@ -63,7 +49,7 @@ class WorkerPool {
         new URL(workerUrl, import.meta.url),
         { 'type': 'module' }
       );
-    }, Parallelism.compute());
+    }, Parallelism.compute({ 'base': 2, 'max': 4 }));
     return parseUploadWorkerPool;
   }
 }

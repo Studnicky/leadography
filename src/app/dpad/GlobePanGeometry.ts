@@ -1,5 +1,7 @@
 import type { MapViewportGeometry } from '../../interfaces/MapViewportGeometry.js';
 
+import { CoordinateGeometry } from '../../interfaces/CoordinateGeometry.js';
+
 type ViewStateType = {
   readonly 'latitude': number;
   readonly 'longitude': number;
@@ -7,21 +9,10 @@ type ViewStateType = {
 
 type ViewportGeometryType = ReturnType<typeof MapViewportGeometry.fromViewState>;
 
-const LAT_MAX = 85;
-const LAT_MIN = -85;
-
-function clampLat(lat: number): number {
-  if (!Number.isFinite(lat)) { return 0; }
-  return Math.max(LAT_MIN, Math.min(LAT_MAX, lat));
-}
-
-function normalizeLng(lng: number): number {
-  if (!Number.isFinite(lng)) { return 0; }
-  let result = lng % 360;
-  if (result < -180) { result += 360; }
-  if (result >= 180) { result -= 360; }
-  return result;
-}
+// Kept off the true pole (90) — deck.gl's globe orbit camera has a
+// degenerate up-vector exactly at latitude ±90, so the pannable range stops
+// short of it.
+const GLOBE_PAN_LAT_BOUND = 85;
 
 function intervalSpan(intervals: ViewportGeometryType['lngIntervals']): number {
   let span = 0;
@@ -44,8 +35,8 @@ export class GlobePanGeometry {
     const latSpan = Math.max(0.000001, geometry.latMax - geometry.latMin);
     const lngSpan = Math.max(0.000001, intervalSpan(geometry.lngIntervals));
     return {
-      'latitude': clampLat(view.latitude - dyPx * latSpan / height),
-      'longitude': normalizeLng(view.longitude + dxPx * lngSpan / width)
+      'latitude': CoordinateGeometry.clampLat(view.latitude - dyPx * latSpan / height, GLOBE_PAN_LAT_BOUND),
+      'longitude': CoordinateGeometry.normalizeLng(view.longitude + dxPx * lngSpan / width)
     };
   }
 

@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { CoordinateGeometry } from '../../src/interfaces/CoordinateGeometry.js';
 import { PoleWrap } from '../../src/app/map/PoleWrap.js';
 
 // ── isPinned ─────────────────────────────────────────────────────────────────
@@ -63,18 +64,18 @@ test('flip: a larger nudge lands further from the ceiling', () => {
   assert.ok(far.lat < near.lat);
 });
 
-// ── normalizeLng ─────────────────────────────────────────────────────────────
+// ── normalizeLng (shared CoordinateGeometry — PoleWrap.flip delegates to it) ──
 
 test('normalizeLng: identity within [-180, 180)', () => {
-  assert.equal(PoleWrap.normalizeLng(0), 0);
-  assert.equal(PoleWrap.normalizeLng(-179.9), -179.9);
+  assert.equal(CoordinateGeometry.normalizeLng(0), 0);
+  assert.equal(CoordinateGeometry.normalizeLng(-179.9), -179.9);
 });
 
 test('normalizeLng: wraps values at or above 180', () => {
-  assert.ok(Math.abs(PoleWrap.normalizeLng(200) - -160) < 1e-9);
-  assert.ok(Math.abs(PoleWrap.normalizeLng(180) - -180) < 1e-9);
+  assert.ok(Math.abs(CoordinateGeometry.normalizeLng(200) - -160) < 1e-9);
+  assert.ok(Math.abs(CoordinateGeometry.normalizeLng(180) - -180) < 1e-9);
 });
 
 test('normalizeLng: wraps values below -180', () => {
-  assert.ok(Math.abs(PoleWrap.normalizeLng(-200) - 160) < 1e-9);
+  assert.ok(Math.abs(CoordinateGeometry.normalizeLng(-200) - 160) < 1e-9);
 });

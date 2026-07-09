@@ -129,6 +129,8 @@ import { runIngest } from './runIngest.js';
 import { WorkerRuntime } from './runtime/WorkerRuntime.js';
 import { SampleDetect } from './sampleDetect.js';
 import { ServiceContainer } from './ServiceContainer.js';
+import { NumberBounds } from './shared/NumberBounds.js';
+import { Parallelism } from './shared/Parallelism.js';
 import { pickPocketMetrics } from './shared/pickPocketMetrics.js';
 import { sampleRecordId } from './shared/sampleRecordId.js';
 import { StageConfig } from './StageConfig.js';
@@ -1623,14 +1625,6 @@ class LatestOnlyTaskQueue {
   }
 }
 
-const computeIngestConcurrency = (base = 2, max = 6): number => {
-  if (typeof navigator === 'undefined' || !('hardwareConcurrency' in navigator)) {
-    return base;
-  }
-  const cpus = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : base;
-  return Math.min(max, Math.max(1, Math.floor(cpus / 2)));
-};
-
 class AsyncLock {
   #chain: Promise<void> = Promise.resolve();
 
@@ -1681,9 +1675,9 @@ class ScopedAsyncLock {
  * A single worker process can parse multiple files at once, then defer shared-state
  * work through bounded queue lanes.
  */
-const MAX_CONCURRENT_LOAD_TASKS = computeIngestConcurrency(2, 4);
+const MAX_CONCURRENT_LOAD_TASKS = Parallelism.compute({ 'base': 2, 'floor': 1, 'max': 4 });
 
-const MAX_CONCURRENT_FINALIZE_TASKS = computeIngestConcurrency(2, 4);
+const MAX_CONCURRENT_FINALIZE_TASKS = Parallelism.compute({ 'base': 2, 'floor': 1, 'max': 4 });
 
 const ingestLoadQueue = new AsyncTaskQueue('load', MAX_CONCURRENT_LOAD_TASKS);
 const ingestFinalizeQueue = new AsyncTaskQueue('finalize', MAX_CONCURRENT_FINALIZE_TASKS);
@@ -2380,25 +2374,9 @@ class ActiveServices {
 
 // ── Pocket → Protocol mapping ────────────────────────────────────────────────
 
-function finiteNumber(value: number | null | undefined): number {
-  if (value === null || value === undefined || !Number.isFinite(value)) { return 0; }
-  return value;
-}
-
-function nonNegative(value: number | null | undefined): number {
-  const finite = finiteNumber(value);
-  return finite > 0 ? finite : 0;
-}
-
-function clamp01(value: number): number {
-  if (value < 0) { return 0; }
-  if (value > 1) { return 1; }
-  return value;
-}
-
 function safeRate(numerator: number, denominator: number): number {
   if (denominator <= 0) { return 0; }
-  return clamp01(numerator / denominator);
+  return NumberBounds.clamp01(numerator / denominator);
 }
 
 function profitRisk(action: Protocol.ProfitActionKindType, confidence: number): Protocol.ProfitRiskType {
@@ -2411,21 +2389,21 @@ function profitRisk(action: Protocol.ProfitActionKindType, confidence: number): 
 
 function buildProfitMetrics(bucket: GeoSegmentMetrics.Type): Protocol.ProfitMetricsType {
   const counters = bucket.counters;
-  const spend = nonNegative(bucket.attributedSpend ?? counters.spend);
-  const revenue = nonNegative(counters.revenue + counters.saleValue - counters.refundValue);
-  const payout = nonNegative(counters.payout);
+  const spend = NumberBounds.nonNegative(bucket.attributedSpend ?? counters.spend);
+  const revenue = NumberBounds.nonNegative(counters.revenue + counters.saleValue - counters.refundValue);
+  const payout = NumberBounds.nonNegative(counters.payout);
   const qualityDenominator = Math.max(counters.postbackCount, counters.leadCount, counters.totalCount);
   const leadDenominator = Math.max(counters.leadCount, counters.totalCount);
   const totalDenominator = counters.totalCount;
-  const reportedConversions = nonNegative(counters.reportedConversions);
-  const postbacks = nonNegative(counters.postbackCount);
+  const reportedConversions = NumberBounds.nonNegative(counters.reportedConversions);
+  const postbacks = NumberBounds.nonNegative(counters.postbackCount);
   const truthGapRate = reportedConversions > 0
-    ? clamp01(Math.max(0, reportedConversions - postbacks) / reportedConversions)
+    ? NumberBounds.clamp01(Math.max(0, reportedConversions - postbacks) / reportedConversions)
     : 0;
   return {
     'approvedLeadRate': bucket.metrics.approvedLeadRate,
     'complaintRate': safeRate(counters.complaintCount, totalDenominator),
-    'confidence': clamp01(bucket.metrics.confidence ?? 0),
+    'confidence': NumberBounds.clamp01(bucket.metrics.confidence ?? 0),
     'cpl': bucket.metrics.cpl,
     'duplicateRate': safeRate(counters.duplicateCount, leadDenominator),
     'margin': bucket.metrics.margin,
@@ -2443,11 +2421,11 @@ function buildProfitAction(bucket: GeoSegmentMetrics.Type, metrics: Protocol.Pro
   const tier = bucket.metrics.tier ?? 'uncertain';
   const confidence = metrics.confidence;
   const margin = metrics.margin ?? metrics.revenue - metrics.spend;
-  const qualityDrag = metrics.spend * clamp01(metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate);
+  const qualityDrag = metrics.spend * NumberBounds.clamp01(metrics.rejectionRate + metrics.duplicateRate + metrics.suppressionRate + metrics.truthGapRate);
   const missingSignals = bucket.metrics.signals === null
     ? 7
     : Object.values(bucket.metrics.signals).filter((value) => { return value === null; }).length;
-  const uncertaintySpend = metrics.spend * clamp01((missingSignals / 7) + (1 - confidence));
+  const uncertaintySpend = metrics.spend * NumberBounds.clamp01((missingSignals / 7) + (1 - confidence));
 
   let action: Protocol.ProfitActionKindType = 'test';
   let expectedImpact = Math.max(0, margin * 0.2, metrics.spend * 0.1 * confidence);
@@ -2497,7 +2475,7 @@ function discoveryMetricVector(pocket: Protocol.GeoSegmentMetricsType): readonly
     metrics?.suppressionRate ?? 0,
     metrics?.truthGapRate ?? 0,
     metrics?.spend !== undefined && metrics.spend > 0 && metrics.margin !== null
-      ? clamp01((metrics.margin / metrics.spend + 1) / 2)
+      ? NumberBounds.clamp01((metrics.margin / metrics.spend + 1) / 2)
       : 0
   ];
 }
@@ -2515,7 +2493,7 @@ function cosineSimilarity(left: readonly number[], right: readonly number[]): nu
     rightNorm += rightValue * rightValue;
   }
   if (leftNorm <= 0 || rightNorm <= 0) { return 0; }
-  return clamp01(dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
+  return NumberBounds.clamp01(dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
 }
 
 function discoveryDimensionTokens(pocket: Protocol.GeoSegmentMetricsType): string[] {
@@ -2621,7 +2599,7 @@ function buildProfitDiscoveryForPocket(
   for (const neighbor of graphNeighbors) {
     const peerAction = ProfitActions.of(neighbor.pocket).action;
     const peerMetrics = neighbor.pocket.profitMetrics;
-    const contaminationScore = clamp01(
+    const contaminationScore = NumberBounds.clamp01(
       (neighbor.sharedDimensions.length / 5) +
       (peerMetrics?.rejectionRate ?? 0) +
       (peerMetrics?.suppressionRate ?? 0) +
@@ -2642,7 +2620,7 @@ function buildProfitDiscoveryForPocket(
     if (peer.pocketId === pocket.pocketId) { continue; }
     const shared = sharedDiscoveryDimensions(pocket, peer);
     const similarity = cosineSimilarity(pocketVector, discoveryMetricVector(peer));
-    const score = clamp01(similarity * 0.75 + Math.min(shared.length, 4) * 0.0625);
+    const score = NumberBounds.clamp01(similarity * 0.75 + Math.min(shared.length, 4) * 0.0625);
     if (score >= 0.6) {
       scalePeers.push(profitDiscoveryPeer(
         peer,
@@ -2658,7 +2636,7 @@ function buildProfitDiscoveryForPocket(
     if (peer.pocketId === pocket.pocketId) { continue; }
     const shared = sharedDiscoveryDimensions(pocket, peer);
     const similarity = cosineSimilarity(pocketVector, discoveryMetricVector(peer));
-    const score = clamp01(similarity * 0.7 + Math.min(shared.length, 4) * 0.075);
+    const score = NumberBounds.clamp01(similarity * 0.7 + Math.min(shared.length, 4) * 0.075);
     if (score >= 0.6) {
       poisonPeers.push(profitDiscoveryPeer(
         peer,
@@ -6096,12 +6074,12 @@ class Query {
         }
       }
 
-      const netRevenue = nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue);
-      const spend = nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
-      const platformReportedConversions = nonNegative(bucket.counters.reportedConversions);
-      const postbacks = nonNegative(bucket.counters.postbackCount);
+      const netRevenue = NumberBounds.nonNegative(bucket.counters.revenue + bucket.counters.saleValue - bucket.counters.refundValue);
+      const spend = NumberBounds.nonNegative(bucket.attributedSpend ?? bucket.counters.spend);
+      const platformReportedConversions = NumberBounds.nonNegative(bucket.counters.reportedConversions);
+      const postbacks = NumberBounds.nonNegative(bucket.counters.postbackCount);
       const truthGap = Math.max(0, platformReportedConversions - postbacks);
-      const truthGapRate = platformReportedConversions > 0 ? clamp01(truthGap / platformReportedConversions) : 0;
+      const truthGapRate = platformReportedConversions > 0 ? NumberBounds.clamp01(truthGap / platformReportedConversions) : 0;
       const truthDelta: Protocol.EvidenceTruthDeltaType = {
         'approvedPostbacks': bucket.counters.approvedCount,
         'clicks': bucket.counters.clickCount,
@@ -6111,7 +6089,7 @@ class Query {
         'leads': bucket.counters.leadCount,
         'margin': bucket.metrics.margin,
         'netRevenue': netRevenue,
-        'payout': nonNegative(bucket.counters.payout),
+        'payout': NumberBounds.nonNegative(bucket.counters.payout),
         'platformReportedConversions': platformReportedConversions,
         'postbacks': postbacks,
         'rejectedPostbacks': bucket.counters.rejectedCount,

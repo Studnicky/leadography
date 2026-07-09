@@ -1,5 +1,6 @@
 import { FinalizeDerivedStateJob } from './FinalizeDerivedStateJob.js';
 import { GenericWorkerPool } from './shared/GenericWorkerPool.js';
+import { Parallelism } from './shared/Parallelism.js';
 import { resolveWorkerCtor } from './shared/resolveWorkerCtor.js';
 
 type FinalizeDerivedStateRequestType = Parameters<typeof FinalizeDerivedStateJob.profile>[0];
@@ -45,7 +46,7 @@ class WorkerPool {
         new URL(workerUrl, import.meta.url),
         { 'type': 'module' }
       );
-    }, 2);
+    }, Parallelism.compute({ 'base': 2, 'max': 4 }));
     return finalizeDerivedStateWorkerPool;
   }
 }
