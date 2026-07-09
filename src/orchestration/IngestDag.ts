@@ -26,12 +26,12 @@
  * @module
  */
 
-import type { Batch, DAGType, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
+import type { DAGType, ItemType, NodeContextType, RoutedBatchType } from '@studnicky/dagonizer';
 import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
 import type { Logger } from '@studnicky/logger';
 import type { TimingInterface } from '@studnicky/timing/interfaces';
 
-import { DAGBuilder, Dagonizer, Batch as DagonizerBatch, GatherStrategies, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
+import { Batch, DAGBuilder, Dagonizer, GatherStrategies, MonadicNode, RoutedBatchBuilder } from '@studnicky/dagonizer';
 
 import type { DagServices } from '../dags/services/DagServices.js';
 import type { ConfigEntity } from '../schemas/config/ConfigEntity.js';
@@ -91,16 +91,16 @@ class ForcedModelNode extends MonadicNode<NormalizeFlowState, ForcedModelOutput>
 
   static #route(hitItems: readonly ForcedModelItemType[]): RoutedBatchType<ForcedModelOutput, NormalizeFlowState> {
     return hitItems.length > 0
-      ? RoutedBatchBuilder.from([['hit', DagonizerBatch.from(hitItems)]])
+      ? RoutedBatchBuilder.from([['hit', Batch.from(hitItems)]])
       : RoutedBatchBuilder.empty();
   }
 
-  async execute(
+  execute(
     batch: Batch<NormalizeFlowState>,
     _context: NodeContextType
   ): Promise<RoutedBatchType<ForcedModelOutput, NormalizeFlowState>> {
     if (batch.size === 0) {
-      return RoutedBatchBuilder.empty();
+      return Promise.resolve(RoutedBatchBuilder.empty());
     }
 
     const hitItems: ForcedModelItemType[] = [];
@@ -108,7 +108,7 @@ class ForcedModelNode extends MonadicNode<NormalizeFlowState, ForcedModelOutput>
       item.state.detectedModel = this.#model;
       hitItems.push(item);
     }
-    return ForcedModelNode.#route(hitItems);
+    return Promise.resolve(ForcedModelNode.#route(hitItems));
   }
 }
 
@@ -324,6 +324,40 @@ export class IngestDag {
   // order does not affect SPARQL results or segment-fold accumulation), so
   // batched concurrency is safe on the full graphio path as well as the load path.
 
+  /**
+   * Append the `scatter-rows` placement (shared by `ingest-upload` and
+   * `ingest-upload-from-parsed`) to `builder` and route every scatter outcome
+   * to `'done'`. Both paths use the same reservoir/concurrency knobs from
+   * `StageConfig`. The graphio chain writes to an N3 set-based store —
+   * insertion order does not affect SPARQL results or gather accumulation, so
+   * batched concurrency is safe on both paths. `segment-fold` is additive and
+   * order-independent.
+   */
+  static #appendScatterRows(
+    builder: DAGBuilder,
+    config: StageConfig.ResolvedType
+  ): DAGBuilder {
+    const scatterOutputs = {
+      'all-error': 'done',
+      'all-success': 'done',
+      'empty': 'done',
+      'partial': 'done'
+    };
+
+    return builder.scatter(
+      'scatter-rows',
+      'parsedRows',
+      { 'dag': 'normalize-record' },
+      scatterOutputs,
+      {
+        'concurrency': config.concurrency,
+        'gather': { 'strategy': 'segment-fold' },
+        'inputs': { 'fileId': 'payload.fileId' },
+        'reservoir': { 'capacity': config.batchSize, 'keyField': 'type' }
+      }
+    );
+  }
+
   static #buildIngestUpload(
     config: StageConfig.ResolvedType
   ): DAGType {
@@ -358,34 +392,28 @@ export class IngestDag {
         'success': 'scatter-rows'
       });
 
-    const scatterOutputs = {
-      'all-error': 'done',
-      'all-success': 'done',
-      'empty': 'done',
-      'partial': 'done'
-    };
-
-    // Both paths (load-only and full/graphio) use the same reservoir/concurrency
-    // knobs from StageConfig. The graphio chain writes to an N3 set-based store:
-    // insertion order does not affect SPARQL results or gather accumulation, so
-    // batched concurrency is safe on both paths. `segment-fold` is additive and
-    // order-independent.
-    const withScatter = sharedParse.scatter(
-      'scatter-rows',
-      'parsedRows',
-      { 'dag': 'normalize-record' },
-      scatterOutputs,
-      {
-        'concurrency': config.concurrency,
-        'gather': { 'strategy': 'segment-fold' },
-        'inputs': { 'fileId': 'payload.fileId' },
-        'reservoir': { 'capacity': config.batchSize, 'keyField': 'type' }
-      }
-    );
-
-    const dag = withScatter
+    const dag = IngestDag.#appendScatterRows(sharedParse, config)
       .terminal('done')
       .terminal('reject-file')
+      .build();
+    return dag;
+  }
+
+  // ── ingest-upload-from-parsed (pre-parsed entrypoint) ────────────────────────
+  //
+  // Assumes `state.parsedRows` / `state.detectedContentType` / `state.rejects`
+  // are already populated (by `ParseUploadJob` having run in a pooled
+  // sub-worker) and skips straight to the stateful scatter/normalize phase.
+  // Additive: does not change `ingest-upload`'s behavior.
+
+  static #buildIngestUploadFromParsed(
+    config: StageConfig.ResolvedType
+  ): DAGType {
+    const builder = new DAGBuilder('ingest-upload-from-parsed', '1.0.0')
+      .entrypoint('scatter-rows');
+
+    const dag = IngestDag.#appendScatterRows(builder, config)
+      .terminal('done')
       .build();
     return dag;
   }
@@ -528,6 +556,7 @@ export class IngestDag {
     }
 
     engine.registerDAG(IngestDag.#buildIngestUpload(config), () => { return new IngestUploadState(); });
+    engine.registerDAG(IngestDag.#buildIngestUploadFromParsed(config), () => { return new IngestUploadState(); });
 
     return new IngestDag.BuildResult(engine, enrichGeoNode);
   }

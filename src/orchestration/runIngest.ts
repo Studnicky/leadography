@@ -43,6 +43,7 @@ import { SpendAttribution } from '../scoring/SpendAttribution.js';
 import { TrafficQuality } from '../scoring/TrafficQuality.js';
 import { IngestDag } from './IngestDag.js';
 import { Log } from './Log.js';
+import { ParallelUploadParser } from './ParallelUploadParser.js';
 import { Services } from './Services.js';
 import { StageConfig } from './StageConfig.js';
 
@@ -111,6 +112,15 @@ export async function runIngest(
     'llmClient'?: LlmClientInterface;
     /** Optional logger for pipeline observability. */
     'logger'?: Logger;
+    /**
+     * When `true`, the stateless parse-prefix (`identify-format` through
+     * `parse-csv`/`parse-json`/`parse-ndjson`) runs via `ParallelUploadParser`
+     * (a pooled sub-worker when available, else inline) before the stateful
+     * `ingest-upload-from-parsed` DAG entrypoint runs the scatter/normalize
+     * phase. Defaults to `false`/undefined, which runs the existing single-
+     * threaded `ingest-upload` DAG unchanged.
+     */
+    'parseInWorker'?: boolean;
     /** Shared services instance. Created via `Services.build()` when absent. */
     'services'?: DagServices.Interface;
     /** Abort signal forwarded to the DAG executor for cooperative cancellation. */
@@ -180,7 +190,7 @@ export async function runIngest(
     options.signal !== undefined ? { 'signal': options.signal } : undefined;
 
   const sourceCount = options.sources.length;
-  const perSourceResults: Awaited<ReturnType<typeof runSourceIngest>>[] = new Array(sourceCount);
+  const perSourceResults: Awaited<ReturnType<typeof runSourceIngest>>[] = [];
 
   const runSourceIngest = async (source: SourcePayload.Type, sourceIndex: number): Promise<{
     'campaignAccumulators': GeoSegmentMetrics.CampaignAccumulatorsType;
@@ -197,6 +207,24 @@ export async function runIngest(
     }));
 
     let result: ExecutionResultType<IngestUploadState>;
+
+    // Opt-in pre-parse: the stateless parse-prefix runs via ParallelUploadParser
+    // (pooled sub-worker when available, else inline) before the DAG runs, and
+    // the DAG entrypoint skips straight to the stateful scatter/normalize phase.
+    // Default (parseInWorker unset/false): unchanged single-threaded `ingest-upload`.
+    const dagName = options.parseInWorker === true ? 'ingest-upload-from-parsed' : 'ingest-upload';
+    const buildFreshUploadState = async (): Promise<IngestUploadState> => {
+      const uploadState = new IngestUploadState();
+      uploadState.payload = source;
+      if (options.parseInWorker === true) {
+        const parsed = await ParallelUploadParser.parse(source);
+        uploadState.detectedCompression = parsed.detectedCompression;
+        uploadState.detectedContentType = parsed.detectedContentType;
+        uploadState.parsedRows = parsed.parsedRows;
+        uploadState.rejects = parsed.rejects;
+      }
+      return uploadState;
+    };
 
     if (options.checkpointStore !== undefined) {
       const runId = source.fileId;
@@ -216,22 +244,20 @@ export async function runIngest(
         }
         result = await engine.resume(recalled.dagName, recalled.state, recalled.cursor, executeOpts);
       } else {
-        const uploadState = new IngestUploadState();
-        uploadState.payload = source;
-        result = await engine.execute('ingest-upload', uploadState, executeOpts);
+        const uploadState = await buildFreshUploadState();
+        result = await engine.execute(dagName, uploadState, executeOpts);
       }
 
       // Save checkpoint on interruption; delete on completion.
       if (result.cursor !== null) {
-        const savedCkpt = await Checkpoint.capture('ingest-upload', result);
+        const savedCkpt = await Checkpoint.capture(dagName, result);
         await savedCkpt.persist(options.checkpointStore, runId);
       } else {
         await options.checkpointStore.delete(runId);
       }
     } else {
-      const uploadState = new IngestUploadState();
-      uploadState.payload = source;
-      result = await engine.execute('ingest-upload', uploadState, executeOpts);
+      const uploadState = await buildFreshUploadState();
+      result = await engine.execute(dagName, uploadState, executeOpts);
     }
 
     const dateWindow = result.state.dateWindow.start === null && result.state.dateWindow.end === null
@@ -246,6 +272,20 @@ export async function runIngest(
     };
   };
 
+  const mergeBound = (
+    currentValue: number | null,
+    nextValue: number | null,
+    combine: (a: number, b: number) => number
+  ): number | null => {
+    if (currentValue === null) {
+      return nextValue;
+    }
+    if (nextValue === null) {
+      return currentValue;
+    }
+    return combine(currentValue, nextValue);
+  };
+
   const mergeDateWindow = (
     current: { 'end': number | null; 'start': number | null } | null,
     next: { 'end': number | null; 'start': number | null } | null
@@ -257,8 +297,8 @@ export async function runIngest(
       return { ...next };
     }
     const merged = {
-      'end': current.end === null ? next.end : next.end === null ? current.end : Math.max(current.end, next.end),
-      'start': current.start === null ? next.start : next.start === null ? current.start : Math.min(current.start, next.start)
+      'end': mergeBound(current.end, next.end, Math.max),
+      'start': mergeBound(current.start, next.start, Math.min)
     };
     return merged.start === null && merged.end === null ? null : merged;
   };
