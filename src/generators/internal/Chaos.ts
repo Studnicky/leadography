@@ -34,6 +34,21 @@ export namespace Chaos {
   };
 
   /**
+   * Encodes a boolean as one of several vendor-specific truthy/falsy string
+   * variants, drawn from the caller-supplied encoding lists.
+   */
+  export const encodeBool = <T extends string>(input: {
+    readonly 'falsy': readonly T[];
+    readonly 'rng': Rng.ApiType;
+    readonly 'truthy': readonly T[];
+    readonly 'value': boolean;
+  }): T => {
+    return input.value
+      ? input.rng.pick({ 'items': input.truthy })
+      : input.rng.pick({ 'items': input.falsy });
+  };
+
+  /**
    * Randomly formats a number as a locale-variant string, stray currency
    * symbol, or non-numeric blob to simulate real vendor export noise.
    */

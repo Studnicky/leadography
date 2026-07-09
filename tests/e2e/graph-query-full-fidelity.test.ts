@@ -18,11 +18,9 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { DataFactory } from 'n3';
 
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 import type { GraphStoreAdapterInterface } from '../../src/graph/types/GraphStoreAdapterInterface.js';
 import type { ModificationResultType, OperationResultType, QueryResultType } from '../../src/graph/types/OperationResultType.js';
 import type { QuadPatternType, RdfTripleType } from '../../src/graph/types/RdfTripleType.js';
@@ -33,6 +31,7 @@ import { LeadographyIris } from '../../src/ontology/LeadographyIris.js';
 import { GraphQuery } from '../../src/orchestration/GraphQuery.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
 import { Services } from '../../src/orchestration/Services.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── Minimal in-memory GraphStoreAdapterInterface fake ─────────────────────────
 // Only `getTriples` is exercised by GraphQuery; every other method throws if
@@ -183,15 +182,7 @@ describe('GraphQuery.handle — FULL_GRAPH_SENTINEL full-fidelity load (F-M-4)',
     assert.ok(platforms.length === 3, 'expected the 3 selected platforms to exist in the registry');
 
     const bundle = await Generators.generateBundle({ 'options': { 'count': 300, 'seed': 1337 }, 'platforms': platforms });
-    const sources: SourcePayload.Type[] = bundle.map((exp) => {return {
-      'fileId': `${exp.platform}-1337`,
-      'fileName': exp.filename,
-      'formatHint': exp.format as SourcePayload.FormatHintType,
-      'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-      'sizeBytes': exp.bytes.byteLength,
-      'source': new Blob([bytesBlobPart(exp.bytes)]),
-      'uploadedAt': Date.now()
-    };});
+    const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-1337`);
 
     const services = Services.build();
     const { graphStore, metrics } = await runIngest({ 'services': services, 'sources': sources });

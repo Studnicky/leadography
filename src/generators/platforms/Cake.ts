@@ -25,6 +25,7 @@ import type { PlatformGenerator } from '../types/PlatformGenerator.js';
 import type { RawRow } from '../types/RawRow.js';
 import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
+import { AffiliatePostback } from '../internal/AffiliatePostback.js';
 import { Breakdown } from '../internal/Breakdown.js';
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
@@ -33,28 +34,12 @@ import { Rng } from '../internal/Rng.js';
 // Unique per-platform seed offset
 const SEED_OFFSET = 0x43_41_4b_45; // "CAKE"
 
-const HIGH_VALUE_MULT = 1.6;
-
-const AFFILIATE_NAMES = [
-  'MediaBridge LLC',
-  'PulseLeads Inc',
-  'SkyNet Affiliates',
-  'PromoHub',
-  'LeadStream Co'
-] as const;
-
-// Converts postback truth to CAKE's Conversion Status vocabulary.
-class Status {
-  static map(truth: Scenario.PostbackStatusType): string {
-    if (truth === 'approved') {
-      return 'Approved';
-    }
-    if (truth === 'rejected' || truth === 'disqualified') {
-      return 'Rejected';
-    }
-    return 'Pending';
-  }
-}
+// CAKE's Conversion Status vocabulary.
+const STATUS_VOCABULARY: AffiliatePostback.VocabularyType = {
+  'approved': 'Approved',
+  'pending': 'Pending',
+  'rejected': 'Rejected'
+};
 
 // Maps postback truth to a CAKE Disposition reason string.
 class Disposition {
@@ -71,11 +56,6 @@ class Disposition {
     return 'Test Lead';
   }
 }
-
-const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
-  return localHour >= 18 && localHour <= 22;
-};
 
 const emitRows = async function* (input: {
   readonly 'options': ResolvedOptions.Type;
@@ -107,7 +87,7 @@ const emitRows = async function* (input: {
     }
 
     const truth = scenario.postbackTruthFor(click.clickId);
-    const status = Status.map(truth);
+    const status = AffiliatePostback.mapStatus({ 'truth': truth, 'vocabulary': STATUS_VOCABULARY });
     const disposition = Disposition.map(truth);
 
     const campaign = campaignMap.get(click.campaignId);
@@ -128,37 +108,32 @@ const emitRows = async function* (input: {
     const ipValue = Breakdown.ipv4({ 'rng': rng });
 
     const phoenixEvening = click.geoIdx === 0
-      && isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
+      && Dates.isPhoenixEvening(click.epochMs, scenario.geos[0]?.utcOffsetMinutes ?? -420);
 
-    const pricePaidBase = rng.float({ 'max': options.payoutMax, 'min': options.payoutMin });
-    const priceReceivedBase = rng.float({ 'max': options.revenueMax, 'min': options.revenueMin });
-
-    let rawPricePaid: number;
-    let rawPriceReceived: number;
-    if (status !== 'Approved') {
-      rawPricePaid = 0.0;
-      rawPriceReceived = 0.0;
-    } else {
-      rawPricePaid = phoenixEvening ? pricePaidBase * HIGH_VALUE_MULT : pricePaidBase;
-      const schemaReceived = phoenixEvening ? priceReceivedBase * HIGH_VALUE_MULT : priceReceivedBase;
-      rawPriceReceived = Math.max(schemaReceived, rawPricePaid);
-    }
+    const { 'payout': rawPricePaid, 'revenue': rawPriceReceived } = AffiliatePostback.computePayout({
+      'isApproved': status === STATUS_VOCABULARY.approved,
+      'payoutMax': options.payoutMax,
+      'payoutMin': options.payoutMin,
+      'phoenixEvening': phoenixEvening,
+      'revenueMax': options.revenueMax,
+      'revenueMin': options.revenueMin,
+      'rng': rng
+    });
 
     const conversionDelayMs = rng.int({ 'max': 90 * 60_000, 'min': 5 * 60_000 });
     const conversionEpochMs = click.epochMs + conversionDelayMs;
 
     // Approval timestamp — emitted only for approved conversions.
     // Delay is 1–48 h after conversion so latency is non-trivial and varies per row.
-    const approvalDelayMs = truth === 'approved'
-      ? rng.int({ 'max': 48 * 60 * 60_000, 'min': 60 * 60_000 })
-      : 0;
-    const approvalDate = truth === 'approved'
-      ? Dates.format({ 'epochMs': conversionEpochMs + approvalDelayMs, 'offsetMinutes': 0, 'rng': rng, 'style': 'iso_datetime_z' })
-      : null;
+    const approvalDate = AffiliatePostback.computeApprovalTimestamp({
+      'baseEpochMs': conversionEpochMs,
+      'rng': rng,
+      'truth': truth
+    });
 
     const conversionId = `ck_${rng.int({ 'max': 99_999_999, 'min': 10_000_000 })}`;
     const affiliateId = rng.int({ 'max': 9999, 'min': 1000 });
-    const affiliateName = rng.pick({ 'items': AFFILIATE_NAMES });
+    const affiliateName = rng.pick({ 'items': AffiliatePostback.AFFILIATE_NAMES });
 
     // Click Date — the click event timestamp (same epoch as Request Date).
     const clickDate = Chaos.maybeDrop({

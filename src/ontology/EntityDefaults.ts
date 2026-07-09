@@ -17,6 +17,8 @@
  * @module
  */
 
+import { RequiredKeysByType } from './RequiredKeysByType.js';
+
 type EntitySchema = Record<string, unknown> & { '$id': string };
 
 /** Type guard narrowing an unknown schema fragment to an indexable record. */
@@ -38,16 +40,7 @@ function schemaBlocks(schema: EntitySchema): Record<string, unknown>[] {
 
 /** Extract the set of property keys that appear in `required` across all blocks. */
 function collectRequired(schema: EntitySchema): Set<string> {
-  const required = new Set<string>();
-  for (const block of schemaBlocks(schema)) {
-    const req = block['required'];
-    if (Array.isArray(req)) {
-      for (const k of req) {
-        if (typeof k === 'string') { required.add(k); }
-      }
-    }
-  }
-  return required;
+  return new Set(RequiredKeysByType.collect(schema));
 }
 
 /** Collect all property keys declared across all blocks. */

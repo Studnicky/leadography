@@ -11,8 +11,8 @@ import type { Protocol } from '../worker/protocol.js';
 
 import { DrillDown } from '../../drilldown/modules/DrillDown.js';
 import { DrillDownConfig } from '../../drilldown/schema/DrillDownConfig.js';
-import { CanonicalDateField } from '../../interfaces/CanonicalDateField.js';
 import { CountryName } from '../vocab/CountryName.js';
+import { DrilldownDateWindow } from './DrilldownDateWindow.js';
 
 const TIER_ORDER: readonly Protocol.LeadTierType[] = ['poison', 'scale', 'uncertain', 'watchlist'];
 const FILTER_DIMENSION_ORDER: readonly SharedDataFilterDimensionType[] = ['tier', 'country', 'device', 'source', 'geo'];
@@ -220,19 +220,7 @@ export class DrilldownScope {
     readonly 'property': string | null;
     readonly 'start': number | null;
   } {
-    const rule = config.filter?.find((candidate) => { return candidate.type === 'date'; }) ?? null;
-    if (rule === null) {
-      return { 'end': null, 'property': null, 'start': null };
-    }
-    const property = CanonicalDateField.resolve(rule.property);
-    if (property === null) {
-      return { 'end': null, 'property': null, 'start': null };
-    }
-    return {
-      'property': property,
-      'end': rule.max === undefined ? null : rule.max,
-      'start': rule.min === undefined ? null : rule.min
-    };
+    return DrilldownDateWindow.fromConfig(config);
   }
 
   static filterState(scope: Protocol.DrilldownScopeType | null): SharedDataFilterCombinedType {

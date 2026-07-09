@@ -55,11 +55,6 @@ export namespace Taboola {
 
   const DEFAULT_SITE: SiteEntryType = { 'displayName': 'MSN', 'domain': 'msn.com' };
 
-  type BreakdownCellType = {
-    readonly 'device': Breakdown.DeviceType;
-    readonly 'geo': Breakdown.GeoEntryType;
-  };
-
   const emitRows = async function* (input: {
     readonly 'options': ResolvedOptions.Type;
     readonly 'scenario': Scenario.DataType;
@@ -75,25 +70,8 @@ export namespace Taboola {
     // Per-run optional-field emptiness rate (one RNG consumption at init)
     const emptyRate = Breakdown.resolveEmptyRate({ 'emptyRateMax': options.emptyRateMax, 'emptyRateMin': options.emptyRateMin, 'override': options.blankFillRate, 'rng': rng });
 
-    // Build day-click map: `campaignId||isoDate` → mutable click array
-    const dayClickMap = new Map<string, Scenario.ClickType[]>();
-
-    for (let i = 0; i < clicks.length; i += 1) {
-      const click = clicks[i];
-      if (click === undefined) {
-        continue;
-      }
-      const dayStr = Dates.format({
-        'epochMs': click.epochMs,
-        'offsetMinutes': 0,
-        'rng': rng,
-        'style': 'iso_date'
-      });
-      const mapKey = `${click.campaignId}||${dayStr}`;
-      const prior = dayClickMap.get(mapKey) ?? [];
-      prior.push(click);
-      dayClickMap.set(mapKey, prior);
-    }
+    // Group clicks into `campaignId||isoDate` buckets.
+    const dayClickMap = Breakdown.groupClicksByDay({ 'clicks': clicks, 'rng': rng });
 
     // Emit rows: campaign × day × (geo × device breakdown)
     for (let ci = 0; ci < campaigns.length; ci += 1) {
@@ -120,34 +98,26 @@ export namespace Taboola {
         const tabDate = `${sqlDate}.0`;
 
         // Sample geos and devices for this campaign-day
-        const sampledGeos: Breakdown.GeoEntryType[] = [];
-        for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-          sampledGeos.push(Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }));
-        }
+        const sampledGeos = Breakdown.sampleDimension<Breakdown.GeoEntryType>({
+          'attemptsCap': Breakdown.SAMPLING_LIMITS.geosPerCampaignDay,
+          'count': Breakdown.SAMPLING_LIMITS.geosPerCampaignDay,
+          'dedupe': false,
+          'pick': () => { const result = Breakdown.pickGeo({ 'geoTierBias': options.geoTierBias, 'rng': rng, 'targetCountry': options.targetCountry }); return result; }
+        });
 
-        const sampledDevices: Breakdown.DeviceType[] = [];
-        for (let d = 0; d < Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay; d += 1) {
-          sampledDevices.push(rng.pick({ 'items': Breakdown.DEVICE_POOL }));
-        }
+        const sampledDevices = Breakdown.sampleDimension<Breakdown.DeviceType>({
+          'attemptsCap': Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay,
+          'count': Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay,
+          'dedupe': false,
+          'pick': () => { const result = rng.pick({ 'items': Breakdown.DEVICE_POOL }); return result; }
+        });
 
         // Cross-product geo × device, capped at maxRowsPerCampaignDay
-        const breakdownRows: BreakdownCellType[] = [];
-        outerLoop: for (let gi = 0; gi < sampledGeos.length; gi += 1) {
-          const geo = sampledGeos[gi];
-          if (geo === undefined) {
-            continue;
-          }
-          for (let di = 0; di < sampledDevices.length; di += 1) {
-            if (breakdownRows.length >= Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay) {
-              break outerLoop;
-            }
-            const device = sampledDevices[di];
-            if (device === undefined) {
-              continue;
-            }
-            breakdownRows.push({ 'device': device, 'geo': geo });
-          }
-        }
+        const breakdownRows = Breakdown.buildBreakdownCombos({
+          'devices': sampledDevices,
+          'geos': sampledGeos,
+          'maxRows': Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay
+        });
 
         const rowCount = breakdownRows.length;
         if (rowCount === 0) {

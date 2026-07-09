@@ -11,13 +11,9 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from '../FromSchema.js';
 
-// ── Module-level AJV instance (one compile per module) ───────────────────────
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
@@ -93,12 +89,7 @@ export namespace LandingPageShift {
 
   export type Type = FromSchema<typeof Schema>;
 
-  const _validateFn = _ajv.compile(Schema);
-
   /** Type-guard — returns true when `value` is a valid `LandingPageShift.Type`. */
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
 }

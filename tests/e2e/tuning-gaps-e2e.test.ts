@@ -16,11 +16,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
-import type { GeneratedExport } from '../../src/generators/types/GeneratedExport.js';
 
 import { Generators } from '../../src/generators/index.js';
 import { EvaluateBucket } from '../../src/nodes/score/EvaluateBucket.js';
@@ -28,6 +25,7 @@ import { ComputeDataGaps } from '../../src/orchestration/computeDataGaps.js';
 import { BucketScore } from '../../src/scoring/BucketScore.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
 
 // ── Platform catalogue (real registry, no hardcoded ids) ───────────────────────
@@ -341,20 +339,6 @@ const TIER_MUTATIONS: ReadonlyArray<TierMutationEntry> = [
   }
 ];
 
-// ── Source payload builder (shared across scenarios) ───────────────────────────
-
-function toSourcePayloads(bundle: readonly GeneratedExport.Type[]): SourcePayload.Type[] {
-  return bundle.map((exp) => ({
-    'fileId': `${exp.platform}-test`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
-}
-
 // ── Pre-compute runIngest results for all scenarios (re-tuning + gaps) ─────────
 
 const scenarioResults: Array<{
@@ -367,7 +351,7 @@ for (const sc of SCENARIOS) {
     'options': { 'count': sc.count, 'seed': sc.seed },
     'platforms': sc.platforms
   });
-  const sources = toSourcePayloads(bundle);
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-test`);
   const services = Services.build();
   const { metrics } = await runIngest({ 'graph': false, 'services': services, 'sources': sources });
   scenarioResults.push({ 'label': sc.label, 'metrics': metrics });

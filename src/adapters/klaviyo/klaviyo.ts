@@ -16,6 +16,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 const CONSENT_STATUS: Readonly<Record<string, string>> = {
   'NEVER_SUBSCRIBED': 'pending',
@@ -35,6 +37,19 @@ const STATUS_CONSENT: Readonly<Record<string, string>> = {
 const COMPLAINT_REASONS = new Set<string>(['HARD_BOUNCE', 'SPAM_COMPLAINT']);
 
 const field = CanonicalFieldParser.scalarNormalizers;
+
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'City', 'key': 'city' },
+  { 'header': 'Country', 'key': 'country' },
+  { 'header': 'Email', 'key': 'email' },
+  { 'header': 'Email Marketing Consent', 'key': 'status', 'transform': (raw) => STATUS_CONSENT[String(raw ?? '')] ?? 'NEVER_SUBSCRIBED' },
+  { 'header': 'Klaviyo ID', 'key': 'leadId' },
+  { 'header': 'Phone Number', 'key': 'phone' },
+  { 'header': 'Region', 'key': 'region' },
+  { 'header': 'Suppressed', 'key': 'unsubscribe', 'transform': (raw) => field.truthFlag(raw) },
+  { 'header': 'Suppression Reason', 'key': 'notes' },
+  { 'header': 'Zip', 'key': 'postalCode' }
+];
 
 export namespace Klaviyo {
 
@@ -56,40 +71,25 @@ export namespace Klaviyo {
         'ok': true,
         'recordType': 'quality_fact',
         'value': {
-          'campaignId': null,
+          ...DecodeDefaults.QUALITY_RECORD_NULL_DEFAULTS,
           'city': field.trimmedString(row['City']),
-          'clickId': null,
           'complaint': suppressionReason !== null && COMPLAINT_REASONS.has(suppressionReason),
           'country': field.trimmedString(row['Country']),
           'email': email,
-          'fbclid': null,
-          'gclid': null,
           'latitude': null,
           'leadId': field.trimmedString(row['Klaviyo ID']),
-          'lifecycleStage': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': null,
-          'msclkid': null,
           'notes': suppressionReason,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'phone': field.trimmedString(row['Phone Number']),
           'platform': 'klaviyo',
           'postalCode': field.trimmedString(row['Zip']),
           'recordType': 'quality_fact',
-          'refundValue': null,
           'region': field.trimmedString(row['Region']),
-          'saleValue': null,
-          'sourceFileId': null,
-          'sourceRowNumber': null,
           'sourceSystem': 'klaviyo',
           'status': CONSENT_STATUS[consentKey] ?? 'unknown',
-          'subid': null,
           'timezone': null,
-          'transactionId': null,
-          'ttclid': null,
           'unsubscribe': suppressed ?? false
         }
       };
@@ -105,21 +105,7 @@ export namespace Klaviyo {
       'type': 'object'
     },
 
-    'encode': ({ record }) => {
-      const r = record;
-      return {
-        'City': String(r['city'] ?? ''),
-        'Country': String(r['country'] ?? ''),
-        'Email': String(r['email'] ?? ''),
-        'Email Marketing Consent': STATUS_CONSENT[String(r['status'] ?? '')] ?? 'NEVER_SUBSCRIBED',
-        'Klaviyo ID': String(r['leadId'] ?? ''),
-        'Phone Number': String(r['phone'] ?? ''),
-        'Region': String(r['region'] ?? ''),
-        'Suppressed': field.truthFlag(r['unsubscribe']),
-        'Suppression Reason': String(r['notes'] ?? ''),
-        'Zip': String(r['postalCode'] ?? '')
-      };
-    },
+    'encode': ({ record }) => RowEncoder.encode(ENCODE_COLUMNS, record),
 
     'fieldMap': new Map<string, string>([
       ['City', LeadographyIris.cityPred],

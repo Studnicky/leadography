@@ -20,8 +20,9 @@ import { ProjectionDrilldown } from '../drilldown/ProjectionDrilldown.js';
 import { applyDrilldownWindowedCells, useDrilldownWindowedCells } from '../drilldown/useDrilldownWindowedCells.js';
 import { DataGroup } from '../lib/DataGroup.js';
 import { DataSort } from '../lib/DataSort.js';
-import { NumericFormat } from '../lib/NumericFormat.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
+import { ProjectionSelect } from '../lib/ProjectionSelect.js';
 import { GeoFilter } from '../map/GeoFilter.js';
 import { DataRequestPacketBuilder } from '../ops/DataRequestPacketBuilder.js';
 import { shallowEqual } from '../react/shallowEqual.js';
@@ -134,16 +135,6 @@ function surfaceGapSummaries(rows: readonly GapRowType[]): SurfaceGapSummaryType
   return result;
 }
 
-function formatCurrency(value: number): string {
-  if (value === 0) { return NumericFormat.currency(0, 0); }
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
-}
-
 const FIELD_MAP: SharedDataFilterFieldMapType<GapRowType> = {
   'country': (row) => { const result = row.pocket?.country ?? null;
     return result; },
@@ -229,7 +220,7 @@ function PocketGroupedGaps({ drilldownConfig, groupBy, lowSamplePocketIds, rows 
                       {': '}
                       {row.gap.reason}
                     </span>
-                    <span className='type-value shrink-0 text-right'>{formatCurrency(row.gap.expectedValue ?? 0)}</span>
+                    <span className='type-value shrink-0 text-right'>{FormatCurrency.compactZero(row.gap.expectedValue ?? 0)}</span>
                   </div>
                   {row.gap.decisionUnlocked !== undefined && <div className='type-hint mt-0.5'>Unlocks: {row.gap.decisionUnlocked}</div>}
                 </li>
@@ -296,7 +287,7 @@ function GenericGroupedGaps({ drilldownConfig, group, lowSamplePocketIds, rows, 
                     <div className='text-[var(--foreground-muted)]'>{row.gap.reason}</div>
                     {row.gap.decisionUnlocked !== undefined && <div className='type-hint'>Unlocks: {row.gap.decisionUnlocked}</div>}
                   </div>
-                  <span className='type-value shrink-0 text-right'>{formatCurrency(row.gap.expectedValue ?? 0)}</span>
+                  <span className='type-value shrink-0 text-right'>{FormatCurrency.compactZero(row.gap.expectedValue ?? 0)}</span>
                 </div>
               </li>
             );})}
@@ -390,7 +381,7 @@ function DataGapSurfaceLedger({ onSelect, summaries }: {
               {Humanize.label(top.signal)}
             </Button>
             <p className="type-hint">
-              Resolves {formatCurrency(top.expectedValue)} expected value and {formatCurrency(top.spendAtRisk)} spend at risk across {top.count.toLocaleString()} gaps.
+              Resolves {FormatCurrency.compactZero(top.expectedValue)} expected value and {FormatCurrency.compactZero(top.spendAtRisk)} spend at risk across {top.count.toLocaleString()} gaps.
             </p>
             {top.decisionUnlocked !== null && <p className="type-hint">Unlocks: {top.decisionUnlocked}</p>}
           </div>
@@ -408,9 +399,9 @@ function DataGapSurfaceLedger({ onSelect, summaries }: {
                   </Button>
                   <div className="mt-0.5 flex items-center justify-between gap-2 type-hint">
                     <span>{summary.count.toLocaleString()} gaps</span>
-                    <span className="type-value">{formatCurrency(summary.expectedValue)}</span>
+                    <span className="type-value">{FormatCurrency.compactZero(summary.expectedValue)}</span>
                   </div>
-                  <div className="type-hint">{formatCurrency(summary.spendAtRisk)} spend at risk</div>
+                  <div className="type-hint">{FormatCurrency.compactZero(summary.spendAtRisk)} spend at risk</div>
                 </li>
               );
             })}
@@ -493,17 +484,19 @@ export function DataGapPanel(): React.JSX.Element {
   }, [drilldownScope, pockets, windowedCells.cellIds]);
 
   function handleSignalSelect(signal: DataGap.SignalType): void {
-    const rows = scopeFilteredRows.filter((row) => { return row.gap.signal === signal; });
-    ProjectionDrilldown.runPocketSet({
+    ProjectionSelect.runFiltered({
+      'allRows': scopeFilteredRows,
       'config': drilldownConfig,
       'dispatch': dispatch,
+      'field': 'signal',
       'groupBy': groupBy,
+      'matches': (row) => { return row.gap.signal === signal; },
+      'panel': 'data-gaps',
       'pocketIdOf': (row) => { const result = row.gap.pocketId;
         return result; },
-      'projection': { 'field': 'signal', 'panel': 'data-gaps', 'values': [signal] },
       'queryIdPrefix': `gap-${signal}`,
-      'rows': rows,
-      'sourceScope': drilldownScope
+      'sourceScope': drilldownScope,
+      'value': signal
     });
   }
 

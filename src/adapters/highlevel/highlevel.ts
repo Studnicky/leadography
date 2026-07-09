@@ -15,6 +15,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 const PIPELINE_STATUS: Readonly<Record<string, string>> = {
   'Contacted': 'pending',
@@ -35,6 +37,24 @@ const STATUS_STAGE: Readonly<Record<string, string>> = {
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'City', 'key': 'city' },
+  { 'header': 'Contact Id', 'key': 'leadId' },
+  { 'header': 'Country', 'key': 'country' },
+  { 'header': 'Created', 'key': 'occurredAt' },
+  { 'header': 'DND', 'transform': () => 'false' },
+  { 'header': 'Email', 'key': 'email' },
+  { 'header': 'Email Valid', 'key': 'emailValid', 'transform': (raw) => field.truthFlag(raw) },
+  { 'header': 'Latitude', 'key': 'latitude', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'Lead Value', 'key': 'saleValue', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'Longitude', 'key': 'longitude', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'Phone', 'key': 'phone' },
+  { 'header': 'Phone Valid', 'key': 'phoneValid', 'transform': (raw) => field.truthFlag(raw) },
+  { 'header': 'Pipeline Stage', 'key': 'status', 'transform': (raw) => STATUS_STAGE[String(raw ?? '')] ?? 'New Lead' },
+  { 'header': 'Postal Code', 'key': 'postalCode' },
+  { 'header': 'State', 'key': 'region' }
+];
+
 export namespace Highlevel {
 
   export const adapter: AdapterModule.Type = {
@@ -48,9 +68,8 @@ export namespace Highlevel {
         'ok': true,
         'recordType': 'lead_fact',
         'value': {
-          'campaignId': null,
+          ...DecodeDefaults.LEAD_RECORD_NULL_DEFAULTS,
           'city': field.trimmedString(row['City']),
-          'clickId': null,
           'country': field.trimmedString(row['Country']),
           'crmStatus': null,
           'duplicateFlag': null,
@@ -58,16 +77,11 @@ export namespace Highlevel {
           'emailValid': field.commonBool(row['Email Valid']),
           'fbclid': null,
           'gclid': null,
-          'landingPageUrl': null,
           'latitude': field.coord(row['Latitude']),
           'leadId': field.trimmedString(row['Contact Id']),
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['Longitude']),
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'phone': field.trimmedString(row['Phone']),
           'phoneValid': field.commonBool(row['Phone Valid']),
           'platform': 'highlevel',
@@ -76,14 +90,8 @@ export namespace Highlevel {
           'recordType': 'lead_fact',
           'region': field.trimmedString(row['State']),
           'saleValue': field.nonNegativeNumber(row['Lead Value']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
           'sourceSystem': 'highlevel',
-          'status': PIPELINE_STATUS[stageKey] ?? 'unknown',
-          'subid': null,
-          'timezone': null,
-          'transactionId': null,
-          'ttclid': null
+          'status': PIPELINE_STATUS[stageKey] ?? 'unknown'
         }
       };
     },
@@ -98,26 +106,7 @@ export namespace Highlevel {
       'type': 'object'
     },
 
-    'encode': ({ record }) => {
-      const r = record;
-      return {
-        'City': String(r['city'] ?? ''),
-        'Contact Id': String(r['leadId'] ?? ''),
-        'Country': String(r['country'] ?? ''),
-        'Created': String(r['occurredAt'] ?? ''),
-        'DND': 'false',
-        'Email': String(r['email'] ?? ''),
-        'Email Valid': field.truthFlag(r['emailValid']),
-        'Latitude': field.numericString(r['latitude']),
-        'Lead Value': field.numericString(r['saleValue']),
-        'Longitude': field.numericString(r['longitude']),
-        'Phone': String(r['phone'] ?? ''),
-        'Phone Valid': field.truthFlag(r['phoneValid']),
-        'Pipeline Stage': STATUS_STAGE[String(r['status'] ?? '')] ?? 'New Lead',
-        'Postal Code': String(r['postalCode'] ?? ''),
-        'State': String(r['region'] ?? '')
-      };
-    },
+    'encode': ({ record }) => RowEncoder.encode(ENCODE_COLUMNS, record),
 
     'fieldMap': new Map<string, string>([
       ['Attribution Source', LeadographyIris.sourceSystemPred],

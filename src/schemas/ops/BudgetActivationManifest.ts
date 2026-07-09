@@ -5,9 +5,7 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
 
 export namespace BudgetActivationManifest {
   export type ReadinessType = 'blocked' | 'ready';
@@ -189,12 +187,7 @@ export namespace BudgetActivationManifest {
     'type': 'object'
   } as const;
 
-  const _validateFn = _ajv.compile(Schema);
-
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
   export function serialize(value: Type): string {
     if (!validate(value)) {

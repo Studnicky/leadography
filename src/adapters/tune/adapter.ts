@@ -8,6 +8,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 // ── Field map ────────────────────────────────────────────────────────────────
 // Natural sort order: 'Stat.aff_sub2' precedes 'Stat.aff_sub' in perfectionist natural sort.
@@ -44,6 +46,29 @@ const STATUS_ENCODE = new Map<string, string>([
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
+// ── Encode column spec ───────────────────────────────────────────────────────
+
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'Stat.advertiser_sub', 'key': 'campaignId' },
+  { 'header': 'Stat.aff_sub', 'key': 'clickId' },
+  { 'header': 'Stat.aff_sub2', 'key': 'subid' },
+  { 'header': 'Stat.affiliate_id', 'key': 'affiliateId' },
+  { 'header': 'Stat.affiliate_info1', 'key': 'transactionId' },
+  {
+    'header': 'Stat.conversion_status',
+    'key': 'status',
+    'transform': (raw) => {
+      const statusStr = typeof raw === 'string' ? raw : '';
+      return STATUS_ENCODE.get(statusStr) ?? statusStr;
+    }
+  },
+  { 'header': 'Stat.currency', 'key': 'currency' },
+  { 'header': 'Stat.datetime', 'key': 'occurredAt' },
+  { 'header': 'Stat.offer_id', 'key': 'offerId' },
+  { 'header': 'Stat.payout', 'key': 'payout' },
+  { 'header': 'Stat.revenue', 'key': 'revenue' }
+];
+
 // ── Detection schema ─────────────────────────────────────────────────────────
 
 const DETECTION_SCHEMA: Readonly<Record<string, unknown>> = {
@@ -79,6 +104,7 @@ export namespace Adapter {
         'ok': true,
         'recordType': 'postback_fact',
         'value': {
+          ...DecodeDefaults.AFFILIATE_RECORD_NULL_DEFAULTS,
           'affiliateId': field.nullableString(row['Stat.affiliate_id']),
           'approvedAt': approvedAt,
           'campaignId': field.nullableString(row['Stat.advertiser_sub']),
@@ -88,17 +114,9 @@ export namespace Adapter {
           'country': field.nullableString(row['Stat.country_code']),
           'currency': field.nullableString(row['Stat.currency']),
           'device': field.nullableString(row['Stat.device']),
-          'eventName': null,
-          'fbclid': null,
-          'gclid': null,
           'ip': field.nullableString(row['Stat.ip']),
           'latitude': field.coord(row['Stat.latitude']),
-          'leadId': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['Stat.longitude']),
-          'margin': null,
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
           'offerId': field.nullableString(row['Stat.offer_id']),
@@ -107,38 +125,15 @@ export namespace Adapter {
           'postalCode': null,
           'recordType': 'postback_fact',
           'region': field.nullableString(row['Stat.region']),
-          'rejectedAt': null,
           'revenue': field.amount(row['Stat.revenue']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
-          'sourceSystem': null,
           'status': field.status(row['Stat.conversion_status']),
           'subid': field.nullableString(row['Stat.aff_sub2']),
-          'timezone': null,
-          'transactionId': field.nullableString(row['Stat.affiliate_info1']),
-          'ttclid': null
+          'transactionId': field.nullableString(row['Stat.affiliate_info1'])
         }
       };
     },
     'detectionSchema': DETECTION_SCHEMA,
-    'encode': (input) => {
-      const r = input.record;
-      const rawStatus = r['status'];
-      const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
-      return {
-        'Stat.advertiser_sub': String(r['campaignId'] ?? ''),
-        'Stat.aff_sub': String(r['clickId'] ?? ''),
-        'Stat.aff_sub2': String(r['subid'] ?? ''),
-        'Stat.affiliate_id': String(r['affiliateId'] ?? ''),
-        'Stat.affiliate_info1': String(r['transactionId'] ?? ''),
-        'Stat.conversion_status': STATUS_ENCODE.get(statusStr) ?? statusStr,
-        'Stat.currency': String(r['currency'] ?? ''),
-        'Stat.datetime': String(r['occurredAt'] ?? ''),
-        'Stat.offer_id': String(r['offerId'] ?? ''),
-        'Stat.payout': String(r['payout'] ?? ''),
-        'Stat.revenue': String(r['revenue'] ?? '')
-      };
-    },
+    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
     'fieldMap': FIELD_MAP,
     'id': 'tune',
     'recordTypes': ['postback_fact']

@@ -60,6 +60,7 @@
 import type { Rng } from './Rng.js';
 
 import { CountryCentroid } from '../../geo/CountryCentroid.js';
+import { Dates } from './Dates.js';
 
 // ---------------------------------------------------------------------------
 // Public namespace — one exported symbol per file
@@ -110,6 +111,17 @@ export namespace Breakdown {
     'postalCode': string;
     'region': string;
     'timezone': string;
+  };
+
+  /**
+   * One geo × device [× placement] breakdown row for a campaign-day group.
+   * placement is present only when the caller's platform samples a placement
+   * dimension (google/meta/tiktok); taboola omits it (geo × device only).
+   */
+  export type BreakdownComboType = {
+    'device': DeviceType;
+    'geo': GeoEntryType;
+    'placement'?: string;
   };
 
   // ── Private namespace constants ────────────────────────────────────────────
@@ -289,6 +301,40 @@ export namespace Breakdown {
   }
 
   /**
+   * Group clicks into `campaignId||isoDate` buckets, keyed by the click's
+   * iso_date-formatted day (UTC, offsetMinutes: 0). Shared by every ad-platform
+   * generator (google/meta/taboola/tiktok) that groups clicks into
+   * campaign × day rows before sampling breakdown dimensions.
+   *
+   * Consumes zero rng draws — Dates.format({ 'style': 'iso_date' }) does not
+   * touch the rng — so insertion order and grouping are deterministic under a
+   * fixed seed independent of the caller's rng state.
+   */
+  export function groupClicksByDay<T extends { readonly 'campaignId': string; readonly 'epochMs': number }>(input: {
+    readonly 'clicks': readonly T[];
+    readonly 'rng': Rng.ApiType;
+  }): Map<string, T[]> {
+    const dayClickMap = new Map<string, T[]>();
+    for (let i = 0; i < input.clicks.length; i += 1) {
+      const click = input.clicks[i];
+      if (click === undefined) {
+        continue;
+      }
+      const dayStr = Dates.format({
+        'epochMs': click.epochMs,
+        'offsetMinutes': 0,
+        'rng': input.rng,
+        'style': 'iso_date'
+      });
+      const mapKey = `${click.campaignId}||${dayStr}`;
+      const prior = dayClickMap.get(mapKey) ?? [];
+      prior.push(click);
+      dayClickMap.set(mapKey, prior);
+    }
+    return dayClickMap;
+  }
+
+  /**
    * Pre-built tier-1 geo pool (US / CA / GB / AU entries from GEO_TABLE).
    * Derived once at module load time — avoids repeated filter calls per pick.
    */
@@ -375,6 +421,81 @@ export namespace Breakdown {
       return null;
     }
     return input.rng.pick({ 'items': options });
+  }
+
+  /**
+   * Sample up to `count` values via repeated `pick()` calls.
+   *
+   * When `dedupe` is false: calls `pick()` exactly `count` times, pushing every
+   * result unconditionally (no filtering).
+   *
+   * When `dedupe` is true: calls `pick()` up to `attemptsCap` times, keeping only
+   * first-seen values (keyed by `keyOf`, or `String(value)` when omitted), and
+   * stops early once `count` unique values have been collected. Mirrors the
+   * `for (i = 0; i < attemptsCap && result.length < count; i += 1)` shape used
+   * across the ad-platform generators — every iteration consumes exactly one
+   * `pick()` call regardless of whether it was a dedup hit, so callers that
+   * need an exact rng-draw count for a fixed seed must pass the same
+   * `attemptsCap` the original call site used.
+   */
+  export function sampleDimension<T>(input: {
+    readonly 'attemptsCap': number;
+    readonly 'count': number;
+    readonly 'dedupe': boolean;
+    readonly 'keyOf'?: (value: T) => string;
+    readonly 'pick': () => T;
+  }): T[] {
+    if (!input.dedupe) {
+      const result: T[] = [];
+      for (let i = 0; i < input.count; i += 1) {
+        result.push(input.pick());
+      }
+      return result;
+    }
+    const seen = new Set<string>();
+    const result: T[] = [];
+    for (let i = 0; i < input.attemptsCap && result.length < input.count; i += 1) {
+      const val = input.pick();
+      const key = input.keyOf !== undefined ? input.keyOf(val) : String(val);
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(val);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Build the geo × device [× placement] cartesian product for one campaign-day
+   * group, capped at `maxRows` total combos. Iterates geo (outer) × device
+   * (middle) × placement (inner, when supplied) and stops as soon as the cap is
+   * reached. Omitting `placements` degrades to a 2D geo × device product (each
+   * combo carries no `placement` field) — the taboola shape.
+   *
+   * Pure iteration — consumes no rng draws, so combo count and order are
+   * fully determined by the already-sampled dimension arrays.
+   */
+  export function buildBreakdownCombos(input: {
+    readonly 'devices': readonly DeviceType[];
+    readonly 'geos': readonly GeoEntryType[];
+    readonly 'maxRows': number;
+    readonly 'placements'?: readonly string[];
+  }): BreakdownComboType[] {
+    const combos: BreakdownComboType[] = [];
+    const placementList: readonly (string | undefined)[] = input.placements ?? [undefined];
+    geoLoop: for (const geo of input.geos) {
+      for (const device of input.devices) {
+        for (const placement of placementList) {
+          if (combos.length >= input.maxRows) {
+            break geoLoop;
+          }
+          combos.push(placement === undefined
+            ? { 'device': device, 'geo': geo }
+            : { 'device': device, 'geo': geo, 'placement': placement });
+        }
+      }
+    }
+    return combos;
   }
 
   /**

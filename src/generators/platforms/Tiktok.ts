@@ -45,12 +45,6 @@ export namespace Tiktok {
   const AD_GROUP_LABELS: readonly string[] = ['Interest Targeting', 'Lookalike Audience'];
   const AD_CREATIVE_LABELS: readonly string[] = ['Video A', 'Video B'];
 
-  type ComboType = {
-    readonly 'device': Breakdown.DeviceType;
-    readonly 'geo': Breakdown.GeoEntryType;
-    readonly 'placementStr': string;
-  };
-
   /**
    * Sample a geo × device × placement cartesian product for one campaign-day,
    * capped at SAMPLING_LIMITS.maxRowsPerCampaignDay.
@@ -61,59 +55,39 @@ export namespace Tiktok {
     readonly 'geoTierBias': number;
     readonly 'rng': Rng.ApiType;
     readonly 'targetCountry': string | null;
-  }): readonly ComboType[] => {
+  }): readonly Breakdown.BreakdownComboType[] => {
     const { geoTierBias, rng, targetCountry } = input;
 
-    const geos: Breakdown.GeoEntryType[] = [];
-    for (let g = 0; g < Breakdown.SAMPLING_LIMITS.geosPerCampaignDay; g += 1) {
-      geos.push(Breakdown.pickGeo({ 'geoTierBias': geoTierBias, 'rng': rng, 'targetCountry': targetCountry }));
-    }
+    const geos = Breakdown.sampleDimension<Breakdown.GeoEntryType>({
+      'attemptsCap': Breakdown.SAMPLING_LIMITS.geosPerCampaignDay,
+      'count': Breakdown.SAMPLING_LIMITS.geosPerCampaignDay,
+      'dedupe': false,
+      'pick': () => { const result = Breakdown.pickGeo({ 'geoTierBias': geoTierBias, 'rng': rng, 'targetCountry': targetCountry }); return result; }
+    });
 
-    const deviceSet = new Set<Breakdown.DeviceType>();
-    let attempts = 0;
-    while (deviceSet.size < Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay && attempts < 30) {
-      deviceSet.add(rng.pick({ 'items': Breakdown.DEVICE_POOL }));
-      attempts += 1;
-    }
-    const devices = Array.from(deviceSet);
+    const devices = Breakdown.sampleDimension<Breakdown.DeviceType>({
+      'attemptsCap': 30,
+      'count': Breakdown.SAMPLING_LIMITS.devicesPerCampaignDay,
+      'dedupe': true,
+      'pick': () => { const result = rng.pick({ 'items': Breakdown.DEVICE_POOL }); return result; }
+    });
 
-    const placementPool: string[] = [];
-    for (let p = 0; p < Breakdown.SAMPLING_LIMITS.placementsPerCampaignDay; p += 1) {
-      const pStr = Breakdown.placement({ 'platform': 'tiktok', 'rng': rng });
-      if (pStr !== null) {
-        placementPool.push(pStr);
-      }
-    }
+    const placementPool = Breakdown.sampleDimension<string>({
+      'attemptsCap': Breakdown.SAMPLING_LIMITS.placementsPerCampaignDay,
+      'count': Breakdown.SAMPLING_LIMITS.placementsPerCampaignDay,
+      'dedupe': false,
+      'pick': () => {return Breakdown.placement({ 'platform': 'tiktok', 'rng': rng }) ?? 'in_feed';}
+    });
     if (placementPool.length === 0) {
       placementPool.push('in_feed');
     }
 
-    const combos: ComboType[] = [];
-    let done = false;
-    for (let gi = 0; gi < geos.length && !done; gi += 1) {
-      const geo = geos[gi];
-      if (geo === undefined) {
-        continue;
-      }
-      for (let di = 0; di < devices.length && !done; di += 1) {
-        const device = devices[di];
-        if (device === undefined) {
-          continue;
-        }
-        for (let pi = 0; pi < placementPool.length && !done; pi += 1) {
-          const placementStr = placementPool[pi];
-          if (placementStr === undefined) {
-            continue;
-          }
-          combos.push({ 'device': device, 'geo': geo, 'placementStr': placementStr });
-          if (combos.length >= Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay) {
-            done = true;
-          }
-        }
-      }
-    }
-
-    return combos;
+    return Breakdown.buildBreakdownCombos({
+      'devices': devices,
+      'geos': geos,
+      'maxRows': Breakdown.SAMPLING_LIMITS.maxRowsPerCampaignDay,
+      'placements': placementPool
+    });
   };
 
   const emitRows = async function* (input: {
@@ -129,25 +103,8 @@ export namespace Tiktok {
     const campaigns = scenario.campaignsForPlatform('tiktok');
     const clicks = scenario.clicksForPlatform('tiktok');
 
-    // Build day-click map: `campaignId||isoDate` → mutable click array
-    const dayClickMap = new Map<string, Scenario.ClickType[]>();
-
-    for (let i = 0; i < clicks.length; i += 1) {
-      const click = clicks[i];
-      if (click === undefined) {
-        continue;
-      }
-      const dayStr = Dates.format({
-        'epochMs': click.epochMs,
-        'offsetMinutes': 0,
-        'rng': rng,
-        'style': 'iso_date'
-      });
-      const mapKey = `${click.campaignId}||${dayStr}`;
-      const prior = dayClickMap.get(mapKey) ?? [];
-      prior.push(click);
-      dayClickMap.set(mapKey, prior);
-    }
+    // Group clicks into `campaignId||isoDate` buckets.
+    const dayClickMap = Breakdown.groupClicksByDay({ 'clicks': clicks, 'rng': rng });
 
     // Emit rows: campaign × day × (geo × device × placement breakdown)
     for (let ci = 0; ci < campaigns.length; ci += 1) {
@@ -293,7 +250,7 @@ export namespace Tiktok {
           row['Placement type'] = Chaos.maybeDrop({
             'probability': emptyRate,
             'rng': rng,
-            'value': combo.placementStr
+            'value': combo.placement
           });
 
           yield row;

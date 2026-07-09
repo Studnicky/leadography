@@ -29,12 +29,6 @@ export class DrilldownMetrics {
     return (counters.revenue - counters.spend) / counters.revenue;
   }
 
-  /** Format a dollar amount compactly. */
-  static formatCurrency(value: number): string {
-    const result = value.toLocaleString('en-US', { 'currency': 'USD', 'maximumFractionDigits': 2, 'minimumFractionDigits': 2, 'style': 'currency' });
-    return result;
-  }
-
   /** Format a fraction (0–1) as a percentage string. */
   static formatRate(fraction: number): string {
     const result = `${(fraction * 100).toFixed(1)}%`;

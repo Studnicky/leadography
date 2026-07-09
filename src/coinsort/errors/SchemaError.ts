@@ -21,15 +21,27 @@ export class SchemaError extends ModuleError implements SchemaErrorInterface {
     message: string,
     options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
   ): SchemaError {
-    const defaults = ErrorDefaults.INTERNAL;
-    const merged: ModuleErrorOptionsType = {
+    return new SchemaError(message, SchemaError.buildOptions('INTERNAL', options));
+  }
+
+  /**
+   * Merges caller-supplied `options` with the defaults for `defaultsKey`.
+   *
+   * Shared by `SchemaError` and its subclasses so each `create()` override
+   * only needs to supply its own `ErrorDefaults` key and constructed class.
+   */
+  protected static buildOptions(
+    defaultsKey: keyof typeof ErrorDefaults,
+    options?: Omit<ModuleErrorCreateOptionsType, 'scenario'>
+  ): ModuleErrorOptionsType {
+    const defaults = ErrorDefaults[defaultsKey];
+
+    return {
       'cause': options?.cause,
       'code': defaults.code,
       'context': options?.context,
       'retryable': options?.retryable ?? defaults.retryable,
       'statusCode': options?.statusCode ?? defaults.statusCode
     };
-
-    return new SchemaError(message, merged);
   }
 }

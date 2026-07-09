@@ -6,10 +6,12 @@
  * @module
  */
 
+import { CurrencyCode } from './CurrencyCode.js';
+
 export namespace NumberLocale {
 
   /** Strips currency symbol characters before the decimal heuristic runs. */
-  const CURRENCY_RE = /[$£¥₩₪€₹₽]/gu;
+  const CURRENCY_RE = new RegExp(`[${CurrencyCode.SYMBOL_CHARS}]`, 'gu');
 
   /**
    * A valid candidate number string after currency symbols and spaces are

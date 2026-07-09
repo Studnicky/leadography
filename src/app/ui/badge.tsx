@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
 import { cn } from '../lib/cn';
+import { shrinkableTextChildren } from '../lib/ShrinkableTextChildren';
 
 const badgeVariants = cva(
   'inline-flex min-w-0 max-w-full items-center justify-center rounded-md border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden',
@@ -24,15 +25,6 @@ const badgeVariants = cva(
     }
   }
 );
-
-function shrinkableTextChildren(children: React.ReactNode): React.ReactNode {
-  return React.Children.map(children, (child) => {
-    if (typeof child === 'string' || typeof child === 'number') {
-      return <span className='min-w-0 truncate'>{child}</span>;
-    }
-    return child;
-  });
-}
 
 function Badge({
   asChild = false,

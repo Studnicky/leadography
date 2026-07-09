@@ -18,9 +18,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { ChatResponseType } from '@studnicky/dagonizer/adapter';
-import type { LlmClientInterface } from '@studnicky/dagonizer/patterns';
-
 import type { WorkerQueryClient } from '../../src/app/runtime/WorkerQueryClient.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
@@ -28,27 +25,7 @@ import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { MyrmAgent } from '../../src/app/myrm/MyrmAgent.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
-
-const ZERO_USAGE = { 'completionTokens': 0, 'promptTokens': 0 } as const;
-
-/** An LlmClientInterface that returns the next scripted step JSON on each call, in order. */
-function makeScriptedLlm(script: readonly Record<string, unknown>[]): LlmClientInterface & { 'callCount': () => number } {
-  let i = 0;
-  return {
-    'callCount': (): number => { return i; },
-    'chat': (): Promise<ChatResponseType> => {
-      const step = script[i];
-      i += 1;
-      const content = step !== undefined ? JSON.stringify(step) : '';
-      const response: ChatResponseType = {
-        'finishReason': 'stop',
-        'message': { 'content': content, 'variant': 'text' },
-        'usage': ZERO_USAGE
-      };
-      return Promise.resolve(response);
-    }
-  };
-}
+import { makeScriptedLlm } from '../support/scriptedLlmClient.js';
 
 const DRILLDOWN_COUNTERS = {
   'approvalLatencyCount': 0, 'approvalLatencyMsSum': 0, 'approvedCount': 3, 'clickCount': 20,

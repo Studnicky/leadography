@@ -12,13 +12,10 @@
  * @module
  */
 
-import { Ajv } from 'ajv';
-
 import type { FromSchema } from '../FromSchema.js';
 
-// ── Module-level AJV instance (one compile per module) ───────────────────────
-
-const _ajv = new Ajv({ 'allErrors': true, 'strict': false });
+import { compileValidator } from '../ValidatorFactory.js';
+import { _TIER } from '../Tier.js';
 
 // ── Namespace ─────────────────────────────────────────────────────────────────
 
@@ -43,7 +40,7 @@ export namespace RetestSuggestion {
       },
       'currentTier': {
         'description': 'Tier classification of the pocket at the time the suggestion was generated. Null when insufficient data exists for tier assignment.',
-        'enum': ['poison', 'scale', 'uncertain', 'watchlist', null]
+        'enum': [..._TIER, null]
       },
       'expectedInformationGain': {
         'description': 'Heuristic estimate [0, 1] of how much information would be gained by running the suggested holdout experiment. Higher values indicate the experiment would more materially resolve the current ambiguity.',
@@ -128,12 +125,7 @@ export namespace RetestSuggestion {
 
   export type Type = FromSchema<typeof Schema>;
 
-  const _validateFn = _ajv.compile(Schema);
-
   /** Type-guard — returns true when `value` is a valid `RetestSuggestion.Type`. */
-  export function validate(value: unknown): value is Type {
-    const result = _validateFn(value);
-    return result;
-  }
+  export const validate = compileValidator<Type>(Schema);
 
 }

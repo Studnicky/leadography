@@ -15,6 +15,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 const COMPLAINT_REASONS = new Set<string>(['ABUSE', 'INAPPROPRIATE']);
 
@@ -35,6 +37,21 @@ const STATUS_UNSUB_REASON: Readonly<Record<string, string>> = {
 };
 
 const field = CanonicalFieldParser.scalarNormalizers;
+
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'CC', 'key': 'country' },
+  { 'header': 'Email Address', 'key': 'email' },
+  { 'header': 'MEMBER_RATING', 'key': 'memberRating', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'OPTIN_TIME', 'key': 'occurredAt' },
+  { 'header': 'REGION', 'key': 'region' },
+  { 'header': 'TIMEZONE', 'key': 'timezone' },
+  { 'header': 'UNSUB_REASON', 'key': 'status', 'transform': (raw) => STATUS_UNSUB_REASON[String(raw ?? '')] ?? '' },
+  {
+    'header': 'UNSUB_TIME',
+    'key': 'unsubscribe',
+    'transform': (raw, record) => (raw === true ? String(record['occurredAt'] ?? '') : '')
+  }
+];
 
 export namespace Mailchimp {
 
@@ -57,41 +74,26 @@ export namespace Mailchimp {
         'ok': true,
         'recordType': 'quality_fact',
         'value': {
-          'campaignId': null,
+          ...DecodeDefaults.QUALITY_RECORD_NULL_DEFAULTS,
           'city': null,
-          'clickId': null,
           'complaint': complaint,
           'country': field.trimmedString(row['CC']),
           'email': email,
-          'fbclid': null,
-          'gclid': null,
           'latitude': field.coord(row['LATITUDE']),
           'leadId': null,
-          'lifecycleStage': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['LONGITUDE']),
           'memberRating': field.number(row['MEMBER_RATING']),
-          'msclkid': null,
           'notes': unsubReason,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'phone': null,
           'platform': 'mailchimp',
           'postalCode': null,
           'recordType': 'quality_fact',
-          'refundValue': null,
           'region': field.trimmedString(row['REGION']),
-          'saleValue': null,
-          'sourceFileId': null,
-          'sourceRowNumber': null,
           'sourceSystem': 'mailchimp',
           'status': UNSUB_REASON_STATUS[statusKey] ?? 'pending',
-          'subid': null,
           'timezone': field.trimmedString(row['TIMEZONE']),
-          'transactionId': null,
-          'ttclid': null,
           'unsubscribe': unsubscribe
         }
       };
@@ -107,20 +109,7 @@ export namespace Mailchimp {
       'type': 'object'
     },
 
-    'encode': ({ record }) => {
-      const r = record;
-      const statusKey = String(r['status'] ?? '');
-      return {
-        'CC': String(r['country'] ?? ''),
-        'Email Address': String(r['email'] ?? ''),
-        'MEMBER_RATING': field.numericString(r['memberRating']),
-        'OPTIN_TIME': String(r['occurredAt'] ?? ''),
-        'REGION': String(r['region'] ?? ''),
-        'TIMEZONE': String(r['timezone'] ?? ''),
-        'UNSUB_REASON': STATUS_UNSUB_REASON[statusKey] ?? '',
-        'UNSUB_TIME': r['unsubscribe'] === true ? String(r['occurredAt'] ?? '') : ''
-      };
-    },
+    'encode': ({ record }) => RowEncoder.encode(ENCODE_COLUMNS, record),
 
     'fieldMap': new Map<string, string>([
       ['CC', LeadographyIris.countryPred],

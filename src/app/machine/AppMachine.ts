@@ -257,6 +257,61 @@ function drilldownQueryStep(
   };
 }
 
+// Shared shape across CONFIRM_MAPPING/CONFIRM_SOURCE/REJECT_MAPPING: drop the
+// upload's entry from a pending-map, forward a worker message built from the
+// event, and write the map back under its own state key.
+function pendingUploadRemovalTransition<E extends AppEventType & { 'uploadId': string }, T>(
+  getPending: (state: AppStateType) => Map<string, T>,
+  setPending: (state: AppStateType, next: Map<string, T>) => AppStateType,
+  buildMessage: (event: E) => Protocol.UiToWorkerMsgType
+): (state: AppStateType, event: E) => FsmStepType<AppStateType, AppEffectType> {
+  return (state, event) => {
+    const nextPending = new Map(getPending(state));
+    nextPending.delete(event.uploadId);
+    return {
+      'effects': [{ 'message': buildMessage(event), 'variant': 'sendWorker' }],
+      'state': setPending(state, nextPending)
+    };
+  };
+}
+
+// Shared shape across EMBED_PROGRESS/LOAD_PROGRESS/REIFY_PROGRESS: write the
+// event's processed/total counters into the named stage-progress slot.
+function progressTransition(
+  stageKey: 'embedProgress' | 'loadProgress' | 'reifyProgress'
+): (state: AppStateType, event: { 'processed': number; 'total': number | undefined }) => FsmStepType<AppStateType, AppEffectType> {
+  return (state, event) => {return {
+    'effects': [],
+    'state': { ...state, 'stage': { ...state.stage, [stageKey]: { 'processed': event.processed, 'total': event.total } } }
+  };};
+}
+
+// Shared shape across SET_DRILLDOWN_DATE_RANGE/SET_SHARED_FILTER/SET_TIER_FILTER:
+// short-circuit to a local scope/config update when there's no data to query
+// yet, otherwise issue the drilldown query. `updateScope` is false for
+// SET_DRILLDOWN_DATE_RANGE, whose scope is unchanged (just re-derived from
+// state.drilldownScope), so writing it back would turn a null scope into
+// DrilldownScope.all() on the short-circuit path.
+function commitDrilldownScope(
+  state: AppStateType,
+  queryId: string,
+  scope: Protocol.DrilldownScopeType,
+  nextConfig: DrillDownConfig.Type,
+  updateScope: boolean = true
+): FsmStepType<AppStateType, AppEffectType> {
+  if (state.recordCount <= 0) {
+    return {
+      'effects': [],
+      'state': updateScope
+        ? { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope, 'ui': markDrilldownInteracted(state) }
+        : { ...state, 'drilldownConfig': nextConfig, 'ui': markDrilldownInteracted(state) }
+    };
+  }
+  const result = drilldownQueryStep(state, queryId, scope, nextConfig);
+  result.state.ui = markDrilldownInteracted(result.state);
+  return result;
+}
+
 // ── Initial state factory ──────────────────────────────────────────────────
 
 class InitialState {
@@ -538,33 +593,17 @@ const REDUCERS: ReducerMapType = {
     }
   };},
 
-  'CONFIRM_MAPPING': (state, event) => {
-    const nextPending = new Map(state.pendingSchemaMapping);
-    nextPending.delete(event.uploadId);
-    const msg: Protocol.ConfirmMappingMsgType = {
-      'mapping': event.mapping,
-      'type': 'confirm-mapping',
-      'uploadId': event.uploadId
-    };
-    return {
-      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
-      'state': { ...state, 'pendingSchemaMapping': nextPending }
-    };
-  },
+  'CONFIRM_MAPPING': pendingUploadRemovalTransition<Extract<AppEventType, { 'type': 'CONFIRM_MAPPING' }>, SchemaMappingProposalType>(
+    (state) => { return state.pendingSchemaMapping; },
+    (state, next) => { return { ...state, 'pendingSchemaMapping': next }; },
+    (event) => { return { 'mapping': event.mapping, 'type': 'confirm-mapping', 'uploadId': event.uploadId }; }
+  ),
 
-  'CONFIRM_SOURCE': (state, event) => {
-    const nextPending = new Map(state.pendingSourceConfirm);
-    nextPending.delete(event.uploadId);
-    const msg: Protocol.ConfirmSourceMsgType = {
-      'model': event.model,
-      'type': 'confirm-source',
-      'uploadId': event.uploadId
-    };
-    return {
-      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
-      'state': { ...state, 'pendingSourceConfirm': nextPending }
-    };
-  },
+  'CONFIRM_SOURCE': pendingUploadRemovalTransition<Extract<AppEventType, { 'type': 'CONFIRM_SOURCE' }>, SourceDetectionType>(
+    (state) => { return state.pendingSourceConfirm; },
+    (state, next) => { return { ...state, 'pendingSourceConfirm': next }; },
+    (event) => { return { 'model': event.model, 'type': 'confirm-source', 'uploadId': event.uploadId }; }
+  ),
 
   'DATA_GAPS': (state, event) => {
     const nextDataGaps = new Map<string, DataGap.Type[]>();
@@ -643,10 +682,7 @@ const REDUCERS: ReducerMapType = {
     };
   },
 
-  'EMBED_PROGRESS': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'embedProgress': { 'processed': event.processed, 'total': event.total } } }
-  };},
+  'EMBED_PROGRESS': progressTransition('embedProgress'),
 
   'EVIDENCE_RESULT': (state, event) => {
     // F-S-10: same staleness guard as DRILLDOWN_RESULT — SELECT_POCKET can be
@@ -833,10 +869,7 @@ const REDUCERS: ReducerMapType = {
     }
   };},
 
-  'LOAD_PROGRESS': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'loadProgress': { 'processed': event.processed, 'total': event.total } } }
-  };},
+  'LOAD_PROGRESS': progressTransition('loadProgress'),
 
   'MAP_READY': (state) => {return {
     'effects': [],
@@ -1079,28 +1112,16 @@ const REDUCERS: ReducerMapType = {
     'state': { ...state, 'stage': { ...state.stage, 'phase': 'embedding', 'reifyProgress': null } }
   };},
 
-  'REIFY_PROGRESS': (state, event) => {return {
-    'effects': [],
-    'state': { ...state, 'stage': { ...state.stage, 'reifyProgress': { 'processed': event.processed, 'total': event.total } } }
-  };},
+  'REIFY_PROGRESS': progressTransition('reifyProgress'),
 
   // F-S-13: the operator declined every column mapping and chose "Remove
   // file" instead — routes the upload through the dead-letter mechanism
   // (worker's `reject-mapping` handler) rather than confirming an empty map.
-  'REJECT_MAPPING': (state, event) => {
-    const nextPending = new Map(state.pendingSchemaMapping);
-    nextPending.delete(event.uploadId);
-    const msg: Protocol.RejectMappingMsgType = {
-      'fileName': event.fileName,
-      'reason': 'all-columns-skipped',
-      'type': 'reject-mapping',
-      'uploadId': event.uploadId
-    };
-    return {
-      'effects': [{ 'message': msg, 'variant': 'sendWorker' }],
-      'state': { ...state, 'pendingSchemaMapping': nextPending }
-    };
-  },
+  'REJECT_MAPPING': pendingUploadRemovalTransition<Extract<AppEventType, { 'type': 'REJECT_MAPPING' }>, SchemaMappingProposalType>(
+    (state) => { return state.pendingSchemaMapping; },
+    (state, next) => { return { ...state, 'pendingSchemaMapping': next }; },
+    (event) => { return { 'fileName': event.fileName, 'reason': 'all-columns-skipped', 'type': 'reject-mapping', 'uploadId': event.uploadId }; }
+  ),
 
   'REJECT_ROW': (state, event) => {return {
     'effects': [],
@@ -1362,19 +1383,7 @@ const REDUCERS: ReducerMapType = {
     }
     const nextConfig = withDateRange(state.drilldownConfig, property, event.start, event.end);
     const scope = state.drilldownScope ?? DrilldownScope.all();
-    if (state.recordCount <= 0) {
-      return {
-        'effects': [],
-        'state': {
-          ...state,
-          'drilldownConfig': nextConfig,
-          'ui': markDrilldownInteracted(state)
-        }
-      };
-    }
-    const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
-    result.state.ui = markDrilldownInteracted(result.state);
-    return result;
+    return commitDrilldownScope(state, event.queryId, scope, nextConfig, false);
   },
 
   'SET_GEOHASH_LOD': (state, event) => {return {
@@ -1497,12 +1506,7 @@ const REDUCERS: ReducerMapType = {
       'tier': current.tier
     });
     const nextConfig = DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
-    if (state.recordCount <= 0) {
-      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope, 'ui': markDrilldownInteracted(state) } };
-    }
-    const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
-    result.state.ui = markDrilldownInteracted(result.state);
-    return result;
+    return commitDrilldownScope(state, event.queryId, scope, nextConfig);
   },
 
   'SET_THEME': (state, event) => {
@@ -1538,12 +1542,7 @@ const REDUCERS: ReducerMapType = {
       }
     });
     const nextConfig = DrilldownScope.configForGrouping(state.groupBy, state.drilldownConfig);
-    if (state.recordCount <= 0) {
-      return { 'effects': [], 'state': { ...state, 'drilldownConfig': nextConfig, 'drilldownScope': scope, 'ui': markDrilldownInteracted(state) } };
-    }
-    const result = drilldownQueryStep(state, event.queryId, scope, nextConfig);
-    result.state.ui = markDrilldownInteracted(result.state);
-    return result;
+    return commitDrilldownScope(state, event.queryId, scope, nextConfig);
   },
 
   'SET_TRIPS_VISIBLE': (state, event) => {return {

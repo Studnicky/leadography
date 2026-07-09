@@ -8,6 +8,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -40,6 +42,46 @@ const STATUS_ENCODE = new Map<string, string>([
 ]);
 
 const field = CanonicalFieldParser.scalarNormalizers;
+
+// ── Encode column spec ───────────────────────────────────────────────────────
+
+const isClickFactRecord = (record: Readonly<Record<string, unknown>>): boolean => record['recordType'] === 'click_fact';
+
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'campaign_id', 'key': 'campaignId' },
+  { 'header': 'city', 'key': 'city' },
+  { 'header': 'clickid', 'key': 'clickId' },
+  { 'header': 'country', 'key': 'country' },
+  { 'header': 'datetime', 'key': 'occurredAt' },
+  { 'header': 'device', 'key': 'device' },
+  { 'header': 'ip', 'key': 'ip' },
+  { 'header': 'offer_id', 'key': 'offerId' },
+  {
+    'header': 'payout',
+    'key': 'payout',
+    'transform': (raw, record) => (isClickFactRecord(record) ? '' : String(raw ?? ''))
+  },
+  { 'header': 'postal', 'key': 'postalCode' },
+  { 'header': 'region', 'key': 'region' },
+  { 'header': 'revenue', 'key': 'revenue' },
+  { 'header': 'source', 'key': 'subid' },
+  {
+    'header': 'status',
+    'key': 'status',
+    'transform': (raw, record) => {
+      if (isClickFactRecord(record)) {
+        return '';
+      }
+      const statusStr = typeof raw === 'string' ? raw : '';
+      return STATUS_ENCODE.get(statusStr) ?? statusStr;
+    }
+  },
+  {
+    'header': 'type',
+    'key': 'recordType',
+    'transform': (raw) => (raw === 'click_fact' ? 'click' : 'conversion')
+  }
+];
 
 // ── Detection schema ─────────────────────────────────────────────────────────
 
@@ -79,6 +121,7 @@ export namespace Adapter {
         'ok': true,
         'recordType': recordType,
         'value': {
+          ...DecodeDefaults.AFFILIATE_RECORD_NULL_DEFAULTS,
           'affiliateId': null,
           'approvedAt': approvedAt,
           'campaignId': field.nullableString(row['campaign_id']),
@@ -88,17 +131,9 @@ export namespace Adapter {
           'country': field.nullableString(row['country']),
           'currency': null,
           'device': field.nullableString(row['device']),
-          'eventName': null,
-          'fbclid': null,
-          'gclid': null,
           'ip': field.nullableString(row['ip']),
           'latitude': field.coord(row['latitude']),
-          'leadId': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['longitude']),
-          'margin': null,
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
           'offerId': field.nullableString(row['offer_id']),
@@ -107,45 +142,15 @@ export namespace Adapter {
           'postalCode': field.nullableString(row['postal']),
           'recordType': recordType,
           'region': field.nullableString(row['region']),
-          'rejectedAt': null,
           'revenue': isClick ? null : field.amount(row['revenue']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
-          'sourceSystem': null,
           'status': isClick ? null : field.status(row['status']),
           'subid': field.nullableString(row['source']),
-          'timezone': null,
-          'transactionId': null,
-          'ttclid': null
+          'transactionId': null
         }
       };
     },
     'detectionSchema': DETECTION_SCHEMA,
-    'encode': (input) => {
-      const r = input.record;
-      const rawRecordType = r['recordType'];
-      const recordTypeStr = typeof rawRecordType === 'string' ? rawRecordType : '';
-      const rawStatus = r['status'];
-      const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
-      const isClickFact = recordTypeStr === 'click_fact';
-      return {
-        'campaign_id': String(r['campaignId'] ?? ''),
-        'city': String(r['city'] ?? ''),
-        'clickid': String(r['clickId'] ?? ''),
-        'country': String(r['country'] ?? ''),
-        'datetime': String(r['occurredAt'] ?? ''),
-        'device': String(r['device'] ?? ''),
-        'ip': String(r['ip'] ?? ''),
-        'offer_id': String(r['offerId'] ?? ''),
-        'payout': isClickFact ? '' : String(r['payout'] ?? ''),
-        'postal': String(r['postalCode'] ?? ''),
-        'region': String(r['region'] ?? ''),
-        'revenue': String(r['revenue'] ?? ''),
-        'source': String(r['subid'] ?? ''),
-        'status': isClickFact ? '' : (STATUS_ENCODE.get(statusStr) ?? statusStr),
-        'type': isClickFact ? 'click' : 'conversion'
-      };
-    },
+    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
     'fieldMap': FIELD_MAP,
     'id': 'redtrack',
     'recordTypes': ['click_fact', 'postback_fact']

@@ -7,17 +7,14 @@
  * @module
  */
 
-import { useCallback, useContext } from 'react';
+import { useCallback } from 'react';
 
 import type { AppEventType } from '../machine/AppEvent.js';
 
-import { AppRuntimeContext } from './AppRuntimeContext.js';
+import { useRuntime } from './useRuntime.js';
 
 export function useDispatch(): (event: AppEventType) => void {
-  const runtime = useContext(AppRuntimeContext);
-  if (runtime === null) {
-    throw new Error('useDispatch must be used inside MachineProvider');
-  }
+  const runtime = useRuntime('useDispatch');
   return useCallback(
     (event: AppEventType) => {
       void runtime.dispatch(event);

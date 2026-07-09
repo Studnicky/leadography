@@ -34,31 +34,9 @@ import { AppMachine } from '../../src/app/machine/AppMachine.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { shallowEqual } from '../../src/app/react/shallowEqual.js';
+import { makePocket } from './fixtures/pockets.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Protocol.GeoSegmentMetricsType {
-  return {
-    'campaignIds': [],
-    'count': 10,
-    'country': 'US',
-    'daypart': null,
-    'device': null,
-    'geoType': 'derived',
-    'geohashCell': '8928308280fffff',
-    'lat': 32.7767,
-    'lng': -96.797,
-    'offer': null,
-    'page': null,
-    'pocketId': 'geo:us:tx:dallas',
-    'sampleIris': ['urn:leadography:record:click:abc123'],
-    'score': 0.9,
-    'source': null,
-    'sourceRows': [],
-    'tier': 'scale',
-    ...overrides
-  };
-}
 
 function makeEvidencePayload(overrides: Partial<Protocol.EvidencePayloadType>): Protocol.EvidencePayloadType {
   return {

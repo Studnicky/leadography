@@ -14,40 +14,13 @@
  * Run: npx tsx --test tests/e2e/recalc-repost-e2e.test.ts
  */
 
-import type { Protocol } from '../../src/app/worker/protocol.js';
-import type { WorkerTransportInterface } from '../../src/app/runtime/WorkerTransport.js';
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
 import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
-import { buildInProcessTransport, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
-
-function waitForMessage<T extends Protocol.WorkerToUiMsgType['type']>(
-  transport: WorkerTransportInterface,
-  type: T,
-  match: (msg: Extract<Protocol.WorkerToUiMsgType, { 'type': T }>) => boolean,
-  timeoutMs: number
-): Promise<Extract<Protocol.WorkerToUiMsgType, { 'type': T }>> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`waitForMessage: timed out waiting for type=${type}`));
-    }, timeoutMs);
-    const unsubscribe = transport.onMessage((msg) => {
-      if (msg.type === type) {
-        const typed = msg as Extract<Protocol.WorkerToUiMsgType, { 'type': T }>;
-        if (match(typed)) {
-          clearTimeout(timer);
-          unsubscribe();
-          resolve(typed);
-        }
-      }
-    });
-  });
-}
+import { buildInProcessTransport, ingestBundleWithPockets, sendClear, waitForMessage } from '../support/inProcessWorker.js';
 
 test('a set-config recalc re-posts timeline:result once a timeline has already been requested', async () => {
   const transport = await buildInProcessTransport();

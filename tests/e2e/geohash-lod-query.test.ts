@@ -16,6 +16,7 @@ import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { Geohash } from '../../src/dimensions/geohash.js';
 import { MapQueryIndex } from '../../src/orchestration/MapQueryIndex.js';
+import { makePocket as makeBasePocket } from './fixtures/pockets.js';
 
 const WORLD_VIEWPORT: Protocol.MapViewportGeometryType = {
   'height': 1,
@@ -85,26 +86,15 @@ function makePocket(
   count = 1,
   overrides: Partial<Protocol.GeoSegmentMetricsType> = {}
 ): Protocol.GeoSegmentMetricsType {
-  return {
-    'campaignIds': [],
+  return makeBasePocket({
     'count': count,
-    'country': 'US',
-    'daypart': null,
-    'device': null,
-    'geoType': 'derived',
     'geohashCell': Geohash.encode(lat, lng, 3),
     'lat': lat,
     'lng': lng,
-    'offer': null,
-    'page': null,
     'pocketId': pocketId,
-    'sampleIris': [],
-    'score': 0.5,
-    'source': null,
-    'sourceRows': [],
     'tier': 'watchlist',
     ...overrides
-  };
+  });
 }
 
 function record(lat: number, lng: number, index: number): Record<string, unknown> {

@@ -2,6 +2,7 @@ import * as TabsPrimitive from '@radix-ui/react-tabs';
 import * as React from 'react';
 
 import { cn } from '../lib/cn';
+import { shrinkableTextChildren } from '../lib/ShrinkableTextChildren';
 
 type TabsTriggerDensity = 'compact' | 'default';
 
@@ -9,15 +10,6 @@ const tabsTriggerDensity: Record<TabsTriggerDensity, string> = {
   'compact': 'h-7 px-2 py-0.5 text-xs',
   'default': 'h-[calc(100%-1px)] px-2 py-1 text-sm'
 };
-
-function shrinkableTextChildren(children: React.ReactNode): React.ReactNode {
-  return React.Children.map(children, (child) => {
-    if (typeof child === 'string' || typeof child === 'number') {
-      return <span className='min-w-0 truncate'>{child}</span>;
-    }
-    return child;
-  });
-}
 
 const TabsTrigger = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.Trigger>,

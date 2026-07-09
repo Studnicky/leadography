@@ -15,7 +15,7 @@ import { Terms } from '@studnicky/json-tology';
 
 import type { FromSchema } from '../schemas/FromSchema.js';
 
-import { Hash64 } from '../graph/Hash64.js';
+import { IriMint } from '../graph/IriMint.js';
 import { LeadographyIris } from '../ontology/LeadographyIris.js';
 import { RegistryRef } from '../ontology/RegistryRef.js';
 import { IriPrimitive } from '../schemas/IriPrimitive.js';
@@ -119,13 +119,16 @@ export namespace ProvenanceEntity {
 
   /**
    * Derives a deterministic activity IRI from the activity type and seed parts.
-   * Uses FNV-1a 64-bit hash (browser-safe; no Node.js crypto).
+   * Uses FNV-1a 64-bit hash (browser-safe; no Node.js crypto) via `IriMint`.
    */
   export class ActivityIri {
     private constructor() { /* static-only */ }
     static from(activityType: string, ...seedParts: readonly string[]): string {
-      const seed = [activityType, ...seedParts].join('|');
-      return `${LeadographyIris.provenanceActivityBase}:${Hash64.value(seed)}`;
+      const result = IriMint.forActivityWithBase({
+        'base': LeadographyIris.provenanceActivityBase,
+        'seedParts': [activityType, ...seedParts]
+      });
+      return result;
     }
   }
 

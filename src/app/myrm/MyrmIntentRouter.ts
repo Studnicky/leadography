@@ -21,6 +21,7 @@ import { MyrmSkillIndex } from '../../myrm/MyrmSkillIndex.js';
 import { DrilldownScope } from '../drilldown/DrilldownScope.js';
 import { BudgetActivationManifestBuilder } from '../ops/BudgetActivationManifestBuilder.js';
 import { ProfitActions } from '../ops/ProfitActions.js';
+import { FormatCurrency } from '../lib/FormatCurrency.js';
 import { Pluralize } from '../lib/Pluralize.js';
 import { PocketLabel } from '../lib/PocketLabel.js';
 import { CountryName } from '../vocab/CountryName.js';
@@ -112,15 +113,6 @@ function describePocket(label: string, pocket: Protocol.GeoSegmentMetricsType): 
   return `${label} campaign is ${PocketLabel.format(pocket)} (${pocket.pocketId}) — ${tier.label} tier (${tier.action.toLowerCase()}), score ${pocket.score.toFixed(3)}, ${Pluralize.of(pocket.count, 'lead')}.`;
 }
 
-function formatCurrency(value: number): string {
-  const result = value.toLocaleString('en-US', {
-    'currency': 'USD',
-    'maximumFractionDigits': Math.abs(value) >= 100 ? 0 : 2,
-    'style': 'currency'
-  });
-  return result;
-}
-
 function describeProfitAction(pocket: Protocol.GeoSegmentMetricsType): string {
   const action = ProfitActions.of(pocket);
   const discovery = pocket.profitDiscovery;
@@ -137,7 +129,7 @@ function describeProfitAction(pocket: Protocol.GeoSegmentMetricsType): string {
     }
   }
   const evidence = discoveryParts.length > 0 ? ` Graph/vector evidence: ${discoveryParts.join(', ')}.` : '';
-  return `I opened the profit action queue. Top action: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(pocket)} (${pocket.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)} at ${(action.confidence * 100).toFixed(0)}% confidence. ${action.reason}${evidence}`;
+  return `I opened the profit action queue. Top action: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(pocket)} (${pocket.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)} at ${(action.confidence * 100).toFixed(0)}% confidence. ${action.reason}${evidence}`;
 }
 
 function actionPlaybookStep(action: Protocol.ProfitActionKindType): string {
@@ -165,9 +157,9 @@ function describeActionPlaybook(action: Protocol.ProfitActionKindType, pockets: 
   const totalImpact = pockets.reduce((sum, pocket) => { return sum + ProfitActions.of(pocket).expectedImpact; }, 0);
   const next = pockets.slice(0, 3).map((pocket) => {
     const actionInfo = ProfitActions.of(pocket);
-    return `${PocketLabel.format(pocket)} ${formatCurrency(actionInfo.expectedImpact)}`;
+    return `${PocketLabel.format(pocket)} ${FormatCurrency.standard(actionInfo.expectedImpact)}`;
   }).join('; ');
-  return `I opened the ${ProfitActions.labelLower(action)} playbook. ${pockets.length.toLocaleString()} ${Pluralize.word(pockets.length, 'candidate')} total ${formatCurrency(totalImpact)} expected impact. Top: ${PocketLabel.format(top)} (${top.pocketId}) — ${ProfitActions.impactLabel(topAction.impactKind)} ${formatCurrency(topAction.expectedImpact)} at ${(topAction.confidence * 100).toFixed(0)}% confidence. ${actionPlaybookStep(action)} Top candidates: ${next}.`;
+  return `I opened the ${ProfitActions.labelLower(action)} playbook. ${pockets.length.toLocaleString()} ${Pluralize.word(pockets.length, 'candidate')} total ${FormatCurrency.standard(totalImpact)} expected impact. Top: ${PocketLabel.format(top)} (${top.pocketId}) — ${ProfitActions.impactLabel(topAction.impactKind)} ${FormatCurrency.standard(topAction.expectedImpact)} at ${(topAction.confidence * 100).toFixed(0)}% confidence. ${actionPlaybookStep(action)} Top candidates: ${next}.`;
 }
 
 function openActionPlaybook(state: MyrmState, action: Protocol.ProfitActionKindType): string {
@@ -208,7 +200,7 @@ function describeTruthGap(pocket: Protocol.GeoSegmentMetricsType): string {
     return `I opened Pockets on ${PocketLabel.format(pocket)} (${pocket.pocketId}). Truth-gap metrics are not available in this session snapshot yet.`;
   }
   const action = ProfitActions.of(pocket);
-  return `I opened the highest truth-gap pocket: ${PocketLabel.format(pocket)} (${pocket.pocketId}) — platform truth gap ${(metrics.truthGapRate * 100).toFixed(0)}%, rejected ${(metrics.rejectionRate * 100).toFixed(0)}%, duplicate ${(metrics.duplicateRate * 100).toFixed(0)}%, expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)}.`;
+  return `I opened the highest truth-gap pocket: ${PocketLabel.format(pocket)} (${pocket.pocketId}) — platform truth gap ${(metrics.truthGapRate * 100).toFixed(0)}%, rejected ${(metrics.rejectionRate * 100).toFixed(0)}%, duplicate ${(metrics.duplicateRate * 100).toFixed(0)}%, expected to ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)}.`;
 }
 
 function describeContaminationRadius(pocket: Protocol.GeoSegmentMetricsType): string {
@@ -274,7 +266,7 @@ function openDataGapPlaybook(state: MyrmState): string {
   }
   const label = top.pocket !== undefined ? PocketLabel.format(top.pocket) : top.gap.pocketId;
   const decision = top.gap.decisionUnlocked ?? 'resolve the blocked budget decision';
-  return `I opened the highest-value Data Gap. Upload or connect ${Humanize.label(top.gap.signal)} next for ${label} (${top.gap.pocketId}) — expected value ${formatCurrency(top.gap.expectedValue ?? 0)}, spend at risk ${formatCurrency(top.gap.spendAtRisk ?? 0)}. This unlocks: ${decision}.`;
+  return `I opened the highest-value Data Gap. Upload or connect ${Humanize.label(top.gap.signal)} next for ${label} (${top.gap.pocketId}) — expected value ${FormatCurrency.standard(top.gap.expectedValue ?? 0)}, spend at risk ${FormatCurrency.standard(top.gap.spendAtRisk ?? 0)}. This unlocks: ${decision}.`;
 }
 
 function workflowAuditForPocket(state: MyrmState, pocketId: string) {
@@ -319,7 +311,7 @@ function queueApprovedBudgetActivations(state: MyrmState): string {
   }
   state.emittedEvents.push({ 'tab': 'tuning', 'type': 'SET_BOTTOM_TAB' });
   const suffix = queued === 1 ? 'activation' : 'activations';
-  return `Queued ${queued.toLocaleString()} budget ${suffix} for approved cut/scale actions, totaling ${formatCurrency(expectedImpact)} expected impact. I opened Tuning so the Ops Handoff and server job manifest are ready to review.`;
+  return `Queued ${queued.toLocaleString()} budget ${suffix} for approved cut/scale actions, totaling ${FormatCurrency.standard(expectedImpact)} expected impact. I opened Tuning so the Ops Handoff and server job manifest are ready to review.`;
 }
 
 function describeApprovedActions(state: MyrmState): string {
@@ -331,7 +323,7 @@ function describeApprovedActions(state: MyrmState): string {
   const workflow = state.profitActionWorkflow.get(top.pocketId);
   const action = ProfitActions.of(top);
   const owner = workflow?.owner === null || workflow?.owner === undefined ? 'unassigned' : workflow.owner;
-  return `I opened the approved budget-action queue. ${approved.length.toLocaleString()} ${Pluralize.word(approved.length, 'action')} approved or done. Top handoff: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${formatCurrency(action.expectedImpact)}, owner ${owner}. Use Budget changes to export the handoff.`;
+  return `I opened the approved budget-action queue. ${approved.length.toLocaleString()} ${Pluralize.word(approved.length, 'action')} approved or done. Top handoff: ${ProfitActions.labelLower(action.action)} ${PocketLabel.format(top)} (${top.pocketId}) — expected to ${ProfitActions.impactLabel(action.impactKind)} ${FormatCurrency.standard(action.expectedImpact)}, owner ${owner}. Use Budget changes to export the handoff.`;
 }
 
 function dimensionValue(pocket: Protocol.GeoSegmentMetricsType, dimension: DimensionType): string | null {

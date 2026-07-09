@@ -32,6 +32,7 @@ import type { VecStoreSnapshotType } from './types/VecStoreSnapshotType.js';
 import type { VectorStoreInterface } from './types/VectorStoreInterface.js';
 
 import { SemanticError } from './errors/SemanticError.js';
+import { rankAndSlice } from './VectorScoring.js';
 
 // ── Module-private types ──────────────────────────────────────────────────────
 
@@ -69,33 +70,6 @@ class Vec {
     new Uint8Array(copy).set(blob);
     return new Float32Array(copy);
   }
-}
-
-function cosine(a: Float32Array, b: Float32Array): number {
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    const ai = a[i] ?? 0;
-    const bi = b[i] ?? 0;
-    dot += ai * bi;
-    normA += ai * ai;
-    normB += bi * bi;
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom === 0 ? 0 : dot / denom;
-}
-
-function passesFilter(
-  metadata: Readonly<Record<string, boolean | number | string>> | undefined,
-  filter: MetadataFilterType | undefined
-): boolean {
-  if (filter === undefined) {return true;}
-  if (metadata === undefined) {return false;}
-  for (const key of Object.keys(filter)) {
-    if (metadata[key] !== filter[key]) {return false;}
-  }
-  return true;
 }
 
 function isNodeFsModule(value: unknown): value is NodeFsModuleType {
@@ -323,20 +297,7 @@ export class SqliteVecStore implements VectorStoreInterface {
     }
 
     const allRows = await this.#fetchAll(collection);
-    const scored: ScoredItemType[] = [];
-
-    for (const row of allRows) {
-      if (!passesFilter(row.metadata, filter)) {continue;}
-      scored.push({
-        'id': row.id,
-        'metadata': row.metadata,
-        'score': cosine(vector, row.vector),
-        'text': row.text
-      });
-    }
-
-    scored.sort((a, b) => {return b.score - a.score;});
-    return scored.slice(0, topK);
+    return rankAndSlice(allRows, vector, filter, topK);
   }
 
   async queryById(
@@ -400,18 +361,7 @@ export class SqliteVecStore implements VectorStoreInterface {
 
     const output = new Map<string, readonly ScoredItemType[]>();
     for (const [id, queryVector] of queryVectors) {
-      const scored: ScoredItemType[] = [];
-      for (const row of allRows) {
-        if (!passesFilter(row.metadata, filter)) { continue; }
-        scored.push({
-          'id': row.id,
-          'metadata': row.metadata,
-          'score': cosine(queryVector, row.vector),
-          'text': row.text
-        });
-      }
-      scored.sort((a, b) => { return b.score - a.score; });
-      output.set(id, scored.slice(0, topK));
+      output.set(id, rankAndSlice(allRows, queryVector, filter, topK));
     }
     return output;
   }

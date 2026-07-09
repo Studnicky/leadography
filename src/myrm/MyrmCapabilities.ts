@@ -28,6 +28,19 @@ export namespace MyrmCapabilities {
     'type': CapabilityKindType;
   };
 
+  /** Args-schema shape shared by every capability that takes no arguments. */
+  function noArgsSchema(id: string, description: string): CapabilityType['argsSchema'] {
+    return {
+      '$id': id,
+      'additionalProperties': false,
+      'description': description,
+      'examples': [{}],
+      'properties': {},
+      'required': [],
+      'type': 'object'
+    };
+  }
+
   export const registry: readonly CapabilityType[] = [
 
     // ── Queries (read data into scratchpad) ─────────────────────────────────
@@ -162,15 +175,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['available reports', 'what insights', 'analytics catalog'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:list-insights',
-        'additionalProperties': false,
-        'description': 'Args for the list-insights query capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:list-insights', 'Args for the list-insights query capability. Takes no arguments.'),
       'description': 'Use when the user asks what analytical presets or reports are available. Returns the insight preset catalog to the scratchpad so Myrm can suggest or invoke the appropriate preset.',
       'name': 'list-insights',
       'type': 'query'
@@ -178,15 +183,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['loaded pockets', 'visible pockets', 'campaign list', 'segments loaded'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:list-pockets',
-        'additionalProperties': false,
-        'description': 'Args for the list-pockets query capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:list-pockets', 'Args for the list-pockets query capability. Takes no arguments.'),
       'description': 'Use when the user asks which pockets are loaded or visible, or before navigating to a pocket by name. Returns all currently loaded pocket IDs and summary metrics to the scratchpad.',
       'name': 'list-pockets',
       'type': 'query'
@@ -194,15 +191,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['map diagnostics', 'map status', 'current map', 'globe status', 'layer status', 'what am i seeing'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:map-diagnostics',
-        'additionalProperties': false,
-        'description': 'Args for the map-diagnostics query capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:map-diagnostics', 'Args for the map-diagnostics query capability. Takes no arguments.'),
       'description': 'Use when the user asks what the current map or globe is showing, which map layers are enabled, what drilldown scope is active, which pocket is selected, or whether map state matches the current filters. Returns deterministic map-mode, layer, drilldown, geohash LOD, trip, tier, and top-pocket diagnostics without dispatching UI events.',
       'name': 'map-diagnostics',
       'type': 'query'
@@ -210,15 +199,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['fields', 'dimensions', 'data model', 'available properties', 'schema'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:describe-schema',
-        'additionalProperties': false,
-        'description': 'Args for the describe-schema query capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:describe-schema', 'Args for the describe-schema query capability. Takes no arguments.'),
       'description': 'Use when the user asks about the data model, available dimensions, or field meanings. Returns the graph schema and field glossary to the scratchpad for answering structural questions.',
       'name': 'describe-schema',
       'type': 'query'
@@ -620,15 +601,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['what should i cut', 'cut candidates', 'cut list', 'pause spend', 'stop spend', 'reduce spend', 'bad traffic to cut', 'poison budget'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-cut-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the cut profit playbook command. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-cut-playbook', 'Args for the cut profit playbook command. Takes no arguments.'),
       'description': 'Use when the user asks which traffic to cut, pause, reduce, stop spending on, or remove from the budget. Opens the Pockets profit-action queue and ranks cut recommendations by expected saved spend and evidence strength.',
       'name': 'show-cut-playbook',
       'type': 'command'
@@ -636,15 +609,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['scale candidates', 'increase budget', 'add budget', 'spend more', 'profitable traffic to scale', 'best budget increases'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-scale-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the scale profit playbook command. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-scale-playbook', 'Args for the scale profit playbook command. Takes no arguments.'),
       'description': 'Use when the user asks which traffic to scale, increase spend on, add budget to, or expand. Opens the Pockets profit-action queue and ranks scale recommendations by expected gain, margin, confidence, and graph/vector lookalike support.',
       'name': 'show-scale-playbook',
       'type': 'command'
@@ -652,15 +617,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['test candidates', 'geo test candidates', 'holdout candidates', 'what should i test', 'experiment priorities'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-test-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the test profit playbook command. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-test-playbook', 'Args for the test profit playbook command. Takes no arguments.'),
       'description': 'Use when the user asks what to test next, which candidates need holdouts, or where experiments should run. Opens the Pockets and experiment context for test recommendations ranked by expected impact and holdout readiness.',
       'name': 'show-test-playbook',
       'type': 'command'
@@ -668,15 +625,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['investigate candidates', 'missing signal candidates', 'blocked decisions', 'what needs investigation', 'data gaps to resolve'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-investigate-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the investigate profit playbook command. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-investigate-playbook', 'Args for the investigate profit playbook command. Takes no arguments.'),
       'description': 'Use when the user asks what needs investigation before budget moves, which decisions are blocked by missing signals, or where data gaps affect profit decisions. Opens the Pockets/Data Gaps path for investigate recommendations ranked by expected value unlocked.',
       'name': 'show-investigate-playbook',
       'type': 'command'
@@ -684,15 +633,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['what should i upload next', 'which data should i upload', 'upload next', 'missing data value', 'data gap expected value', 'highest value data gap', 'which connector resolves the most money'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-data-gap-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the data-gap expected-value playbook command. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-data-gap-playbook', 'Args for the data-gap expected-value playbook command. Takes no arguments.'),
       'description': 'Use when the user asks what data, upload, connector, or missing surface should be resolved next. Opens Data Gaps and ranks missing signals by expected value, spend at risk, and the budget decision unlocked.',
       'name': 'show-data-gap-playbook',
       'type': 'command'
@@ -700,15 +641,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['makegood', 'make good', 'refund', 'publisher dispute', 'negotiate', 'network credit', 'truth gap claim'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-negotiate-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the negotiate profit playbook command. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-negotiate-playbook', 'Args for the negotiate profit playbook command. Takes no arguments.'),
       'description': 'Use when the user asks for makegoods, refunds, publisher disputes, network credits, or negotiation candidates. Opens the Pockets profit-action queue and ranks negotiate recommendations by recoverable impact, postback truth delta, and rejection drag.',
       'name': 'show-negotiate-playbook',
       'type': 'command'
@@ -716,15 +649,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['queue approved budget actions', 'queue budget activations', 'push approved changes', 'activate approved budget changes', 'send approved cut scale changes', 'prepare budget push'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:queue-budget-activations',
-        'additionalProperties': false,
-        'description': 'Args for the queue-budget-activations deterministic route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:queue-budget-activations', 'Args for the queue-budget-activations deterministic route. Takes no arguments.'),
       'description': 'Use when the user asks to queue, push, activate, or prepare approved budget changes. Myrm validates approved cut/scale recommendations against the budget activation manifest and queues them for the browser/server handoff.',
       'name': 'queue-budget-activations',
       'type': 'query'
@@ -732,15 +657,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['approved actions', 'approved profit actions', 'budget changes', 'budget export', 'approved queue', 'done actions', 'action approvals'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-approved-actions',
-        'additionalProperties': false,
-        'description': 'Args for the show-approved-actions deterministic route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-approved-actions', 'Args for the show-approved-actions deterministic route. Takes no arguments.'),
       'description': 'Use when the user asks to review approved or completed profit actions before exporting or operationalizing budget changes. Opens Pockets and summarizes approved action handoffs.',
       'name': 'show-approved-actions',
       'type': 'query'
@@ -748,15 +665,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['make me money', 'what should i do', 'profit action', 'profit actions', 'profit leak', 'money leaking', 'action queue', 'budget movement'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-profit-action-queue',
-        'additionalProperties': false,
-        'description': 'Args for the show-profit-action-queue deterministic route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-profit-action-queue', 'Args for the show-profit-action-queue deterministic route. Takes no arguments.'),
       'description': 'Use when the user asks for the highest-value money-making action across cut, scale, test, investigate, and negotiate recommendations. Opens the Pockets profit-action queue and ranks recommendations by expected financial impact.',
       'name': 'show-profit-action-queue',
       'type': 'query'
@@ -764,15 +673,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['truth gap', 'platform truth', 'reported conversions', 'downstream truth', 'postback truth', 'platform fiction'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-truth-gap-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the show-truth-gap-playbook deterministic route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-truth-gap-playbook', 'Args for the show-truth-gap-playbook deterministic route. Takes no arguments.'),
       'description': 'Use when the user asks where platform-reported performance diverges from downstream postback or approval truth. Opens the Pockets evidence path and ranks truth-gap candidates by rate and expected impact.',
       'name': 'show-truth-gap-playbook',
       'type': 'query'
@@ -780,15 +681,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['contamination radius', 'blast radius', 'contaminated', 'poison lookalike', 'poison lookalikes', 'bad source spread'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-contamination-playbook',
-        'additionalProperties': false,
-        'description': 'Args for the show-contamination-playbook deterministic route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-contamination-playbook', 'Args for the show-contamination-playbook deterministic route. Takes no arguments.'),
       'description': 'Use when the user asks how bad traffic spreads through adjacent pockets, sources, or graph/vector lookalikes. Opens the strongest contamination candidate and summarizes linked contaminated peers.',
       'name': 'show-contamination-playbook',
       'type': 'query'
@@ -796,15 +689,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['how many leads', 'total leads', 'lead count', 'number of leads', 'loaded lead volume'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-lead-total',
-        'additionalProperties': false,
-        'description': 'Args for the lead total route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-lead-total', 'Args for the lead total route. Takes no arguments.'),
       'description': 'Use when the user asks how many leads, records, campaigns, pockets, or segments are loaded in the current drilldown scope. Opens Pockets and summarizes scoped volume.',
       'name': 'show-lead-total',
       'type': 'query'
@@ -812,15 +697,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['best campaign', 'top campaign', 'highest scoring pocket', 'top segment', 'best segment'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-best-pocket',
-        'additionalProperties': false,
-        'description': 'Args for the best pocket route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-best-pocket', 'Args for the best pocket route. Takes no arguments.'),
       'description': 'Use when the user asks for the best campaign, top pocket, highest-scoring segment, or where performance is strongest without naming a specific dimension.',
       'name': 'show-best-pocket',
       'type': 'query'
@@ -828,15 +705,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['worst campaign', 'lowest scoring pocket', 'bottom segment', 'underperforming segment', 'bad campaign'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-worst-pocket',
-        'additionalProperties': false,
-        'description': 'Args for the worst pocket route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-worst-pocket', 'Args for the worst pocket route. Takes no arguments.'),
       'description': 'Use when the user asks for the worst campaign, lowest-scoring pocket, bottom segment, or underperforming traffic without specifically asking for the cut playbook.',
       'name': 'show-worst-pocket',
       'type': 'query'
@@ -844,15 +713,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['best country', 'top country', 'best region', 'top geo', 'highest performing country'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-best-country',
-        'additionalProperties': false,
-        'description': 'Args for the best country route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-best-country', 'Args for the best country route. Takes no arguments.'),
       'description': 'Use when the user asks which country, region, or geo performs best in the current drilldown scope.',
       'name': 'show-best-country',
       'type': 'query'
@@ -860,15 +721,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['best device', 'top device', 'highest performing device', 'mobile versus desktop'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-best-device',
-        'additionalProperties': false,
-        'description': 'Args for the best device route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-best-device', 'Args for the best device route. Takes no arguments.'),
       'description': 'Use when the user asks which device performs best in the current drilldown scope.',
       'name': 'show-best-device',
       'type': 'query'
@@ -876,15 +729,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['best source', 'top source', 'best platform', 'top traffic source', 'highest performing source'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:show-best-source',
-        'additionalProperties': false,
-        'description': 'Args for the best traffic source route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:show-best-source', 'Args for the best traffic source route. Takes no arguments.'),
       'description': 'Use when the user asks which traffic source or platform performs best in the current drilldown scope.',
       'name': 'show-best-source',
       'type': 'query'
@@ -1094,15 +939,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['rescore', 'apply tuning', 'rerun scoring'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:retune',
-        'additionalProperties': false,
-        'description': 'Args for the retune command capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:retune', 'Args for the retune command capability. Takes no arguments.'),
       'description': 'Use when the user wants to trigger a full re-score of all loaded data using the current config. Dispatches RETUNE to the worker. Use after tune-config or set-thresholds to apply the new settings.',
       'name': 'retune',
       'type': 'command'
@@ -1110,15 +947,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['download', 'export csv', 'save file'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:export-download',
-        'additionalProperties': false,
-        'description': 'Args for the export-download command capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:export-download', 'Args for the export-download command capability. Takes no arguments.'),
       'description': 'Use when the user wants to download the current scored dataset. Dispatches GENERATE_DOWNLOAD so the app prepares and offers the file. Myrm does not modify or filter the data before export.',
       'name': 'export-download',
       'type': 'command'
@@ -1156,15 +985,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['holdout', 'retest', 'a/b', 'ab test', 'experiment priorities', 'geo test'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:run-holdout-experiment',
-        'additionalProperties': false,
-        'description': 'Args for the holdout experiment enrichment route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:run-holdout-experiment', 'Args for the holdout experiment enrichment route. Takes no arguments.'),
       'description': 'Use when the user asks for holdout, retest, A/B, or geo-test enrichment. Opens Enrichments, refreshes the holdout analyzer, and emits the result into the enrichment surface.',
       'name': 'run-holdout-experiment',
       'type': 'query'
@@ -1172,15 +993,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['creative', 'creative angle', 'ad copy', 'copy test', 'angle test'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:run-creative-experiment',
-        'additionalProperties': false,
-        'description': 'Args for the creative experiment enrichment route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:run-creative-experiment', 'Args for the creative experiment enrichment route. Takes no arguments.'),
       'description': 'Use when the user asks for creative, angle, or ad-copy enrichment. Opens Enrichments and refreshes the creative correlation analyzer.',
       'name': 'run-creative-experiment',
       'type': 'query'
@@ -1188,15 +1001,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['landing page', 'landing-page', 'funnel', 'page lift', 'landing conversion'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:run-landing-experiment',
-        'additionalProperties': false,
-        'description': 'Args for the landing experiment enrichment route. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:run-landing-experiment', 'Args for the landing experiment enrichment route. Takes no arguments.'),
       'description': 'Use when the user asks to compare landing pages, funnel performance, or page conversion lift. Opens Enrichments and refreshes the landing-page analyzer.',
       'name': 'run-landing-experiment',
       'type': 'query'
@@ -1351,15 +1156,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['clear filters', 'reset filters', 'reset drilldown', 'all data'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:reset-drilldown',
-        'additionalProperties': false,
-        'description': 'Args for the reset-drilldown command capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:reset-drilldown', 'Args for the reset-drilldown command capability. Takes no arguments.'),
       'description': 'Use when the user asks to reset drilldown back to the unfiltered, ungrouped, unsorted all-data state. This is non-destructive and does not clear loaded data.',
       'name': 'reset-drilldown',
       'type': 'command'
@@ -1753,15 +1550,7 @@ export namespace MyrmCapabilities {
 
     {
       'aliases': ['recheck models', 'refresh backends', 'probe llm', 'check ollama'],
-      'argsSchema': {
-        '$id': 'urn:leadography:myrm:args:recheck-llm-backends',
-        'additionalProperties': false,
-        'description': 'Args for the recheck-llm-backends command capability. Takes no arguments.',
-        'examples': [{}],
-        'properties': {},
-        'required': [],
-        'type': 'object'
-      },
+      'argsSchema': noArgsSchema('urn:leadography:myrm:args:recheck-llm-backends', 'Args for the recheck-llm-backends command capability. Takes no arguments.'),
       'description': 'Use when the user wants to re-probe which LLM backends are currently available/runnable (e.g. after installing Ollama or entering an API key). Dispatches RECHECK_LLM_BACKENDS so the Config tab re-checks backend status.',
       'name': 'recheck-llm-backends',
       'type': 'command'

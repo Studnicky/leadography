@@ -30,6 +30,7 @@ import type { ValidationResultType } from '../types/ValidationResultType.js';
 
 import { validateConfig } from '../config/validateConfig.js';
 import { LEADING_SLASH_PATTERN } from '../constants/LEADING_SLASH_PATTERN.js';
+import { isNonEmptyId } from '../utils/isNonEmptyId.js';
 
 /**
  * Structural schema classifier and JSON Schema validator.
@@ -214,7 +215,7 @@ export class SchemaValidator implements SchemaValidatorInterface {
       let validateFunc: ValidateFunction;
       const schemaId = schema.$id;
 
-      if (typeof schemaId === 'string' && schemaId !== '') {
+      if (isNonEmptyId(schemaId)) {
         const existing = this.ajv.getSchema(schemaId);
 
         validateFunc = existing ?? this.ajv.compile(schema);

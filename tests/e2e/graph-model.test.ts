@@ -8,16 +8,7 @@ import { CategoricalColor } from '../../src/app/theme/CategoricalColor.js';
 import type { Protocol } from '../../src/app/worker/protocol.js';
 import { OntologyPalette } from '../../src/app/vocab/OntologyPalette.js';
 import { TierVocab } from '../../src/app/vocab/TierVocab.js';
-
-function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType> = {}): Protocol.GeoSegmentMetricsType {
-  return {
-    pocketId: 'pocket-1', tier: 'scale', count: 100, country: 'US',
-    lat: 40.71, lng: -74.0, geoType: 'provided',
-    geohashCell: 'dr5regegr', daypart: null, device: null,
-    campaignIds: [], offer: null, page: null, source: null, score: 0.8, sampleIris: [], sourceRows: [],
-    ...overrides,
-  };
-}
+import { makePocket } from './fixtures/pockets.js';
 
 /** Colors round-trip through a `Float32Array` — compare with a tolerance, not strict equality. */
 function assertCloseRgba(actual: Float32Array, expected: readonly [number, number, number, number]): void {

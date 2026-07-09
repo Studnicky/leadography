@@ -22,44 +22,12 @@ import type { ResolvedOptions } from '../types/ResolvedOptions.js';
 
 import { Chaos } from '../internal/Chaos.js';
 import { Dates } from '../internal/Dates.js';
+import { PersonIdentity } from '../internal/PersonIdentity.js';
 import { Rng } from '../internal/Rng.js';
 import { Values } from '../internal/Values.js';
 import { FieldSchemas } from '../schemas/FieldSchemas.js';
 
-const EMAIL_DOMAINS = [
-  'aol.com',
-  'gmail.com',
-  'hotmail.com',
-  'icloud.com',
-  'outlook.com',
-  'yahoo.com'
-] as const;
-
-const FIRST_NAMES = [
-  'Barbara', 'Christopher', 'David', 'James', 'Jennifer',
-  'Jessica', 'John', 'Joseph', 'Karen', 'Linda',
-  'Lisa', 'Mary', 'Michael', 'Patricia', 'Richard',
-  'Robert', 'Sarah', 'Susan', 'Thomas', 'William'
-] as const;
-
-const LAST_NAMES = [
-  'Anderson', 'Brown', 'Davis', 'Garcia', 'Gonzalez',
-  'Hernandez', 'Jackson', 'Johnson', 'Jones', 'Lopez',
-  'Martin', 'Martinez', 'Miller', 'Moore', 'Rodriguez',
-  'Smith', 'Taylor', 'Thomas', 'Williams', 'Wilson'
-] as const;
-
-// Shared person identity seed — identical constant in HubSpot, HighLevel, Klaviyo, Mailchimp.
-const PERSON_SEED_OFFSET = 0x4C_45_41_44; // "LEAD"
-
-const PHONE_AREAS = ['206', '213', '305', '312', '404', '480', '602', '702', '718', '972'] as const;
-
 const SEED_OFFSET = 0x4B_4C_56_59; // "KLVY"
-
-const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
-  const localHour = Dates.localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
-  return localHour >= 18 && localHour <= 22;
-};
 
 const emitRows = async function* (input: {
   readonly 'options': ResolvedOptions.Type;
@@ -90,19 +58,13 @@ const emitRows = async function* (input: {
     const isRotten = click.subid === scenario.rottenPublisherSubid;
     const isLying = click.campaignId === scenario.lyingCampaignId;
     const phoenixEvening = click.geoIdx === scenario.highValueGeoIdx
-      && isPhoenixEvening(click.epochMs, geo.utcOffsetMinutes);
+      && Dates.isPhoenixEvening(click.epochMs, geo.utcOffsetMinutes);
 
-    // Person identity — deterministic per clickId, shared constant with other CRM/ESP files.
-    const personIdx = parseInt(click.clickId.slice(4), 10);
-    const prng = Rng.create({ 'seed': personIdx + PERSON_SEED_OFFSET });
-    const firstName = prng.pick({ 'items': FIRST_NAMES });
-    const lastName = prng.pick({ 'items': LAST_NAMES });
-    const domain = prng.pick({ 'items': EMAIL_DOMAINS });
-    const emailNum = prng.int({ 'max': 999, 'min': 1 });
-    const email = `${firstName.toLowerCase()}.${lastName.toLowerCase()}${String(emailNum)}@${domain}`;
-    const areaCode = prng.pick({ 'items': PHONE_AREAS });
-    const lineNum = prng.int({ 'max': 9999, 'min': 1000 });
-    const phone = `+1${areaCode}555${String(lineNum)}`;
+    // Person identity — deterministic per clickId, shared derivation with other CRM/ESP files.
+    const { 'baseEmail': email, firstName, lastName, personIdx, phone } = PersonIdentity.derive({
+      'clickId': click.clickId,
+      'phoneFormat': 'plus1'
+    });
 
     // Klaviyo ID: 10-char uppercase hex-based, stable per person
     const idHex = personIdx.toString(16).toUpperCase().padStart(4, '0');

@@ -8,6 +8,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 // ── Field map ────────────────────────────────────────────────────────────────
 
@@ -42,6 +44,34 @@ const STATUS_ENCODE = new Map<string, string>([
 ]);
 
 const field = CanonicalFieldParser.scalarNormalizers;
+
+// ── Encode column spec ───────────────────────────────────────────────────────
+
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'Affiliate ID', 'key': 'affiliateId' },
+  { 'header': 'City', 'key': 'city' },
+  { 'header': 'Conversion Date', 'key': 'occurredAt' },
+  { 'header': 'Conversion ID', 'key': 'conversionId' },
+  {
+    'header': 'Conversion Status',
+    'key': 'status',
+    'transform': (raw) => {
+      const statusStr = typeof raw === 'string' ? raw : '';
+      return STATUS_ENCODE.get(statusStr) ?? statusStr;
+    }
+  },
+  { 'header': 'Country', 'key': 'country' },
+  { 'header': 'Device', 'key': 'device' },
+  { 'header': 'IP Address', 'key': 'ip' },
+  { 'header': 'Offer ID', 'key': 'offerId' },
+  { 'header': 'Price Paid', 'key': 'payout' },
+  { 'header': 'Price Received', 'key': 'revenue' },
+  { 'header': 'Region (State)', 'key': 'region' },
+  { 'header': 'Request Session ID', 'key': 'clickId' },
+  { 'header': 'Sub ID', 'key': 'subid' },
+  { 'header': 'Transaction ID', 'key': 'transactionId' },
+  { 'header': 'Zip', 'key': 'postalCode' }
+];
 
 // ── Detection schema ─────────────────────────────────────────────────────────
 
@@ -78,6 +108,7 @@ export namespace Adapter {
         'ok': true,
         'recordType': 'postback_fact',
         'value': {
+          ...DecodeDefaults.AFFILIATE_RECORD_NULL_DEFAULTS,
           'affiliateId': field.nullableString(row['Affiliate ID']),
           'approvedAt': approvedAt,
           'campaignId': null,
@@ -87,17 +118,9 @@ export namespace Adapter {
           'country': field.nullableString(row['Country']),
           'currency': null,
           'device': field.nullableString(row['Device']),
-          'eventName': null,
-          'fbclid': null,
-          'gclid': null,
           'ip': field.nullableString(row['IP Address']),
           'latitude': field.coord(row['Latitude']),
-          'leadId': null,
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['Longitude']),
-          'margin': null,
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
           'offerId': field.nullableString(row['Offer ID']),
@@ -106,43 +129,15 @@ export namespace Adapter {
           'postalCode': field.nullableString(row['Zip']),
           'recordType': 'postback_fact',
           'region': field.nullableString(row['Region (State)']),
-          'rejectedAt': null,
           'revenue': field.amount(row['Price Received']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
-          'sourceSystem': null,
           'status': field.status(row['Conversion Status']),
           'subid': field.nullableString(row['Sub ID']),
-          'timezone': null,
-          'transactionId': field.nullableString(row['Transaction ID']),
-          'ttclid': null
+          'transactionId': field.nullableString(row['Transaction ID'])
         }
       };
     },
     'detectionSchema': DETECTION_SCHEMA,
-    'encode': (input) => {
-      const r = input.record;
-      const rawStatus = r['status'];
-      const statusStr = typeof rawStatus === 'string' ? rawStatus : '';
-      return {
-        'Affiliate ID': String(r['affiliateId'] ?? ''),
-        'City': String(r['city'] ?? ''),
-        'Conversion Date': String(r['occurredAt'] ?? ''),
-        'Conversion ID': String(r['conversionId'] ?? ''),
-        'Conversion Status': STATUS_ENCODE.get(statusStr) ?? statusStr,
-        'Country': String(r['country'] ?? ''),
-        'Device': String(r['device'] ?? ''),
-        'IP Address': String(r['ip'] ?? ''),
-        'Offer ID': String(r['offerId'] ?? ''),
-        'Price Paid': String(r['payout'] ?? ''),
-        'Price Received': String(r['revenue'] ?? ''),
-        'Region (State)': String(r['region'] ?? ''),
-        'Request Session ID': String(r['clickId'] ?? ''),
-        'Sub ID': String(r['subid'] ?? ''),
-        'Transaction ID': String(r['transactionId'] ?? ''),
-        'Zip': String(r['postalCode'] ?? '')
-      };
-    },
+    'encode': (input) => RowEncoder.encode(ENCODE_COLUMNS, input.record),
     'fieldMap': FIELD_MAP,
     'id': 'cake',
     'recordTypes': ['postback_fact']

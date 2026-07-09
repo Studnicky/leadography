@@ -15,6 +15,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useTimerCleanup } from './useTimerCleanup.js';
+
 export function useDebouncedControl<T>(
   externalValue: T,
   onCommit: (value: T) => void,
@@ -32,11 +34,7 @@ export function useDebouncedControl<T>(
     lastExternalRef.current = externalValue;
   }, [externalValue]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) { clearTimeout(timerRef.current); }
-    };
-  }, []);
+  useTimerCleanup(timerRef);
 
   const setValue = useCallback((next: T) => {
     setLocal(next);

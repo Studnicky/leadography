@@ -49,16 +49,15 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import type { GeoSegmentMetrics } from '../../src/dags/state/GeoSegmentMetrics.js';
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
 
 import { Anomaly } from '../../src/alerts/Anomaly.js';
 import { AnomalyDetector } from '../../src/alerts/AnomalyDetector.js';
 import { Generators } from '../../src/generators/index.js';
 import { Services } from '../../src/orchestration/Services.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 // ── Real platform ID type derived from the live registry ─────────────────────
 
@@ -390,17 +389,7 @@ for (const scenario of SCENARIOS) {
         'platforms': scenario.platforms
       });
 
-      const sources: SourcePayload.Type[] = bundle.map((exp) => {
-        return {
-          'fileId': `${exp.platform}-${String(scenario.seed)}`,
-          'fileName': exp.filename,
-          'formatHint': exp.format as SourcePayload.FormatHintType,
-          'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-          'sizeBytes': exp.bytes.byteLength,
-          'source': new Blob([bytesBlobPart(exp.bytes)]),
-          'uploadedAt': Date.now()
-        };
-      });
+      const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-${String(scenario.seed)}`);
 
       const services = Services.build();
       const { metrics } = await runIngest({ 'graph': false, 'services': services, 'sources': sources });

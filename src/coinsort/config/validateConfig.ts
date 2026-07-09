@@ -63,28 +63,14 @@ export function validateConfig(config: unknown): SchemaValidationOptionsType {
       }
     }
 
-    if (partial.strict !== undefined && typeof partial.strict !== 'boolean') {
-      throw ConfigurationError.create('strict must be a boolean', {
-        'context': { 'code': ConfigurationErrorCodes.INVALID_CONFIG_TYPE }
-      });
-    }
+    for (const key of ['strict', 'allowCustomExtensions', 'validateRequired'] as const) {
+      const value = partial[key];
 
-    if (
-      partial.allowCustomExtensions !== undefined
-      && typeof partial.allowCustomExtensions !== 'boolean'
-    ) {
-      throw ConfigurationError.create('allowCustomExtensions must be a boolean', {
-        'context': { 'code': ConfigurationErrorCodes.INVALID_CONFIG_TYPE }
-      });
-    }
-
-    if (
-      partial.validateRequired !== undefined
-      && typeof partial.validateRequired !== 'boolean'
-    ) {
-      throw ConfigurationError.create('validateRequired must be a boolean', {
-        'context': { 'code': ConfigurationErrorCodes.INVALID_CONFIG_TYPE }
-      });
+      if (value !== undefined && typeof value !== 'boolean') {
+        throw ConfigurationError.create(`${key} must be a boolean`, {
+          'context': { 'code': ConfigurationErrorCodes.INVALID_CONFIG_TYPE }
+        });
+      }
     }
 
     if (

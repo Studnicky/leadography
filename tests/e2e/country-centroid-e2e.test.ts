@@ -1,26 +1,15 @@
-import type { SourcePayload } from '../../src/dags/state/SourcePayload.js';
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-
-import { bytesBlobPart } from '../support/bytesBlobPart.js';
 
 import { CountryCentroid } from '../../src/geo/CountryCentroid.js';
 import { Generators } from '../../src/generators/index.js';
 import { runIngest } from '../../src/orchestration/runIngest.js';
+import { sourcesFromBundle } from './fixtures/sourcesFromBundle.js';
 
 test('evidence pocket coords — CountryCentroid resolves non-zero WGS-84 for US pockets', async () => {
   const bundle = await Generators.generateBundle({ 'options': { 'count': 500, 'seed': 1337 } });
 
-  const sources: SourcePayload.Type[] = bundle.map((exp) => ({
-    'fileId': `${exp.platform}-coord-test`,
-    'fileName': exp.filename,
-    'formatHint': exp.format as SourcePayload.FormatHintType,
-    'mimeType': exp.mimeType.length > 0 ? exp.mimeType : null,
-    'sizeBytes': exp.bytes.byteLength,
-    'source': new Blob([bytesBlobPart(exp.bytes)]),
-    'uploadedAt': Date.now()
-  }));
+  const sources = sourcesFromBundle(bundle, (exp) => `${exp.platform}-coord-test`);
 
   const { metrics } = await runIngest({ 'sources': sources });
   const usBuckets = Object.values(metrics).filter((bucket) => bucket.dimensionKey.country === 'US');

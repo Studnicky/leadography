@@ -34,6 +34,12 @@ export namespace Dates {
     return LocalTime.derive({ 'epochMs': input.epochMs, 'utcOffsetMinutes': input.offsetMinutes }).localHour;
   };
 
+  /** True when the local hour falls in the 18:00–22:00 evening engagement window. */
+  export const isPhoenixEvening = (epochMs: number, utcOffsetMinutes: number): boolean => {
+    const hour = localHour({ 'epochMs': epochMs, 'offsetMinutes': utcOffsetMinutes });
+    return hour >= 18 && hour <= 22;
+  };
+
   /**
    * Returns an epochMs value shifted N days and/or seconds before the base epoch.
    * Used to generate timestamps spread across the scenario's date window.

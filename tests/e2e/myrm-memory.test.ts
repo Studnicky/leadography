@@ -52,6 +52,7 @@ const { MyrmMemory } = await import('../../src/myrm/MyrmMemory.js');
 const { MyrmMemoryPreference } = await import('../../src/storage/MyrmMemoryPreference.js');
 const { StorageKeys } = await import('../../src/storage/StorageKeys.js');
 const { ConfigEntity } = await import('../../src/schemas/config/ConfigEntity.js');
+const { makeMyrmState } = await import('./fixtures/myrmState.js');
 
 beforeEach(() => {
   mockStorage.clear();
@@ -59,17 +60,8 @@ beforeEach(() => {
 });
 
 function makeState(memory: ReturnType<typeof MyrmMemory.empty>): InstanceType<typeof MyrmState> {
-  return MyrmState.create({
-    'anomalies': [],
-    'config': ConfigEntity.CONFIG_DEFAULTS,
-    'conversation': [],
-    'drilldownConfig': DrillDownConfig.DEFAULT,
-    'drilldownScope': DrilldownScope.all(),
-    'groupBy': [],
+  return makeMyrmState({
     'memory': memory,
-    'pendingSchemaMapping': new Map(),
-    'pendingSourceConfirm': new Map(),
-    'pockets': [],
     'question': 'continue the campaign analysis'
   });
 }

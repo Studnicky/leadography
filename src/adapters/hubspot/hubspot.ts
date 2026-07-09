@@ -14,6 +14,8 @@ import type { AdapterModule } from '../types/AdapterModule.js';
 
 import { CanonicalFieldParser } from '../CanonicalFieldParser.js';
 import { LeadographyIris } from '../../ontology/LeadographyIris.js';
+import { DecodeDefaults } from '../shared/DecodeDefaults.js';
+import { RowEncoder } from '../shared/RowEncoder.js';
 
 const LEAD_QUALITY_STATUS: Readonly<Record<string, string>> = {
   'high': 'approved',
@@ -41,6 +43,27 @@ const STATUS_ENCODE: Readonly<Record<string, string>> = {
 
 const field = CanonicalFieldParser.scalarNormalizers;
 
+const ENCODE_COLUMNS: readonly RowEncoder.Column[] = [
+  { 'header': 'City', 'key': 'city' },
+  { 'header': 'Country/Region', 'key': 'country' },
+  { 'header': 'Create Date', 'key': 'occurredAt' },
+  { 'header': 'Deal Value', 'key': 'saleValue', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'Duplicate Contact', 'key': 'duplicateFlag', 'transform': (raw) => field.truthFlag(raw) },
+  { 'header': 'Email', 'key': 'email' },
+  { 'header': 'Email Validation Status', 'key': 'emailValid', 'transform': (raw) => field.truthFlag(raw) },
+  { 'header': 'fbclid', 'key': 'fbclid' },
+  { 'header': 'gclid', 'key': 'gclid' },
+  { 'header': 'Latitude', 'key': 'latitude', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'Lead Status', 'key': 'status', 'transform': (raw) => STATUS_ENCODE[String(raw ?? '')] ?? 'OPEN' },
+  { 'header': 'Lifecycle Stage', 'key': 'crmStatus' },
+  { 'header': 'Longitude', 'key': 'longitude', 'transform': (raw) => field.numericString(raw) },
+  { 'header': 'Phone Number', 'key': 'phone' },
+  { 'header': 'Phone Validation Status', 'key': 'phoneValid', 'transform': (raw) => field.truthFlag(raw) },
+  { 'header': 'Postal Code', 'key': 'postalCode' },
+  { 'header': 'Record ID', 'key': 'leadId' },
+  { 'header': 'State/Region', 'key': 'region' }
+];
+
 export namespace Hubspot {
 
   export const adapter: AdapterModule.Type = {
@@ -55,9 +78,8 @@ export namespace Hubspot {
         'ok': true,
         'recordType': 'lead_fact',
         'value': {
-          'campaignId': null,
+          ...DecodeDefaults.LEAD_RECORD_NULL_DEFAULTS,
           'city': field.trimmedString(row['City']),
-          'clickId': null,
           'country': field.trimmedString(row['Country/Region']),
           'crmStatus': field.trimmedString(row['Lifecycle Stage']),
           'duplicateFlag': field.commonBool(row['Duplicate Contact']),
@@ -65,16 +87,11 @@ export namespace Hubspot {
           'emailValid': field.commonBool(row['Email Validation Status']),
           'fbclid': field.trimmedString(row['fbclid']),
           'gclid': field.trimmedString(row['gclid']),
-          'landingPageUrl': null,
           'latitude': field.coord(row['Latitude']),
           'leadId': field.trimmedString(row['Record ID']),
-          'localHour': null,
-          'localWeekday': null,
           'longitude': field.coord(row['Longitude']),
-          'msclkid': null,
           'occurredAt': occurredAt,
           'occurredAtUtc': occurredAt,
-          'offerId': null,
           'phone': field.trimmedString(row['Phone Number']),
           'phoneValid': field.commonBool(row['Phone Validation Status']),
           'platform': 'hubspot',
@@ -83,14 +100,8 @@ export namespace Hubspot {
           'recordType': 'lead_fact',
           'region': field.trimmedString(row['State/Region']),
           'saleValue': field.nonNegativeNumber(row['Deal Value']),
-          'sourceFileId': null,
-          'sourceRowNumber': null,
           'sourceSystem': 'hubspot',
-          'status': LEAD_STATUS[leadStatusKey] ?? 'unknown',
-          'subid': null,
-          'timezone': null,
-          'transactionId': null,
-          'ttclid': null
+          'status': LEAD_STATUS[leadStatusKey] ?? 'unknown'
         }
       };
     },
@@ -105,29 +116,7 @@ export namespace Hubspot {
       'type': 'object'
     },
 
-    'encode': ({ record }) => {
-      const r = record;
-      return {
-        'City': String(r['city'] ?? ''),
-        'Country/Region': String(r['country'] ?? ''),
-        'Create Date': String(r['occurredAt'] ?? ''),
-        'Deal Value': field.numericString(r['saleValue']),
-        'Duplicate Contact': field.truthFlag(r['duplicateFlag']),
-        'Email': String(r['email'] ?? ''),
-        'Email Validation Status': field.truthFlag(r['emailValid']),
-        'fbclid': String(r['fbclid'] ?? ''),
-        'gclid': String(r['gclid'] ?? ''),
-        'Latitude': field.numericString(r['latitude']),
-        'Lead Status': STATUS_ENCODE[String(r['status'] ?? '')] ?? 'OPEN',
-        'Lifecycle Stage': String(r['crmStatus'] ?? ''),
-        'Longitude': field.numericString(r['longitude']),
-        'Phone Number': String(r['phone'] ?? ''),
-        'Phone Validation Status': field.truthFlag(r['phoneValid']),
-        'Postal Code': String(r['postalCode'] ?? ''),
-        'Record ID': String(r['leadId'] ?? ''),
-        'State/Region': String(r['region'] ?? '')
-      };
-    },
+    'encode': ({ record }) => RowEncoder.encode(ENCODE_COLUMNS, record),
 
     'fieldMap': new Map<string, string>([
       ['City', LeadographyIris.cityPred],

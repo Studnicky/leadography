@@ -122,24 +122,9 @@ function AppShell(): React.JSX.Element {
     });
   }
 
-  function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
-    if (rail === 'left' && isLeftPanelLocked) { return; }
-    if (rail === 'right' && isMyrmPanelLocked) { return; }
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = rail === 'left' ? leftRailWidth : rightRailWidth;
-
+  function beginDrag(getCoordinate: (event: MouseEvent) => number, startCoordinate: number, onMove: (delta: number) => void): void {
     function handleMouseMove(moveEvent: MouseEvent): void {
-      const delta = moveEvent.clientX - startX;
-      if (rail === 'left') {
-        const otherRailWidth = rightCollapsed ? 0 : rightRailWidth;
-        const maxWidth = Math.max(LEFT_RAIL.min, Math.min(LEFT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
-        setLeftRailWidth(clamp(startWidth + delta, LEFT_RAIL.min, maxWidth));
-        return;
-      }
-      const otherRailWidth = leftCollapsed ? 0 : leftRailWidth;
-      const maxWidth = Math.max(RIGHT_RAIL.min, Math.min(RIGHT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
-      setRightRailWidth(clamp(startWidth - delta, RIGHT_RAIL.min, maxWidth));
+      onMove(getCoordinate(moveEvent) - startCoordinate);
     }
 
     function handleMouseUp(): void {
@@ -151,27 +136,36 @@ function AppShell(): React.JSX.Element {
     window.addEventListener('mouseup', handleMouseUp, { 'once': true });
   }
 
+  function startRailDrag(rail: DragRailType, event: React.MouseEvent<HTMLButtonElement>): void {
+    if (rail === 'left' && isLeftPanelLocked) { return; }
+    if (rail === 'right' && isMyrmPanelLocked) { return; }
+    event.preventDefault();
+    const startWidth = rail === 'left' ? leftRailWidth : rightRailWidth;
+
+    beginDrag((moveEvent) => { return moveEvent.clientX; }, event.clientX, (delta) => {
+      if (rail === 'left') {
+        const otherRailWidth = rightCollapsed ? 0 : rightRailWidth;
+        const maxWidth = Math.max(LEFT_RAIL.min, Math.min(LEFT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
+        setLeftRailWidth(clamp(startWidth + delta, LEFT_RAIL.min, maxWidth));
+        return;
+      }
+      const otherRailWidth = leftCollapsed ? 0 : leftRailWidth;
+      const maxWidth = Math.max(RIGHT_RAIL.min, Math.min(RIGHT_RAIL.max, window.innerWidth - otherRailWidth - STAGE_MIN_WIDTH));
+      setRightRailWidth(clamp(startWidth - delta, RIGHT_RAIL.min, maxWidth));
+    });
+  }
+
   function startBottomDrawerDrag(event: React.MouseEvent<HTMLButtonElement>): void {
     event.preventDefault();
     if (bottomCollapsed) {
       setBottomCollapsed(false);
     }
-    const startY = event.clientY;
     const startHeight = bottomCollapsed ? bottomDrawerHeightRef.current : bottomDrawerHeight;
 
-    function handleMouseMove(moveEvent: MouseEvent): void {
-      const delta = moveEvent.clientY - startY;
+    beginDrag((moveEvent) => { return moveEvent.clientY; }, event.clientY, (delta) => {
       const maxHeight = Math.min(maxBottomDrawerHeight(), Math.max(BOTTOM_DRAWER.min, window.innerHeight - STAGE_MIN_HEIGHT));
       setBottomDrawerHeight(clamp(startHeight - delta, BOTTOM_DRAWER.min, maxHeight));
-    }
-
-    function handleMouseUp(): void {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    }
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp, { 'once': true });
+    });
   }
 
   return (

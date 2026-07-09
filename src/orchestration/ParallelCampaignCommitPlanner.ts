@@ -1,4 +1,5 @@
 import { CampaignCommitPlannerJob } from './CampaignCommitPlannerJob.js';
+import { resolveWorkerCtor } from './resolveWorkerCtor.js';
 
 type CampaignCommitPlannerRequestType = Parameters<typeof CampaignCommitPlannerJob.run>[0];
 type CampaignCommitPlannerResponseType = ReturnType<typeof CampaignCommitPlannerJob.run>;
@@ -15,17 +16,9 @@ type CampaignCommitPlannerWorkerCtorType = new (
   options: { 'type': 'module' }
 ) => CampaignCommitPlannerWorkerLikeType;
 
-function resolveWorkerCtor(): CampaignCommitPlannerWorkerCtorType | null {
-  const globalValue = globalThis as unknown as { 'Worker'?: unknown };
-  if (typeof globalValue.Worker !== 'function') {
-    return null;
-  }
-  return globalValue.Worker as CampaignCommitPlannerWorkerCtorType;
-}
-
 export class ParallelCampaignCommitPlanner {
   static async plan(request: CampaignCommitPlannerRequestType): Promise<CampaignCommitPlannerResponseType> {
-    const WorkerCtor = resolveWorkerCtor();
+    const WorkerCtor = resolveWorkerCtor<CampaignCommitPlannerWorkerCtorType>();
     if (WorkerCtor === null) {
       return CampaignCommitPlannerJob.run(request);
     }

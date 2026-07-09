@@ -9,72 +9,20 @@ import type { SourceDetectionType } from '../../src/app/machine/SourceDetectionT
 import type { Protocol } from '../../src/app/worker/protocol.js';
 
 import { DrilldownScope } from '../../src/app/drilldown/DrilldownScope.js';
-import type { GeohashLodVisibilityType } from '../../src/app/machine/GeohashLodVisibilityType.js';
-import type { MapLayerVisibilityType } from '../../src/app/machine/MapLayerVisibilityType.js';
-import type { MapModeType } from '../../src/app/machine/MapModeType.js';
 import { MyrmCapabilityExecutor } from '../../src/app/myrm/MyrmCapabilityExecutor.js';
-import { MyrmState } from '../../src/app/myrm/MyrmState.js';
+import type { MyrmState } from '../../src/app/myrm/MyrmState.js';
 import { DrillDownConfig } from '../../src/drilldown/schema/DrillDownConfig.js';
-import { ConfigEntity } from '../../src/schemas/config/ConfigEntity.js';
-
-function makePocket(overrides: Partial<Protocol.GeoSegmentMetricsType>): Protocol.GeoSegmentMetricsType {
-  return {
-    'campaignIds': [],
-    'count': 10,
-    'country': 'US',
-    'daypart': null,
-    'device': null,
-    'geoType': 'derived',
-    'geohashCell': '8928308280fffff',
-    'lat': 32.7767,
-    'lng': -96.797,
-    'offer': null,
-    'page': null,
-    'pocketId': 'geo:us:tx:dallas',
-    'sampleIris': ['urn:leadography:record:click:abc123'],
-    'score': 0.9,
-    'source': null,
-    'sourceRows': [],
-    'tier': 'scale',
-    ...overrides
-  };
-}
+import { makeMyrmState } from './fixtures/myrmState.js';
+import { makePocket } from './fixtures/pockets.js';
 
 function makeState(
   pockets: Protocol.GeoSegmentMetricsType[],
-  overrides?: {
-    'drilldownConfig'?: DrillDownConfig.Type;
-    'drilldownScope'?: Protocol.DrilldownScopeType | null;
-    'geohashLod'?: GeohashLodVisibilityType;
-    'groupBy'?: readonly string[];
-    'layerVisibility'?: MapLayerVisibilityType;
-    'mapMode'?: MapModeType;
-    'mapReady'?: boolean;
-    'pendingSchemaMapping'?: Map<string, SchemaMappingProposalType>;
-    'pendingSourceConfirm'?: Map<string, SourceDetectionType>;
-    'recordCount'?: number;
-    'selectedPocketId'?: string | null;
-    'tripsVisible'?: boolean;
-  }
+  overrides?: Partial<Parameters<typeof makeMyrmState>[0]>
 ): MyrmState {
-  return MyrmState.create({
-    'anomalies': [],
-    'config': ConfigEntity.CONFIG_DEFAULTS,
-    'conversation': [],
-    'drilldownConfig': overrides?.drilldownConfig ?? DrillDownConfig.DEFAULT,
-    'drilldownScope': overrides?.drilldownScope ?? DrilldownScope.all(),
-    ...(overrides?.geohashLod !== undefined ? { 'geohashLod': overrides.geohashLod } : {}),
-    'groupBy': overrides?.groupBy ?? [],
-    ...(overrides?.layerVisibility !== undefined ? { 'layerVisibility': overrides.layerVisibility } : {}),
-    ...(overrides?.mapMode !== undefined ? { 'mapMode': overrides.mapMode } : {}),
-    ...(overrides?.mapReady !== undefined ? { 'mapReady': overrides.mapReady } : {}),
-    'pendingSchemaMapping': overrides?.pendingSchemaMapping ?? new Map(),
-    'pendingSourceConfirm': overrides?.pendingSourceConfirm ?? new Map(),
+  return makeMyrmState({
     'pockets': pockets,
     'question': 'test question',
-    ...(overrides?.recordCount !== undefined ? { 'recordCount': overrides.recordCount } : {}),
-    ...(overrides?.selectedPocketId !== undefined ? { 'selectedPocketId': overrides.selectedPocketId } : {}),
-    ...(overrides?.tripsVisible !== undefined ? { 'tripsVisible': overrides.tripsVisible } : {})
+    ...overrides
   });
 }
 

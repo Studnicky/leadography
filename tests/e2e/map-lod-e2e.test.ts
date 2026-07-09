@@ -33,6 +33,7 @@ import { ArcAssociationIndex } from '../../src/orchestration/ArcAssociationIndex
 import { MapQueryIndex } from '../../src/orchestration/MapQueryIndex.js';
 import { ViewportRecordsCap } from '../../src/orchestration/ViewportRecordsCap.js';
 import { buildInProcessTransport, buildQueryClient, ingestBundleWithPockets, sendClear } from '../support/inProcessWorker.js';
+import { makePocket } from './fixtures/pockets.js';
 
 const LOD_CONTEXT: Protocol.MapQueryContextType = {
   'datasetGeneration': 1,
@@ -69,28 +70,6 @@ function makeSyntheticPoint(id: string): Protocol.RecordPointType {
   };
 }
 
-function makePocket(pocketId: string): Protocol.GeoSegmentMetricsType {
-  return {
-    'campaignIds': [],
-    'count': 2,
-    'country': 'US',
-    'daypart': null,
-    'device': null,
-    'geoType': 'derived',
-    'geohashCell': 'dr5',
-    'lat': 40,
-    'lng': -74,
-    'offer': null,
-    'page': null,
-    'pocketId': pocketId,
-    'sampleIris': [],
-    'score': 0.5,
-    'source': null,
-    'sourceRows': [],
-    'tier': 'watchlist'
-  };
-}
-
 function makeRecord(id: number, lat: number, lng: number): Record<string, unknown> {
   return {
     'latitude': lat,
@@ -120,7 +99,7 @@ test('ViewportRecordsCap.apply windows to the cap and reports the full total hon
 });
 
 test('MapQueryIndex.viewportRecords filters scoped records by viewport geometry', () => {
-  const pocket = makePocket('geo:fixture');
+  const pocket = makePocket({ 'pocketId': 'geo:fixture' });
   const index = MapQueryIndex.build({
     'projections': new Map([[pocket.pocketId, pocket]]),
     'sampleRecordsByPocket': new Map([[pocket.pocketId, [
